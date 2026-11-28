@@ -50,6 +50,7 @@ import { gesturesOf, ZW } from './gestures-take.js';
 import { calmOf } from './calm.js';
 import { levelMeter } from './level.js';
 import { heardOf } from './heard.js';
+import { computedOf } from './computed.js';
 import { mountSharing } from './sharing-engine.js';
 import { PASSWORD_PARTS } from '../8-join/flow.js';
 import { hintSvg } from './hint.js';
@@ -205,6 +206,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.intake = intakeOf(A); A.intake.listen(); // files dropped onto the app or shared to it become Takes (27.11.)
   A.heard = heardOf(A); // words from the sound by Whisper (26.11.): the audio arc dragged onto the context arc
   if (A.heard.on()) A.heard.ensure(); // switched on before: the model comes from the browser's cache
+  A.computed = computedOf(A); // landmarks and mask of one's own takes, after the take, on this device (27.11.)
   A.pass = passFlow(A); // passing on others' takes: free, or a request to the author (21.11.)
   A.calm = calmOf(A); // the button's times: start when calm, end by itself (20.11.)
   A.level = levelMeter(A); // the sound level on the audio arc while audio is on (21.11.)

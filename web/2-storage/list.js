@@ -19,6 +19,7 @@ import { newId, writeId, uOf } from '../1-model/ids.js';
 import { hashBytes } from '../1-model/hash.js';
 import { buildName, readName } from '../1-model/filename.js';
 import { relationLine } from './relations.js';
+import { withFollowers } from '../1-model/symbols.js';
 import { readList, readRelations, labelOf, readDescription } from './sharing-point.js';
 import { monthOf } from './layout.js';
 
@@ -147,7 +148,8 @@ export async function changeList(store, edit, meta) {
 /**
  * Who lets this sharing point also use a kind of strand – the (consent) rule, read by whoever computes there (atlas):
  * of every person with a list in this store the newest one, and in it a (consent) towards this very sharing point
- * (found by the q_ of its sharing-point.sign). kind: 'l' (landmarks), 'x', … · a rule without kinds = every kind.
+ * (found by the q_ of its sharing-point.sign). kind: 'l' (landmarks), 'x', … · a rule without kinds = every kind ·
+ * a kind that follows another (the mask and the wake follow :v, 1-model/symbols.js) counts with that one.
  * → Set of n_. No sharing-point.sign, no list, no rule: nobody.
  * Limits: one listing of chain/ and one read per person with a list here · a list is believed as it stands (no seal
  *         is checked here): it is that person's word only where she alone can write – her own Sign/, not a group folder.
@@ -163,7 +165,7 @@ export async function consentAt(store, kind) {
     try {
       const text = dec.decode(await store.read(await findList(once, label)));
       const n = readFile(text).head.id?.n, to = readList(text).findIndex((sp) => sp.id === here) + 1;
-      if (n && to && rulesOf(text).some((r) => r.mark === 'consent' && !r.from && r.to === to && (!r.kinds?.length || r.kinds.includes(kind)))) agreed.add(n);
+      if (n && to && rulesOf(text).some((r) => r.mark === 'consent' && !r.from && r.to === to && (!r.kinds?.length || withFollowers(r.kinds).includes(kind)))) agreed.add(n);
     } catch { /* a list that cannot be read agrees to nothing */ }
   }
   return agreed;

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- The page a server opens in a browser without a window to compute (gateway/compute.mjs). It loads the app's own
+       files and nothing else. The import map says where the helper of the LiteRT-LM library lies (embed.js); it is
+       the one script written into this page, named in the policy by its SHA-256: change one, change the other. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: 'sha256-TGS+OwFpyC6AzppIB6ybvmzN6EYMCLAXSfUNTWs2BsI='; worker-src 'self' blob:; connect-src 'self'; img-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Sign · compute</title>
+  <script type="importmap">{"imports":{"@litertjs/wasm-utils":"../lib/litertjs/index.js"}}</script>
+</head>
+<body>
+  <script type="module" src="./page.js"></script>
+</body>
+</html>

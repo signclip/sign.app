@@ -34,7 +34,7 @@ export const KINDS = {
   a: { ext: 'wav', folder: 'take', what: 'audio, 32 bit float as the browser computes it' },
   x: { ext: 'sign', folder: 'take', what: 'text and context', json: true },
   l: { ext: 'parquet', folder: 'echo', what: 'landmarks', computed: true },
-  m: { ext: 'mp4', folder: 'echo', what: 'mask', computed: true },
+  m: { ext: 'mp4', folder: 'echo', what: 'mask: where the person is, picture by picture, from its :v', computed: true, follows: 'v' }, // 28.11.: it shows less than its :v, so it goes where that goes
   w: { ext: 'jpg', folder: 'echo', what: 'wake: the small picture of a take, 96 × 96 JPEG from its :v', computed: true, follows: 'v' },
   chain: { ext: 'sign', folder: 'chain', what: 'lines on top of each other, newest on top; at the bottom the chain it builds on', json: true },
   'sharing-point': { ext: 'sign', folder: '', what: 'a sharing point describes itself; a device is one with a key z_' },

@@ -41,6 +41,7 @@ export function intakeOf(A) {
         if (got.refused) { refused.push(file.name); continue; }
         came += 1;
         A.engine?.afterTake(got.saved.paths).catch(() => {});
+        A.computed?.after(got); // a visual brought in gets its landmarks and mask like a take of one's own (computed.js)
       } catch (err) { console.warn('intake', err); refused.push(file.name); }
     }
     if (came) A.reindex?.();
