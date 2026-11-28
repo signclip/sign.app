@@ -204,10 +204,7 @@ export function gesturesOf(A) {
       case 'peel': { navigator.vibrate?.(m.step === 'whole' ? [10, 40, 10] : 8); return A.dispatch({ type: 'context', text: stepAfter(A.st.context, m.step) }); } // ← without a take: out, nothing saved (26.11.)
       case 'play': return play();
       case 'play-line': return playLine(); // a line chosen: its takes one after another (26.11.)
-      case 'share': return Promise.resolve(!live(A.st) && A.st.rec === 'idle' ? A.take.shareTake() : null).then(() => { A.engine?.show(true); A.dispatch({ type: 'share', open: true }); }); // the take in the button: that one (21.11.)
-      case 'share-line': A.engine?.show(true); return A.dispatch({ type: 'share', open: true }); // what is shared: the chosen line (take-flow lastChain)
-      case 'share-cloud': return A.similar.shareCloud().then(() => { A.engine?.show(true); A.dispatch({ type: 'share', open: true }); }); // the cloud chosen: its question, opening as it is seen (21.11., G4c)
-      case 'share-element': return A.similar.shareElement().then((r) => { if (r === 'asked') return; A.engine?.show(true); A.dispatch({ type: 'share', open: true }); }); // the element shown single; not hers to pass on = a request to the author (pass-flow.js)
+      case 'share': case 'share-line': case 'share-cloud': case 'share-element': return up(m);
       case 'line-with': return lineContext(false);
       case 'line-without': return lineContext(true);
       case 'with': return chosenContext(m.what, false); // ← far: the words written now onto the cloud / the element (26.11.)
@@ -396,6 +393,7 @@ export function gesturesOf(A) {
           if (z) return gripFull(z);
         }
         const zone = (f.open && f.open !== 'template' ? f.open : null) ?? zoneOf(L.similarBox, ev.centre, L.k) ?? (f.value.bundle && ev.scale < 0.88 ? f.value.bundle.by : null); // a view open: zooming anywhere = its steps (22.11.)
+        if (zone === 'who' && f.open !== 'who' && ev.scale > 1.12) return openWho('choose'); // spread at the lower edge = who: the view of the button (28.11.); squeezed there = the cloud bundled by who, as before
         if (zone) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: zoomZone(f, zone, ev.scale) }); }
       }
       const level = zoomed(A.st.similar, ev.scale);
@@ -405,6 +403,12 @@ export function gesturesOf(A) {
     if (a?.startsWith('take:') && b?.startsWith('take:')) return ev.phase === 'end' && ev.scale < 0.75 ? join(Number(a.slice(5)), Number(b.slice(5))) : null; // two takes squeezed: before the button (20.11.: near it, the button took it)
     const onButton = !shaping && (a === 'button' || b === 'button' || nearButton) && A.st.similar !== 'full' && A.st.rec === 'idle';
     const emptyButton = !shaping && (a === 'button' || b === 'button' || nearButton) && A.st.similar !== 'full' && live(A.st); // also while it records: a series is switched off there
+    // the button spread upright (28.11., user: opened by spreading, like the signs): who. A take in it = sharing (what ↑ does); empty = choosing.
+    // Across stays what it was: a take opens as its clip, the empty button shows its two times.
+    if ((onButton || emptyButton) && A.st.rec === 'idle' && upright && !wide && !zooming && !A.calm?.setting && A.st.wide < 0.02 && !A.st.share) {
+      if (ev.phase !== 'end') return null;
+      return ev.scale > 1.15 ? openWho(whoMeaning()) : null;
+    }
     if (A.calm && (A.calm.setting || (emptyButton && !wide && !zooming && A.st.wide < 0.02)) && A.calm.pinch(ev)) return null; // the empty button: its two times (calm.js)
     if (onButton && count(A.st) && !live(A.st)) { // the button holds a take: it opens as its clip
       // open, both fingers on one side of the mark (20.11.): finer or coarser in time; on both sides: cut or close
@@ -712,6 +716,7 @@ export function gesturesOf(A) {
       const zone = { w: 'who', t: 'date', o: 'spot', x: 'initial' }[r.split(':')[1]];
       if (!zone) return null;
       A.data.ranging = false;
+      if (zone === 'who') return openWho('choose');
       return A.dispatch({ type: 'filters', filters: zoomZone(f, zone, 1.2) });
     }
     if (ev.type === 'pinch' && ev.phase === 'end' && Math.abs(Math.log(ev.scale)) > 0.1) {
@@ -722,6 +727,17 @@ export function gesturesOf(A) {
       return A.dispatch({ type: 'filters', filters: { ...f, range: stepRange(range, k, ev.scale > 1 ? 1 : -1) } });
     }
     return null;
+  }
+  /** ↑ on the button, or the button spread upright: the view of who opens to share what the button means. */
+  function up(m) {
+    const open = () => { A.engine?.show(true); return A.dispatch({ type: 'share', open: true }); };
+    switch (m?.do) {
+      case 'share': return Promise.resolve(!live(A.st) && A.st.rec === 'idle' ? A.take.shareTake() : null).then(open); // the take in the button: that one (21.11.)
+      case 'share-line': return open(); // what is shared: the chosen line (take-flow lastChain)
+      case 'share-cloud': return A.similar.shareCloud().then(open); // the cloud chosen: its question, opening as it is seen (21.11., G4c)
+      case 'share-element': return A.similar.shareElement().then((r) => (r === 'asked' ? null : open())); // the element shown single; not hers to pass on = a request to the author (pass-flow.js)
+      default: return null;
+    }
   }
   /** A bundle of the cloud opened: only what is in it, one step finer. */
   function openBundleAt(i) {
@@ -735,16 +751,41 @@ export function gesturesOf(A) {
    * = closed, as by pushing the rail out or squeezing it. What was chosen stays chosen and stays written in the row.
    */
   function grip(z) {
+    if (z === 'who') return openWho('choose'); // who has no rail of its own (28.11., user): it is the view of the button, a tap there chooses
     if (A.st.filters.open === z) return closeRail(z);
     navigator.vibrate?.(6);
     return A.dispatch({ type: 'filters', filters: zoomZone(A.st.filters, z, 1.2) });
   }
   /** Held (27.11.): the respect over everything at once, without its rail first (paint-over.js). */
   function gripFull(z) {
+    if (z === 'who') return openWho('choose');
     const f = A.st.filters, g = f.open === z ? f : zoomZone(f, z, 1.2);
     navigator.vibrate?.(10);
     return A.dispatch({ type: 'filters', filters: { ...g, open: z, full: z } });
   }
+  /**
+   * who = the view of the button (28.11., user: one metadata selection, not doubled; sharing point, group, swarm and
+   * person are one). meaning 'choose': opened from ◯ in Similar or from the empty button – a tap chooses who Similar
+   * looks at (filled). meaning 'share': a take lies in the button – what ↑ does.
+   */
+  const whoMeaning = () => { // something to share – a take in the button, or a line, a cloud, an element chosen (what ↑ shares) – else choosing
+    const m = buttonMeaning(A.st, { type: 'swipe', dir: 'up', far: false })?.do;
+    return m === 'photo-share' || (m === 'share' && (live(A.st) || !count(A.st))) ? 'choose' : 'share';
+  };
+  function openWho(meaning) {
+    navigator.vibrate?.(8);
+    if (meaning === 'share') return up(buttonMeaning(A.st, { type: 'swipe', dir: 'up', far: false }));
+    A.engine?.show(true, { meaning: 'choose' });
+    return A.dispatch({ type: 'share', open: true });
+  }
+  A.chooseWho = (name) => toggleValue('sharing', name); // the engine's tap in that view (sharing-engine.js onChoose)
+  /** A tile of that view spread open = what is inside (28.11.): Similar with this sharing point as who, and only it. */
+  A.lookInside = (name) => {
+    const f = A.st.filters, of = (A.data.similarLists?.reach ?? []).find((x) => x.name === name)?.persons ?? [];
+    A.dispatch({ type: 'filters', filters: { ...f, value: { ...f.value, sharing: [name], members: { [name]: of } }, on: { ...f.on, sharing: true }, open: null, full: null } });
+    if (A.st.similar === 'closed' || A.st.similar === 'single') { location.hash = 'many'; return A.dispatch({ type: 'similar', level: 'many' }); }
+    return null;
+  };
   /** Which respect a role on a rail belongs to (the rail itself, its arrow, one of its values). */
   const OUT = { initial: 'left', date: 'right', spot: 'up', who: 'down' };
   function railOf(r) {
@@ -752,7 +793,6 @@ export function gesturesOf(A) {
     if (r.startsWith('initial:')) return 'initial';
     if (r.startsWith('period:')) return 'date';
     if (r.startsWith('value:spot:')) return 'spot';
-    if (r.startsWith('value:sharing:') || r.startsWith('value:name:')) return 'who';
     return null;
   }
   /** The rail goes; what was chosen on it stays chosen (its grip stays filled), the cloud is no longer bundled by it. */
@@ -778,13 +818,13 @@ export function gesturesOf(A) {
     if (r.startsWith('grip:')) { // the row at the top (27.11.): its own respect = back to its rail, another = that one over everything
       const to = r.slice(5);
       if (to === z) return back();
+      if (to === 'who') { A.dispatch({ type: 'filters', filters: { ...f, full: null } }); return openWho('choose'); }
       navigator.vibrate?.(6);
       return A.dispatch({ type: 'filters', filters: { ...zoomZone({ ...f, full: null }, to, 1.2), open: to, full: to } });
     }
     if (r.startsWith('period:')) return period(r.slice(7));
     if (r.startsWith('initial:')) return toggleValue('initial', r.slice(8));
     if (r.startsWith('value:')) { const [, name, id] = r.split(':'); return toggleValue(name, id); }
-    if (r.startsWith('who-ring:')) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: { ...f, range: { ...wideOpen(), ...f.range, w: Number(r.slice(9)) } } }); } // a ring = that step of who's Weite
     return null;
   }
   function toggleValue(name, id) {
@@ -863,7 +903,7 @@ export function gesturesOf(A) {
       if (A.data.snap?.confirm && (r === 'sheet' || r === 'sharing' || !r)) { on('sheet'); return H.swipe('down'); } // a tap beside the first circle: nothing goes
       if (!r || r === 'sharing') return A.data.snap?.swarm ? A.engine.back() : A.engine.show(false); // beside an open swarm: the tiles again (26.11.)
       if (r === 'web:save') return saveLast();
-      if (r.startsWith('dev:')) return null;
+      if (r.startsWith('dev:')) return A.data.snap?.meaning === 'choose' ? A.engine.tapped('sp:0') : null; // choosing who: this device's bubbles = my own takes
       return A.engine.tapped(r);
     }
     if (ev.type === 'double' && r) { on(deviceRole(r)); return H.doubleTap(); }

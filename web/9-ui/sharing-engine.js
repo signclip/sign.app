@@ -55,6 +55,7 @@ import { makeOrRenew, hellosToWelcome, welcome, followJoins, joinProject, helloT
 import { DOOR_THERE } from '../8-join/group.js';
 import { askRemove } from '../8-join/remove-request.js';
 import { folders, canPick } from './folders.js';
+import { givePart } from './share-give.js';
 
 import { revokeAppPassword, setDisplayName } from '../8-join/provision.js';
 import { renames, adoptRename, declineRename } from '../8-join/rename.js';
@@ -97,12 +98,13 @@ async function clipboardText() {
 const HELD_UP = { hello: 'join', join: 'within', quiet: 'within' };
 const HELD_DOWN = { hello: 'quiet', join: 'hello' };
 
-export async function mountSharing({ panel, onDraw = () => {}, own, keychain, person, device, t, lastChain, selection = () => KINDS, once = () => null, onSources = () => {}, nameSign = async () => null, helloTakes = async () => [], project = null, onHello = () => {}, onDoor = () => {}, onRole = () => {}, onOwnHold = () => {}, onLook = () => {}, onLookAll = () => {}, words = () => [], index = () => null }) {
+export async function mountSharing({ panel, chosen = () => [], onChoose = () => {}, onInside = () => {}, onDraw = () => {}, own, keychain, person, device, t, lastChain, selection = () => KINDS, once = () => null, onSources = () => {}, nameSign = async () => null, helloTakes = async () => [], project = null, onHello = () => {}, onDoor = () => {}, onRole = () => {}, onOwnHold = () => {}, onLook = () => {}, onLookAll = () => {}, words = () => [], index = () => null }) {
   const s = {
     entries: [], // the sharing points of the list in force
     rules: [], // its rules (list.js rulesOf)
     open: new Map(), // n → opened sharing point (sharing-points.js openAll)
     focus: null, // the circle shared to last
+    meaning: 'share', // how the menu was opened (28.11.): 'share' from the button · 'choose' from ◯ in Similar (a tap chooses who)
     waitSecret: null, // q_ of a sharing point that waits for a pasted password
     giveTo: null, // n that waits for a pasted cloud id
     browse: null, // after a login: choosing the folder
@@ -349,6 +351,44 @@ export async function mountSharing({ panel, onDraw = () => {}, own, keychain, pe
   // the admin's door and what Admin, Atlas, Groups do: their own files (15.11., share-door.js, share-accounts.js)
   const { refreshDoor, lookPile, pileList, adminStore, signerVerdict } = doorPart(ctx, { panel, onLookAll });
   const swarm = swarmPart(ctx); // a group's tile spread open (26.11.): who is in, who waits, a tap takes in
+  // a group without a chain (28.11., share-give.js): a tap on a person = this take now, a hold = always; what waits for me at the doors
+  const give = givePart(ctx, { own, keys: deviceKeys, lastChain, once, sides: swarm.sides, card: swarm.card, kept, keep, onTaken: () => showSources() });
+  let givenLook = null;
+  const lookGiven = () => (givenLook ??= give.look(all().filter((x) => x.group).map((x) => x.label)).then(() => { if (!panel.hidden) draw(); }, () => {}).finally(() => { givenLook = null; }));
+  ctx.marksOf = (label) => ({ ...give.marks(label), chosen: s.meaning === 'choose' ? new Set(chosen()) : null });
+  ctx.afterSwarmLook = () => { lookGiven(); };
+  ctx.onPerson = async (how, label, b) => { // a bubble within an open group, not my own
+    if (how === 'tap' && s.meaning === 'choose') { navigator.vibrate?.(5); await onChoose(b.label); return draw(); } // opened from Similar: she is who
+    try {
+      const r = how === 'hold' ? await give.hold(label, b.id) : await give.tap(label, b.id);
+      if (r === 'no' || r === 'nothing') { swarm.shake(b.id); return say(t(`give.${r}`)); }
+      navigator.vibrate?.(r === 'always' ? [15, 40, 15] : 15);
+      return say(r === 'sent' ? `${t('share')} → ${b.label}` : t(`give.${r}`, { label: b.label }));
+    } catch (err) {
+      debugNote({ method: 'give', where: `${label} ${b.label}`, error: String(err?.message ?? err).slice(0, 200), ms: 0 });
+      swarm.shake(b.id);
+      return say(t('notReachable'));
+    }
+  };
+  /** A tile spread open (28.11.): what is inside – the menu closes, Similar shows the takes of this sharing point (0 = this device) and nothing else. */
+  async function inside(n) {
+    const tile = n === 0 ? null : ctx.tileOf(n), role = `sp:${n}`;
+    if (n !== 0 && (!tile || tile.service || tile.dropOnly || tile.state !== 'ok')) { s.shake = role; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return null; }
+    if (tile) { const r = gestureOn(tile.n, 'choose', s.rules); if (r.edit) await edit(r.edit); } // Similar reads it from now on
+    navigator.vibrate?.(8);
+    show(false);
+    return onInside(tile ? tile.label : 'own');
+  }
+  /** A tile that waits for me at a group's door, tapped: taken (a grant = her folder as a tile of mine · a take = into my files). */
+  async function takeWaiting(i, role) {
+    s.sending = role; draw();
+    const r = await give.take(i).catch((err) => { debugNote({ method: 'take', where: 'door', error: String(err?.message ?? err).slice(0, 200), ms: 0 }); return null; });
+    s.sending = null;
+    if (!r) { s.shake = role; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return say(t('notReachable')); }
+    navigator.vibrate?.(20);
+    return say(r.until ? t('give.until', { label: r.label, until: shown(r.until) }) : `${t('share')} ← ${r.label}`);
+  }
+  const givenAt = (a) => Number(a) - s.incoming.length - (s.signersWaiting?.length ?? 0); // tiles that wait: shares, new signers, then what lies at the doors
   const { atlasCount, atlasSummary, newGroup, showIndex, indexTiles, showAccounts, accountTiles, showGroups, groupTiles, addToGroup, givenCount, given: givenN } = accountPart(ctx, { words, onLookAll, project });
   ctx.showIndex = showIndex;
 
@@ -557,6 +597,7 @@ export async function mountSharing({ panel, onDraw = () => {}, own, keychain, pe
     if (role === 'sheet' || role === 'row-area') return null; // the sheet itself, the row's strip
     if (role === 'swarm' || role.startsWith('swarm:')) return swarm.tap(role); // an open swarm: a waiting bubble = my touch
     const [what, a, b] = role.split(':');
+    if (what === 'sp' && a === '0' && s.meaning === 'choose') { navigator.vibrate?.(5); await onChoose('own'); return draw(); } // opened from Similar: my own takes are who
     if (what === 'sp' && a === '0') { // this device (14.11.): a tap chooses a new folder or disk on it
       if (canPick()) return pickFolder(ctx);
       s.shake = 'sp:0'; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return null; // the phone: with the native app (S4)
@@ -631,6 +672,14 @@ export async function mountSharing({ panel, onDraw = () => {}, own, keychain, pe
         }
         return draw();
       }
+      if (s.meaning === 'choose') { // opened from ◯ in Similar (28.11.): the tap chooses who; a tile Similar did not read yet is read from now on
+        if (!tile || tile.dropOnly || tile.state !== 'ok') { s.shake = role; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return null; }
+        const r = gestureOn(tile.n, 'choose', s.rules);
+        if (r.edit) await edit(r.edit);
+        navigator.vibrate?.(5);
+        await onChoose(tile.label);
+        return draw();
+      }
       return apply(gestureOn(targetFor(tile, 'tap'), 'tap', s.rules));
     }
     if (what === 'confirm') return confirmTap(a); // the first circle
@@ -641,6 +690,7 @@ export async function mountSharing({ panel, onDraw = () => {}, own, keychain, pe
     if (what === 'out') return outside(); // the share sign: the last take to other apps (the system sheet)
     if (what === 'app') { const app = rowApps()[Number(a)]; if (!app) return null; if (!app.glyph) usedApp(app); return outside(app); } // one app of the row: straight there
     if (what === 'browse') { const x = (s.index ? indexTiles() : s.accounts ? accountTiles() : s.groupList ? groupTiles() : browseChips(ctx))[Number(a)]; return x?.go ? x.go() : x?.look ? x.look() : null; } // an account: tap = look at it
+    if (what === 'incoming' && givenAt(a) >= 0) return takeWaiting(givenAt(a), role);
     if (what === 'incoming' && Number(a) >= s.incoming.length) return signerVerdict(s.signersWaiting[Number(a) - s.incoming.length], true); // a new signer waiting (22.11.): tap = agree, it counts at once
     if (what === 'incoming') { const x = s.incoming[Number(a)]; return x?.groupFolder ? takeGroupFolder(x) : acceptWaiting(ctx, x); } // a group folder: one tap = in my menu, like join
     if (what === 'hello' && s.carry && s.piles?.[Number(a)]?.pile === s.carry.to) { // a person carried here (within ↓ → quiet, 16.11.): the tap moves her
@@ -891,7 +941,8 @@ export async function mountSharing({ panel, onDraw = () => {}, own, keychain, pe
     refreshPersonStates();
     const { width: w, height: h } = panel.getBoundingClientRect();
     const browse = s.index ? indexTiles() : s.accounts ? accountTiles() : s.groupList ? groupTiles() : s.browse ? browseChips(ctx) : null;
-    const incoming = [...s.incoming.map((x) => ({ label: x.groupFolder ? x.folder.split('/').pop() : x.share.name })), ...(s.signersWaiting ?? []).map((p) => ({ label: `signer: ${p.signer.label}` }))];
+    const incoming = [...s.incoming.map((x) => ({ label: x.groupFolder ? x.folder.split('/').pop() : x.share.name })), ...(s.signersWaiting ?? []).map((p) => ({ label: `signer: ${p.signer.label}` })),
+      ...give.waiting().map((x) => ({ label: x.label, given: x.kind }))]; // what was left for this device at the doors of my groups (28.11.): a grant (always) or a take (now)
     const ws = words().map((w) => w.toLowerCase());
     const found = (x) => ws.every((w) => x.name.toLowerCase().includes(w)); // context words find persons in the piles too
     const count = (p) => pileList(p).filter(found).length;
@@ -899,7 +950,7 @@ export async function mountSharing({ panel, onDraw = () => {}, own, keychain, pe
       : s.hellos.length ? pilesOf({ hello: count('hello') }).slice(0, 1) : []; // a group's signer: its hellos
     s.piles = s.piles.map((p) => ({ ...p, n: s.adminN, label: p.count == null ? p.pile : `${p.pile} ${p.count}` }));
     const hellos = s.piles;
-    onDraw({ tiles: all().map((t) => (t.group ? { ...t, count: swarm.count(t.label) } : t)), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, admin: s.adminN ?? null, pulse: s.pulse ?? null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, apps: s.index || s.accounts || s.groupList || s.browse ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view() });
+    onDraw({ tiles: all().map((t) => (t.group ? { ...t, count: swarm.count(t.label) } : t)), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, admin: s.adminN ?? null, pulse: s.pulse ?? null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, apps: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view(), meaning: s.meaning, chosen: s.meaning === 'choose' ? [...chosen()] : [] });
 
     s.appear = false; // only the first drawing after opening builds up
     s.fresh.clear();
@@ -907,7 +958,7 @@ export async function mountSharing({ panel, onDraw = () => {}, own, keychain, pe
   }
 
   // ---------- touch: the role is read when the finger goes down ----------
-  let role = null, pinched = 1;
+  let role = null, pinched = 1, spreadOn = null;
   const roleAt = (el) => el?.closest?.('[data-role]')?.dataset.role ?? null; // 20.11.: was named roleOf and hid flow.js roleOf — Admin, Atlas, Groups never had a role
   const circleOf = (r) => (r?.startsWith('sp:') ? Number(r.split(':')[1]) : null);
   const handlers = {
@@ -954,6 +1005,7 @@ export async function mountSharing({ panel, onDraw = () => {}, own, keychain, pe
       if (role?.startsWith('hello:') && dir === 'right' && s.piles?.[Number(role.split(':')[1])]?.pile === 'index') { say(t('menu.wait')); return atlasCount(ctx.atlas, { now: true }).then(showIndex, () => say(t('notReachable'))); } // → on index: atlas counts now
       if (role?.startsWith('hello:') && dir === 'right') return refreshDoor(); // → look again; deciding is in the tiles (15.11.)
       if (role?.startsWith('browse:') && s.accounts && dir === 'right') return back(); // → in the accounts: one step back
+      if (role?.startsWith('incoming:') && (dir === 'down' || dir === 'down-out') && givenAt(role.split(':')[1]) >= 0) { give.quiet(givenAt(role.split(':')[1])); navigator.vibrate?.(8); return draw(); } // ↓ = not now: this device does not show it again
       if (role?.startsWith('incoming:') && (dir === 'down' || dir === 'down-out') && Number(role.split(':')[1]) >= s.incoming.length) return signerVerdict(s.signersWaiting[Number(role.split(':')[1]) - s.incoming.length], false); // ↓ = object: it never counts
       const n = circleOf(role);
       if (role?.startsWith('account:')) { // ← = what its role opens · ↓ = log out (its app password deletes itself)
@@ -965,10 +1017,23 @@ export async function mountSharing({ panel, onDraw = () => {}, own, keychain, pe
       if (n && n === s.adminN && dir === 'left') return showAccounts(); // ← on Admin: the accounts (15.11.: ← = further, → = again)
       if (n && n === s.atlasN && dir === 'left') return showIndex(); // ← on Atlas: the index
       if (n && (n === s.groupsN || /\/s3\/groups\/$/.test(s.entries[n - 1]?.path ?? '')) && dir === 'left') return newGroup(n); // ← on Groups (Nextcloud login or the tile in the object storage): a new group folder, named by the context words
-      if (n && dir === 'right') { s.flash = role; draw(); return (n === s.adminN || n === s.atlasN ? refreshDoor() : load()).then(() => { s.flash = null; draw(); }); } // → on a tile = look again
+      if (n && dir === 'right') { // → on a tile = look again, and how many files still wait to go there (28.11.)
+        s.flash = role; draw();
+        return (n === s.adminN || n === s.atlasN ? refreshDoor() : load()).then(() => {
+          s.flash = null;
+          const tile = ctx.tileOf(n), ids = [n, tile?.drop].filter(Boolean).map((x) => s.entries[x - 1]?.id), owed = sending.waiting.filter((w) => ids.includes(w.to)).length;
+          return owed ? say(t('menu.owed', { label: tile?.label ?? '', n: owed })) : draw();
+        });
+      }
       if ((n === 0 || (n && n === s.adminN)) && dir === 'up') return emergency(); // ↑ on my own tile: the emergency sheet as PDF in the share sheet (the check key goes along as text)
       if (!n) return null;
       const tile = ctx.tileOf(n);
+      if (dir === 'left') { // ← = consents, how many (28.11.): every strand that goes there ↔ none
+        const r = gestureOn(targetFor(tile, 'tap-kind'), 'left', s.rules);
+        if (r?.deny) return apply({ deny: n });
+        return Promise.resolve(apply(r)).then(() => say(t('menu.consent', { label: tile?.label ?? '', n: r.consent, of: r.of })));
+      }
+      if (dir === 'down' && tile?.shown) { navigator.vibrate?.(8); return apply(gestureOn(n, 'down', s.rules)); } // ↓ = quiet first: Similar no longer looks there, the tile stays
       if (tile?.drop && (dir === 'down' || dir === 'down-out')) { // a group goes with both its links, the higher number first
         return apply({ edits: [Math.max(n, tile.drop), Math.min(n, tile.drop)].map((x) => ({ remove: x })) });
       }
@@ -982,6 +1047,8 @@ export async function mountSharing({ panel, onDraw = () => {}, own, keychain, pe
         if (pinched <= 0.8 && swarm.opened()) { pinched = 1; return swarm.close(); }
         return null;
       }
+      const tileN = role?.startsWith('sp:') && !s.accounts ? Number(role.split(':')[1]) : null;
+      if (tileN != null) { spreadOn = { n: tileN, scale: factor }; return null; } // a tile spread = what is inside (28.11., user); done when the fingers lift (pinchEnd), so the rest of the spread zooms nothing else
       if (role?.startsWith('person:') && factor > 1.2) { globalThis.signPersons?.switchTo(role.slice(7)); return location.reload(); } // a small person pulled big = that person (15.11.)
       if (!role?.startsWith('browse:') || !s.accounts) return null;
       s.zoom = { role, scale: Math.max(0.7, Math.min(1.4, (s.zoom?.scale ?? 1) * factor)) }; // seen: the tile follows the fingers
@@ -994,6 +1061,7 @@ export async function mountSharing({ panel, onDraw = () => {}, own, keychain, pe
     },
     pinchEnd: () => { // the tile settles back to its size (250 ms)
       pinched = 1;
+      if (spreadOn) { const { n, scale } = spreadOn; spreadOn = null; if (scale >= 1.25) return inside(n); } // Similar opens with this sharing point as who (a group: its swarm, in pinch above)
       if (!s.zoom) return;
       const from = s.zoom.scale, start = performance.now();
       const step = (now) => {
@@ -1004,7 +1072,7 @@ export async function mountSharing({ panel, onDraw = () => {}, own, keychain, pe
       };
       requestAnimationFrame(step);
     },
-    holdLong: () => { if (role === 'swarm:me') navigator.vibrate?.(15); if (circleOf(role) != null) { navigator.vibrate?.(15); s.flash = role; draw(); } }, // held on: now carried = everything so far too (15.11.)
+    holdLong: () => { if (role?.startsWith('swarm:')) navigator.vibrate?.(15); if (circleOf(role) != null) { navigator.vibrate?.(15); s.flash = role; draw(); } }, // held on: now carried = everything so far too (15.11.)
     holdMove: () => null, // the line that follows the finger is drawn by paint-sharing.js
 
 
@@ -1016,7 +1084,7 @@ export async function mountSharing({ panel, onDraw = () => {}, own, keychain, pe
 
     dragEnd: (el, moved, _r, { long = false } = {}) => {
       if (s.flash === role) s.flash = null;
-      if (role?.startsWith('swarm')) return moved ? null : swarm.hold(role); // a Startpoint holds her bubble: everyone within takes in ↔ only Startpoints (26.11.)
+      if (role?.startsWith('swarm')) return moved ? null : swarm.hold(role); // a Startpoint holds her bubble: everyone within takes in ↔ only Startpoints (26.11.) · someone else's bubble held = always ↔ off (28.11.)
       if (role === 'add:new' && !moved) return addNew(ctx, { person: false }); // + held: only what is on the clipboard (no new person by holding, 16.11.)
       if (role?.startsWith('person:') && moved) { globalThis.signPersons?.switchTo(role.slice(7)); return location.reload(); } // a small person dragged out = pulled big: that person (15.11.)
       const from = circleOf(role);
@@ -1075,10 +1143,11 @@ export async function mountSharing({ panel, onDraw = () => {}, own, keychain, pe
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !panel.hidden) look(); }); // back after copying a link
   setTimeout(() => resumeLogin(ctx).catch(() => {}), 1500); // a login left open when Android closed the app: it goes on
-  function show(on) {
+  function show(on, { meaning = 'share' } = {}) {
+    s.meaning = on ? meaning : 'share';
     panel.hidden = !on;
     if (!on) { s.pending = null; s.held = null; if (s.carry) { s.carry = null; s.pulse = null; } swarm.close({ silent: true }); } // closed: nothing prepared waits, nobody carried, no swarm read on
-    if (on) { s.appear = true; draw(); look(); loadApps().catch(() => {}); swarm.lookAll().catch(() => {}); if (ctx.role === 'admin' || ctx.admin) givenCount().catch(() => {}); }
+    if (on) { s.appear = true; draw(); look(); loadApps().catch(() => {}); swarm.lookAll().catch(() => {}); lookGiven(); if (ctx.role === 'admin' || ctx.admin) givenCount().catch(() => {}); }
   }
   /** One step back (Android back, → in the accounts): an account → the accounts → closed. → true if it stepped */
   function back() {

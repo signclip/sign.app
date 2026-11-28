@@ -1,10 +1,15 @@
 // share-menu.js — the sharing menu after ↑ on the point: what each gesture on a sharing point means. No chips.
 //
 // Purpose:   one gesture, one meaning, on every tile (16.11., with the user). The target decides what a line means.
+//            The same view is who in Similar (28.11., user: one metadata selection, not doubled): opened from the
+//            button it shares (a take lies in it), opened from ◯ in Similar it chooses – only the tap differs.
 //              EINBINDEN     + (upper right): link, cloud id or server from the clipboard → a tile; nothing fitting = a new person
 //                            on this device (16.11.) · hold + = only the clipboard ·
 //                            tap this device = a folder or disk on it · a waiting share (dashed blue): tap = in
 //              tap           share the last take there, now (the first time: the first circle asks what and how much)
+//                            · opened from Similar: chosen ↔ not (filled blue = Similar looks there; a tile Similar
+//                            did not read yet is read from then on)
+//              spread        what is inside: a group = its swarm (share-swarm.js)
 //              hold          from now on every new take goes there (the strands on in the ring); hold again = off
 //              drag → tile   a line = a connection, by the target:
 //                              onto a folder of mine          COPY (from now on; held on first = everything so far too)
@@ -13,10 +18,14 @@
 //                                                             its tile tapped = its server's page, to accept there
 //                              onto +                         a GROUP: a read link and a drop link
 //              double-tap    encrypted ↔ readable, for what goes there from now on
-//              ←             show in Similar (with writing when it allows it) · again = out
-//              →             look again (reachable? what is new?)
+//              ←             consents, how many (28.11.): every strand that goes there ↔ none; the edge bars show
+//                            them (a dot), the line under the tiles says how many of how many · nothing goes there =
+//                            the tile shakes
+//              →             look again (reachable? what is new? how many files still wait to go there)
 //              ↑             its link to the clipboard · on this device: the overview sheet (PDF) out
-//              ↓             the tile out of the list (a group with both its links) · ↓ on a line = that connection ends
+//              ↓             quiet first (28.11.): Similar no longer looks there, the tile stays, pale · ↓ on a quiet
+//                            tile, or ↓ far = out of the list (a group with both its links) · ↓ on a line = that
+//                            connection ends
 //              edge bar tap  this strand goes there → also consented (bar with a dot) → off
 //              account ○     upper left: tap = what its role does · ← = what its role opens · ↓ = log out
 //            Colours: blue = shows in Similar (view) · coral edge = I write there (view + write) · inner dashed = read
@@ -108,8 +117,8 @@ export const pickable = (all) => all.filter((tile) => tile.state === 'ok' && (!t
 
 /**
  * A gesture on sharing point n → { action } (something to do now), { edit } or { edits } (changes of
- * the list, plus once: { from, n } = copy everything so far once), or null. gesture: 'tap' | 'hold' |
- * 'left' | 'up' | 'down' | 'cut' | 'tap-kind' | 'drop-kind' | 'drop-point'.
+ * the list, plus once: { from, n } = copy everything so far once), or null. gesture: 'tap' | 'choose' | 'hold' |
+ * 'left' | 'up' | 'down' | 'down-out' | 'cut' | 'tap-kind' | 'drop-kind' | 'drop-point'.
  * extra: { kind, selection (kinds on in the ring), from (another n), private (the target: only I read it) }.
  */
 export function gestureOn(n, gesture, rules, extra = {}) {
@@ -117,7 +126,15 @@ export function gestureOn(n, gesture, rules, extra = {}) {
   switch (gesture) {
     case 'tap': return { action: 'share', n };
     case 'up': return { action: 'give', n };
-    case 'down': return { edit: { remove: n } };
+    case 'down': { // quiet first: Similar no longer looks there (the tile stays); a quiet tile goes out of the list (28.11.)
+      const shown = ruleOf(rules, n, 'show');
+      return shown ? { edit: { rule: { to: n, mark: 'show' }, on: false }, quiet: n } : { edit: { remove: n } };
+    }
+    case 'down-out': return { edit: { remove: n } }; // ↓ far: out of the list at once
+    case 'choose': { // opened from Similar: a tap chooses it as who; what Similar did not read yet is read from now on
+      const shown = ruleOf(rules, n, 'show');
+      return { action: 'choose', n, ...(shown ? {} : { edit: { rule: { to: n, mark: 'show', kinds: [], write: true }, on: true } }) };
+    }
 
     case 'hold': { // new goes there from now on (the rule's time: nothing from before); on = the strands on in the ring
       if (extra.private) { // only I read it: encrypted, everything (backup format)
@@ -156,9 +173,11 @@ export function gestureOn(n, gesture, rules, extra = {}) {
       return plain ? swap('always', 'backup') : { edit: { rule: { to: n, mark: 'backup', kinds: [] }, on: true } };
     }
 
-    case 'left': { // bring in (show) or take out again
-      const shown = ruleOf(rules, n, 'show');
-      return { edit: { rule: { to: n, mark: 'show', kinds: [], write: true }, on: !shown } };
+    case 'left': { // consents, how many (28.11., user): every strand that goes there ↔ none; one by one stays the edge bar's tap
+      const agreed = kindsOf(ruleOf(rules, n, 'consent')), going = kindsOf(send);
+      if (!going.length) return { deny: n }; // nothing goes there: nothing to consent to
+      return going.every((k) => agreed.includes(k)) ? { edit: { rule: { to: n, mark: 'consent' }, on: false }, consent: 0, of: going.length }
+        : { edit: { rule: { to: n, mark: 'consent', kinds: allOrSome(going) }, on: true }, consent: going.length, of: going.length };
     }
 
     case 'drop-point': { // circle `from` dropped on circle n: copy from → n, again and again

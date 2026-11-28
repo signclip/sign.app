@@ -195,9 +195,10 @@ export async function openDrop({ store, notePath, device, pickupKey }) {
  * ↑ She takes it. into: her own sharing point – a SealedStore gets the sealed bytes as they are (their file keys are
  * sealed again under her group key, nothing is opened), any other store gets them opened. A path she has already
  * stays as it is (never over). Then the note moves to within/<account of the sender>/ and the sealed files leave the
- * door. → { from, paths: [taken], had: [paths she had already], note }
+ * door. leave: the door is not hers to clear (a group's door she only reads): nothing moves there, note = null.
+ * → { from, paths: [taken], had: [paths she had already], note }
  */
-export async function acceptDrop({ store, notePath, device, pickupKey, into }) {
+export async function acceptDrop({ store, notePath, device, pickupKey, into, leave = false }) {
   const { from, files } = await openDrop({ store, notePath, device, pickupKey });
   const paths = [], had = [], held = new Map();
   let holding = 0;
@@ -219,6 +220,7 @@ export async function acceptDrop({ store, notePath, device, pickupKey, into }) {
       paths.push(f.path);
     } catch (e) { if (!(e instanceof ExistsError)) throw e; had.push(f.path); }
   }
+  if (leave) return { from, paths, had, note: null }; // a door she only reads (a group's, 28.11.): the note stays, her device remembers it
   const note = `within/${accountFolder(from.person)}/${withState(fileOf(notePath), 'within')}`;
   await store.move(notePath, note);
   for (const file of new Set(files.map((f) => f.file))) await store.remove(sealedPath(file)).catch(() => {});

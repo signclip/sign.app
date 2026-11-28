@@ -144,7 +144,7 @@ video::-webkit-media-controls { display: none !important; }
 .quick .q.on { background: var(--sc); border-color: var(--sc-stroke); color: #0C447C; }
 .quick .q.open { background: var(--sc-stroke); border-color: var(--sc-stroke); color: #fff; }
 /* a finger rests on it (touch.js, 27.11.): a little darker; the respects in the row a little smaller too */
-.chip.down, .kind-bubble.down, .bundle.down, #similar .tile.down, .rail-list span.down, .rail-order.down, .who-group.down, .who-bubble.down, .key.down, .cal-day.down, .cal-title.down, .cal-year.down, .quick .q.down, #sharing-html .tile.down { filter: brightness(.88); }
+.chip.down, .kind-bubble.down, .bundle.down, #similar .tile.down, .rail-list span.down, .rail-order.down, .key.down, .cal-day.down, .cal-title.down, .cal-year.down, .quick .q.down, #sharing-html .tile.down { filter: brightness(.88); }
 .quick .q.down { transform: scale(.93); }
 .rail { position: absolute; display: flex; background: color-mix(in srgb, var(--paper) 86%, transparent); border: 1.5px solid var(--sc-stroke); border-radius: 16px; overflow: hidden; animation: rail-in .22s ease-out both; }
 .rail.upright { flex-direction: column; align-items: stretch; animation: rail-down .24s ease-out both; } /* unfolds from its sign in the row */
@@ -184,8 +184,6 @@ video::-webkit-media-controls { display: none !important; }
 .kind-dot circle { fill: var(--nest-paper); stroke: var(--nest-b); stroke-width: 2; stroke-dasharray: 4 3; } .kind-dot text { font: 700 12px Inter, system-ui, sans-serif; fill: var(--ink); text-anchor: middle; dominant-baseline: central; pointer-events: none; } .kind-dot text.n { font-size: 9px; }
 .spot-hex { fill: var(--sc); fill-opacity: .85; stroke: var(--sc-stroke); stroke-width: 1.5; } .spot-hex.on { fill: var(--sc-stroke); fill-opacity: .7; } .spot-map text { font: 600 12px Inter, system-ui, sans-serif; fill: #0C447C; text-anchor: middle; pointer-events: none; } /* Ort as a map (22.11.), in its band at the top (26.11.) */
 /* who (26.11.): a sharing point = a pastel bubble with its persons in it; what one only sees is pale */
-.who-group { flex: none; height: 44px; min-width: 44px; padding: 0 8px; border-radius: 22px; background: var(--nest-paper); border: 2px solid var(--nest-b); display: flex; align-items: center; gap: 3px; } .who-group.on { box-shadow: 0 0 0 3px #0C447C; } .who-group.far { opacity: .6; border-style: dashed; }
-.who-group b { font: 600 12px Inter, system-ui, sans-serif; color: var(--ink); white-space: nowrap; max-width: 86px; overflow: hidden; text-overflow: ellipsis; margin-right: 2px; } .who-group i { font-style: normal; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--paper); border: 1px solid var(--nest-b); font: 600 10px Inter, system-ui, sans-serif; color: var(--ink); display: flex; align-items: center; justify-content: center; } .who-group i.on { background: #0C447C; color: #fff; border-color: #0C447C; }
 /* the base map under the hexagons (26.11., basemap.js): land pale, water blue, borders dashed, towns small */
 .spot-map { position: relative; display: block; overflow: hidden; border-radius: 10px; background: color-mix(in srgb, var(--sc) 55%, var(--paper)); }
 .base-land { fill: var(--paper); stroke: none; } .base-water { fill: color-mix(in srgb, var(--sc) 70%, var(--sc-stroke)); stroke: none; }
@@ -201,11 +199,6 @@ video::-webkit-media-controls { display: none !important; }
 .over-panel .spot-map { border-radius: 20px; }
 .over-body { position: absolute; left: 0; width: 100%; }
 .over-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 34px; color: var(--sc-stroke); }
-.over-panel .who-rings { position: absolute; left: 0; top: 0; overflow: visible; }
-.who-ring { fill: var(--paper); fill-opacity: .9; stroke: var(--sc-stroke); stroke-width: 1.2; } .who-ring.on { fill: var(--sc); fill-opacity: .55; }
-.who-me { position: absolute; transform: translate(-50%, -50%); width: 46px; height: 46px; border-radius: 50%; background: var(--mut); color: #fff; display: flex; align-items: center; justify-content: center; font: 700 14px Inter, system-ui, sans-serif; pointer-events: none; }
-.who-bubble { position: absolute; border-radius: 50%; background: var(--nest-paper); border: 2px solid var(--nest-b); display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 3px; padding: 6px; } .who-bubble.on { box-shadow: 0 0 0 3px #0C447C; } .who-bubble.far { opacity: .6; border-style: dashed; }
-.who-bubble b { width: 100%; text-align: center; font: 600 11px Inter, system-ui, sans-serif; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .who-bubble i { font-style: normal; width: 24px; height: 24px; border-radius: 50%; background: var(--paper); border: 1px solid var(--nest-b); font: 600 10px Inter, system-ui, sans-serif; color: var(--ink); display: flex; align-items: center; justify-content: center; } .who-bubble i.on { background: #0C447C; color: #fff; }
 .cal { position: absolute; inset: 0; overflow-y: auto; touch-action: pan-y; padding: 14px 16px 60px 16px; overscroll-behavior: contain; scrollbar-width: none; } .cal::-webkit-scrollbar { display: none; }
 .cal-year { font: 700 15px Inter, system-ui, sans-serif; color: var(--mut); margin: 6px 0 4px; display: inline-block; padding: 2px 8px; border-radius: 9px; } .cal-year.on { background: var(--sc-stroke); color: #fff; }
 .cal-month { margin: 0 0 14px; } .cal-title { font: 700 14px Inter, system-ui, sans-serif; color: var(--ink); display: inline-block; padding: 3px 8px; border-radius: 9px; margin-bottom: 4px; } .cal-month.on .cal-title { background: var(--sc-stroke); color: #fff; }
@@ -297,6 +290,12 @@ video::-webkit-media-controls { display: none !important; }
 #sharing-html .tile.faint { opacity: .45; border-style: dashed; }
 #sharing-html .tile.waits { background: var(--sc); border: 2.5px dashed var(--sc-stroke); }
 #sharing-html .tile.focus { border: 3px solid var(--rc-stroke); }
+/* who (28.11.): the same view opened from ◯ in Similar – what is chosen is filled; in an open group: held by me = a coral ring, something of hers waits = dashed blue */
+#sharing-html .tile.chosen, .sw.chosen { background: var(--sc-stroke); border: 3px solid #0C447C; color: #082F57; }
+#sharing-html .tile.device.chosen { background: var(--rc); border-color: var(--rc-stroke); box-shadow: 0 0 0 3px #0C447C; }
+.sw.always { box-shadow: 0 0 0 3px var(--rc-stroke); } .sw.brings { border: 2.5px dashed #0C447C; }
+#sharing-html .tile.waits.given .comes { position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%; background: #0C447C; }
+#sharing-html .tile.waits.sending { border-style: solid; }
 #sharing-html .row { left: 0; right: 0; bottom: calc(10px + env(safe-area-inset-bottom)); height: calc(86px * var(--k, 1)); display: flex; justify-content: flex-start; align-items: flex-start; gap: calc(18px * var(--k, 1));
   padding: calc(12px * var(--k, 1)) calc(22px * var(--k, 1)) 0; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch;
   border-top: 1px solid var(--line); overscroll-behavior-x: contain; }

@@ -72,7 +72,7 @@ export function passes(entry, f) {
 }
 
 /** Px at k = 1: the row of the four respects at the top (quick), the gap at the other edges (side) and how much of its edge each open rail takes. */
-export const RAIL = Object.freeze({ quick: 34, side: 8, initial: 40, date: 36, who: 64, spotShare: 0.42, spotMin: 110, tilesMin: 96 });
+export const RAIL = Object.freeze({ quick: 34, side: 8, initial: 40, date: 36, spotShare: 0.42, spotMin: 110, tilesMin: 96 }); // who has no rail (28.11.): its sign opens the view of the button
 
 /**
  * Where Similar's parts lie. At the top one row with the four respects (27.11., user: "Metadaten-Auswahl als
@@ -97,7 +97,6 @@ export function cloudParts(box, open = null, k = 1) {
     rail = { x: box.x + 4 * k, y: box.y + q, w: box.w - 8 * k, h }; // under the row
     inner.y = rail.y + rail.h + pad; inner.h = box.y + box.h - g - inner.y;
   }
-  if (open === 'who') { rail = { x: box.x + 4 * k, y: box.y + box.h - RAIL.who * k, w: box.w - 8 * k, h: RAIL.who * k }; inner.h = rail.y - pad - inner.y; }
   inner.w = Math.max(40 * k, inner.w); inner.h = Math.max(40 * k, inner.h);
   return { inner, rail, quick };
 }

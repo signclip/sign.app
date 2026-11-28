@@ -8,6 +8,8 @@
 //            below its name how many are within, the number as on the piles) · lines from
 //            the device bubbles to where things flow (dashed = from now on, solid thick = everything) · the system row.
 //            A group's tile spread open: its swarm where the tiles were (swarm-view.js).
+//            Opened from ◯ in Similar (snap.meaning 'choose', 28.11.): the same view without the system row; what is
+//            chosen as who is filled blue (tiles, this device, persons in an open group).
 // Depends:   browser; sharing-view.js
 // Test:      positions and looks in tests/ui.test.mjs; this needs a browser.
 // Limits:    tiles as the engine gives them (≤ 40); names cut at 12 letters inside a tile.
@@ -35,6 +37,7 @@ export function sharingView(snap, size, { drag = null } = {}) {
   const door = doorOf(snap);
   const hiddenDoor = door.tile && ['offer', 'sending', 'sent', 'accepted', 'loading'].includes(door.look);
   const mark = (role) => `${snap.pulse === role ? ' breathe' : ''}${snap.flash === role ? ' flash' : ''}${snap.shake === role ? ' shake' : ''}${snap.fresh?.has?.(role) ? ' appear' : ''}`;
+  const picks = snap.meaning === 'choose', chosen = (name) => (picks && (snap.chosen ?? []).includes(name) ? ' chosen' : ''); // opened from ◯ in Similar (28.11.): what is chosen as who is filled
   // what stands in the grid: after a login or in a role's lists the choices (browse), else the sharing points, then what waits for me
   const real = snap.tiles.filter((t) => !t.under && !(hiddenDoor && t.label === door.tile.label));
   const tiles = snap.swarm ? [] // a group's swarm lies where the tiles were (26.11., swarm-view.js)
@@ -45,14 +48,15 @@ export function sharingView(snap, size, { drag = null } = {}) {
   const accounts = [{ ...self, current: true, roleKey: `person:${self.id}` }, ...(snap.persons ?? []).map((p) => ({ ...p, roleKey: `person:${p.id}` })),
     ...(snap.accounts ?? []).map((a, i) => ({ ...a, roleKey: `account:${i}` })).filter((a) => a.role && !a.current)]; // Admin, Atlas, Groups: square; my own login is my person (20.11.: not a second time beside it)
   const piles = snap.hellos?.length && !snap.browse && !snap.swarm ? Object.fromEntries(snap.hellos.map((p) => [p.pile, p.count ?? 0])) : null;
-  const native = snap.apps?.length ? snap.apps.slice(0, 5).map((a, i) => ({ id: a.glyph ?? (/mail|gm/i.test(a.pkg ?? '') ? 'mail' : /bluetooth/.test(a.pkg ?? '') ? 'bluetooth' : 'messenger'), label: a.label ?? a.glyph, i, role: `app:${i}` }))
+  const native = picks ? [] // choosing who: nothing goes out, no row
+    : snap.apps?.length ? snap.apps.slice(0, 5).map((a, i) => ({ id: a.glyph ?? (/mail|gm/i.test(a.pkg ?? '') ? 'mail' : /bluetooth/.test(a.pkg ?? '') ? 'bluetooth' : 'messenger'), label: a.label ?? a.glyph, i, role: `app:${i}` }))
     : [{ id: 'save', role: 'web:save' }, { id: 'more', role: 'out:system' }]; // the web: save as download, the system's share sheet
   const L = menuLayout({ accounts, tiles, piles, native: snap.apps?.length ? [] : native, join: door.look }, size);
   const html = [], svg = [];
   for (const a of L.accounts) html.push(`<span class="acc${a.square ? ' square' : ''}${a.current ? ' current' : ''}${a.joined === 'waiting' ? ' waiting' : ''}${mark(a.roleKey)}" data-role="${a.roleKey}" style="left:${f1(a.x - a.s / 2)}px;top:${f1(a.y - a.s / 2)}px;width:${f1(a.s)}px;height:${f1(a.s)}px">${esc(String(a.label ?? '?').charAt(0).toUpperCase())}${a.count ? `<sup>${Number(a.count)}</sup>` : ''}</span>`);
   html.push(`<span class="plus${snap.clip === 'ready' ? ' ready' : ''}${mark('add:new')}" data-role="add:new" style="left:${f1(L.plus.x - L.plus.s / 2)}px;top:${f1(L.plus.y - L.plus.s / 2)}px;width:${f1(L.plus.s)}px;height:${f1(L.plus.s)}px">+</span>`);
   const d = L.device;
-  html.push(`<div class="tile device${mark('sp:0')}" data-role="sp:0" style="left:${f1(d.x)}px;top:${f1(d.y)}px;width:${f1(d.s)}px;height:${f1(d.s)}px"></div>`);
+  html.push(`<div class="tile device${chosen('own')}${mark('sp:0')}" data-role="sp:0" style="left:${f1(d.x)}px;top:${f1(d.y)}px;width:${f1(d.s)}px;height:${f1(d.s)}px"></div>`);
   html.push(`<span class="bubble-acc back" data-role="dev:all" style="left:${f1(d.back.x - d.back.r)}px;top:${f1(d.back.y - d.back.r)}px;width:${f1(2 * d.back.r)}px;height:${f1(2 * d.back.r)}px"></span>`);
   html.push(`<span class="bubble-acc front" data-role="dev:new" style="left:${f1(d.front.x - d.front.r)}px;top:${f1(d.front.y - d.front.r)}px;width:${f1(2 * d.front.r)}px;height:${f1(2 * d.front.r)}px">${esc(cut(self.label, 9))}</span>`);
   if (door.tile && door.look !== 'none' && door.look !== 'joined') {
@@ -70,9 +74,9 @@ export function sharingView(snap, size, { drag = null } = {}) {
     const c = { x: t.x + t.s / 2, y: t.y + t.s / 2 }, r = t.s / 2 + 5;
     const box = `style="left:${f1(t.x)}px;top:${f1(t.y)}px;width:${f1(t.s)}px;height:${f1(t.s)}px"`;
     if (t.choice) { html.push(`<div class="tile choice${t.found ? ' breathe found' : ''}${t.faint ? ' faint' : ''}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label, 22))}</span>${t.sub ? `<small>${esc(cut(t.sub, 16))}</small>` : ''}</div>`); continue; }
-    if (t.waitsForMe) { html.push(`<div class="tile waits breathe${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label))}</span></div>`); continue; }
+    if (t.waitsForMe) { html.push(`<div class="tile waits breathe${t.given ? ` given ${t.given}` : ''}${snap.sending === t.role ? ' sending' : ''}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label))}</span>${t.given === 'take' ? '<i class="comes"></i>' : ''}</div>`); continue; } // given (28.11.): left for this device at a group's door – a grant (her folder, always) or a take (a dot: one take, now)
     const mine = door.look === 'joined' && /\/Sign\/?$/.test(t.path ?? '') ? ' mine' : '';
-    html.push(`<div class="tile ${t.state ?? ''}${t.encrypted ? ' sealed' : ''}${t.shown ? ' shown' : ''}${mine}${snap.focus === t.n ? ' focus' : ''}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label))}</span>${t.count != null ? `<em>${Number(t.count)}</em>` : ''}</div>`);
+    html.push(`<div class="tile ${t.state ?? ''}${t.encrypted ? ' sealed' : ''}${t.shown ? ' shown' : ''}${mine}${snap.focus === t.n ? ' focus' : ''}${chosen(t.label)}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label))}</span>${t.count != null ? `<em>${Number(t.count)}</em>` : ''}</div>`);
     for (const [k, [a, b]] of Object.entries(TILE_ARCS)) {
       const on = (t.consent ?? []).includes(k) || (t.kinds ?? []).includes(k) || ((t.always || t.alwaysAll) && !(t.kinds ?? []).length);
       svg.push(`<path class="tile-arc ${on ? 'on' : 'off'}" d="${arcPath(c.x, c.y, r, a + 4, b - 4)}"/><path class="hit" data-role="sp-kind:${t.n}:${k}" d="${arcPath(c.x, c.y, r, a + 4, b - 4)}"/>`);

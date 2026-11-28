@@ -253,6 +253,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.engine = await mountSharing({
     panel, project, own: store, keychain, person, device, t,
     onDraw: (snap) => { A.data.snap = snap; paintSharing(); },
+    chosen: () => A.st.filters.value.sharing ?? [], onChoose: (name) => A.chooseWho?.(name), // who in Similar is this same view (28.11.): a tap there chooses
+    onInside: (name) => A.lookInside?.(name), // a tile spread open: Similar with that sharing point as who
     lastChain: async () => A.take.lastChain(),
     selection: () => Object.keys(A.st.strands).filter((k) => A.st.strands[k]),
     onSources: async (list) => {
@@ -448,6 +450,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     if (!A.data.snap) return;
     const v = sharingView(A.data.snap, { w: innerWidth, h: innerHeight }, { drag: A.data.drag });
     A.data.sharing = v;
+    $('#sharing').classList.toggle('choose', A.data.snap.meaning === 'choose');
     if ($('#sharing-svg').dataset.text !== v.svg) { $('#sharing-svg').innerHTML = v.svg; $('#sharing-svg').dataset.text = v.svg; }
     if ($('#sharing-html').dataset.text !== v.html) { // only when something changed: the share row stays where the finger left it, what breathes keeps its beat
       const at = $('#sharing-html .row')?.scrollLeft ?? 0;

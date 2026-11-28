@@ -54,5 +54,12 @@
   "door.notSigner": "Gerät ist nicht der signer (project.json)",
   "join.notSigner": "Antwort nicht vom signer versiegelt",
   "signer.waiting": "neuer signer {name}: zählt ab {date} – Tipp ja, ↓ nein",
-  "signer.onlyYes": "deinem Ja"
+  "signer.onlyYes": "deinem Ja",
+  "give.always": "{label}: ab jetzt immer",
+  "give.off": "{label}: nicht mehr",
+  "give.no": "braucht eigenen Ordner im Objektspeicher und ihr hello",
+  "give.nothing": "kein Take im Button",
+  "give.until": "{label} bis {until}",
+  "menu.consent": "{label}: Einwilligung {n} von {of}",
+  "menu.owed": "{label}: {n} warten noch"
 }

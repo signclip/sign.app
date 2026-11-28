@@ -6,6 +6,9 @@
 //              within              a solid bubble with her name, a gold line to the device that took her in; a gold
 //                                  edge when the rule lets everyone within take in (the Startpoint held her bubble)
 //              me                  the same bubble in coral
+//              her and me          (28.11., a group without a chain) a coral ring = she always gets what I record
+//                                  (held) · breathing with a blue dashed ring = something of hers waits for me · filled
+//                                  blue = chosen as who (opened from Similar)
 //              waiting             dashed, on the strip at the edge (below; across: at the right) – she said hello or
 //                                  was touched by someone who does not count yet. If I may take in, they breathe:
 //                                  a tap = my touch.
@@ -122,8 +125,9 @@ const box = (b) => `left:${f1(b.x - b.r)}px;top:${f1(b.y - b.r)}px;width:${f1(2 
 /**
  * The drawing. model: { label (the group), swarm, me, can (I may take in now), left (share of the window left, 0…1, or
  * null), gives (everyone within takes in), busy (id being touched now), shake (id that could not be touched), fresh
- * (Set of ids just come in) } → { html, svg, layout }; roles: swarm:<device id> on who waits, swarm:me on my own
- * bubble within, swarm elsewhere.
+ * (Set of ids just come in), always / from (Sets of device ids: held by me · something waits from her), chosen (Set of
+ * labels, opened from Similar) } → { html, svg, layout }; roles: swarm:<device id> on every other device (waiting or
+ * within), swarm:me on my own bubble within, swarm elsewhere.
  */
 export function swarmView(model, size, { area } = {}) {
   const L = swarmLayout(model.swarm, size, { me: model.me, ...(area ? { area } : {}) });
@@ -139,7 +143,8 @@ export function swarmView(model, size, { area } = {}) {
   for (const p of L.pills) svg.push(`<rect class="sw-net" x="${f1(p.x)}" y="${f1(p.y)}" width="${f1(p.w)}" height="${f1(p.h)}" rx="${f1(Math.min(p.w, p.h) / 2)}"/>`);
   html.push(`<span class="sw-name" data-role="swarm" style="left:${f1(L.area.x)}px;top:${f1(L.area.y - 4 * L.k)}px">${esc(model.label)}</span>`);
   const fresh = (id) => (model.fresh?.has?.(id) ? ' fresh' : ''); // just come in: it pops up once
-  for (const b of L.nodes) html.push(`<span class="sw${b.start ? ' start' : ''}${b.me ? ' me' : ''}${model.gives && !b.start ? ' gives' : ''}${fresh(b.id)}${model.shake === b.id ? ' shake' : ''}" data-role="swarm${b.me ? ':me' : ''}" style="${box(b)}">${esc(short(b.label, b.r))}</span>`);
+  const mine = (b) => (b.me ? '' : `${model.always?.has?.(b.id) ? ' always' : ''}${model.from?.has?.(b.id) ? ' brings breathe' : ''}${model.chosen?.has?.(b.label) ? ' chosen' : ''}`); // what is between her and me (28.11.)
+  for (const b of L.nodes) html.push(`<span class="sw${b.start ? ' start' : ''}${b.me ? ' me' : ''}${model.gives && !b.start ? ' gives' : ''}${mine(b)}${fresh(b.id)}${model.shake === b.id ? ' shake' : ''}" data-role="swarm:${b.me ? 'me' : esc(b.id)}" style="${box(b)}">${esc(short(b.label, b.r))}</span>`);
   for (const b of L.waiting) html.push(`<span class="sw waits${b.me ? ' me' : ''}${model.can && !b.me ? ' breathe' : ''}${model.busy === b.id ? ' sending' : ''}${model.shake === b.id ? ' shake' : ''}" data-role="swarm:${esc(b.id)}" style="${box(b)}">${esc(short(b.label, b.r))}</span>`);
   for (const m of L.more) html.push(`<span class="sw more${m.kind === 'waiting' ? ' waits' : ''}" data-role="swarm" style="${box(m)}">${m.count}</span>`);
   return { html: html.join(''), svg: svg.join(''), layout: L };

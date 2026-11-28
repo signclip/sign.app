@@ -54,5 +54,12 @@
   "door.notSigner": "this device is not the signer (project.json)",
   "join.notSigner": "answer not sealed by the signer",
   "signer.waiting": "new signer {name}: counts from {date} – tap yes, ↓ no",
-  "signer.onlyYes": "your yes"
+  "signer.onlyYes": "your yes",
+  "give.always": "{label}: always from now on",
+  "give.off": "{label}: no longer",
+  "give.no": "needs a folder of your own in the object storage and her hello",
+  "give.nothing": "no take in the button",
+  "give.until": "{label} until {until}",
+  "menu.consent": "{label}: consent {n} of {of}",
+  "menu.owed": "{label}: {n} still waiting"
 }

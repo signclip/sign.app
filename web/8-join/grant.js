@@ -11,6 +11,12 @@
 //              admin → Lena (rw n_lena/Sign/)                          her own sharing point (hello back of the admin)
 //              admin → Lena → * (ra n_lena/Sign/Kurs 3/)               her group's door, in the invitation
 //              admin → Lena → Anna (ra n_lena/Sign/Kurs 3/)            Anna's own grant, in Lena's hello back
+//            A time (28.11., user: "Zeit ab bis wie bei KDM"): the grant's own 't( ) as a range, 't(from_until), UTC.
+//            Like a KDM in a cinema it is made for one device and counts only inside its window; it may be handed
+//            over at any moment before. A cinema server keeps the time in sealed hardware – a phone has none, so the
+//            gateway's clock decides, at every ask (countsNow): outside the window nothing is handed out; what was
+//            loaded before stays with whoever loaded it. Every grant of a chain must count: a later one never
+//            reaches beyond the one before. Without a range the 't( ) is the moment it was made: no end.
 //            A grant is no secret: without the private half of the access key it names it opens nothing (a door grant
 //            opens what a group link opened: anyone with the invitation).
 // Depends:   1-model (file, ids, crypto, filename)
@@ -25,29 +31,34 @@ import { newId, writeId } from '../1-model/ids.js';
 import { signed, checkWitness } from '../1-model/crypto.js';
 import { timeLabel } from '../1-model/filename.js';
 import { limit, LIMITS } from '../1-model/limits.js';
+import { timeRange, inTime } from '../1-model/time.js';
 
+const FOR_EVER = '9999.12.31 23.59.59'; // a window that only begins
 const LINE = /^\(\(grant\) \(access ([0-9A-Z]+|\*)\) \((r|a|ra|rw)\) \(([^()]*)\)\)/;
 export const MOST = LIMITS['grant.chain'].value; // the preselection, 8; what counts: limit('grant.chain')
 
 /** Signer (or holder of w): a grant. giver: { person, device, deviceKey } · holder: { label, id, key } of the hello (null for a door). */
-export async function makeGrant({ signer, device = null, access, prefix, rights = 'rw', now = Date.now() }) {
+export async function makeGrant({ signer, device = null, access, prefix, rights = 'rw', now = Date.now(), from = null, until = null }) {
   if (!/^([0-9A-Z]+|\*)$/.test(access ?? '')) throw new Error('no access key in the hello');
   if (access === '*' && rights.includes('w')) throw new Error('a door never gives w');
   if (!/^(r|a|ra|rw)$/.test(rights)) throw new Error(`rights not known: ${rights}`);
   if ((prefix && !String(prefix).endsWith('/')) || String(prefix).includes('..') || /[()]/.test(prefix)) throw new Error(`prefix not allowed: ${prefix}`);
   const at = timeLabel(now);
+  if (until != null && until <= (from ?? now)) throw new Error('a time must end after it begins');
+  const when = from == null && until == null ? at : `${timeLabel(from ?? now)}_${until == null ? FOR_EVER : timeLabel(until)}`; // a range = it counts only then
   const head = headLine('chain', { '!': writeId(newId({ q: signer.device, n: signer.person.id, now })), '@': signer.person.label, "'t": at });
   const defs = device ? [defLine('sharing-point.1', { hint: device.label, id: `${device.id} z_${device.key}` })] : [];
-  return signed(signer.deviceKey, fileText(head, defs, [`((grant) (access ${access}) (${rights}) (${prefix}))'t(${at})`]));
+  return signed(signer.deviceKey, fileText(head, defs, [`((grant) (access ${access}) (${rights}) (${prefix}))'t(${when})`]));
 }
 
-/** What a grant says (not checked). → { id, access, rights, prefix, giver, device: { label, id, key } | null } or null */
+/** What a grant says (not checked). → { id, access, rights, prefix, giver, device: { label, id, key } | null, window: [from, until] | null (written UTC times) } or null */
 export function readGrant(text) {
   try {
     const f = readFile(String(text));
     const m = LINE.exec(f.rows[0]?.text ?? ''), d = f.defs.get('sharing-point.1');
     if (!m) return null;
-    return { id: f.head.id.u, access: m[1], rights: m[2], prefix: m[3], giver: f.head['@'] ?? '', device: d ? { label: d.hint ?? '', id: d.id?.q ?? null, key: d.id?.z?.slice(2) ?? null } : null };
+    const when = String(f.rows[0]?.time ?? '');
+    return { id: f.head.id.u, access: m[1], rights: m[2], prefix: m[3], giver: f.head['@'] ?? '', device: d ? { label: d.hint ?? '', id: d.id?.q ?? null, key: d.id?.z?.slice(2) ?? null } : null, window: when.includes('_') ? timeRange(when) : null };
   } catch { return null; }
 }
 
@@ -65,7 +76,7 @@ const within = (inner, outer) => [...inner].every((r) => (r === 'a' ? /[aw]/.tes
  * A chain of grants checked: the root sealed by one of the signers (public keys, Base32), every next one sealed by the
  * holder of the one before (w, inside its prefix, no more rights). → { grant: the last, all: [every grant] } or null
  */
-export async function checkChain(grants, signers = []) {
+export async function checkChain(grants, signers = [], { now = null } = {}) {
   const texts = chainOf(grants);
   if (!texts.length || texts.length > limit('grant.chain')) return null;
   const all = [];
@@ -79,7 +90,21 @@ export async function checkChain(grants, signers = []) {
     if (!sealed) return null;
     all.push(g);
   }
+  if (now != null && !countsNow({ all }, now)) return null; // asked for a moment: outside a window = no grant
   return { grant: all.at(-1), all };
+}
+
+/** Does a checked chain count at this moment? Every grant with a window must hold it. The seals do not change with time: check them once, ask this every time. */
+export function countsNow(chain, now = Date.now()) {
+  const at = timeLabel(now);
+  return Boolean(chain?.all) && chain.all.every((g) => !g.window || inTime(at, g.window));
+}
+
+/** From when until when a chain counts: the latest beginning and the earliest end of its grants. → [from, until] (written UTC times; '' = open) */
+export function whenOf(chain) {
+  const w = (chain?.all ?? []).map((g) => g.window).filter(Boolean);
+  const from = w.map((x) => x[0]).sort().at(-1) ?? '', until = w.map((x) => x[1]).sort()[0] ?? '';
+  return [from, until === FOR_EVER ? '' : until];
 }
 
 /** One grant sealed by one of these signers? (a chain of one) → what it says, or null */

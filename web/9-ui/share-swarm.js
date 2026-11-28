@@ -8,6 +8,9 @@
 //              who said hello    hello/, where it can be listed (the signer; everyone in the object storage)
 //            A Startpoint holds her own bubble = from now on everyone within takes in (rule (within 1), 12 h, this
 //            spot); held again = only Startpoints. Seen: every bubble within gets the gold edge of the Startpoint.
+//            A bubble within that is not mine (28.11., a group without a chain, share-give.js): a tap = the take in the
+//            button goes to her now · held = always ↔ off (coral ring) · something of hers waits for me = her bubble
+//            breathes blue · opened from Similar: a tap chooses her as who (filled blue).
 //            A tap on a waiting bubble = my touch for that device: sealed with my device key, dropped into the group
 //            (a member: the drop; a signer: straight into join/touch/). It shows at once here; the others see it on
 //            their next look (every 20 s while the swarm is open).
@@ -45,7 +48,7 @@ export async function descriptionNow(store, known = null) {
   } catch { return known; }
 }
 
-/** The devices that said hello in a store, as cards → [{ label, id, key, path }]; a store that does not list hello/ = []. */
+/** The devices that said hello in a store, as cards → [{ label, id, key, path, pickup, access, person }]; a store that does not list hello/ = []. */
 export async function hellosIn(store, { max = HELLOS } = {}) {
   const files = (await store.list('hello/').catch(() => [])).filter((f) => f.path.endsWith('.chain.sign') && /\(hello /.test(f.path))
     .sort((a, b) => (a.path < b.path ? 1 : -1)).slice(0, max);
@@ -55,7 +58,7 @@ export async function hellosIn(store, { max = HELLOS } = {}) {
       const text = dec.decode(await store.read(f.path));
       if (!(await sealedHello(text))) continue;
       const h = readHello(text);
-      out.push({ label: h.person.label, id: h.device.id, key: h.device.key, path: f.path });
+      out.push({ label: h.person.label, id: h.device.id, key: h.device.key, path: f.path, pickup: h.pickup, access: h.access, person: h.person }); // pickup, access: what sharing to her alone needs (share-give.js)
     } catch { /* not a hello */ }
   }
   return out;
@@ -103,12 +106,14 @@ export function swarmPart(ctx, { here = createWhere(), clock = () => Date.now() 
   const meNow = async () => { const keys = await deviceKeys(); return { person: ctx.person, device: { id: ctx.device, key: keys.device.public, label: ctx.person.label }, deviceKey: keys.device }; };
 
   const counts = new Map(); // group label → { within, waiting, at }: the number on its tile
+  const cards = new Map(); // device id → her hello as last read { label, id, key, pickup, access }: what sharing to her alone needs (share-give.js)
   /** One look at a group: its rule and its swarm, through every side this device has. */
   async function read(label, mine = []) {
     const side = sides(label), { read: stores } = side;
     const description = stores.length ? await descriptionNow(side.full ?? stores[0], side.description) : side.description; // the rule may be newer than at opening
     const touches = [...mine], hellos = [];
     for (const store of stores) { touches.push(...await touchesIn(store).catch(() => [])); hellos.push(...await hellosIn(store)); }
+    for (const h of hellos) cards.set(h.id, h);
     const rule = description?.join ?? null;
     const swarm = swarmOf({ startpoints: startpointsOf(description), touches, hellos, rule, group: label });
     counts.set(label, { ...countOf(swarm), at: clock() });
@@ -124,6 +129,7 @@ export function swarmPart(ctx, { here = createWhere(), clock = () => Date.now() 
     const can = mayTouch(swarm, me.device.id, rule) && inRule({ at: clock(), where: spot() }, rule);
     st.model = { label: st.label, swarm, me: me.device.id, can, left: windowLeft(rule, clock()), fresh, rule, gives: needOf(rule) > 0 };
     ctx.draw();
+    ctx.afterSwarmLook?.(st.label); // what waits for me at this group's door (share-give.js)
   }
 
   /** How many are within this group, as last read – or null before the first look. The tile shows it. */
@@ -157,10 +163,12 @@ export function swarmPart(ctx, { here = createWhere(), clock = () => Date.now() 
     return true;
   }
 
-  /** A tap in the swarm: on a waiting bubble = my touch. */
+  /** A tap in the swarm: on a waiting bubble = my touch · on someone within = this take to her now (opened from Similar: she is chosen). */
   async function tap(role) {
     const id = role.startsWith('swarm:') ? role.slice(6) : null, m = st.model;
     if (!id || !m || st.busy) return null;
+    const her = id !== 'me' && id !== m.me ? m.swarm.within.get(id) : null;
+    if (her) return ctx.onPerson?.('tap', st.label, her) ?? null;
     const taken = m.swarm.waiting.find((w) => w.id === id);
     if (!taken || id === m.me) return null;
     if (!m.can) return shake(id); // not within, outside the window or the spot
@@ -186,6 +194,8 @@ export function swarmPart(ctx, { here = createWhere(), clock = () => Date.now() 
    */
   async function hold(role) {
     const m = st.model, { full } = sides(st.label);
+    const her = m && role.startsWith('swarm:') && role !== 'swarm:me' ? m.swarm.within.get(role.slice(6)) : null;
+    if (her && her.id !== m.me) return ctx.onPerson?.('hold', st.label, her) ?? null; // someone else's bubble held = always ↔ off (28.11., a group without a chain)
     if (role !== 'swarm:me' || !m) return null;
     const me = await meNow();
     if (!full || !m.swarm.within.get(me.device.id)?.startpoint) return shake(me.device.id);
@@ -198,6 +208,6 @@ export function swarmPart(ctx, { here = createWhere(), clock = () => Date.now() 
   }
 
   /** What swarm-view.js draws, or null while no swarm is open (before the first reading: only the group's name). */
-  const view = () => (st.n == null ? null : { ...(st.model ?? { label: st.label, swarm: swarmOf({}), me: ctx.device, can: false, left: null }), busy: st.busy, shake: st.shake });
-  return { isGroup, open, close, tap, hold, view, count, lookAll, opened: () => st.n != null };
+  const view = () => (st.n == null ? null : { ...(st.model ?? { label: st.label, swarm: swarmOf({}), me: ctx.device, can: false, left: null }), busy: st.busy, shake: st.shake, ...(ctx.marksOf?.(st.label) ?? {}) });
+  return { isGroup, open, close, tap, hold, view, count, lookAll, opened: () => st.n != null, sides, card: (id) => cards.get(id) ?? null, shake };
 }

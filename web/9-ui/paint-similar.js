@@ -97,7 +97,7 @@ const ARROW = { down: '↓', up: '↑', right: '→', left: '←' };
 const ALPHABET = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
 /**
  * The rail of the open respect (26.11.). Upright bars: letters (left) and the calendar (right), the arrow on top;
- * lying: the spot's map (top) and who (bottom), the arrow at the left end. What is chosen is filled.
+ * lying: the spot's map (top), the arrow at the left end. What is chosen is filled. who has none (28.11.).
  */
 function railHtml(z, r, f, all, { k, lang, reach, spotMap, spotBase, spots }) {
   const box = `left:${px(r.x)};top:${px(r.y)};width:${px(r.w)};height:${px(r.h)}`, turned = z === 'date' ? f.order.date === 'old' : (f.order[z] ?? 'az') === 'za';
@@ -136,12 +136,7 @@ function railHtml(z, r, f, all, { k, lang, reach, spotMap, spotBase, spots }) {
       : `<div class="rail-list">${spots.slice(0, 16).map((x) => `<span class="chip pick${on.includes(x.id) ? ' on' : ''}" data-role="value:spot:${esc(x.id)}">${esc(x.label)}</span>`).join('') || '<span class="none">∅</span>'}</div>`; // no map (h3 not loaded, offline): the cells as a strip
     return `<div class="rail lying map" data-key="rail:spot" data-role="rail:spot" style="${box}">${order}${map}</div>`;
   }
-  // who: every sharing point a bubble – one's own first, then where one writes with others, then what one only sees (pale) –
-  // its persons inside, sharing points themselves (27.11.); a bubble tapped = all of it (what lies there, what its persons made), a person = what she made
-  const rank = (x) => (x.own ? 0 : x.write ? 1 : 2), dir = turned ? -1 : 1;
-  const list = [...reach].sort((a, b) => rank(a) - rank(b) || dir * a.name.localeCompare(b.name, 'de'));
-  const groups = list.map((x) => `<div class="who-group${x.own || x.write ? '' : ' far'}${(f.value.sharing ?? []).includes(x.name) ? ' on' : ''}" data-role="value:sharing:${esc(x.name)}"><b>${esc(x.own ? '◉' : x.name)}</b>${x.persons.slice(0, 6).map((p) => `<i class="${(f.value.sharing ?? []).includes(p) ? 'on' : ''}" data-role="value:sharing:${esc(p)}">${esc(p.slice(0, 2))}</i>`).join('')}</div>`).join(''); // a person is a sharing point too (27.11.)
-  return `<div class="rail lying" data-key="rail:who" data-role="rail:who" style="${box}">${order}<div class="rail-list">${groups || '<span class="none">∅</span>'}</div></div>`;
+  return ''; // who has no rail (28.11., user): it is the view of the button, opened from its sign in the row (sharing-engine.js, meaning 'choose')
 }
 
 /**
