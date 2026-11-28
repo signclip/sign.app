@@ -15,7 +15,7 @@
 import { idKey } from '../1-model/ids.js';
 import { similar } from '../7-similar/filter.js';
 import { passes, ordered, byPerson, MANY, EARLIER_MAX } from './similar-view.js';
-import { inBundle, sortedBy } from './similar-zoom.js';
+import { inBundle, inCell, sortedBy, railsOpen, bundled } from './similar-zoom.js';
 import { areasOf, aroundOf } from './spot-map.js';
 import { baseOf } from './basemap.js';
 import { wideOpen, widenWords, applyRange } from './similar-range.js';
@@ -138,7 +138,7 @@ export function similarFlow(A) {
     const text = await A.media.contextTextOf(e.chain).catch(() => '');
     const elements = seriesRow(text ?? '', '').flatMap(function flat(n) { return n.take ? [n.words.map((w) => w.text)] : n.children.flatMap(flat); });
     if (!elements.length) return null;
-    return A.dispatch({ type: 'filters', filters: { ...A.st.filters, group: { by: 'template', level: 0 }, value: { ...A.st.filters.value, template: elements }, open: null } });
+    return A.dispatch({ type: 'filters', filters: { ...A.st.filters, group: { by: 'template', level: 0 }, cross: null, value: { ...A.st.filters.value, template: elements, cell: null }, open: null } });
   }
   /**
    * ↑ with Similar open (21.11., G4c): the take window and the cloud as they are, as a similar chain to share – the
@@ -209,7 +209,7 @@ export function similarFlow(A) {
     const only = A.data.kindCloud; // a kind's own cloud is open
     const takes = only ? kinds[only] ?? [] : found.filter((e) => !e.kind);
     choices(takes);
-    const shown = takes.filter((e) => passes(e, f) && inBundle(e, f.value.bundle, f));
+    const shown = takes.filter((e) => passes(e, f) && inBundle(e, f.value.bundle, f) && inCell(e, f.value.cell, f)); // cell: a cell of the arranged cloud opened (28.11.)
     return f.group ? sortedBy(shown, f, { near: A.take?.here?.() }) : ordered(shown, f); // zoomed in a zone: sorted by it (21.11.); Ort: near → far from here (26.11.)
   }
 
@@ -232,8 +232,9 @@ export function similarFlow(A) {
   let mapKey = '';
   function mapOf(spots) {
     const f = A.st.filters;
-    if (f.open !== 'spot') return;
-    const areas = areasOf(spots, f.group?.by === 'spot' ? f.group.level : 2), key = areas.map((a) => a.id + a.n).join();
+    const by = [f.group, f.cross].find((g) => g?.by === 'spot' && bundled(g)) ?? null; // the spot arranges the cloud (28.11.): the map fills it, at that step
+    if (!by && !railsOpen(f).includes('spot')) return;
+    const areas = areasOf(spots, by ? by.level : f.group?.by === 'spot' ? f.group.level : 2), key = areas.map((a) => a.id + a.n).join();
     if (key === mapKey) return;
     mapKey = key;
     import('../5-take/where.js').then(async ({ outlineOf }) => {

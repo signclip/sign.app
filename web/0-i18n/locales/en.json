@@ -61,5 +61,8 @@
   "give.nothing": "no take in the button",
   "give.until": "{label} until {until}",
   "menu.consent": "{label}: consent {n} of {of}",
-  "menu.owed": "{label}: {n} still waiting"
+  "menu.owed": "{label}: {n} still waiting",
+  "give.invited": "{label} → {group}: invited",
+  "give.not-mine": "{label}: only who holds the invitation passes it on",
+  "give.there": "already in {label}"
 }

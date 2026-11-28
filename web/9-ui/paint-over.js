@@ -18,7 +18,7 @@
 
 import { mapView } from './spot-map.js';
 import { baseSvg } from './basemap.js';
-import { railValues, periodLabel, inSpan } from './similar-zoom.js';
+import { railValues, periodLabel, inSpan, railsOpen } from './similar-zoom.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const px = (n) => `${Number(n).toFixed(1)}px`;
@@ -34,13 +34,14 @@ export const EDGE = { initial: 'left', date: 'right', spot: 'top', who: 'bottom'
  * Letters at the left end, the date at the right end (their rails unfold under them), spot and who in the middle;
  * box: where it lies · open: the respect whose rail or full view is open · spots: [{ id, label }]
  */
-export const QUICK = ['initial', 'spot', 'who', 'date']; // in the order of their edges: left · top · bottom · right
+export const QUICK = ['initial', 'spot', 'date']; // in the order of their edges: left · top · right. who is not here (28.11., user): the button is who – sharing point, groups, swarm
 export const QUICK_H = 34; // px at k = 1 the row takes: 28 high, 3 above and below
-export function quickHtml(f, box, { open = null } = {}) {
+export function quickHtml(f, box, { open = null, opened = null } = {}) {
   const v = f.value, chosen = { initial: (v.initial ?? []).length > 0, date: Boolean(f.on.date && v.date), spot: (v.spot ?? []).length > 0, who: (v.sharing ?? []).length + (v.name ?? []).length > 0 };
-  const cls = (z) => `q${chosen[z] || f.group?.by === z ? ' on' : ''}${z === open ? ' open' : ''}`;
+  const rails = opened ?? (open ? [open] : []); // several rails at once (28.11.): each of them dark
+  const cls = (z) => `q${chosen[z] || f.group?.by === z || f.cross?.by === z ? ' on' : ''}${rails.includes(z) ? ' open' : ''}`;
   const one = (z) => `<span class="${cls(z)}" data-key="grip:${z}" data-role="grip:${z}"><i>${SIGN[z]}</i></span>`;
-  return `<div class="quick" data-key="quick" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${one('initial')}<span class="q-mid">${one('spot')}${one('who')}</span>${one('date')}</div>`;
+  return `<div class="quick" data-key="quick" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${one('initial')}<span class="q-mid">${one('spot')}</span>${one('date')}</div>`;
 }
 
 /** The box a respect fills over everything: the screen less 10 px round (k = 1). */
@@ -51,12 +52,12 @@ const memo = new Map(); // id → { key, svg }: the rail's map and the full one 
  * The map: base map and hexagons in one projection (spot-map.js mapView), cut to the box. shapes: [{ id, n, poly }] ·
  * base: basemap.js baseOf · chosen: ids · → SVG text (coordinates inside the box, its own clip)
  */
-export function spotMapSvg(shapes, base, box, { k = 1, chosen = [], id = 'map', lang = 'de', pad = 12 * k, keep = [] } = {}) {
-  const key = [shapes, base, box.w, box.h, k, chosen.join(), id, lang, pad].map((x) => (typeof x === 'object' ? identity(x) : x)).join('|');
+export function spotMapSvg(shapes, base, box, { k = 1, chosen = [], id = 'map', lang = 'de', pad = 12 * k, keep = [], min = 17 * k, room = 0, numbers = true } = {}) { // min, numbers (28.11.): the cloud's own map keeps room for a bubble on every area, the bubble carries the number
+  const key = [shapes, base, box.w, box.h, k, chosen.join(), id, lang, pad, min, room, numbers].map((x) => (typeof x === 'object' ? identity(x) : x)).join('|');
   if (memo.get(id)?.key === key) return memo.get(id).svg;
-  const inner = { x: 0, y: 0, w: box.w, h: box.h }, v = mapView(shapes, inner, pad, 17 * k);
+  const inner = { x: 0, y: 0, w: box.w, h: box.h }, v = mapView(shapes, inner, pad, min, room);
   const avoid = [...v.hexes.map((h) => [h.x - 20 * k, h.y - 20 * k, h.x + 20 * k, h.y + 20 * k]), ...keep]; // no town name on a hexagon or on what lies on the map (keep)
-  const hexes = v.hexes.map((h) => `<g data-role="value:spot:${esc(h.id)}"><path class="spot-hex${chosen.includes(h.id) ? ' on' : ''}" d="${h.d}"/><text x="${f1(h.x)}" y="${f1(h.y + 4 * k)}">${h.n}</text></g>`).join('');
+  const hexes = v.hexes.map((h) => `<g data-role="value:spot:${esc(h.id)}"><path class="spot-hex${chosen.includes(h.id) ? ' on' : ''}" d="${h.d}"/>${numbers ? `<text x="${f1(h.x)}" y="${f1(h.y + 4 * k)}">${h.n}</text>` : ''}</g>`).join('');
   const svg = `<svg class="spot-map" viewBox="0 0 ${f1(box.w)} ${f1(box.h)}" style="width:${px(box.w)};height:${px(box.h)}"><clipPath id="${id}-clip"><rect width="${f1(box.w)}" height="${f1(box.h)}" rx="${f1(10 * k)}"/></clipPath><g clip-path="url(#${id}-clip)">${baseSvg(base, v.at, { scale: v.scale, box: inner, k, lang, avoid })}${hexes}</g></svg>`;
   memo.set(id, { key, svg });
   return svg;
@@ -67,7 +68,7 @@ const identity = (o) => { if (!o) return '0'; if (!ids.has(o)) ids.set(o, next++
 /** HTML of the respect shown over everything, or ''. data: { all, reach, spotMap, spotBase, me, lang, k } */
 export function overHtml(st, size, { all = [], reach = [], spotMap = null, spotBase = null, spots = [], me = '', lang = 'de', k = 1 } = {}) {
   const f = st.filters, z = f.full;
-  if (!z || z === 'who' || f.open !== z || (st.similar !== 'many' && st.similar !== 'full')) return ''; // who: never here (28.11.) – its sign opens the view of the button
+  if (!z || z === 'who' || !railsOpen(f).includes(z) || (st.similar !== 'many' && st.similar !== 'full')) return ''; // who: never here (28.11.) – its sign opens the view of the button
   // the row stays at the top (27.11.): another respect tapped = that one over everything, its own = back to its rail.
   // The map lies under the row, edge to edge; the rings, the calendar and the keys begin below it.
   const box = overBox(size, k), top = (QUICK_H + 6) * k, below = { x: box.x, y: box.y + top, w: box.w, h: box.h - top };

@@ -10,6 +10,11 @@
 //              tap    a grant: her folder becomes a tile of mine (read only, shown in Similar), its chain with my keys
 //                     · a take: its files come into my own files
 //              ↓      not now: this device remembers the note and does not show it again
+//            Someone onto a group tile (28.11., user: "jemand einer Gruppe zuordnen durch Draufziehen"): her bubble
+//            carried out of an open group, or her tile (a grant I took from her), dropped on another group's tile =
+//            that group's invitation, sealed for her device at the door of a group we share. On her side a tile that
+//            waits with the group's name: tap = the group comes in and her hello goes out (share-group.js
+//            bringInvitation), as if she had pasted the invitation.
 //            The door of a group is not mine to clear, so nothing moves there: what was taken or put aside is kept on
 //            this device ('sign.taken'), what I gave too ('sign.given': her device → my grant's id).
 // Depends:   8-join (give, sealed-drop, grant), 4-save/share-take.js, 2-storage/gateway-store.js, 1-model/ids.js;
@@ -20,7 +25,9 @@
 //            50 of the group (share-swarm.js HELLOS), else her bubble shakes · ≤ 6 groups looked at per opening
 //            (GROUPS), ≤ 50 notes per door (limit drop.notes) · what I gave and what I took is remembered on this
 //            device only (≤ 500 and ≤ 200 entries): a second device of mine does not show it, the grant counts there
-//            all the same · a grant given cannot be taken back from her door, only revoked.
+//            all the same · a grant given cannot be taken back from her door, only revoked · an invitation goes only
+//            where I hold the group's door (its door grants, or w on its folder: then new door grants are made) – a
+//            member whose tiles hold her own grant cannot pass the group on; a Nextcloud group with a password neither.
 
 import { alwaysFor, giveAlways, takeGiven, givenWaiting } from '../8-join/give.js';
 import { SealedDrop, acceptDrop } from '../8-join/sealed-drop.js';
@@ -28,8 +35,12 @@ import { readGrant, chainOf, whenOf } from '../8-join/grant.js';
 import { shareTake } from '../4-save/share-take.js';
 import { GatewayStore, gatewayParts } from '../2-storage/gateway-store.js';
 import { newSource } from '../1-model/ids.js';
+import { inviteTo, takeInvitation } from '../8-join/give.js';
+import { invitation, gatewayGroup } from '../8-join/group.js';
+import { bringInvitation } from './share-group.js';
+import { packGrant } from '../2-storage/spec.js';
 
-export const GROUPS = 6, GIVEN = 500, TAKEN = 200;
+export const GROUPS = 6, GIVEN = 500, TAKEN = 200, CARDS = 200;
 const KINDS = ['v', 'a', 'x', 'l'];
 
 /** My own folder in the object storage: the tile of mine there whose chain ends in my own grant (w, for my key alone). */
@@ -92,6 +103,40 @@ export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, 
     return 'always';
   }
 
+  const cards = () => { const c = kept('sign.cards'); return c && typeof c === 'object' && !Array.isArray(c) ? c : {}; };
+  /** The person behind a tile of mine (a grant I took from her): her card and the group we share. */
+  const cardOfTile = (label) => { const c = cards()[label]; return c ? { ...c, card: card(c.card?.id) ?? c.card } : null; };
+
+  /** The invitation of one of my groups, as a paste would bring it – or null when I do not hold its door. */
+  async function invitationOf(label) {
+    const tiles = ctx.s.entries.filter((e) => e.label === label);
+    const read = tiles.find((e) => /#read$/.test(e.path ?? '')), add = tiles.find((e) => /#add$/.test(e.path ?? ''));
+    if (read && add) { // object storage: two sides with their grants
+      const chains = await Promise.all([read, add].map(async (e) => chainOf(await Promise.resolve(ctx.keychain.get(e.id)).catch(() => null))));
+      if (chains.every((c) => readGrant(c.at(-1) ?? '')?.access === '*')) return [label, `${read.path}=${packGrant(chains[0])}`, `${add.path}=${packGrant(chains[1])}`].join('\n'); // the door grants I came in with
+      const own = chains.find((c) => readGrant(c.at(-1) ?? '')?.rights.includes('w'));
+      if (!own) return null; // my own grant for the group: mine alone, not to pass on
+      const k = await keys();
+      return invitation(label, await gatewayGroup({ path: read.path.replace(/#read$/, ''), grants: own, label, signer: { device: ctx.device, person: ctx.person, deviceKey: k.device }, now: now() })); // I own its folder: new door grants
+    }
+    if (tiles.length === 2 && tiles.every((e) => /^https?:/.test(e.path ?? '') && !gatewayParts(e.path))) { // Nextcloud: two links
+      const secret = await Promise.all(tiles.map((e) => Promise.resolve(ctx.keychain.get(e.id)).catch(() => null)));
+      return secret.some(Boolean) ? null : [label, ...tiles.map((e) => e.path)].join('\n');
+    }
+    return null;
+  }
+
+  /** Her card onto a group tile: that group's invitation, sealed for her at the door of `via` (a group we share). → 'invited' | 'no' (no card or no door) | 'not-mine' (I hold no door of that group) | 'there' (she is in it) */
+  async function invite(c, via, label) {
+    if (!c?.pickup || !doorOf(via)) return 'no';
+    if (via === label) return 'there';
+    const text = await invitationOf(label);
+    if (!text) return 'not-mine';
+    const k = await keys();
+    await inviteTo({ door: doorOf(via), to: [{ id: c.id, pickup: c.pickup }], sender: sender(k), label, text, now: now() });
+    return 'invited';
+  }
+
   /** One look at the doors of these groups: what was left there for this device. */
   async function look(labels) {
     const k = await keys(), skip = new Set(taken()), out = [];
@@ -99,7 +144,7 @@ export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, 
       const store = sides(label).read[0];
       if (!store) continue;
       const list = await givenWaiting({ store, device: ctx.device, pickupKey: k.pickup.privateKey, skip }).catch(() => []);
-      out.push(...list.map((x) => ({ ...x, group: label, label: x.from.person.label })));
+      out.push(...list.map((x) => ({ ...x, door: x.group, group: label, label: x.kind === 'door' ? x.group : x.from.person.label }))); // an invitation shows the group's name
     }
     st.waiting = out;
     return out;
@@ -123,9 +168,18 @@ export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, 
         for (let n = 2; names.has(label); n++) label = `${g.from.person.label} ${n}`; // two tiles of one name would read as a group (share-menu.js groups)
         await ctx.edit({ add: { label, path, id }, marks: ['show'] });
       }
+      const known = card(x.from.device.id); // who she is: so her tile can be dragged onto a group of mine later
+      keep('sign.cards', Object.fromEntries(Object.entries({ ...cards(), [there?.label ?? ctx.s.entries.find((e) => e.id === id)?.label ?? x.label]: { group: x.group, card: known ?? { id: x.from.device.id, label: x.label } } }).slice(-CARDS)));
       done(x.path);
       onTaken();
       return { kind: 'grant', label: x.label, until: whenOf({ all: g.chain.map(readGrant) })[1] || null };
+    }
+    if (x.kind === 'door') { // a group for me: it comes in as if pasted, and my hello goes out
+      const inv = await takeInvitation({ store, notePath: x.path, device: ctx.device, pickupKey });
+      if (!(await bringInvitation(ctx, inv.text))) throw new Error('this invitation brings no group');
+      done(x.path);
+      onTaken();
+      return { kind: 'door', label: inv.label, until: null };
     }
     await acceptDrop({ store, notePath: x.path, device: ctx.device, pickupKey, into: own, leave: true });
     done(x.path);
@@ -141,7 +195,7 @@ export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, 
   }
 
   return {
-    tap, hold, look, take, quiet,
+    tap, hold, look, take, quiet, invite, invitationOf, cardOfTile,
     waiting: () => st.waiting,
     /** For the open group: the devices I hold (always) and the devices something waits from. */
     marks: (label) => ({ always: new Set(Object.keys(given())), from: new Set(st.waiting.filter((x) => x.group === label).map((x) => x.from.device.id)) }),

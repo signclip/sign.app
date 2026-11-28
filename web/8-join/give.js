@@ -14,6 +14,9 @@
 //              alwaysFor({ mine, signer, to, rights, from, until })   → the chain [my own grant …, mine for her]
 //              giveAlways({ door, to, sender, chain })               → the note's path at her door
 //              takeGiven({ store, notePath, device, pickupKey })     → { from, chain, grant } – the chain in order
+//              inviteTo({ door, to, sender, label, text })           → a group's invitation for one person, sealed
+//                                                                      (28.11., user: someone dragged onto a group tile)
+//              takeInvitation({ store, notePath, device, pickupKey })→ { from, label, text } – the text a paste would bring
 //              givenWaiting({ store, device, pickupKey, skip })      → what waits for this device at a door it reads
 //                                                                      (a group's): [{ path, from, kind, files, time }]
 // Depends:   grant.js, sealed-drop.js, 1-model (crypto, filename)
@@ -28,6 +31,7 @@ import { SealedDrop, openDrop, waitingDrops } from './sealed-drop.js';
 import { checkWitness } from '../1-model/crypto.js';
 import { openFile } from '../1-model/sealed.js';
 import { buildName, timeLabel, readName } from '../1-model/filename.js';
+import { newPerson } from '../1-model/ids.js';
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -54,6 +58,30 @@ export async function giveAlways({ door, to, sender, chain, now = Date.now() }) 
   return drop.send();
 }
 
+/**
+ * A group for her (28.11., user: "jemand einer Gruppe zuordnen durch Draufziehen auf die Gruppenkachel"): the invitation
+ * of the group – name, read side, add side, as group.js invitation() writes it – sealed for her devices at a door we
+ * share. Nothing is shown and nothing is copied: she taps her tile that waits and the group comes in as if pasted.
+ * The text carries the door grants (access *): whoever holds it may say hello there, as with every invitation.
+ */
+export async function inviteTo({ door, to, sender, label, text, now = Date.now() }) {
+  if (!String(text ?? '').includes('\n')) throw new Error('an invitation has a name and two sides');
+  const drop = new SealedDrop({ door, to, from: sender, now }), time = timeLabel(now);
+  await drop.write(`chain/${time.slice(0, 7)}/${buildName({ words: ['door'], time, u: `u_${newPerson().slice(2)}`, kind: 'chain', ext: 'sign' })}`, enc.encode(String(text)));
+  return drop.send();
+}
+
+/** Her side: the invitation in a drop. → { from, label, text } */
+export async function takeInvitation({ store, notePath, device, pickupKey }) {
+  const { from, files } = await openDrop({ store, notePath, device, pickupKey });
+  const f = files.find((x) => kindOf(x.path) === 'door');
+  if (!f) throw new Error('this drop brings no invitation');
+  const text = dec.decode(await openFile(await store.read(`hello/${f.file}.sealed`), f.key));
+  return { from, label: text.split('\n')[0].trim(), text };
+}
+
+const kindOf = (path) => readName(path.slice(path.lastIndexOf('/') + 1))?.words?.[0] ?? null;
+
 /** Her side: open the drop, read its grants, put them in order (root first: each next one sealed by the holder of the one before). */
 export async function takeGiven({ store, notePath, device, pickupKey }) {
   const { from, files } = await openDrop({ store, notePath, device, pickupKey });
@@ -69,9 +97,10 @@ export async function takeGiven({ store, notePath, device, pickupKey }) {
 
 /**
  * Her side, one look at a door she reads (28.11.): the drops sealed for this device, each opened as far as its note –
- * nothing of it is read or copied. kind: 'grant' (only grants: someone holds her = always) or 'take' (a take, now).
+ * nothing of it is read or copied. kind: 'grant' (only grants: someone holds her = always) · 'door' (a group's
+ * invitation; group = its name, the one file read) · 'take' (a take, now).
  * skip: note paths this device has taken or put aside already (the door of a group is not hers to clear).
- * → [{ path, from: { person, device }, kind, files (number), time }], newest first; ≤ limit('drop.notes') notes read.
+ * → [{ path, from: { person, device }, kind, group, files (number), time }], newest first; ≤ limit('drop.notes') notes read.
  */
 export async function givenWaiting({ store, device, pickupKey, skip = new Set() }) {
   const out = [];
@@ -79,8 +108,10 @@ export async function givenWaiting({ store, device, pickupKey, skip = new Set() 
     if (!d.mine || skip.has(d.path)) continue;
     const open = await openDrop({ store, notePath: d.path, device, pickupKey }).catch(() => null);
     if (!open?.files.length) continue; // sealed for this device's name, not for its key
-    const grants = open.files.every((f) => f.path.startsWith('chain/') && readName(f.path.slice(f.path.lastIndexOf('/') + 1))?.words?.[0] === 'grant');
-    out.push({ path: d.path, from: d.from, kind: grants ? 'grant' : 'take', files: open.files.length, time: d.time });
+    const chains = open.files.every((f) => f.path.startsWith('chain/')), kind = chains && open.files.every((f) => kindOf(f.path) === 'grant') ? 'grant' : chains && open.files.some((f) => kindOf(f.path) === 'door') ? 'door' : 'take';
+    let group = null;
+    if (kind === 'door') { const inv = await takeInvitation({ store, notePath: d.path, device, pickupKey }).catch(() => null); if (!inv) continue; group = inv.label; } // its name on her tile
+    out.push({ path: d.path, from: d.from, kind, group, files: open.files.length, time: d.time });
   }
   return out;
 }

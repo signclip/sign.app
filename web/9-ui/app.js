@@ -30,6 +30,8 @@ import { outline } from './form.js';
 import { takeSvg, nowHtml, rowHtml } from './paint.js';
 import { similarHtml } from './paint-similar.js';
 import { morph } from './morph.js';
+import { arrangementOf, turnOf, layoutOf } from './similar-arrange.js';
+import { leaving, turn } from './turn.js';
 import { overHtml } from './paint-over.js';
 import { sharingView } from './paint-sharing.js';
 import { seriesRow, nowWords } from './chips.js';
@@ -397,7 +399,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const nTemplates = A.data.kindCounts?.template ?? 0; // the templates' bubble at the end of the row (21.11.): spread or tap = their cloud
     const rowAll = rowText + (!earlier && !ob && !st.typing && nTemplates ? `<span class="kind-bubble" data-role="kinds:template"><em>_</em><b>${nTemplates}</b></span>` : '');
     if (rowEl.dataset.html !== rowAll) { rowEl.innerHTML = rowAll; rowEl.dataset.html = rowAll; }
-    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null });
+    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null, me: A.person?.label ?? '' });
     const cloud = $('#similar'), cloudOpen = st.similar !== 'closed';
     if (cloudOpen !== Boolean(A.data.cloudOpen)) { // Similar appears and goes moving (26.11., user): it comes in while the take glides down, fades while it glides back
       A.data.cloudOpen = cloudOpen;
@@ -406,7 +408,12 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
       A.data.cloudTimer = setTimeout(() => { cloud.classList.remove('arriving', 'leaving'); A.paint(); }, cloudOpen ? 420 : 240);
     }
     const opening = st.similar === 'single' && A.data.lastLevel !== 'single' ? cloud.querySelector(`[data-key="tile:${CSS.escape(String(st.pick ?? ''))}"]`)?.getBoundingClientRect() ?? null : null; // where the result stood in the cloud
-    if (!cloud.classList.contains('leaving') && cloud.dataset.text !== sim) { morph(cloud, sim); cloud.dataset.text = sim; } // only what differs is changed (morph.js, 26.11.): a tile that stays keeps its element, nothing trembles
+    // arranged by another respect than before (28.11., user): the cloud turns round its middle (turn.js) – what stood there turns away as copies
+    const arranged = (st.similar === 'many' || st.similar === 'full') && L.similarBox ? arrangementOf(st.filters) : null;
+    const how = cloud.dataset.text !== sim && !cloud.classList.contains('leaving') && !matchMedia?.('(prefers-reduced-motion: reduce)').matches ? turnOf(A.data.arranged ?? null, arranged) : null;
+    const ghosts = how ? leaving(cloud) : null;
+    if (!cloud.classList.contains('leaving') && cloud.dataset.text !== sim) { morph(cloud, sim); cloud.dataset.text = sim; A.data.arranged = arranged; }
+    if (how) turn(cloud, ghosts, how, layoutOf(L.similarBox, st.filters, L.k, A.data.spotMap ?? null).parts.inner); // only what differs is changed (morph.js, 26.11.): a tile that stays keeps its element, nothing trembles
     if (opening && !matchMedia?.('(prefers-reduced-motion: reduce)').matches) { // the result opens out of its tile into the single view (27.11., user): 0.32 s, eased
       const one = cloud.querySelector('.single'), r = one?.getBoundingClientRect();
       one?.style.setProperty('transform-origin', '0 0');

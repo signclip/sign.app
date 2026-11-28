@@ -22,7 +22,7 @@ import { inArea } from './spot-map.js';
 export const FILTERS = ['v', 'x', 'a', 'date', 'initial', 'sharing', 'spot']; // who = sharing (27.11.): persons are sharing points
 export const ORDERED = ['date', 'initial', 'who', 'spot']; // each view has its arrow (22.11., user: sorting direction everywhere)
 
-export const noFilters = () => ({ on: { x: true }, value: {}, open: null, order: { date: 'new', initial: 'az' }, group: null, earlier: null }); // group: zoomed in a zone (similar-zoom.js) · earlier: 'x' | 'v' | 'a' – one's own takes with that strand, newest first (27.11.)
+export const noFilters = () => ({ on: { x: true }, value: {}, open: null, opened: [], order: { date: 'new', initial: 'az' }, group: null, cross: null, earlier: null }); // group: zoomed in a zone (similar-zoom.js) · earlier: 'x' | 'v' | 'a' – one's own takes with that strand, newest first (27.11.)
 /** How many of one's own takes the cloud looks through when it shows the earlier ones of a strand (27.11.): the newest 400. */
 export const EARLIER_MAX = 400;
 
@@ -82,23 +82,26 @@ export const RAIL = Object.freeze({ quick: 34, side: 8, initial: 40, date: 36, s
  * tiles reach to 8 px from the other three edges (phone upright: 52 px wider, 26 px higher). The open respect still
  * takes its own edge as a rail (26.11.: letters left, date right, spot at the top, who at the bottom) – bars, a band
  * for the map, a strip – and the tiles keep away from it, so nothing lies over them.
- * box: Similar's box · open: 'initial' | 'date' | 'spot' | 'who' | null
- * → { inner (the tiles), rail ({ x, y, w, h } or null), quick ({ x, y, w, h }: the row) }
+ * box: Similar's box · open: 'initial' | 'date' | 'spot' | null, or several of them (28.11.: letters left, date right
+ * and the map on top at once – the upright rails then begin under the map)
+ * → { inner (the tiles), rails ({ initial?, date?, spot? }), rail (the last one's, or null), quick ({ x, y, w, h }: the row) }
  */
 export function cloudParts(box, open = null, k = 1) {
-  const q = RAIL.quick * k, g = RAIL.side * k, pad = 6 * k;
+  const q = RAIL.quick * k, g = RAIL.side * k, pad = 6 * k, list = (Array.isArray(open) ? open : [open]).filter(Boolean); // several rails at once (28.11., user): each keeps its own edge
   const quick = { x: box.x + 6 * k, y: box.y + 3 * k, w: box.w - 12 * k, h: q - 6 * k }; // 28 px high, 3 px above and below; letters at its left end, the date at its right end (27.11.)
-  const inner = { x: box.x + g, y: box.y + q, w: box.w - 2 * g, h: box.h - q - g };
-  let rail = null;
-  if (open === 'initial') { rail = { x: box.x + 4 * k, y: box.y + q - 2 * k, w: RAIL.initial * k, h: box.h - q - 2 * k }; inner.x = rail.x + rail.w + pad; inner.w = box.x + box.w - g - inner.x; }
-  if (open === 'date') { rail = { x: box.x + box.w - (RAIL.date + 4) * k, y: box.y + q - 2 * k, w: RAIL.date * k, h: box.h - q - 2 * k }; inner.w = rail.x - pad - inner.x; }
-  if (open === 'spot') { // the map: 42 % of the cloud, at least 110 px, but the tiles keep 96 px
-    const h = Math.max(Math.min(RAIL.spotMin * k, box.h * 0.6), Math.min(box.h * RAIL.spotShare, box.h - q - g - RAIL.tilesMin * k));
-    rail = { x: box.x + 4 * k, y: box.y + q, w: box.w - 8 * k, h }; // under the row
-    inner.y = rail.y + rail.h + pad; inner.h = box.y + box.h - g - inner.y;
+  const inner = { x: box.x + g, y: box.y + q, w: box.w - 2 * g, h: box.h - q - g }, rails = {};
+  let top = box.y + q; // where the upright rails begin: under the row, or under the map
+  if (list.includes('spot')) { // the map: 42 % of the cloud, at least 110 px, but the tiles keep 96 px
+    const free = box.h - q - g - pad;
+    let h = Math.max(Math.min(RAIL.spotMin * k, box.h * 0.6), Math.min(box.h * RAIL.spotShare, box.h - q - g - RAIL.tilesMin * k));
+    if (free - h < RAIL.tilesMin * k) h = Math.max(48 * k, Math.min(h, free * 0.45)); // a low cloud (28.11.: a tablet upright, 251 px – the map took 150 px and no tile was left): the map 45 % of what is free
+    rails.spot = { x: box.x + 4 * k, y: box.y + q, w: box.w - 8 * k, h }; // under the row
+    inner.y = rails.spot.y + h + pad; inner.h = box.y + box.h - g - inner.y; top = inner.y + 2 * k;
   }
+  if (list.includes('initial')) { rails.initial = { x: box.x + 4 * k, y: top - 2 * k, w: RAIL.initial * k, h: box.y + box.h - top }; inner.x = rails.initial.x + rails.initial.w + pad; inner.w = box.x + box.w - g - inner.x; }
+  if (list.includes('date')) { rails.date = { x: box.x + box.w - (RAIL.date + 4) * k, y: top - 2 * k, w: RAIL.date * k, h: box.y + box.h - top }; inner.w = rails.date.x - pad - inner.x; }
   inner.w = Math.max(40 * k, inner.w); inner.h = Math.max(40 * k, inner.h);
-  return { inner, rail, quick };
+  return { inner, rail: rails[list.at(-1)] ?? null, rails, quick };
 }
 
 /** Order entries by the filter that is on (date first, then initial); otherwise as found (best match first). */

@@ -61,5 +61,8 @@
   "give.nothing": "kein Take im Button",
   "give.until": "{label} bis {until}",
   "menu.consent": "{label}: Einwilligung {n} von {of}",
-  "menu.owed": "{label}: {n} warten noch"
+  "menu.owed": "{label}: {n} warten noch",
+  "give.invited": "{label} → {group}: eingeladen",
+  "give.not-mine": "{label}: nur wer den Tür-Text hält, gibt ihn weiter",
+  "give.there": "schon in {label}"
 }

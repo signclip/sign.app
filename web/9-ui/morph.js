@@ -7,6 +7,7 @@
 //            follows the window's form frame by frame without blinking.
 //            What is "the same element": the same data-key, else the same data-role, else the same tag at the same
 //            position among the unnamed ones. Elements keep the order of the new text (what comes later lies on top).
+//            An element marked data-ghost (28.11., turn.js) is left alone: not matched, not removed.
 // In / out:  morph(element, html) – the element's children afterwards are as html says
 // Depends:   browser (template element)
 // Test:      needs a page; checked in Chrome as a phone (tiles stay the same nodes while the form changes)
@@ -24,19 +25,20 @@ function attributes(el, to) {
 
 /** The children of `old` become those of `fresh` (a fragment or an element), reusing what is alike. */
 function children(old, fresh) {
-  const named = new Map();
-  for (const n of old.childNodes) { const k = keyOf(n); if (k != null && !named.has(k)) named.set(k, n); }
+  const named = new Map(), ghost = (n) => n?.nodeType === 1 && n.dataset?.ghost != null; // a ghost (28.11., turn.js): a copy that turns away – not part of the text, it stays until it removes itself
+  for (const n of old.childNodes) { const k = keyOf(n); if (k != null && !named.has(k) && !ghost(n)) named.set(k, n); }
   let at = old.firstChild; // everything before `at` is done and in order
+  while (ghost(at)) at = at.nextSibling;
   for (const f of [...fresh.childNodes]) {
     const k = keyOf(f);
     let m = null;
     if (k != null) { m = named.get(k) ?? null; if (m && !alike(m, f)) m = null; if (m) named.delete(k); }
     else if (at && keyOf(at) == null && alike(at, f)) m = at; // unnamed: the one standing there, if it is of the same kind
     if (!m) { old.insertBefore(f, at); continue; } // new: it appears
-    if (m === at) at = at.nextSibling; else old.insertBefore(m, at);
+    if (m === at) { at = at.nextSibling; while (ghost(at)) at = at.nextSibling; } else old.insertBefore(m, at);
     if (m.nodeType === 1) { attributes(m, f); children(m, f); } else if (m.nodeValue !== f.nodeValue) m.nodeValue = f.nodeValue;
   }
-  while (at) { const next = at.nextSibling; old.removeChild(at); at = next; } // what the new text no longer has
+  while (at) { const next = at.nextSibling; if (!ghost(at)) old.removeChild(at); at = next; } // what the new text no longer has (ghosts stay)
 }
 
 /** Make element's content equal to html, keeping the elements that stay. */

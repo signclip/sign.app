@@ -32,7 +32,8 @@ import { joinTakes, cutTake, withContext, nestStep } from './line.js';
 import { nowWords, stepAfter } from './chips.js';
 import { slotPx, onTake, similarSide, onArc, timeline, wideButton, STACK, stackReach } from './layout.js';
 import { zoomed, tapFilter, turnOrder, setFilter } from './similar-view.js';
-import { zoneOf, zoomZone, openBundle, bundlesOf, periodRange, spanBetween, spreadAcross } from './similar-zoom.js';
+import { zoneOf, zoomZone, openBundle, bundlesOf, periodRange, spanBetween, spreadAcross, railsOpen, openRail, closeZone, openCell } from './similar-zoom.js';
+import { arrange, layoutOf } from './similar-arrange.js';
 import { roleAt } from './touch.js';
 import { SECTORS, READY, wideOpen, stepRange } from './similar-range.js';
 import { insertGesture, fromField, contextTree, leadOf } from '../1-model/context.js';
@@ -57,10 +58,10 @@ export function gesturesOf(A) {
 
   function onEvent(ev, e) {
     if (A.st.share) return sharing(ev, e);
-    if (A.st.filters.full && A.st.filters.open === A.st.filters.full && (A.st.similar === 'many' || A.st.similar === 'full')) return over(ev); // a respect over everything (26.11.)
+    if (A.st.filters.full && railsOpen(A.st.filters).includes(A.st.filters.full) && (A.st.similar === 'many' || A.st.similar === 'full')) return over(ev); // a respect over everything (26.11.)
     if (A.data.ranging) return ranging(ev);
-    if ((ev.role ?? '').startsWith('initial:') && A.st.filters.open === 'initial' && (ev.type === 'drag' || ev.type === 'drag-end' || (ev.type === 'swipe' && ev.dir !== 'left'))) return drawLetters(ev); // drawn along the letters' rail (28.11.); to the left = pushed out
-    if ((ev.role ?? '').startsWith('period:') && A.st.filters.open === 'date' && (ev.type === 'drag' || ev.type === 'drag-end' || (ev.type === 'swipe' && ev.dir !== 'right'))) return drawSpan(ev); // a finger drawn along the date's rail (27.11.); to the right = pushed out, closed as before
+    if ((ev.role ?? '').startsWith('initial:') && railsOpen(A.st.filters).includes('initial') && (ev.type === 'drag' || ev.type === 'drag-end' || (ev.type === 'swipe' && ev.dir !== 'left'))) return drawLetters(ev); // drawn along the letters' rail (28.11.); to the left = pushed out
+    if ((ev.role ?? '').startsWith('period:') && railsOpen(A.st.filters).includes('date') && (ev.type === 'drag' || ev.type === 'drag-end' || (ev.type === 'swipe' && ev.dir !== 'right'))) return drawSpan(ev); // a finger drawn along the date's rail (27.11.); to the right = pushed out, closed as before
     if (ev.type === 'hold' && ev.role === 'window' && (A.st.similar === 'many' || A.st.similar === 'single')) { A.data.ranging = true; navigator.vibrate?.(10); return A.paint(); } // how far Similar looks: the rings with sectors (21.11.)
     const inStack = (e) => A.L.stackRows > 0 && e.y > A.L.button.y && e.y < A.L.cy - A.L.ry; // the band between the button and the window
     if (A.data.fan && ev.type !== 'pinch' && (A.st.similar === 'closed' || (ev.role ?? '').startsWith('fan:') || inStack(ev))) return fan(ev); // the stacked lines: a take = that line, elsewhere = closed; with the cloud open its rails and tiles stay its own (27.11.)
@@ -94,6 +95,7 @@ export function gesturesOf(A) {
       if (r.startsWith('kind:')) { const k = r.slice(5), f = A.st.filters; return A.dispatch({ type: 'filters', filters: { ...f, on: { ...f.on, [k]: f.on[k] === false } } }); } // which chains the cloud shows
       if (r.startsWith('filter:')) return A.dispatch({ type: 'filters', filters: tapFilter(A.st.filters, r.slice(7)) });
       if (r.startsWith('bundle:')) return openBundleAt(Number(r.slice(7))); // a bundle: only it, one step finer (21.11.)
+      if (/^(cell|axis|area|part):/.test(r)) return openAt(r); // a cell, a row, a column, an area of the arranged cloud: only what is in it, one by one (28.11.)
       if (r.startsWith('grip:')) return grip(r.slice(5));
       if (r.startsWith('period:')) return period(r.slice(7)); // a year, month or day on the calendar's rail = only that; again = all (26.11.)
       if (r.startsWith('order:')) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: turnOrder(A.st.filters, r.slice(6)) }); } // the arrow: the other way round, the cloud sorts so
@@ -132,7 +134,7 @@ export function gesturesOf(A) {
     if (ev.type === 'hold' && r.startsWith('filter:')) return A.dispatch({ type: 'filters', filters: turnOrder(A.st.filters, r.slice(7)) });
     if (ev.type === 'hold' && r.startsWith('grip:') && (A.st.similar === 'many' || A.st.similar === 'full')) return gripFull(r.slice(5));
     const mine = railOf(r); // a rail pushed out over its own edge = closed (26.11.), as everything goes that is pushed over an edge
-    if (ev.type === 'swipe' && mine && mine === A.st.filters.open && ev.dir === OUT[mine]) return closeRail(mine);
+    if (ev.type === 'swipe' && mine && railsOpen(A.st.filters).includes(mine) && ev.dir === OUT[mine]) return closeRail(mine);
     if (ev.type === 'swipe') {
       if (r === 'single' && (ev.dir === 'left' || ev.dir === 'right')) return A.similar.step(ev.dir) || nextResult(ev.dir); // ← → above: the next account that may be hers, else the next result
       if (r.startsWith('chip:') && ev.dir === 'down' && r.slice(5) === 'Name' && A.st.onboard.on) { A.dispatch({ type: 'onboard', patch: { dropped: true } }); return A.syncOnboard(); }
@@ -386,14 +388,22 @@ export function gesturesOf(A) {
         const tile = [a, b].find((x) => x?.startsWith('tile:')), te = tile ? A.data.entries?.[Number(tile.slice(5))] : null;
         if (te?.kind === 'template' && ev.scale > 1.12) return A.similar.bundleBy(te); // a template spread open: the cloud bundled by it
         if (bundle && ev.scale > 1.12) return openBundleAt(Number(bundle.slice(7)));
-        const f = A.st.filters;
-        if (f.open && ev.scale > 1.12 && [a, b].some((x) => railOf(x ?? '') === f.open)) { navigator.vibrate?.(10); return A.dispatch({ type: 'filters', filters: { ...f, full: f.open } }); } // spread on the open rail = over everything (26.11.)
+        const held = [a, b].find((x) => /^(cell|area|part):/.test(x ?? ''));
+        if (held && ev.scale > 1.12) return openAt(held); // spread on a cell or an area = only what is in it (28.11.)
+        const f = A.st.filters, rails = railsOpen(f), active = f.open && f.open !== 'template' ? f.open : null;
+        const onRail = [a, b].map((x) => railOf(x ?? '')).find((z) => z && rails.includes(z));
+        if (onRail && ev.scale > 1.12) { navigator.vibrate?.(10); return A.dispatch({ type: 'filters', filters: { ...f, open: onRail, opened: [...rails.filter((z) => z !== onRail), onRail], full: onRail } }); } // spread on an open rail = over everything (26.11.)
+        const edge = zoneOf(L.similarBox, ev.centre, L.k);
         if (ev.scale > 1.12 && spreadAcross(ev.at, ev.now)) { // spread with a part across = the respect over everything; upright = its rail, as before (27.11.)
-          const z = zoneOf(L.similarBox, ev.centre, L.k) ?? (f.open && f.open !== 'template' ? f.open : null);
+          const z = edge ?? active;
           if (z) return gripFull(z);
         }
-        const zone = (f.open && f.open !== 'template' ? f.open : null) ?? zoneOf(L.similarBox, ev.centre, L.k) ?? (f.value.bundle && ev.scale < 0.88 ? f.value.bundle.by : null); // a view open: zooming anywhere = its steps (22.11.)
-        if (zone === 'who' && f.open !== 'who' && ev.scale > 1.12) return openWho('choose'); // spread at the lower edge = who: the view of the button (28.11.); squeezed there = the cloud bundled by who, as before
+        // which respect a zoom means (28.11., several rails at once): at the edge of a rail that is open = that one; squeezed at
+        // the lower edge = who (it has no rail); else the rail touched last – a view open: zooming anywhere = its steps (22.11.);
+        // no rail open = the zone under the fingers
+        const back = ev.scale < 0.88 ? (f.value.cell ? f.group?.by ?? null : f.value.bundle?.by ?? null) : null;
+        const zone = (edge && (rails.includes(edge) || (edge === 'who' && ev.scale < 1)) ? edge : null) ?? active ?? edge ?? back;
+        if (zone === 'who' && ev.scale > 1) return null; // who only at the button (28.11., user); squeezed at the lower edge = the cloud bundled by who, as before
         if (zone) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: zoomZone(f, zone, ev.scale) }); }
       }
       const level = zoomed(A.st.similar, ev.scale);
@@ -550,7 +560,7 @@ export function gesturesOf(A) {
     const f = A.st.filters;
     navigator.vibrate?.(8);
     if (A.st.similar === 'closed' || A.st.similar === 'single') { location.hash = 'many'; A.dispatch({ type: 'similar', level: 'many' }); }
-    return A.dispatch({ type: 'filters', filters: { ...f, earlier: kind, value: { ...f.value, bundle: null }, group: null, open: 'date', full: null, order: { ...f.order, date: 'new' } } });
+    return A.dispatch({ type: 'filters', filters: { ...f, earlier: kind, value: { ...f.value, bundle: null, cell: null }, group: null, cross: null, open: 'date', opened: ['date'], full: null, order: { ...f.order, date: 'new' } } });
   }
   const similarByDate = () => earlierOf('x'); // the row pushed up a little, or spread upright (26.11.): its earlier contexts
   /** Where a tap in the row writes: a gap, a take (behind it), a bubble (into it, as its last), the row itself (the end). */
@@ -716,7 +726,7 @@ export function gesturesOf(A) {
       const zone = { w: 'who', t: 'date', o: 'spot', x: 'initial' }[r.split(':')[1]];
       if (!zone) return null;
       A.data.ranging = false;
-      if (zone === 'who') return openWho('choose');
+      if (zone === 'who') return null; // who only at the button (28.11.)
       return A.dispatch({ type: 'filters', filters: zoomZone(f, zone, 1.2) });
     }
     if (ev.type === 'pinch' && ev.phase === 'end' && Math.abs(Math.log(ev.scale)) > 0.1) {
@@ -751,17 +761,34 @@ export function gesturesOf(A) {
    * = closed, as by pushing the rail out or squeezing it. What was chosen stays chosen and stays written in the row.
    */
   function grip(z) {
-    if (z === 'who') return openWho('choose'); // who has no rail of its own (28.11., user): it is the view of the button, a tap there chooses
-    if (A.st.filters.open === z) return closeRail(z);
+    if (z === 'who') return null; // who has no sign, no rail: only the button opens it (28.11., user)
+    if (railsOpen(A.st.filters).includes(z)) return closeRail(z);
     navigator.vibrate?.(6);
-    return A.dispatch({ type: 'filters', filters: zoomZone(A.st.filters, z, 1.2) });
+    return A.dispatch({ type: 'filters', filters: openRail(A.st.filters, z) }); // beside the rails that are open (28.11., user: several at once)
+  }
+  /** The arranged cloud as it is drawn (similar-arrange.js), to know what a cell, a row or an area holds. */
+  function arrangedNow() {
+    const L = A.L, f = A.st.filters, shapes = A.data.spotMap ?? null;
+    return arrange(A.data.entries ?? [], f, layoutOf(L.similarBox, f, L.k, shapes).parts.inner, { k: L.k, shapes, near: A.take?.here?.() });
+  }
+  /** A cell (cell:r:c), a row or column (axis:row:i), an area of the map (area:i) or a small bubble round it (part:i:j) tapped: only what is in it, one by one. */
+  function openAt(role) {
+    const arr = arrangedNow(), [kind, a, b] = role.split(':');
+    let parts = null;
+    if (kind === 'cell' && arr.kind === 'grid') parts = [arr.grid.rows[Number(a)]?.part, arr.grid.cols[Number(b)]?.part];
+    if (kind === 'axis' && arr.kind === 'grid') parts = [(a === 'row' ? arr.grid.rows : arr.grid.cols)[Number(b)]?.part];
+    if (kind === 'area' && arr.kind === 'map') parts = [[...arr.map.areas, ...(arr.map.none ? [arr.map.none] : [])][Number(a)]?.part];
+    if (kind === 'part' && arr.kind === 'map') { const area = arr.map.areas[Number(a)]; parts = [area?.part, area?.parts[Number(b)]?.part]; }
+    if (!parts?.length || parts.some((p) => !p)) return null;
+    navigator.vibrate?.(6);
+    return A.dispatch({ type: 'filters', filters: openCell(A.st.filters, parts) });
   }
   /** Held (27.11.): the respect over everything at once, without its rail first (paint-over.js). */
   function gripFull(z) {
-    if (z === 'who') return openWho('choose');
-    const f = A.st.filters, g = f.open === z ? f : zoomZone(f, z, 1.2);
+    if (z === 'who') return null; // only the button (28.11.)
+    const f = A.st.filters, g = railsOpen(f).includes(z) ? f : openRail(f, z);
     navigator.vibrate?.(10);
-    return A.dispatch({ type: 'filters', filters: { ...g, open: z, full: z } });
+    return A.dispatch({ type: 'filters', filters: { ...g, open: z, opened: [...railsOpen(g).filter((x) => x !== z), z], full: z } });
   }
   /**
    * who = the view of the button (28.11., user: one metadata selection, not doubled; sharing point, group, swarm and
@@ -797,10 +824,8 @@ export function gesturesOf(A) {
   }
   /** The rail goes; what was chosen on it stays chosen (its grip stays filled), the cloud is no longer bundled by it. */
   function closeRail(z) {
-    const f = A.st.filters, value = { ...f.value };
-    if (value.bundle?.by === z) delete value.bundle;
     navigator.vibrate?.(6);
-    return A.dispatch({ type: 'filters', filters: { ...f, value, open: null, full: null, group: f.group?.by === z ? null : f.group } });
+    return A.dispatch({ type: 'filters', filters: closeZone(A.st.filters, z) }); // the others stay open; a second respect becomes the first (28.11.)
   }
   /**
    * A respect over everything (26.11., paint-over.js): taps choose as on its rail; squeeze = back to the rail (the map:
@@ -911,11 +936,18 @@ export function gesturesOf(A) {
       A.data.drag = { from: r, x0: ev.x - ev.dx, y0: ev.y - ev.dy, x: ev.x, y: ev.y };
       return A.paintSharing();
     }
+    if (ev.type === 'drag' && r?.startsWith('swarm:') && r !== 'swarm:me') { // her bubble carried out of an open group (28.11.): past 36 px the tiles come back, a group tile takes her
+      const d = A.data.drag ?? { from: r, x0: ev.x - ev.dx, y0: ev.y - ev.dy };
+      if (!d.carried && Math.hypot(ev.dx, ev.dy) > 36) d.carried = A.engine.carry(r.slice(6));
+      A.data.drag = { ...d, x: ev.x, y: ev.y };
+      return A.paintSharing();
+    }
     if (ev.type === 'swipe' || ev.type === 'drag-end') {
       const drag = A.data.drag;
       A.data.drag = null;
       const el = e && document.elementFromPoint(e.clientX, e.clientY), onto = el?.closest?.('[data-role]')?.dataset.role;
       if (drag && onto && onto !== drag.from && (onto.startsWith('sp:') || onto === 'add:new')) { on(deviceRole(drag.from)); H.dragEnd(el, true, null, { long: drag.from === 'dev:all' }); return A.paintSharing(); }
+      if (drag?.carried) { on(drag.from); H.dragEnd(el, true, null); return A.paintSharing(); } // carried, dropped beside a tile: nothing, the tiles stay
       A.paintSharing();
       if (ev.type === 'swipe' && r) { on(deviceRole(r)); return H.swipe(ev.dir === 'down' && ev.far ? 'down-out' : ev.dir); }
       return null;

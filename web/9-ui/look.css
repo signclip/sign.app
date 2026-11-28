@@ -57,6 +57,7 @@ video::-webkit-media-controls { display: none !important; }
 .calm.start { fill: var(--hold); stroke: var(--hold); } .calm.stop { fill: var(--b-now); stroke: var(--b-now); } .calm-goal { stroke: var(--b-now); stroke-width: 1.5; stroke-dasharray: 4 4; } .calm-end { fill: none; stroke: var(--b-now); stroke-width: 4; stroke-linecap: round; pointer-events: none; } /* the end: round like the button (21.11.) */ .timer-tick.start { stroke: var(--hold); }
 .motion { fill: none; stroke: var(--hold); stroke-width: 4; opacity: 0; transition: opacity .15s; pointer-events: none; } /* motion seen now (calm.js, 21.11.): bright = moving, faint = a little, gone = still */
 .timer-tick { stroke: var(--b-later); stroke-width: 1.5; stroke-linecap: round; pointer-events: none; } .timer-catch { stroke: var(--b-now); stroke-width: 3; stroke-linecap: round; pointer-events: none; } .timer-catch.ahead { opacity: .35; }
+.button-g.who .button-ring { stroke: #0C447C; stroke-width: 3; opacity: 1; } /* who chosen in Similar (28.11.): the button is who */
 .button-g.auto .button-ring, .button-g.auto.recording .button-ring { stroke: var(--hold); stroke-width: 3; opacity: 1; } .button.wide-edge.auto { stroke: var(--hold); } /* it starts anew by itself (20.11.) */
 .button-g.recording .button-ring { stroke: var(--b-now); stroke-width: 3; opacity: 1; stroke-dasharray: 6 5; animation: run 1.2s linear infinite; }
 .button-g.paused .button-ring { stroke-dasharray: 3 5; opacity: .9; }
@@ -141,7 +142,9 @@ video::-webkit-media-controls { display: none !important; }
 .quick .q::after { content: ''; position: absolute; inset: -3px -3px -8px; }
 .quick .q i { flex: none; font-style: normal; }
 .quick .q { flex-shrink: 0; }
-.quick .q.on { background: var(--sc); border-color: var(--sc-stroke); color: #0C447C; }
+/* 28.11. (user): the three signs in the design of the button – a round white disc with a coral ring, 30 px */
+.quick .q { width: 30px; min-width: 30px; max-width: 30px; height: 30px; padding: 0; border-radius: 50%; background: var(--card); border: 2px solid var(--rc-stroke); color: var(--rc-stroke); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rc-stroke) 22%, transparent); font-size: 14px; }
+.quick .q.on { background: var(--sc); border-color: var(--sc-stroke); color: #0C447C; box-shadow: 0 0 0 3px color-mix(in srgb, var(--sc-stroke) 35%, transparent); }
 .quick .q.open { background: var(--sc-stroke); border-color: var(--sc-stroke); color: #fff; }
 /* a finger rests on it (touch.js, 27.11.): a little darker; the respects in the row a little smaller too */
 .chip.down, .kind-bubble.down, .bundle.down, #similar .tile.down, .rail-list span.down, .rail-order.down, .key.down, .cal-day.down, .cal-title.down, .cal-year.down, .quick .q.down, #sharing-html .tile.down { filter: brightness(.88); }
@@ -217,6 +220,19 @@ video::-webkit-media-controls { display: none !important; }
 .bundle { position: absolute; border-radius: 22%; background: var(--nest-paper); border: 2px solid var(--nest-b); display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: 3px; padding: 20px 4px 4px; overflow: hidden; animation: appear .3s ease-out both; }
 .bundle b { position: absolute; top: 3px; left: 6px; right: 6px; font: 600 11px Inter, system-ui, sans-serif; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 .bundle img { border-radius: 4px; object-fit: cover; } .bundle i { position: absolute; right: 6px; bottom: 3px; font: 600 10px Inter, system-ui, sans-serif; font-style: normal; color: var(--ink); background: var(--paper); border-radius: 8px; padding: 0 4px; }
+/* 28.11. (user): the cloud arranged – a bubble's size says how many it holds; two respects = a grid; the spot = the map with a bubble on every area */
+.bundle.small { padding: 0; align-content: center; gap: 0; border-radius: 30%; } .bundle.small b { position: static; flex: 0 0 100%; font-size: 10.5px; line-height: 1.15; padding: 0 2px; box-sizing: border-box; } .bundle.small i { position: static; background: none; padding: 0; font-size: 9.5px; opacity: .8; }
+#similar > .axis { display: flex; align-items: center; justify-content: center; font: 600 10.5px Inter, system-ui, sans-serif; color: color-mix(in srgb, var(--ink) 70%, var(--paper)); white-space: nowrap; overflow: hidden; box-sizing: border-box; }
+#similar > .axis.row { justify-content: flex-end; padding-right: 5px; text-overflow: ellipsis; } #similar > .axis.col { font-size: 9.5px; }
+#similar > .axis.down { color: var(--ink); }
+#similar > .cell { display: flex; align-items: center; justify-content: center; }
+.cell i { display: flex; align-items: center; justify-content: center; border-radius: 50%; box-sizing: border-box; background: var(--nest-paper); border: 1.5px solid var(--nest-b); font: 600 10px Inter, system-ui, sans-serif; font-style: normal; color: var(--ink); animation: appear .3s ease-out both; transition: width .25s ease, height .25s ease; }
+.cell.down i { filter: brightness(.88); transform: scale(.93); }
+#similar > .cloud-map { border-radius: 10px; overflow: hidden; background: var(--card); } .cloud-map svg { display: block; }
+#similar > .area { display: flex; align-items: center; justify-content: center; border-radius: 50%; box-sizing: border-box; background: var(--sc); border: 2px solid #0C447C; color: #0C447C; font: 600 12px Inter, system-ui, sans-serif; animation: appear .3s ease-out both; }
+#similar > .area.none { border-radius: 14px; border-style: dashed; background: var(--paper); font-size: 10.5px; white-space: nowrap; }
+#similar > .area-part { display: flex; align-items: center; justify-content: center; border-radius: 50%; box-sizing: border-box; background: var(--nest-paper); border: 1.5px solid var(--nest-b); color: var(--ink); font: 600 8.5px Inter, system-ui, sans-serif; overflow: hidden; white-space: nowrap; animation: appear .3s ease-out both; }
+.area.down, .area-part.down { filter: brightness(.88); }
 .tile .sign { position: absolute; top: 3px; left: 5px; font: 700 13px Inter, system-ui, sans-serif; font-style: normal; color: var(--ink); background: var(--paper); border-radius: 8px; padding: 0 5px; z-index: 1; } /* a chain in the cloud: ? search · # choice · — series · _ template (21.11.) */
 .chip.pick { background: var(--paper); border-color: var(--sc-stroke); color: #0C447C; } .chip.pick.on { background: var(--sc); border-width: 2px; }
 

@@ -14,7 +14,8 @@
 //            bubble; ≤ 16 spots in the strip that stands in for the map.
 
 import { cloudSpots, cloudParts } from './similar-view.js';
-import { bundlesOf, LADDERS, railValues, periodLabel, inSpan, shortLabel } from './similar-zoom.js';
+import { LADDERS, railValues, periodLabel, inSpan, shortLabel, railsOpen } from './similar-zoom.js';
+import { arrange, layoutOf } from './similar-arrange.js';
 import { spotMapSvg, quickHtml } from './paint-over.js';
 import { outline, curve, pathOf } from './form.js';
 import { ARCS, GAP } from './layout.js';
@@ -43,11 +44,11 @@ export function tileForm(s, L) {
 const fitFont = (word, w) => Math.max(9.5, Math.min(11.5, w / (0.66 * Math.max(1, word.length)))).toFixed(1);
 const wordsOf = (list) => (list ?? []).flatMap((w) => String(w).split(/\s+/)).filter((w, i, ws) => w && ws.indexOf(w) === i);
 
-export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindCloud = null, searches = 0, asks = 0, spotMap = null, spotBase = null, spots = [], all = null, lang = 'de', near = null } = {}) {
+export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindCloud = null, searches = 0, asks = 0, spotMap = null, spotBase = null, spots = [], all = null, lang = 'de', near = null, arranged = null, me = '' } = {}) {
   if (st.similar === 'closed' || !L.similarBox) return '';
   const box = L.similarBox, f = st.filters, out = [], k = L.k, single = st.similar === 'single' && L.singleBox;
-  const open = single ? null : f.open && f.open !== 'template' ? f.open : null;
-  const parts = cloudParts(box, open, k), inner = parts.inner;
+  const lay = single ? { parts: cloudParts(box, [], k), rails: [] } : layoutOf(box, f, k, spotMap), rails = lay.rails; // several rails at once (28.11.); the map that fills the cloud is not drawn a second time as a band
+  const open = single ? null : railsOpen(f).at(-1) ?? null, parts = lay.parts, inner = parts.inner; // the last one opened is the active one
   if (single) {
     const d = L.singleBox, e = (picked?.key === st.pick ? picked : null) ?? entries.find((x) => x.key === st.pick); // picked: still there when typing filters it out
     const clip = outline(L.single, 0, d.x, d.y); // the take's form (20.11.)
@@ -56,11 +57,27 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
     if (st.dstrands?.x !== false && (e?.words?.length || e?.heard?.length)) out.push(`<div class="single-words" data-key="single-words" data-role="sword:all" style="left:${px(d.x)};top:${px(d.y + d.h - 38 * k)};width:${px(d.w)}">${(e.words ?? []).flatMap((w) => String(w).split(/\s+/)).filter((w, i, ws) => w && ws.indexOf(w) === i).map((w, i) => `<span class="chip tag" data-role="sword:${i}">${esc(w)}</span>`).join('')}${(e.heard ?? []).map((w) => `<span class="chip tag heard">${esc(w)}</span>`).join('')}</div>`); // every word once (tapped: its context into the take window, 26.11.), each its own chip; what was said in it with a wave (26.11.)
     out.push(singleStrands(L, st.dstrands ?? {}, { v: Boolean(e?.at || e?.thumb || e?.pieces), x: Boolean(e?.words?.length || e?.heard?.length), a: Boolean(e?.sound) }));
   } else {
-    const groups = bundlesOf(entries, f, { near }), step = f.group ? LADDERS[f.group.by]?.[f.group.level] : null;
+    // how the cloud is arranged (28.11., similar-arrange.js): as found · by one respect (bubbles as large as they hold takes) · by two (a grid) · on the map
+    const arr = arranged ?? arrange(entries, f, inner, { k, shapes: spotMap, near }), step = f.group ? LADDERS[f.group.by]?.[f.group.level] : null;
     const title = (g) => (f.group?.by === 'date' ? periodLabel(g.key, lang, { year: step !== 'day' }) + (step === 'day' ? ` ${periodLabel(g.key.slice(0, 7), lang)}` : '') : g.label);
-    if (groups) for (const sp of cloudSpots(groups.length, inner, { beside: L.wide && !L.full, k })) { // bundled (21.11.): a pastel bubble, up to four pictures, how many
-      const g = groups[sp.i], pics = g.entries.filter((e) => e.thumb).slice(0, 4), q = Math.max(8, (sp.s - 30) / 2); // 2 × 2 under the name
-      out.push(`<div class="bundle" data-key="bundle:${esc(g.key)}" data-role="bundle:${sp.i}" style="left:${px(sp.x - sp.s / 2)};top:${px(sp.y - sp.s / 2)};width:${px(sp.s)};height:${px(sp.s)}"><b>${esc(title(g))}</b>${pics.map((e) => `<img src="${esc(e.thumb)}" alt="" style="width:${px(q)};height:${px(q)}">`).join('')}<i>${g.entries.length}</i></div>`);
+    const named = (part, key, prev = null) => (key === '…' || key === '–' ? key : part.by === 'date' ? shortLabel(key, lang) + (part.step === 'month' && prev?.slice(0, 4) !== key.slice(0, 4) ? ` ’${key.slice(2, 4)}` : '') : part.by === 'spot' ? '◎' : key === 'own' ? me || '●' : key); // own = my own takes: my name
+    if (arr.kind === 'bundles') for (const sp of arr.spots) { // bundled (21.11.): a pastel bubble, up to four pictures, how many – its size says how many too (28.11., user)
+      const g = arr.groups[sp.i], small = sp.s < 60 * k, pics = small ? [] : g.entries.filter((e) => e.thumb).slice(0, 4), q = Math.max(8, (sp.s - 30) / 2); // 2 × 2 under the name
+      out.push(`<div class="bundle${small ? ' small' : ''}" data-key="bundle:${esc(g.key)}" data-role="bundle:${sp.i}" style="left:${px(sp.x - sp.s / 2)};top:${px(sp.y - sp.s / 2)};width:${px(sp.s)};height:${px(sp.s)}"><b>${esc(title(g))}</b>${pics.map((e) => `<img src="${esc(e.thumb)}" alt="" style="width:${px(q)};height:${px(q)}">`).join('')}<i>${g.entries.length}</i></div>`);
+    }
+    else if (arr.kind === 'grid') { // two respects (28.11.): rows upright, columns across, in every cell a bubble as large as it holds takes
+      const G = arr.at;
+      G.rows.forEach((r, i) => out.push(`<span class="axis row" data-key="axis:row:${esc(r.key)}" data-role="axis:row:${i}" style="left:${px(r.x)};top:${px(r.y)};width:${px(r.w)};height:${px(r.h)}">${esc(named(r.part, r.key))}</span>`));
+      G.cols.forEach((c, i) => out.push(`<span class="axis col" data-key="axis:col:${esc(c.key)}" data-role="axis:col:${i}" style="left:${px(c.x)};top:${px(c.y)};width:${px(c.w)};height:${px(c.h)}">${esc(named(c.part, c.key, G.cols[i - 1]?.key))}</span>`));
+      for (const c of G.cells) out.push(`<div class="cell" data-key="cell:${esc(arr.grid.rows[c.r].key)}|${esc(arr.grid.cols[c.c].key)}" data-role="cell:${c.r}:${c.c}" style="left:${px(c.x - G.cell.w / 2)};top:${px(c.y - G.cell.h / 2)};width:${px(G.cell.w)};height:${px(G.cell.h)}"><i style="width:${px(c.s)};height:${px(c.s)}">${c.s >= 17 * k ? c.n : ''}</i></div>`);
+    }
+    else if (arr.kind === 'map') { // the spot arranges (28.11.): the map fills the cloud, every area a bubble where it lies; a second respect as small bubbles round it
+      const M = arr.map;
+      out.push(`<div class="cloud-map" data-key="cloud-map" data-role="cloud-map" style="left:${px(inner.x)};top:${px(inner.y)};width:${px(inner.w)};height:${px(inner.h)}">${spotMapSvg(M.shapes, spotBase, { w: inner.w, h: inner.h }, { k, chosen: f.value.spot ?? [], id: 'cloud-map', lang, pad: M.pad, min: M.min, room: M.room, numbers: false })}</div>`);
+      [...M.areas, ...(M.none ? [M.none] : [])].forEach((a, i) => {
+        out.push(`<div class="area${a.id === '–' ? ' none' : ''}" data-key="area:${esc(a.id)}" data-role="area:${i}" style="left:${px(inner.x + a.x - a.s / 2)};top:${px(inner.y + a.y - a.s / 2)};width:${px(a.s)};height:${px(a.s)}">${a.id === '–' ? '∅ ' : ''}${a.n}</div>`);
+        (a.parts ?? []).forEach((p, j) => out.push(`<div class="area-part" data-key="part:${esc(a.id)}:${esc(p.key)}" data-role="part:${i}:${j}" style="left:${px(inner.x + p.x - p.s / 2)};top:${px(inner.y + p.y - p.s / 2)};width:${px(p.s)};height:${px(p.s)}">${esc(named(p.part, p.key).slice(0, p.part.by === 'date' ? 6 : 2))}</div>`));
+      });
     }
     else for (const sp of cloudSpots(entries.length, inner, { beside: L.wide && !L.full, k })) {
       const e = entries[sp.i], t = tileForm(sp.s, L); // the window's form (21.11.): its aspect and its corners
@@ -84,12 +101,12 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
   // its edge, or squeezed below its coarsest step = closed again.
   const corner = { x: inner.x + 4 * k, y: inner.y + 2 * k }; // the words of an opened similar, the bubbles of the kinds: under the row at the left, beside the letters' rail and under the map while they are open
   const wordsMax = 0.6 * inner.w, said = search ? `? ${search.words.join(' ')}` : '';
-  out.push(quickHtml(f, parts.quick, { open }));
+  out.push(quickHtml(f, parts.quick, { open, opened: railsOpen(f) }));
   if (search) out.push(`<span class="chip pick on search-on" data-role="search-off" style="position:absolute;left:${px(corner.x)};top:${px(corner.y)};max-width:${px(wordsMax)};justify-content:flex-start;overflow:hidden;white-space:nowrap">${esc(said)}</span>`); // a similar opened: its words (at most 60 % of the cloud's width, the rest cut); pulled down = the window's again (21.11.)
   else if (kindCloud) out.push(`<span class="chip pick on search-on" data-role="kinds-off" style="position:absolute;left:${px(corner.x)};top:${px(corner.y)}">${KIND_SIGN[kindCloud] ?? ''} · ${entries.length}</span>`); // a kind's own cloud; pulled down = the takes again
   else if (searches) out.push(`<span class="kind-bubble in-similar" data-role="kinds:search" style="position:absolute;left:${px(corner.x)};top:${px(corner.y)}"><em>?</em><b>${searches}</b></span>`); // the saved similar: a bubble at the top, spread or tap = their cloud
   if (asks && !search && !kindCloud) out.push(`<span class="kind-bubble in-similar ask" data-role="kinds:ask" style="position:absolute;left:${px(corner.x + (searches ? 56 : 0) * k)};top:${px(corner.y)}"><em>↗</em><b>${asks}</b></span>`); // requests to pass on my takes: their own cloud, ↑ / ↓ on the button decides (21.11.)
-  if (open && parts.rail) out.push(railHtml(open, parts.rail, f, all ?? entries, { k, lang, reach, spotMap, spotBase, spots }));
+  for (const z of rails) if (parts.rails[z]) out.push(railHtml(z, parts.rails[z], f, all ?? entries, { k, lang, reach, spotMap, spotBase, spots })); // every open rail at its own edge
   return out.join('');
 }
 

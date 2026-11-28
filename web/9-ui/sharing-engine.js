@@ -370,6 +370,26 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       return say(t('notReachable'));
     }
   };
+  /** Someone onto a group tile (28.11.): the group's invitation, sealed for her at the door of a group we share. */
+  async function toGroup(card, via, onto) {
+    const target = onto ? ctx.tileOf(onto) : null, role = `sp:${onto}`;
+    if (!target?.group) { draw(); return null; }
+    s.sending = role; draw();
+    const r = await give.invite(card, via, target.label).catch((err) => { debugNote({ method: 'invite', where: `${via} → ${target.label}`, error: String(err?.message ?? err).slice(0, 200), ms: 0 }); return 'fail'; });
+    s.sending = null;
+    if (r !== 'invited') { s.shake = role; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return say(r === 'fail' ? t('notReachable') : t(`give.${r}`, { label: target.label })); }
+    navigator.vibrate?.([15, 40, 15]);
+    return say(t('give.invited', { label: card.label ?? '', group: target.label }));
+  }
+  /** Her bubble carried out of an open group: the tiles come back under the finger, the drag goes on (28.11.). */
+  function carry(id) {
+    const v = swarm.view(), c = v && swarm.card(id);
+    if (!v || !c || s.carry) return false;
+    s.carry = { card: c, via: v.label };
+    swarm.close({ silent: true });
+    draw();
+    return true;
+  }
   /** A tile spread open (28.11.): what is inside – the menu closes, Similar shows the takes of this sharing point (0 = this device) and nothing else. */
   async function inside(n) {
     const tile = n === 0 ? null : ctx.tileOf(n), role = `sp:${n}`;
@@ -1084,6 +1104,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
 
     dragEnd: (el, moved, _r, { long = false } = {}) => {
       if (s.flash === role) s.flash = null;
+      if (role?.startsWith('swarm') && moved && s.carry) { const c = s.carry; s.carry = null; return toGroup(c.card, c.via, circleOf(roleAt(el))); } // her bubble carried out of a group onto a group tile = she is invited there (28.11.)
       if (role?.startsWith('swarm')) return moved ? null : swarm.hold(role); // a Startpoint holds her bubble: everyone within takes in ↔ only Startpoints (26.11.) · someone else's bubble held = always ↔ off (28.11.)
       if (role === 'add:new' && !moved) return addNew(ctx, { person: false }); // + held: only what is on the clipboard (no new person by holding, 16.11.)
       if (role?.startsWith('person:') && moved) { globalThis.signPersons?.switchTo(role.slice(7)); return location.reload(); } // a small person dragged out = pulled big: that person (15.11.)
@@ -1099,8 +1120,10 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       if (from && onto === 0) return home(from); // onto this device: bring its files here (a backup is restored)
       if (from && ctx.tileOf(from)?.canGive && roleAt(el) === 'add:new') return makeOrRenew(ctx, from); // my Nextcloud onto + = a group (read + drop link)
       const target = onto ? ctx.tileOf(onto) : null;
-      const give = Boolean(from && ctx.tileOf(from)?.canGive && target && (target.state === 'cloud' || s.open.get(onto)?.spec?.kind === 'nextcloud')); // my Nextcloud onto another account
-      if (give) return apply(gestureOn(onto, 'drop-point', s.rules, { from, give: true }));
+      const person = from ? give.cardOfTile(ctx.tileOf(from)?.label) : null;
+      if (person && target?.group) return toGroup(person.card, person.group, onto); // someone's tile onto a group tile = she is invited there (28.11., user)
+      const giveTo = Boolean(from && ctx.tileOf(from)?.canGive && target && (target.state === 'cloud' || s.open.get(onto)?.spec?.kind === 'nextcloud')); // my Nextcloud onto another account
+      if (giveTo) return apply(gestureOn(onto, 'drop-point', s.rules, { from, give: true }));
       if (target?.service) return null; // nothing goes into Admin or Atlas
       navigator.vibrate?.(long ? [15, 40, 15] : 15); // felt: from now on = one pulse, with everything so far = two
       return from != null && onto ? apply(gestureOn(onto, 'drop-point', s.rules, { from, private: ctx.tileOf(onto)?.private, sofar: long })) : null; // carried onto another: from now on; held on first = everything so far too (encrypted when only I read it)
@@ -1161,7 +1184,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   }
 
   return {
-    handlers, debugFile, draw, tapped, roleState: () => ({ adminN: s.adminN ?? null, atlasN: s.atlasN ?? null, groupsN: s.groupsN ?? null, piles: s.piles ?? [] }),
+    handlers, debugFile, draw, tapped, carry, roleState: () => ({ adminN: s.adminN ?? null, atlasN: s.atlasN ?? null, groupsN: s.groupsN ?? null, piles: s.piles ?? [] }),
     show,
     back,
     /**

@@ -234,7 +234,8 @@ export function takeSvg(st, L, data = {}) {
     out.push(timerSvg(data.timers, L), `<g data-role="button" class="button-g idle">${symbol(st, b.x, b.y, b.r, true)}</g>`);
   } else {
     if (data.calm) out.push(calmSvg(data.calm, L));
-    out.push(`<g data-role="button" class="button-g ${st.rec}${data.auto && live ? ' auto' : ''}"><circle class="button" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r)}"/>`);
+    const who = st.filters?.on?.sharing !== false && (st.filters?.value?.sharing ?? []).length && st.similar !== 'closed' ? ' who' : ''; // who is chosen in Similar: the button carries it (28.11., user: the button is who)
+    out.push(`<g data-role="button" class="button-g ${st.rec}${data.auto && live ? ' auto' : ''}${who}"><circle class="button" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r)}"/>`);
     if (pic && (st.rec !== 'idle' || !live)) out.push(`<image href="${esc(pic)}" x="${f1(b.x - b.r)}" y="${f1(b.y - b.r)}" width="${f1(2 * b.r)}" height="${f1(2 * b.r)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#cb)" class="button-pic"/>`);
     if (data.meter && live) out.push(`<circle class="motion" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r - 4 * L.k)}"/>`); // motion now, set by calm.js every 0.1 s
     out.push(`${symbol(st, b.x, b.y, b.r, live, data.playing)}<circle class="button-ring" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r + 5 * L.k)}"/></g>`);

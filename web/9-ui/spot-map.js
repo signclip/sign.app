@@ -52,16 +52,17 @@ export const MIN_SPAN = 0.35;
 /**
  * The map's view (26.11.): the hexagons as fitMap draws them, and the projection the base map uses with them.
  * → { hexes, at([lat, lon]) → [x, y], view: { lon0, lat0, lon1, lat1 } (what the box shows), scale (px per degree) }
+ * room: every middle keeps that many px free round it (the cloud's own map, 28.11.: a bubble lies on each area).
  */
-export function mapView(shapes, box, pad = 14, min = 17) {
+export function mapView(shapes, box, pad = 14, min = 17, room = 0) { // room (28.11.): px kept free round every middle (a bubble lies there), without drawing the area larger
   const pts = shapes.flatMap((s) => s.poly);
   if (!pts.length) return { hexes: [], at: null, view: null, scale: 0 };
   const lat0 = pts.reduce((a, p) => a + p[0], 0) / pts.length, kx = Math.cos((lat0 * Math.PI) / 180);
   const xs = pts.map((p) => p[1] * kx), ys = pts.map((p) => -p[0]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const w = Math.max(x1 - x0, 1e-6), h = Math.max(y1 - y0, 1e-6), single = shapes.length === 1;
-  const room = Math.max(pad, min); // an enlarged area at the rim still lies inside
-  const scale = Math.min((box.w - 2 * room) / w, (box.h - 2 * room) / h, (Math.min(box.w, box.h) - 2 * room) / MIN_SPAN) * (single ? 0.45 : 1);
+  const rim = Math.max(pad, min, room); // an enlarged area at the rim still lies inside
+  const scale = Math.min((box.w - 2 * rim) / w, (box.h - 2 * rim) / h, (Math.min(box.w, box.h) - 2 * rim) / MIN_SPAN) * (single ? 0.45 : 1);
   const ox = box.x + box.w / 2 - ((x0 + x1) / 2) * scale, oy = box.y + box.h / 2 - ((y0 + y1) / 2) * scale;
   const at = ([lat, lon]) => [ox + lon * kx * scale, oy - lat * scale];
   const view = { lon0: (box.x - ox) / (kx * scale), lon1: (box.x + box.w - ox) / (kx * scale), lat1: (oy - box.y) / scale, lat0: (oy - box.y - box.h) / scale };
@@ -70,9 +71,9 @@ export function mapView(shapes, box, pad = 14, min = 17) {
     const c = p.reduce((a, q) => [a[0] + q[0] / p.length, a[1] + q[1] / p.length], [0, 0]);
     let r = Math.max(...p.map((q) => Math.hypot(q[0] - c[0], q[1] - c[1])));
     if (min > 0 && r < min) { const f = min / Math.max(r, 1e-6); p = p.map((q) => [c[0] + (q[0] - c[0]) * f, c[1] + (q[1] - c[1]) * f]); r = min; }
-    return { s, p, c: [...c], r, dx: 0, dy: 0 };
+    return { s, p, c: [...c], r: Math.max(r, room), dx: 0, dy: 0 };
   });
-  for (let round = 0; min > 0 && round < 12; round++) { // apart until they only touch
+  for (let round = 0; (min > 0 || room > 0) && round < 12; round++) { // apart until they only touch
     let moved = false;
     for (let i = 0; i < drawn.length; i++) for (let j = i + 1; j < drawn.length; j++) {
       const a = drawn[i], b = drawn[j], ax = a.c[0] + a.dx, ay = a.c[1] + a.dy, bx = b.c[0] + b.dx, by = b.c[1] + b.dy;

@@ -46,9 +46,14 @@ jobs:
           grep -o 'launchMode="[a-zA-Z]*"' android/app/src/main/AndroidManifest.xml
       - name: the app icon (native/android/res, drawn by native/icon.py)
         run: cp -R native/android/res/. android/app/src/main/res/ && ls android/app/src/main/res/mipmap-xxxhdpi
-      - name: camera and microphone
+      # 28.11.: the coarse position too. Without it Android refuses navigator.geolocation in the web view, so no take
+      # from the APK had its spot (o_, a cell of ≈ 250 km²) and Similar's map stayed empty. Only the coarse one: the
+      # app asks for no exact position (signclip/sign 5-take/where.js). Android 11 and older grant a web view the
+      # position only together with the exact one – not declared here.
+      - name: camera, microphone and the coarse position
         run: |
-          sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" /><uses-permission android:name="android.permission.RECORD_AUDIO" /><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" /><uses-permission android:name="android.permission.VIBRATE" />\n    <application#' android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" /><uses-permission android:name="android.permission.RECORD_AUDIO" /><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" /><uses-permission android:name="android.permission.VIBRATE" /><uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <application#' android/app/src/main/AndroidManifest.xml
+          grep -c "ACCESS_COARSE_LOCATION" android/app/src/main/AndroidManifest.xml
           grep -q "android.permission.INTERNET" android/app/src/main/AndroidManifest.xml || sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET" />\n    <application#' android/app/src/main/AndroidManifest.xml
       - name: the same signing key every time, so an update installs over the app and keeps its data
         env: { KS: '${{ secrets.RELEASE_KEYSTORE || secrets.DEBUG_KEYSTORE }}' }
