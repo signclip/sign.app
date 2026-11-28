@@ -10,7 +10,8 @@
 //            on and the end without motion counts again. Against takes nobody meant: one that started by itself and saw
 //            no motion is dropped and the next start waits for motion or a touch; typing or a touch begins the countdown
 //            anew. After the app opens it may start at once (27.11., user: remembered). A stop on the way (27.11.): when
-//            ← leaves a nesting (the next take has other prefixes, take-flow.js fix), the next start waits for a touch.
+//            the end without motion leaves a nesting (the next take has other prefixes, take-flow.js fix), the next start
+//            waits for a touch, its ring dashed; kept by a hand (←), the countdown begins at once (28.11., user).
 //            Both count and show only with the take window and a sense on (28.11., tick). Seen on the button (21.11., no numbers, a
 //            tick per second): the countdown = the pill as wide as set, narrowing from the left onto the button (green);
 //            stillness in a take = after half the time set (26.11.) the pill growing to the right up to its end (red); it opens
@@ -35,7 +36,7 @@ const on = (s) => s.restartMs != null || s.stillEndMs > 0;
 export function calmOf(A) {
   const video = document.querySelector('#live');
   let free = performance.now(), still = free, armed = A.settings.restartMs != null, moved = false, auto = false, starting = false, was = 'idle', wasIdle = false;
-  let held = false; // a stop on the way: only a touch goes on
+  let held = false, wasWaiting = false; // a stop on the way: only a touch goes on · what the ring showed last
   let watched = null, unwatch = null, setting = null;
 
   /** A touch now: the countdown begins anew, a start by itself may come again, the take is not still and not dropped. */
@@ -50,7 +51,12 @@ export function calmOf(A) {
     unwatch?.(); unwatch = null; watched = stream;
     if (stream) unwatch = watch(stream, (e) => {
       const seen = A.st.strands.v ? e.level : e.loud ? 1 : 0, ring = document.querySelector('#take .motion');
-      if (ring) ring.style.opacity = seen >= 1 ? 1 : (seen * 0.45).toFixed(2); // the ring in the button: bright = moving, faint = a little (21.11.)
+      // the ring in the button: bright = moving, faint = a little (21.11.). 28.11. (user: "warum flackert das grün"): eased
+      // over ≈ 0.25 s instead of each frame's own value, and kept in A.data.motionSeen, so a repaint of the take (app.js)
+      // puts the ring back as bright as it was instead of starting it at 0
+      const want = seen >= 1 ? 1 : seen * 0.45;
+      A.data.motionSeen = (A.data.motionSeen ?? 0) + (want - (A.data.motionSeen ?? 0)) * 0.35;
+      if (ring) ring.style.opacity = A.data.motionSeen.toFixed(2);
       if (!(e.moving || (e.loud && !A.st.strands.v))) return; // still: without the picture strand, quiet
       if (!held) armed = true;
       if (A.st.rec === 'recording') { still = performance.now(); moved = true; }
@@ -71,13 +77,15 @@ export function calmOf(A) {
     wasIdle = idle;
     if (st.rec === 'recording' && !near) still = now; // away: the take runs on; not still while you are elsewhere
     sense(on(s));
+    const waits = held || !armed; // the start by itself waits for a touch (or motion): its ring dashed (28.11.)
+    if (waits !== wasWaiting) { wasWaiting = waits; A.paint(); }
     if (!on(s)) return show(null);
     const recording = st.rec === 'recording';
     // nothing new while a start or a drop is on its way (27.11.: it was asked again every 100 ms until the state changed)
     const step = A.take.busy ? null : calmStep(s, { idle, freeMs: now - free, armed, recording, stillMs: now - still, moved, auto });
     if (step) show(null); // the pill closes moving (felt: keep, start and drop vibrate on their own)
     if (step === 'start') { starting = true; return run(A.take.start).then(() => { if (A.st.rec === 'idle') { starting = false; free = performance.now() + RETRY_MS; } }); } // no camera: again in 2 s, not every tick
-    if (step === 'keep') return run(A.take.keep); // the end without motion (28.11., user): kept, out to the left, ready – the countdown begins when set
+    if (step === 'keep') return run(() => A.take.keep('inner', { auto: true })); // the end without motion (28.11., user): kept, out to the left, ready – the countdown begins when set; a stop on the way only here
     if (step === 'drop') { armed = false; return run(A.take.anew); }
     // stillness shows only after half the time set (26.11., user: not at once); then the pill opens as wide as set, half run
     return show(recording && near && s.stillEndMs && now - still > Math.max(STILL_SEEN_MS, s.stillEndMs / 2) ? { kind: 'stop', t0: still, ms: s.stillEndMs }
@@ -150,5 +158,5 @@ export function calmOf(A) {
   }
 
   setInterval(tick, EVERY_MS);
-  return { poke, hold, pinch, get setting() { return Boolean(setting); } };
+  return { poke, hold, pinch, get setting() { return Boolean(setting); }, get waiting() { return held || !armed; } };
 }

@@ -9,13 +9,13 @@
 //            one tap: new links, old ones stopped, a new sealed join for every member still in.
 // Depends:   2-storage/nextcloud.js (readOnlyLink, dropLink, stopShare), join.js (helloBack)
 // Test:      tests/join.test.mjs
-// Door:      the project's door (project.json) splits the links (decided 13.11.): the read link shows only the
+// Tide:      the project's tide (project.json) splits the links (decided 13.11.): the read link shows only the
 //            folder join/ (with a copy of the description, for the signer's keys), the drop link takes only
-//            into hello/. So nobody reads the hellos and name signs through the door. doorLinks() maps both.
+//            into hello/. So nobody reads the hellos and name signs through the tide. tideLinks() maps both.
 // Object storage (22.11., user: "auch für die Gruppen"): the folder lies in the owner's sharing point behind the gateway;
-//            instead of two links two door grants (grant.js: access *, r and a), chained to the owner's own grant and
+//            instead of two links two tide grants (grant.js: access *, r and a), chained to the owner's own grant and
 //            sealed by her device key, travel in the invitation. A member's hello back carries her own grant (her access
-//            key, ra) for both tiles: renewing the door (new door grants, the old ones revoked) leaves members as they are.
+//            key, ra) for both tiles: renewing the tide (new tide grants, the old ones revoked) leaves members as they are.
 // Limits:    two shares per group on the owner's server; renewing = 2 + n requests (n members) · a drop is open
 //            to anyone: per look at most 50 hellos are read (newest first), only sealed ones are shown; the rest
 //            is counted as junk (set a small quota on the drop's account so a flood cannot fill more).
@@ -49,27 +49,33 @@ export async function makeGroup(nc, { folder, label, password = undefined }) {
 
 /**
  * A group in the object storage: path = the owner's sharing point there (the group folder), grants = her own chain
- * (w). → { gateway: { grants }, read: { chain }, drop: { chain }, sharingPoints } — chain = her chain + the door grant.
+ * (w). → { gateway: { grants }, read: { chain }, drop: { chain }, sharingPoints } — chain = her chain + the tide grant.
  */
 export async function gatewayGroup({ path, grants, label, signer, now = Date.now() }) {
   const p = gatewayParts(path), own = chainOf(grants);
-  const door = async (rights) => [...own, await makeGrant({ signer, access: '*', prefix: p.prefix, rights, now })];
+  const tide = async (rights) => [...own, await makeGrant({ signer, access: '*', prefix: p.prefix, rights, now })];
   const at = `${p.base}/s3/${p.prefix}`;
-  return { gateway: { grants: own }, read: { chain: await door('r') }, drop: { chain: await door('a') }, sharingPoints: [{ label, path: `${at}#read`, id: null }, { label, path: `${at}#add`, id: null }] };
+  return { gateway: { grants: own }, read: { chain: await tide('r') }, drop: { chain: await tide('a') }, sharingPoints: [{ label, path: `${at}#read`, id: null }, { label, path: `${at}#add`, id: null }] };
 }
 
 /**
- * The project's door in the object storage (27.11., user: "die Tür ist einfach ein Ordner im Admin-Konto oder auf dem
- * Objektspeicher"): the admin's own folder there, <gateway>/s3/admin/. Two grants sealed by the signer, for any access
- * key: read only join/, add only into hello/ – so nobody reads the hellos and name signs through the door, as with the
- * two links of a Nextcloud door. → { read, drop }: the two lines project.json keeps in "doors", like a group's invitation.
+ * The project's tide in the object storage (27.11., user: "die tide ist einfach ein Ordner im moon-Konto oder auf dem
+ * Objektspeicher"): the moon's own folder there, <gateway>/s3/moon/. Two grants sealed by the signer, for any access
+ * key: read only join/, add only into hello/ – so nobody reads the hellos and name signs through the tide, as with the
+ * two links of a Nextcloud tide. → { read, drop }: the two lines project.json keeps in "tides", like a group's invitation.
  */
-export async function gatewayDoor({ gateway, signer, folder = DOOR_THERE, now = Date.now() }) {
+export async function gatewayTide({ gateway, signer, folder = TIDE_THERE, now = Date.now() }) {
   const at = `${String(gateway).replace(/\/$/, '')}/s3/${folder}`;
   const line = async (part, side, rights) => `${at}${part}/#${side}=${packGrant([await makeGrant({ signer, access: '*', prefix: `${folder}${part}/`, rights, now })])}`;
   return { read: await line('join', 'read', 'r'), drop: await line('hello', 'add', 'a') };
 }
-export const DOOR_THERE = 'admin/';
+export const TIDE_THERE = 'moon/';
+
+/**
+ * The project's tides as project.json keeps them (28.11., user: everything is said by hello · join · within · quiet): "tides": [{ "hello": the drop link (hello/, add only), "join": the read link (join/) }], several =
+ * tried in order. Only this form, no older keys. → [{ read, drop }] as the links are used inside (read = join/, drop = hello/).
+ */
+export const tidesOf = (project) => (Array.isArray(project?.tides) ? project.tides : []).filter((d) => d?.hello && d?.join).map((d) => ({ read: d.join, drop: d.hello }));
 
 const linksOf = (label, read, drop) => [{ label, path: read.webdav, id: null }, { label, path: drop.webdav, id: null }];
 
@@ -84,7 +90,7 @@ export async function welcomeToGroup({ store, helloPath, group, signer, now = Da
   if (!group.gateway) return helloBack({ store, helloPath, secret: group.key ? JSON.stringify(keysFor(group.sharingPoints)) : '', sharingPoints: group.sharingPoints, signer, now });
   const ask = readHello(dec.decode(await store.read(helloPath))), p = gatewayParts(group.sharingPoints[0].path);
   const sharingPoints = group.sharingPoints.map((x) => ({ ...x, id: newSource() }));
-  const mine = ask.access ? JSON.stringify([...chainOf(group.gateway.grants), await makeGrant({ signer, device: ask.device, access: ask.access, prefix: p.prefix, rights: 'ra', now })]) : null; // her own grant; a device without access key keeps the door's
+  const mine = ask.access ? JSON.stringify([...chainOf(group.gateway.grants), await makeGrant({ signer, device: ask.device, access: ask.access, prefix: p.prefix, rights: 'ra', now })]) : null; // her own grant; a device without access key keeps the tide's
   const grants = Object.fromEntries(sharingPoints.map((x, i) => [x.id, mine ?? JSON.stringify((i ? group.drop : group.read)?.chain ?? [])]));
   return helloBack({ store, helloPath, secret: JSON.stringify({ grants, ...keysFor(sharingPoints) }), sharingPoints, signer, now });
 }
@@ -105,7 +111,7 @@ export async function renewGroup(nc, { folder, label, old = null, tokens = [], s
   return { group, joins };
 }
 
-/** The invitation a signer hands out (one paste brings the whole group in): name, read link, drop link (object storage: the two tiles with their door grants). */
+/** The invitation a signer hands out (one paste brings the whole group in): name, read link, drop link (object storage: the two tiles with their tide grants). */
 export const invitation = (label, group) => (group.gateway
   ? [label, ...group.sharingPoints.map((x, i) => `${x.path}=${packGrant((i ? group.drop : group.read).chain)}`)]
   : [label, group.read.webdav, group.drop.webdav]).join('\n');
@@ -131,7 +137,7 @@ export async function sealedHello(text) {
   try { return await checkWitness(readHello(text).device.key, text); } catch { return false; }
 }
 
-/** A copy of the folder's description in join/: a door's read link shows only join/, and the signer's keys are in it. */
+/** A copy of the folder's description in join/: a tide's read link shows only join/, and the signer's keys are in it. */
 export async function describeJoin(store) {
   let text;
   try { text = await store.read(SELF); } catch { return; } // a folder without description: nothing to copy
@@ -139,10 +145,10 @@ export async function describeJoin(store) {
 }
 
 /**
- * A door's two links as one store with the usual paths: join/x is read at the root of the read link, hello/x is
+ * A tide's two links as one store with the usual paths: join/x is read at the root of the read link, hello/x is
  * written at the root of the drop link, the description is the copy in join/.
  */
-export function doorLinks(read, drop) {
+export function tideLinks(read, drop) {
   const strip = (p, part) => (p.startsWith(part) ? p.slice(part.length) : p);
   return {
     list: async (p = '') => (p.startsWith('join/') ? (await read.list(strip(p, 'join/'))).map((f) => ({ ...f, path: `join/${f.path}` })) : read.list(p)),

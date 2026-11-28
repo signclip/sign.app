@@ -1,12 +1,12 @@
-// share-accounts.js — what Admin, Atlas and Groups do in the sharing menu (15.11., out of share-mount.js).
+// share-accounts.js — what Moon, Atlas and Groups do in the sharing menu (15.11., out of share-mount.js).
 //
-// Purpose:   Atlas counts every account's Sign/ and writes only the summary (shared with the admin) · Admin: the
-//            accounts with their space (↓ rests, ↑ wakes, apart/together = more/less space), one account with its
+// Purpose:   Atlas counts every account's Sign/ and keeps the summary to itself (28.11., user: it stays at atlas – the
+//            moon is a person like any other) · Moon: the accounts with their space (↓ rests, ↑ wakes, apart/together = more/less space), one account with its
 //            devices and groups · Groups: a new group folder named by the context words.
-//            Given (27.11., user: B): in an account looked at, every group where this person gave the admin her view
+//            Given (27.11., user: B): in an account looked at, every group where this person gave the moon her view
 //            (2-storage/sealed-keys.js giveView) as a tile "(Kino) ✓"; tap = her files of that group come into Similar
-//            like any sharing point (read only), tap again = out. The admin account's bubble shows how many persons gave
-//            the admin something. Looked through: ≤ 30 group folders, one listing of e2e/key/ each, at most every 5 min.
+//            like any sharing point (read only), tap again = out. The moon account's bubble shows how many persons gave
+//            the moon something. Looked through: ≤ 30 group folders, one listing of e2e/key/ each, at most every 5 min.
 // Depends:   8-join (provision, join, known), 3-index/atlas.js, share-group.js (makeOrRenew)
 // Test:      tests/ui.test.mjs
 // Limits:    ≤ once an hour counted (EVERY_MS) · the accounts of one group (project.json group).
@@ -30,7 +30,7 @@ import { deviceKeys } from './device-keys.js';
 import { readHello } from '../8-join/join.js';
 import { ReadOnlyStore } from '../2-storage/connect.js';
 
-export const GIVEN_GROUPS = 30, GIVEN_MS = 5 * 60_000; // groups looked through for views given to the admin; how often
+export const GIVEN_GROUPS = 30, GIVEN_MS = 5 * 60_000; // groups looked through for views given to the moon; how often
 
 const dec = new TextDecoder();
 
@@ -38,10 +38,12 @@ const dec = new TextDecoder();
 export function accountPart(ctx, { words, onLookAll, project }) {
   const { s, say, t } = ctx;
   const draw = () => ctx.draw();
-  const adminStore = () => ctx.adminStore?.() ?? null;
+  const moonStore = () => ctx.moonStore?.() ?? null;
   /**
    * atlas (14.11.): every account's Sign/ is shared read only with atlas; atlas counts what lies there and writes
-   * only the summary (summary/accounts.json), shared read only with the admin (project.json admin). ≤ once an hour.
+   * the summary (summary/accounts.json) into its own files. 28.11. (user): it stays at atlas – a share of summary/
+   * to anyone (the moon, until 28.11.) is taken back here. The same with a Nextcloud beside the object storage or
+   * the object storage alone: the moon never reads it. ≤ once an hour.
    */
   async function atlasCount(login, { now = false } = {}) {
     let last = 0;
@@ -53,16 +55,8 @@ export function accountPart(ctx, { words, onLookAll, project }) {
     const store = root();
     try { await store.remove?.(SUMMARY); } catch { /* first time */ }
     await store.write(SUMMARY, new TextEncoder().encode(await summarize(shares)));
-    if (project?.admin) await shareFolder(login, 'summary', project.admin); // only the summary goes to the admin
+    for (const x of await sharesOf(login, 'summary').catch(() => [])) await unshare(login, x.id).catch(() => {}); // it stays at atlas (28.11.)
     try { localStorage.setItem('sign.atlasAt', String(Date.now())); } catch { /* private mode */ }
-  }
-  /** The admin reads atlas's summary (shared into the admin's files as summary/) → Map(user → counts). */
-  async function atlasSummary() {
-    try {
-      if (!ctx.admin?.server) return new Map(); // the object storage alone: no atlas counts yet
-      const store = new WebDavStore({ base: webdavUrl(ctx.admin.server, ctx.admin.user), user: ctx.admin.user, password: ctx.admin.password, name: 'admin' });
-      return readSummary(new TextDecoder().decode(await store.read(SUMMARY)));
-    } catch { return new Map(); }
   }
   /**
    * Groups (15.11.): group folders live in their own account, so a group outlives the account of any one person. ← on
@@ -74,7 +68,7 @@ export function accountPart(ctx, { words, onLookAll, project }) {
     const sp = s.open.get(n), name = words().join(' ').trim() || `Gruppe ${shown(Date.now(), 'day')}`;
     if (!sp?.spec) return say(t('notReachable'));
     s.flash = `sp:${n}`; draw();
-    if (sp.spec.kind === 'gateway') { // object storage (22.11.): groups/<name>/ with door grants, sealed under the Groups grant; no folder to make
+    if (sp.spec.kind === 'gateway') { // object storage (22.11.): groups/<name>/ with tide grants, sealed under the Groups grant; no folder to make
       try {
         await makeOrRenew({ ...ctx, s: { ...s, open: new Map([...s.open, [n, { ...sp, entry: { ...sp.entry, path: `${sp.entry.path}${name}/`, label: name } }]]) } }, n);
         navigator.vibrate?.(20);
@@ -101,13 +95,12 @@ export function accountPart(ctx, { words, onLookAll, project }) {
   }
   const countedAt = () => { try { const at = Number(localStorage.getItem('sign.atlasAt') || 0); return at ? shown(at).slice(5, 16) : '–'; } catch { return '–'; } };
   const indexTiles = () => [{ label: `← ${countedAt()}`, go: () => { s.index = null; draw(); } }, ...s.index.filter((x) => words().every((w) => (x.c.label ?? x.user).toLowerCase().includes(w.toLowerCase()))).map((x) => ({ label: `@${x.c.label ?? x.user} · ${statsOf(x.c)}` }))];
-  /** → on the admin tile: the accounts with their space as tiles; ↓ rests, ↑ wakes, two fingers apart / together = more / less space, the first tile = back (14.11.). */
+  /** → on the moon tile: the accounts with their space as tiles; ↓ rests, ↑ wakes, two fingers apart / together = more / less space, the first tile = back (14.11.). */
   async function showAccounts() {
     s.accounts = [];
     say(t('menu.wait'));
     try {
-      const [list, counts] = await Promise.all([listAccounts(ctx.admin, { doorThere: ctx.doorThere, group: project?.group, skip: [project?.atlas, project?.admin, project?.groups, ctx.admin?.user] }), atlasSummary()]);
-      s.accounts = list.map((a) => ({ ...a, counts: counts.get(a.user) ?? null })); // takes and strands from atlas
+      s.accounts = await listAccounts(ctx.moon, { tideThere: ctx.tideThere, group: project?.group, skip: [project?.atlas, project?.moon, project?.groups, ctx.moon?.user] }); // name, space, last login – what lies in an account stays with atlas (28.11.)
       say('');
     } catch { s.accounts = null; return say(t('notReachable')); }
     return draw();
@@ -117,29 +110,29 @@ export function accountPart(ctx, { words, onLookAll, project }) {
     if (!s.accounts) return null;
     if (s.account) return lookTiles(s.account);
     return [{ label: '←', go: () => { s.accounts = null; s.account = null; draw(); } }, ...matchAccounts(s.accounts, words()).map((a) => ({ // the context words find accounts, like Similar
-      label: `${a.enabled ? '' : '◌ '}${a.quota > 0 && a.used / a.quota >= 0.9 ? '⚠ ' : ''}@${a.label}${a.lastLogin ? ` · ${shown(a.lastLogin, 'day').slice(5, 10)}` : ''}${a.counts ? ` · ${a.counts.chains} Takes` : ''} · ${gb(a.used)}/${gb(a.quota)} GB`, full: a.quota > 0 ? a.used / a.quota : 0,
+      label: `${a.enabled ? '' : '◌ '}${a.quota > 0 && a.used / a.quota >= 0.9 ? '⚠ ' : ''}@${a.label}${a.lastLogin ? ` · ${shown(a.lastLogin, 'day').slice(5, 10)}` : ''} · ${gb(a.used)}/${gb(a.quota)} GB`, full: a.quota > 0 ? a.used / a.quota : 0,
       look: () => openAccount(a), // tap = look at it: its devices and groups
-      down: () => setEnabled(ctx.admin, a.user, false, only(a)).then(showAccounts, () => say(t('notReachable'))), // ↓ rests (◌)
-      up: () => setEnabled(ctx.admin, a.user, true, only(a)).then(showAccounts, () => say(t('notReachable'))), // ↑ wakes
-      more: (by) => { const q = nextQuota(a.quota, by, a.used); return q ? setQuota(ctx.admin, a.user, q, only(a)).then(showAccounts, () => say(t('notReachable'))) : null; }, // 10 GB per step, Nextcloud and object storage alike
+      down: () => setEnabled(ctx.moon, a.user, false, only(a)).then(showAccounts, () => say(t('notReachable'))), // ↓ rests (◌)
+      up: () => setEnabled(ctx.moon, a.user, true, only(a)).then(showAccounts, () => say(t('notReachable'))), // ↑ wakes
+      more: (by) => { const q = nextQuota(a.quota, by, a.used); return q ? setQuota(ctx.moon, a.user, q, only(a)).then(showAccounts, () => say(t('notReachable'))) : null; }, // 10 GB per step, Nextcloud and object storage alike
     }))];
   }
-  /** An account that lives only in the object storage (it came through the door there, 27.11.): Nextcloud is not asked; its door is that one. */
+  /** An account that lives only in the object storage (it came through the tide there, 27.11.): Nextcloud is not asked; its tide is that one. */
   const only = (a) => ({ thereOnly: a.only === 'there' });
-  const doorOf = (a) => (a.only === 'there' ? ctx.doorThere ?? null : adminStore());
+  const tideOf = (a) => (a.only === 'there' ? ctx.tideThere ?? null : moonStore());
   /** An account's name signs and password gestures (all its devices), oldest first, as Similar tiles. */
   async function lookAccount(a) {
-    const store = doorOf(a), folder = store && (await store.list('within/').catch(() => [])).map((f) => f.path).find((p) => p.toLowerCase().includes(`!(${a.user.toLowerCase()})/`));
+    const store = tideOf(a), folder = store && (await store.list('within/').catch(() => [])).map((f) => f.path).find((p) => p.toLowerCase().includes(`!(${a.user.toLowerCase()})/`));
     if (!folder) return say(t('notReachable'));
     const paths = await accountTakes(store, folder.slice(7, folder.indexOf('/', 7)));
     return paths.length ? onLookAll(paths.map((path) => ({ path, from: store }))) : null;
   }
   /**
-   * Views given to this admin device (27.11.): through every group folder of the Groups login, the key notes there,
+   * Views given to this moon device (27.11.): through every group folder of the Groups login, the key notes there,
    * opened with this device's pickup key. members: { q_: z_ } the devices whose notes count (a person's devices, or
    * every device within). → [{ folder, view: { name, key, at, by } }]
    */
-  let givenSeen = null; // { at, list } for the count on the admin account
+  let givenSeen = null; // { at, list } for the count on the moon account
   async function givenViews(members) {
     if (!ctx.groups || !Object.keys(members).length) return [];
     const folders = (await groupsStore().folders('').catch(() => [])).map((f) => f.replace(/\/$/, '')).filter((f) => f && f !== 'summary').slice(0, GIVEN_GROUPS);
@@ -151,10 +144,10 @@ export function accountPart(ctx, { words, onLookAll, project }) {
     }
     return out;
   }
-  /** How many persons gave this admin device a view: on the admin account's bubble. Read when the menu opens, ≤ every 5 min. */
+  /** How many persons gave this moon device a view: on the moon account's bubble. Read when the menu opens, ≤ every 5 min. */
   async function givenCount() {
     if (givenSeen && Date.now() - givenSeen.at < GIVEN_MS) return givenSeen.n;
-    const store = adminStore();
+    const store = moonStore();
     if (!store || !ctx.groups) return null;
     const paths = (await store.list('within/').catch(() => [])).map((f) => f.path).filter((p) => p.endsWith('.chain.sign'));
     const owner = {}, members = {};
@@ -178,8 +171,8 @@ export function accountPart(ctx, { words, onLookAll, project }) {
   /** An account looked at (14.11.): its devices (↓ = quiet, "Gerät sperren") and its groups as context chips (tap a faint one = in, ↓ = out). */
   async function openAccount(a) {
     say(t('menu.wait'));
-    const store = doorOf(a);
-    const [devices, groups, there] = await Promise.all([store ? devicesOf(store, a.user).catch(() => []) : [], groupsOf(ctx.admin, a.user, only(a)).catch(() => ({ all: [], mine: [] })), a.only ? null : Promise.resolve(held(ctx.admin, a.user)).catch(() => null)]);
+    const store = tideOf(a);
+    const [devices, groups, there] = await Promise.all([store ? devicesOf(store, a.user).catch(() => []) : [], groupsOf(ctx.moon, a.user, only(a)).catch(() => ({ all: [], mine: [] })), a.only ? null : Promise.resolve(held(ctx.moon, a.user)).catch(() => null)]);
     const given = await givenViews(Object.fromEntries(devices.map((d) => [d.device.id, d.device.key]))).catch(() => []);
     s.account = { a, devices, groups, store, there, given };
     say('');
@@ -191,12 +184,12 @@ export function accountPart(ctx, { words, onLookAll, project }) {
     const again = () => openAccount(a), fail = () => say(t('notReachable'));
     return [
       { label: `← @${a.label}`, go: () => { s.account = null; draw(); } },
-      { label: statsOf(a.counts), look: () => lookAccount(a) }, // what the account holds (atlas: takes per strand); tap = its gestures
+      { label: 'hello', look: () => lookAccount(a) }, // tap = the takes of her hello: name sign and password gestures (what she holds stays with atlas, 28.11.)
       ...(there ? [{ label: `s3 · ${gb(there.used)}/${there.room ? gb(there.room) : '∞'} GB` }] : []), // the object storage: what it holds of its room
-      ...devices.map((d) => ({ label: d.device.label, down: () => Promise.resolve(quietDeviceThere(ctx.admin, d.device.id)).catch(() => {}).then(() => signerOf(ctx)).then((signer) => quietDevice(store, d.helloPath, { signer })).then(again, fail) })), // ↓ = quiet: in the object storage no grant naming this device counts any more, then its files move with a note sealed by the signer (the device follows only its signer)
+      ...devices.map((d) => ({ label: d.device.label, down: () => Promise.resolve(quietDeviceThere(ctx.moon, d.device.id)).catch(() => {}).then(() => signerOf(ctx)).then((signer) => quietDevice(store, d.helloPath, { signer })).then(again, fail) })), // ↓ = quiet: in the object storage no grant naming this device counts any more, then its files move with a note sealed by the signer (the device follows only its signer)
       ...groups.all.map((g) => (groups.mine.includes(g)
-        ? { label: `(${g})`, down: () => setGroup(ctx.admin, a.user, g, false).then(again, fail) } // in this group: ↓ = out
-        : { label: `(${g})`, faint: true, look: () => setGroup(ctx.admin, a.user, g, true).then(again, fail) })), // tap = in
+        ? { label: `(${g})`, down: () => setGroup(ctx.moon, a.user, g, false).then(again, fail) } // in this group: ↓ = out
+        : { label: `(${g})`, faint: true, look: () => setGroup(ctx.moon, a.user, g, true).then(again, fail) })), // tap = in
       ...given.map((g) => ({ label: `(${g.folder}) ✓`, shown: ctx.hasGiven(`given:${g.view.name}`), look: () => toggleGiven(a, g) })), // what she gave me (27.11.): tap = in Similar / out
     ];
   }
@@ -257,5 +250,5 @@ export function accountPart(ctx, { words, onLookAll, project }) {
       ...s.group.joined.map((j) => ({ label: `@${j.label}`, faint: true, down: out(() => leaveGroup(s.group.folder, j.helloPath).then(() => renewLinks(s.group.folder))) }))]; // a device by the links (faint): ↓ = out, and at once new member links (the others follow; links given out to view stay)
     return [{ label: '←', go: () => { s.groupList = null; draw(); } }, ...s.groupList.filter((g) => words().every((w) => g.toLowerCase().includes(w.toLowerCase()))).map((g) => ({ label: g, look: () => openGroup(g) }))];
   }
-  return { atlasCount, atlasSummary, newGroup, showIndex, indexTiles, showAccounts, accountTiles, lookAccount, openAccount, showGroups, groupTiles, addToGroup, givenCount, given: () => givenSeen?.n ?? null };
+  return { atlasCount, newGroup, showIndex, indexTiles, showAccounts, accountTiles, lookAccount, openAccount, showGroups, groupTiles, addToGroup, givenCount, given: () => givenSeen?.n ?? null };
 }

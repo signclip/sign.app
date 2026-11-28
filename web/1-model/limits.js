@@ -56,7 +56,7 @@ export const LIMITS = Object.freeze({
   'index.parts': one(32 * MiB, 8 * MiB, 256 * MiB, B, '3-index/parts.js', 'parts of the index kept per store before all are read once more'),
   'index.proven': one(64e6, 8e6, 512e6, CHARS, '3-index/index.js', 'texts whose seal was checked and is remembered'),
   // who comes in
-  'hellos': one(50, 10, 500, N, '8-join/group.js', 'hellos read per look at a door, the newest'),
+  'hellos': one(50, 10, 500, N, '8-join/group.js', 'hellos read per look at a tide, the newest'),
   'touches': one(500, 50, 2000, N, '8-join/swarm.js', 'touches read per look at a swarm (a swarm that is one long line costs rings × touches: 500 = 8 ms, 2,000 ≈ 0.15 s)'),
   'keys': one(200, 200, 2000, N, '2-storage/sealed-keys.js', 'notes with sealed keys read per look, the newest (never fewer: a holder must find its line)'),
   'key.tries': one(100, 100, 1000, N, '2-storage/sealed-keys.js', 'tries to join the parts of a key'),
@@ -64,7 +64,7 @@ export const LIMITS = Object.freeze({
   // what a line holds
   'line': one(64, 8, 256, N, '9-ui/line.js, 4-save/add-line.js', 'takes in one line'),
   // the gateway (gateway.env LIMITS=)
-  'gateway.asks': one(3000, 300, 60000, 'per minute', 'gateway/gateway.mjs', 'asks one key may make, and all who hold one door together'),
+  'gateway.asks': one(3000, 300, 60000, 'per minute', 'gateway/gateway.mjs', 'asks one key may make, and all who hold one tide together'),
   'gateway.nonces': one(1e6, 1e5, 1e7, N, 'gateway/gateway.mjs', 'asks remembered so that none counts twice (≈ 100 B each)'),
   // fixed, and why
   'sealed.piece': fixed(8 * MiB, B, '1-model/sealed.js', 'part of the sealed form: every reader cuts a sealed file by it'),

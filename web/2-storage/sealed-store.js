@@ -107,7 +107,9 @@ export class SealedStore {
   async load() {
     await this.names();
     const listed = [];
-    for (const dir of this.folders()) listed.push(...await this.store.list(dir).catch(() => []));
+    let whole = true; // every folder listed: a run no longer there was taken away (a view taken back, compact) – forgotten here too
+    for (const dir of this.folders()) listed.push(...await this.store.list(dir).catch(() => { whole = false; return []; }));
+    if (whole) { const there = new Set(listed.map((e) => stem(e.path))); for (const n of [...this.runs.keys()]) if (!there.has(n)) this.runs.delete(n); }
     let closed = 0;
     for (const e of listed) {
       const n = stem(e.path);

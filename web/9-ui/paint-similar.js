@@ -71,6 +71,15 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
       G.cols.forEach((c, i) => out.push(`<span class="axis col" data-key="axis:col:${esc(c.key)}" data-role="axis:col:${i}" style="left:${px(c.x)};top:${px(c.y)};width:${px(c.w)};height:${px(c.h)}">${esc(named(c.part, c.key, G.cols[i - 1]?.key))}</span>`));
       for (const c of G.cells) out.push(`<div class="cell" data-key="cell:${esc(arr.grid.rows[c.r].key)}|${esc(arr.grid.cols[c.c].key)}" data-role="cell:${c.r}:${c.c}" style="left:${px(c.x - G.cell.w / 2)};top:${px(c.y - G.cell.h / 2)};width:${px(G.cell.w)};height:${px(G.cell.h)}"><i style="width:${px(c.s)};height:${px(c.s)}">${c.s >= 17 * k ? c.n : ''}</i></div>`);
     }
+    else if (arr.kind === 'graph') { // three or four respects (28.11.): a graph by nearness in all of them – a line to the nearest, every node as large as it holds takes
+      const N = arr.graph.nodes, at = arr.spots;
+      out.push(`<svg class="graph-lines" data-key="graph-lines" style="left:${px(inner.x)};top:${px(inner.y)};width:${px(inner.w)};height:${px(inner.h)}">${arr.lines.map((l) => `<line x1="${(at[l.a].x - inner.x).toFixed(1)}" y1="${(at[l.a].y - inner.y).toFixed(1)}" x2="${(at[l.b].x - inner.x).toFixed(1)}" y2="${(at[l.b].y - inner.y).toFixed(1)}" style="opacity:${(0.25 + 0.6 * l.w).toFixed(2)};stroke-width:${(1 + 2 * l.w).toFixed(1)}"/>`).join('')}</svg>`);
+      for (const sp of at) {
+        const g = N[sp.i], names = g.keys ? g.keys.map((key, r) => named({ by: g.part.by[r], step: g.part.step[r] }, key, key)).filter((x) => x !== '–') : ['…']; // a date without its year: the rail says it
+        const rows = Math.max(0, Math.min(names.length, Math.floor((sp.s - 13 * k) / (10.5 * k)))); // as many names as fit above the number; a node too small for both says its first name (its size says how many)
+        out.push(`<div class="node" data-key="node:${esc(g.key)}" data-role="node:${sp.i}" style="left:${px(sp.x - sp.s / 2)};top:${px(sp.y - sp.s / 2)};width:${px(sp.s)};height:${px(sp.s)}">${names.slice(0, Math.max(1, rows)).map((x) => `<b>${esc(x)}</b>`).join('')}${rows ? `<i>${g.n}</i>` : ''}</div>`);
+      }
+    }
     else if (arr.kind === 'map') { // the spot arranges (28.11.): the map fills the cloud, every area a bubble where it lies; a second respect as small bubbles round it
       const M = arr.map;
       out.push(`<div class="cloud-map" data-key="cloud-map" data-role="cloud-map" style="left:${px(inner.x)};top:${px(inner.y)};width:${px(inner.w)};height:${px(inner.h)}">${spotMapSvg(M.shapes, spotBase, { w: inner.w, h: inner.h }, { k, chosen: f.value.spot ?? [], id: 'cloud-map', lang, pad: M.pad, min: M.min, room: M.room, numbers: false })}</div>`);

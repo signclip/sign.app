@@ -1,6 +1,6 @@
-// confirm-page.js — confirm.html: the Admin password typed in the browser, sealed for the asking device, handed back.
+// confirm-page.js — confirm.html: the Moon password typed in the browser, sealed for the asking device, handed back.
 //
-// Purpose:   see confirm-admin.js. Here: read what the app put in the # (its key, server, user, how back), seal
+// Purpose:   see confirm-moon.js. Here: read what the app put in the # (its key, server, user, how back), seal
 //            the typed password to that key, and go back — the app's own link (native) or a message to the app's tab
 //            (web app), then close. The password leaves this page only sealed, and only to the app.
 // Depends:   1-model/crypto.js (seal); browser: BroadcastChannel
@@ -13,8 +13,8 @@ import { seal } from '../1-model/crypto.js';
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.hash.slice(1));
 const key = q.get('k'), back = q.get('b') === 'app' ? 'app' : 'tab';
-$('user').textContent = q.get('u') || 'Admin';
-$('username').value = q.get('u') || 'Admin';
+$('user').textContent = q.get('u') || 'Moon';
+$('username').value = q.get('u') || 'Moon';
 $('server').textContent = (() => { try { return new URL(q.get('s')).host; } catch { return ''; } })();
 const pw = $('password'), ok = $('ok'), note = $('note');
 pw.addEventListener('input', () => { ok.disabled = !pw.value; });

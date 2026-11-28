@@ -62,7 +62,7 @@ export function takeLayout(size, similar = 'closed', form = { round: 1, aspect: 
   const { w, h, keyboard = 0 } = size;
   const k = Math.min(Math.max(w, h) / 760, Math.min(w, h) / 390);
   const ring = 42 * k; // the button's radius with its ring
-  const room = { w: w - 2 * Math.max(25 * k, 14), h: h - 1.8 * ring - 76 * k - 12 }; // the line's ends, the button above, the row below
+  const room = { w: w - 2 * Math.max(25 * k, 14, size.pad ?? 0), h: h - 1.8 * ring - 76 * k - 12 }; // the line's ends (clear of a phone's notch across, safe.js), the button above, the row below
   // the lines stacked between the button and the window (27.11., user): as many rows as there are older lines, at most
   // STACK.most, and only as many as leave the window ≥ 60 % of its size; t = on the way (0…1)
   const want = similar === 'closed' ? size.stack ?? null : null;

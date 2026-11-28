@@ -16,7 +16,7 @@
 //            only copied or sent · public WebDAV path /public.php/dav/files/<token>/ (Nextcloud docs);
 //            non-GET requests need X-Requested-With: XMLHttpRequest unless outgoing server-to-server
 //            sharing is on (it is, for Sciebo) – Finder and Explorer checked on the test day.
-// EXTEND(S4, app passwords): the admin APK creates one app password per program (8-admin).
+// EXTEND(S4, app passwords): the moon APK creates one app password per program (8-moon).
 
 const PERMS = { read: 1, write: 1 | 2 | 4 | 8, all: 31 };
 

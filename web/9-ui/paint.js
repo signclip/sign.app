@@ -40,10 +40,17 @@ function symbol(st, x, y, r, live, playing = false) {
  * second, a longer one every second; where two joined takes meet, a line through all rows. A strand the take does not
  * have is a thin grey line: seen at the mark, which rows a cut divides.
  */
-export function timelineSvg(take, ms, L, w, pic, zoom = 1) {
+export function timelineSvg(take, ms, L, w, pic, zoom = 1, side = {}) {
   if (!take) return '';
   const tl = timeline(L, take, ms, zoom), len = take.ms ?? 0, out = [];
   const x0 = tl.x(0), x1 = tl.x(len), has = (k) => !take.kinds || take.kinds.includes(k);
+  // the round ends (28.11., user: "warum so leer"): the take before in the left one, the take after in the right one –
+  // pulled on past them, the clip goes over to that take (gestures-take.js scrub). No neighbour: the take's own still, fainter.
+  for (const [a, b, p, own] of [[w.x, x0, side.before, !side.before], [x1, w.x + w.w, side.after, !side.after]]) {
+    const pp = p ?? pic;
+    if (b - a < 1 || !pp) continue;
+    out.push(`<image class="tl-side${own ? ' own' : ''}" href="${esc(pp)}" x="${f1(a)}" y="${f1(w.y)}" width="${f1(b - a)}" height="${f1(w.h)}" preserveAspectRatio="xMidYMid slice"/>`);
+  }
   const row = { v: [w.y, w.h * 0.5], a: [w.y + w.h * 0.5, w.h * 0.2], x: [w.y + w.h * 0.7, w.h * 0.3] };
   out.push(`<rect class="tl-band" x="${f1(x0)}" y="${f1(w.y)}" width="${f1(Math.max(1, x1 - x0))}" height="${f1(w.h)}"/>`);
   if (has('v') && pic) { // the still side by side, only as far as the take reaches
@@ -166,7 +173,7 @@ export function rangeSvg(range, L) {
   return out.join('');
 }
 
-/** The SVG text of the take. data: { thumbs: { id: url }, thumbOf(take) → url (app.js: cut and joined takes too), buttonPic, cut (0…1 past the widest), split, calm, timers, auto (calm.js: it starts anew by itself), meter (calm.js: a ring inside the button shows motion now) } */
+/** The SVG text of the take. data: { thumbs: { id: url }, thumbOf(take) → url (app.js: cut and joined takes too), buttonPic, cut (0…1 past the widest), split, calm, timers, auto (calm.js: it starts anew by itself), autoWaits (it waits for a touch or motion: the ring dashed, 28.11.), meter (calm.js: a ring inside the button shows motion now) } */
 export function takeSvg(st, L, data = {}) {
   const out = [];
   const line = st.lines.at(-1), older = st.lines.length - 1;
@@ -206,7 +213,8 @@ export function takeSvg(st, L, data = {}) {
   for (const s of slots) {
     const take = line.takes[s.i], pic = take ? picOf(take) : data.buttonPic; // no take yet: the one that runs or waits (seen while an earlier one is in the button)
     const T = thumbOf(s), d = outline(T);
-    out.push(`<g data-role="take:${s.i}"><path class="thumb" d="${d}"/>${pic ? `<image href="${esc(pic)}" x="${f1(s.x - T.rx)}" y="${f1(s.y - T.ry)}" width="${f1(2 * T.rx)}" height="${f1(2 * T.ry)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#c${s.i})"/>` : ''}<path class="thumb-edge" d="${d}"/></g>`);
+    const now = st.chosenLine != null && s.i === st.at ? ' now' : ''; // a chosen line playing (28.11.): the take that is in the button
+    out.push(`<g data-role="take:${s.i}"><path class="thumb" d="${d}"/>${pic ? `<image href="${esc(pic)}" x="${f1(s.x - T.rx)}" y="${f1(s.y - T.ry)}" width="${f1(2 * T.rx)}" height="${f1(2 * T.ry)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#c${s.i})"/>` : ''}<path class="thumb-edge${now}" d="${d}"/></g>`);
   }
   const live = st.at >= line.takes.length;
   const near = Math.max(0, Math.min(line.takes.length, Math.round(st.at - (data.lineShift ?? 0)))); // the take the pulled line would rest on
@@ -214,7 +222,8 @@ export function takeSvg(st, L, data = {}) {
   if (st.wide > 0.02) {
     const w = wideButton(L, st.wide, line.takes[st.at], st.wideMs, st.wideZoom ?? 1), r = w.h / 2;
     const d = `M${f1(w.x + r)} ${f1(w.y)}H${f1(w.x + w.w - r)}A${f1(r)} ${f1(r)} 0 0 1 ${f1(w.x + w.w - r)} ${f1(w.y + w.h)}H${f1(w.x + r)}A${f1(r)} ${f1(r)} 0 0 1 ${f1(w.x + r)} ${f1(w.y)}Z`;
-    const tk = line.takes[st.at], c = Math.max(0, Math.min(1, data.cut ?? 0)), tl = timelineSvg(tk?.heard ? { ...tk, context: [tk.context, tk.heard].filter(Boolean).join(' ') } : tk, st.wideMs, L, w, pic, st.wideZoom ?? 1); // the words from the sound where they were said (26.11.)
+    const side = { before: picOf(line.takes[st.at - 1]), after: picOf(line.takes[st.at + 1]) }; // the neighbours in the round ends (28.11.)
+    const tk = line.takes[st.at], c = Math.max(0, Math.min(1, data.cut ?? 0)), tl = timelineSvg(tk?.heard ? { ...tk, context: [tk.context, tk.heard].filter(Boolean).join(' ') } : tk, st.wideMs, L, w, pic, st.wideZoom ?? 1, side); // the words from the sound where they were said (26.11.)
     if (c > 0) { // spread past the widest (21.11.): the mark bends – its left side into the round end of the left half, its right side into the right half's – and the halves draw apart, on into two bubbles
       const g = c * BOW * r, bow = c * r, m = b.x;
       const left = pieceOf(w.x - g, m - g, w.y, w.h, r, bow), right = pieceOf(m + g, w.x + w.w + g, w.y, w.h, bow, r);
@@ -235,7 +244,7 @@ export function takeSvg(st, L, data = {}) {
   } else {
     if (data.calm) out.push(calmSvg(data.calm, L));
     const who = st.filters?.on?.sharing !== false && (st.filters?.value?.sharing ?? []).length && st.similar !== 'closed' ? ' who' : ''; // who is chosen in Similar: the button carries it (28.11., user: the button is who)
-    out.push(`<g data-role="button" class="button-g ${st.rec}${data.auto && live ? ' auto' : ''}${who}"><circle class="button" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r)}"/>`);
+    out.push(`<g data-role="button" class="button-g ${st.rec}${data.auto && live ? ' auto' : ''}${data.autoWaits && live ? ' waits' : ''}${who}"><circle class="button" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r)}"/>`);
     if (pic && (st.rec !== 'idle' || !live)) out.push(`<image href="${esc(pic)}" x="${f1(b.x - b.r)}" y="${f1(b.y - b.r)}" width="${f1(2 * b.r)}" height="${f1(2 * b.r)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#cb)" class="button-pic"/>`);
     if (data.meter && live) out.push(`<circle class="motion" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r - 4 * L.k)}"/>`); // motion now, set by calm.js every 0.1 s
     out.push(`${symbol(st, b.x, b.y, b.r, live, data.playing)}<circle class="button-ring" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r + 5 * L.k)}"/></g>`);

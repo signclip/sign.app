@@ -9,7 +9,7 @@
 //                     then one table: name, login, whole path, q_, password line
 //            stock    takes, hours, words, versions · the field with the strand numbers · weeks · the earth · index
 //            context  every take a point, placed by its words (view/sheet-context.js)
-//            accounts (admin) hello · join · within · quiet; tile size = bytes (smallest → largest), GB in the tile,
+//            accounts (moon) hello · join · within · quiet; tile size = bytes (smallest → largest), GB in the tile,
 //                     files per strand at the bars; the space once, as a bar
 // Depends:   1-model/pdf.js, view/sheet-charts.js, view/sheet-context.js, view/earth.js
 // Test:      tests/model.test.mjs (emergency sheet)
@@ -39,8 +39,8 @@ function value(p, y, label, text, size = 8.5) {
  * Zugang (15.11.): one overview of everything that opens Sign, so a new signer sees at once what is theirs to keep:
  *   bei dir      name sign and password gestures: a new device, a new account (nothing to write but the gestures' words)
  *   dieses Blatt the paper password: opens every backup when all devices are gone
- *   Admin        person and device IDs: only passed on when the admin asks (a device to add or remove)
- *   nur Admin    (admin and atlas sheets only) the admin account, atlas, the signer code, the emergency login
+ *   Moon        person and device IDs: only passed on when the moon asks (a device to add or remove)
+ *   nur moon    (moon and atlas sheets only) the moon account, atlas, the signer code, the emergency login
  * below in the same order: the password gestures, the paper password and how it opens a backup, the IDs.
  */
 export function backupPage(sheet) {
@@ -49,8 +49,8 @@ export function backupPage(sheet) {
   const cards = [
     ['bei dir', 'neues Gerät, neues Konto', INK.who, (cx, cy) => { arcs(p, cx - 18, cy, 11, { width: 1.8, window: INK.picture, line: false }); for (let i = 0; i < 3; i++) p.rect(cx + 2 + i * 12, cy - 6, 10, 12, { r: 2, fill: INK.handTint, stroke: INK.hand, width: 0.6, dash: [1.5, 1.5] }); }, ['Namensgebärde', 'Passwort-Gesten']],
     ['dieses Blatt', 'wenn alle Geräte fehlen', INK.hand, (cx, cy) => { p.rect(cx - 22, cy - 9, 44, 18, { r: 3, fill: INK.handTint, stroke: INK.hand, width: 0.8 }); p.text(cx, cy + 2.5, 'ABCD …', { size: 6.5, font: 'mono', align: 'center' }); }, ['Papier-Passwort']],
-    ['für den Admin', 'nur wenn gefragt', INK.mut, (cx, cy) => { p.text(cx, cy - 1, 'n_ …', { size: 7, font: 'mono', align: 'center', color: INK.mut }); p.text(cx, cy + 8, 'q_ … z_ …', { size: 7, font: 'mono', align: 'center', color: INK.mut }); }, ['Person', 'Geräte (signer)']],
-    ...(sheet.admin ? [['nur Admin', 'nie weitergeben', INK.fg, (cx, cy) => { p.circle(cx, cy, 9, { stroke: INK.fg, width: 1 }); p.circle(cx, cy, 3, { fill: INK.fg }); }, ['Admin-Konto', 'Ersatz-signer', 'Notzugang']]] : []),
+    ['für den moon', 'nur wenn gefragt', INK.mut, (cx, cy) => { p.text(cx, cy - 1, 'n_ …', { size: 7, font: 'mono', align: 'center', color: INK.mut }); p.text(cx, cy + 8, 'q_ … z_ …', { size: 7, font: 'mono', align: 'center', color: INK.mut }); }, ['Person', 'Geräte (signer)']],
+    ...(sheet.moon ? [['nur moon', 'nie weitergeben', INK.fg, (cx, cy) => { p.circle(cx, cy, 9, { stroke: INK.fg, width: 1 }); p.circle(cx, cy, 3, { fill: INK.fg }); }, ['moon-Konto', 'Ersatz-signer', 'Notzugang']]] : []),
   ];
   const cw = (W - (cards.length - 1) * 8) / cards.length;
   cards.forEach(([head, when, ink, pic, items], i) => {
@@ -90,14 +90,14 @@ export function backupPage(sheet) {
   });
   if (!targets.length) p.text(M + 412, fy, 'noch kein Backup-Ziel', { size: 7, color: INK.mut });
   y += 68;
-  // 3 für den Admin: only when asked — the person and every device (signer) with q_ and z_
-  y = title(p, M, y, W, 'für den Admin', 'nur weitergeben, wenn er fragt');
+  // 3 für den moon: only when asked — the person and every device (signer) with q_ and z_
+  y = title(p, M, y, W, 'für den moon', 'nur weitergeben, wenn er fragt');
   for (const { label, value: v, small } of sheet.ids) y = value(p, y, label, v, small ? 6.8 : 8.5);
-  // 4 nur Admin (admin and atlas sheets)
-  if (sheet.admin) {
-    y = title(p, M, y + 8, W, 'nur Admin', 'nie weitergeben');
-    for (const { label, value: v, small } of sheet.adminIds) y = value(p, y, label, v, small ? 6.8 : 8.5);
-    if (sheet.adminIds.some((i) => i.code)) p.text(M + 92, y - 3, 'Admin-Gerät verloren: Code kopieren, auf dem neuen Gerät + antippen · steht nur auf diesem Blatt', { size: 6.5, color: INK.mut });
+  // 4 nur moon (moon and atlas sheets)
+  if (sheet.moon) {
+    y = title(p, M, y + 8, W, 'nur moon', 'nie weitergeben');
+    for (const { label, value: v, small } of sheet.moonIds) y = value(p, y, label, v, small ? 6.8 : 8.5);
+    if (sheet.moonIds.some((i) => i.code)) p.text(M + 92, y - 3, 'moon-Gerät verloren: Code kopieren, auf dem neuen Gerät + antippen · steht nur auf diesem Blatt', { size: 6.5, color: INK.mut });
     y += 8;
     ['Konto', 'Passwort'].forEach((label, i) => { // the emergency login: by hand only, never digital
       const lx = M + i * (W / 2 + 6);
@@ -263,7 +263,7 @@ export function accountPages(sheet) {
     y = title(p, M, y + 10, W, key);
     let x = M, rowH = 0;
     for (const a of rows) {
-      const s = side(a.bytes ?? 0), cw = Math.max(s + 72, 96), counted = key === 'within' || key === 'quiet';
+      const s = side(a.bytes ?? 0), cw = Math.max(s + 72, 96), counted = (key === 'within' || key === 'quiet') && a.v != null; // takes per strand only where they are known – the moon's sheet has none (28.11.: they stay with atlas)
       if (x + cw > M + W) { x = M; y += rowH; rowH = 0; }
       if (y + s + 50 > 806) { p = new Page(); pages.push(p); y = 80; x = M; }
       const cx = x + cw / 2, cy = y + 10 + s / 2;

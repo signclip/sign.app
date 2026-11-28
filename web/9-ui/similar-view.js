@@ -119,7 +119,7 @@ export function initialsOf(entries, order = 'az') {
   return order === 'az' ? out : out.reverse();
 }
 
-/** Group entries by person (the admin's piles: a hello is one line per person). → [{ person, entries }] */
+/** Group entries by person (the moon's piles: a hello is one line per person). → [{ person, entries }] */
 export function byPerson(entries) {
   const m = new Map();
   for (const e of entries) { const k = e.person ?? ''; if (!m.has(k)) m.set(k, []); m.get(k).push(e); }

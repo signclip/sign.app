@@ -15,8 +15,11 @@
 //            file, so a listing grew with everything ever taken). A file's size is asked once and remembered: files
 //            are never written over here (write refuses, a part is removed and written anew through this store),
 //            so a size holds. Kept: ≈ 150 B per file (20,000 takes ≈ 100,000 files ≈ 15 MB).
+//            Safari before iOS 26 (28.11.): no createWritable – a file is written by a worker (sync-write.js) through
+//            createSyncAccessHandle; the same promise: never over an existing file, nothing half kept.
 
 import { ExistsError, MissingError } from './memory.js';
+import { workerWriter } from './sync-write.js';
 
 const toBytes = (b) => (typeof b === 'string' ? new TextEncoder().encode(b) : b);
 
@@ -31,10 +34,22 @@ export async function lasting(storage = globalThis.navigator?.storage) {
 }
 
 export class LocalStore {
-  /** root: a directory handle, e.g. await navigator.storage.getDirectory(). */
-  constructor(root) {
+  /**
+   * root: a directory handle, e.g. await navigator.storage.getDirectory(). writer: where a file handle has no
+   * createWritable (Safari before iOS 26) – { write, writeFrom } over the same root (sync-write.js workerWriter);
+   * missing = made at the first such write, in a worker, only for the browser's own root.
+   */
+  constructor(root, { writer = null } = {}) {
     this.root = root;
     this.sizes = new Map(); // path → size, asked once
+    this.writer = writer;
+  }
+
+  /** The writer for a browser whose page cannot write a file (Safari before iOS 26): a worker over the browser's own root. */
+  fallback() {
+    this.writer ??= globalThis.Worker ? workerWriter(() => new Worker(new URL('./sync-write-worker.js', import.meta.url), { type: 'module' })) : null;
+    if (!this.writer) throw new Error('this browser cannot write files here');
+    return this.writer;
   }
 
   async dir(parts, create) {
@@ -89,10 +104,12 @@ export class LocalStore {
     let exists = true;
     try { await d.getFileHandle(name); } catch { exists = false; }
     if (exists) throw new ExistsError(path);
-    const w = await (await d.getFileHandle(name, { create: true })).createWritable();
     const data = toBytes(bytes);
-    await w.write(data);
-    await w.close();
+    const handle = await d.getFileHandle(name, { create: true });
+    if (typeof handle.createWritable === 'function') { const w = await handle.createWritable(); await w.write(data); await w.close(); }
+    else {
+      try { await this.fallback().write(path, data); } catch (err) { try { await d.removeEntry(name); } catch { /* gone */ } throw err; }
+    }
     this.sizes.set(path, data.length ?? data.byteLength ?? data.size);
   }
 
@@ -113,7 +130,13 @@ export class LocalStore {
     let exists = true;
     try { await d.getFileHandle(name); } catch { exists = false; }
     if (exists) throw new ExistsError(path);
-    const w = await (await d.getFileHandle(name, { create: true })).createWritable();
+    const handle = await d.getFileHandle(name, { create: true });
+    if (typeof handle.createWritable !== 'function') {
+      try { await this.fallback().writeFrom(path, pieces, { piece }); } catch (err) { try { await d.removeEntry(name); } catch { /* gone */ } throw err; }
+      this.sizes.set(path, pieces.size);
+      return;
+    }
+    const w = await handle.createWritable();
     try {
       for (let at = 0; at < pieces.size; at += piece) await w.write(await pieces.slice(at, Math.min(at + piece, pieces.size)));
       await w.close();

@@ -1,0 +1,179 @@
+// share-seal.js — end to end at the surface (28.11., user: "Binde Ende zu Ende von auswählbaren Speichern vollständig
+//            in UI ein"): every storage one can choose in the sharing menu is switched on, opened and kept sealed
+//            with the gestures the tile already has.
+//
+// Purpose:   the mechanics lie in 2-storage (sealed-store, sealed-beside, sealed-keys); this file says who does what
+//            and when:
+//              on(n)     double tap on a storage I sign and may write: MY key is made on this device and laid into
+//                        the storage as a key note for · this device · the paper, once the sheet is printed · my
+//                        other devices that are within there (their hello was answered, the same person). Nobody
+//                        else (28.11., user: groups are individual – I see who is in a group and give my files to a
+//                        choice of them, as everyone does): what another person may see, I give her singly
+//                        (share-views.js). From then on this device writes sealed there; what lay there readable
+//                        is sealed in steps (step).
+//              look(n)   any device, when the list loads and on → : key notes in a storage I hold no key for are
+//                        opened (this device's pickup key, or the paper) – it is sealed from then on, by itself.
+//                        A view someone gave this device there (share-views.js): opened as her view – this device
+//                        reads exactly what that person shows it ('view').
+//                        Notes there but none for me = 'locked' (the tile says so; hello again brings my line).
+//                        Sealed already: runs under a key I do not hold = a renewal arrived, taken the same way.
+//              step(n)   the device that signs: ≤ 20 readable files more sealed; more than RUNS runs = one run
+//              renew(n)  the signer renews a group (↑ on the own folder): a new key for everyone within NOW, then
+//                        one run under it – whoever left keeps what she opened and reads nothing new
+//              keyOf(n)  the newest key: it travels in the hello back of whoever comes in (8-join/group.js)
+//            Never off: a sealed storage stays sealed (taking the key away would close its files for good). A
+//            readable copy = the tile drawn onto another one, as before.
+//            The signers a device accepts key notes from are those of the description it saw first, kept on the
+//            device ('sign.signers'): a description changed later brings no key.
+// Depends:   2-storage (sealed-store, sealed-beside, sealed-keys, sharing-point, upkeep PAPER_ID), 1-model/sealed.js,
+//            8-join/join.js (answerFor), share-swarm.js (hellosIn)
+// Test:      tests/gateway.test.mjs ("end to end at the surface …")
+// Limits:    on = 1 key note (324 B per device, ≤ 200 devices looked up from the hellos) + 1 listing of e2e/key/ ·
+//            look = 1 listing of e2e/key/ per storage, ≤ 40 storages, when the list loads and on → · with no paper
+//            printed and no other device within, ONLY this device opens the storage: lost = unreadable for good
+//            (on() returns holders and paper so the surface can say it) · renew = 1 note + 1 run with every path
+//            (≈ 0.15 KB per file) · a member's other device comes in with its own hello.
+
+import { SealedStore, keyId } from '../2-storage/sealed-store.js';
+import { keysOfText, textOfKeys } from '../2-storage/sealed-beside.js';
+import { KEYS, giveKeys, openKeys, renewKey } from '../2-storage/sealed-keys.js';
+import { signerKeys } from '../2-storage/sharing-point.js';
+import { PAPER_ID } from '../2-storage/upkeep.js';
+import { newKey, keyText, keyBytes } from '../1-model/sealed.js';
+import { answerFor } from '../8-join/join.js';
+import { hellosIn } from './share-swarm.js';
+
+export const RUNS = 64; // more runs than this at a look: the signer's device makes one of them
+const PINNED = 'sign.signers';
+
+/**
+ * ctx: { s (entries, open), keychain, device, person } · keys(): deviceKeys · kept/keep: device-local records ·
+ * reopen(n): open that sharing point again · twins(n): [n] other entries that are the same folder (a group's links) ·
+ * describe(n): make its sharing-point.sign with this device as signer, → description or null.
+ */
+export function sealPart(ctx, { keys, kept, keep, reopen, twins = () => [], describe = async () => null, now = () => Date.now() }) {
+  const { s, keychain } = ctx;
+  const locked = new Set(), readable = new Map(); // ids: key notes there, none for me · id → readable files left
+  const sealedAt = (sp) => sp?.store instanceof SealedStore;
+  const backing = (sp) => (sealedAt(sp) ? sp.store.store : sp.store);
+  const idOf = (n) => s.entries[n - 1]?.id ?? null;
+  const pinned = (id) => kept(PINNED)?.[id] ?? null;
+  const pin = (id, signers) => { if (!pinned(id)) keep(PINNED, { ...kept(PINNED), [id]: signers }); };
+  const kc = async (id) => keysOfText(await Promise.resolve(keychain.get(keyId(id))).catch(() => null)) ?? [];
+  const signer = async () => ({ device: ctx.device, person: ctx.person, deviceKey: (await keys()).device });
+  const paper = async () => { const word = await Promise.resolve(keychain.get(PAPER_ID)).catch(() => null); return typeof word === 'string' && word ? word : null; };
+
+  /** Is this device a signer of that sharing point, by its description (sealed by a signer)? */
+  async function signs(sp) {
+    const d = sp?.description, mine = (await keys()).device.public;
+    return Boolean(d?.trusted === true && d.signers.some((x) => x.id === ctx.device && x.key === mine));
+  }
+  /** The devices within: their hello has an answer. person: only this person's. → [{ id, pickup }] without this device, each once */
+  async function within(store, person = null) {
+    const paths = (await store.list('join/').catch(() => [])).map((f) => f.path);
+    const seen = new Set([ctx.device]), out = [];
+    for (const h of await hellosIn(store)) {
+      if (!h.pickup || seen.has(h.id) || !answerFor(paths, h.path) || (person && h.person?.id !== person)) continue;
+      seen.add(h.id); out.push({ id: h.id, pickup: h.pickup });
+    }
+    return out.slice(0, 200);
+  }
+  /** Keep keys for n and its twins, pin the signers, open them again. keys: [{ key (bytes), at }] */
+  async function take(n, list, signers) {
+    const text = textOfKeys(list.map((k) => ({ key: keyText(k.key), at: k.at })));
+    for (const x of [n, ...twins(n)]) { const id = idOf(x); if (!id) continue; await keychain.set(keyId(id), text); if (signers) pin(id, signers); locked.delete(id); await reopen(x); }
+  }
+
+  /** Double tap → { state: 'on', holders, paper, left } | { state: 'in' | 'sealed' | 'locked' | 'no' } */
+  async function on(n) {
+    let sp = s.open.get(n);
+    if (!sp?.store) return { state: 'no' };
+    if (sealedAt(sp)) return { state: 'sealed' };
+    if (sp.store.dropOnly) return { state: 'no' };
+    if ((await sp.store.list(KEYS).catch(() => [])).length) return { state: await look(n) }; // sealed by someone already: take my line, never a second first key
+    if (sp.store.readOnly) return { state: 'no' };
+    if (!sp.description) { const made = await describe(n).catch(() => null); if (made) { sp.description = made; sp = s.open.get(n); } }
+    if (!(await signs(sp))) return { state: 'no' };
+    const me = await signer(), { pickup } = await keys(), word = await paper();
+    const devices = [{ id: ctx.device, pickup: pickup.public }, ...await within(sp.store, ctx.person.id)]; // mine only: others are given singly
+    const key = newKey(), at = Math.floor(now() / 1000) * 1000;
+    await giveKeys({ store: sp.store, signer: me, keys: [{ key, at }], devices, paper: word, now: now() });
+    await take(n, [{ key, at }], signerKeys(sp.description));
+    const first = await step(n).catch(() => null);
+    return { state: 'on', holders: devices.length, paper: Boolean(word), left: first?.left ?? 0 };
+  }
+
+  /** Key notes for me in n? → 'in' (sealed from now on) | 'more' (a renewal taken) | 'view' (someone shows me her files there) | 'sealed' | 'locked' | 'open' */
+  async function look(n) {
+    const sp = s.open.get(n), id = idOf(n);
+    if (!sp?.store || !id || sp.store.dropOnly) return 'open';
+    const was = sealedAt(sp), store = backing(sp);
+    if (was) { await sp.store.load().catch(() => {}); if (!sp.store.closed) return 'sealed'; }
+    else if (!(await store.list(KEYS).catch(() => [])).length) return 'open';
+    const signers = pinned(id) ?? (sp.description?.trusted === true ? signerKeys(sp.description) : null);
+    if (!signers) { locked.add(id); return 'locked'; } // notes, but nobody this device can check them against
+    const { pickup } = await keys();
+    const got = await openKeys({ store, signers, device: ctx.device, pickupKey: pickup.privateKey, paper: await paper() }).catch(() => null);
+    const have = new Set((await kc(id)).map((k) => k.key)), fresh = (got?.keys ?? []).filter((k) => !have.has(keyText(k.key)));
+    const views = (got?.views ?? []).filter((v) => v.by !== ctx.device && !have.has(keyText(v.key))); // shown to me by someone else
+    if (!got?.keys.length && views.length && (!was || sp.store.view)) { // her view: I read what she shows me, nothing else
+      const all = [...(await kc(id)), ...views.map((v) => ({ key: keyText(v.key), at: v.at }))];
+      for (const x of [n, ...twins(n)]) { const i = idOf(x); if (!i) continue; await keychain.set(keyId(i), textOfKeys(all, { view: true })); pin(i, signers); locked.delete(i); await reopen(x); }
+      return 'view';
+    }
+    if (!got?.keys.length || (was && !fresh.length)) { if (!was) locked.add(id); return was ? 'sealed' : 'locked'; }
+    await take(n, got.keys, signers);
+    return was ? 'more' : 'in';
+  }
+
+  /** Every open storage looked at once (when the list has loaded). → [n] that changed */
+  async function lookAll() {
+    const changed = [];
+    for (const [n, sp] of [...s.open].slice(0, 40)) {
+      if (!sp?.store || twinOf(n)) continue;
+      const r = await look(n).catch(() => 'open');
+      if (r === 'in' || r === 'more' || r === 'view') changed.push(n);
+    }
+    return changed;
+  }
+  const twinOf = (n) => [...s.open.keys()].some((m) => m < n && twins(m).includes(n)); // looked at with its first
+
+  /** The signer's device keeps it small: readable files sealed, many runs made one. → { sealed, left } | null */
+  async function step(n) {
+    const sp = s.open.get(n), id = idOf(n);
+    if (!sealedAt(sp) || sp.store.view || sp.store.readOnly || sp.store.dropOnly || !sp.store.sealEarlier) return null;
+    if (!(await signs(sp))) { readable.set(id, (await sp.store.earlier().catch(() => [])).length); return null; }
+    const r = await sp.store.sealEarlier();
+    readable.set(id, r.left);
+    if (sp.store.runs.size > RUNS) await sp.store.compact().catch(() => {});
+    return r;
+  }
+
+  /** Signer: a new key for my devices within now (a device of mine was lost; the views I gave stay as they are). → { state: 'renewed', holders } | { state: 'no' } */
+  async function renew(n) {
+    const sp = s.open.get(n), id = idOf(n);
+    if (!sealedAt(sp) || sp.store.view || !(await signs(sp))) return { state: 'no' };
+    const store = backing(sp), me = await signer(), { pickup } = await keys();
+    const signers = pinned(id) ?? signerKeys(sp.description);
+    const devices = [{ id: ctx.device, pickup: pickup.public }, ...await within(store, ctx.person.id)];
+    const made = await renewKey({ store, signer: me, signers, devices, paper: await paper(), now: now() });
+    const all = [...(await kc(id)).map((k) => ({ key: k.key, at: k.at })), { key: keyText(made.key), at: made.at }];
+    for (const x of [n, ...twins(n)]) { const i = idOf(x); if (i) { await keychain.set(keyId(i), textOfKeys(all)); await reopen(x); } }
+    await s.open.get(n)?.store?.compact?.().catch(() => {}); // one run under the new key closes the keys before it
+    return { state: 'renewed', holders: devices.length };
+  }
+
+  /** The newest key of n (32 bytes) or null: for the hello back of whoever comes in. */
+  async function keyOf(n) {
+    const list = await kc(idOf(n));
+    return list.length ? keyBytes(list.reduce((a, b) => (b.at > a.at ? b : a)).key) : null;
+  }
+
+  /** What the tile shows. → { sealed, closed (runs under a key I lack), locked, readable (files, once counted) } */
+  const marks = (n) => {
+    const sp = s.open.get(n), id = idOf(n);
+    return { sealed: sealedAt(sp), view: Boolean(sealedAt(sp) && sp.store.view), closed: sealedAt(sp) ? sp.store.closed : 0, locked: locked.has(id), readable: readable.get(id) ?? null };
+  };
+
+  return { on, look, lookAll, step, renew, keyOf, marks, signs: (n) => signs(s.open.get(n)) };
+}

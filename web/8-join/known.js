@@ -1,9 +1,9 @@
-// known.js — what the door already knows of a person (15.11.): her account folder in within/, and there her first
-//            name sign and password gestures, so the admin sees a new device's takes beside the originals (Doppel).
+// known.js — what the tide already knows of a person (15.11.): her account folder in within/, and there her first
+//            name sign and password gestures, so the moon sees a new device's takes beside the originals (Doppel).
 //
 // Depends:   1-model/filename, join.js
 // Test:      tests/join.test.mjs
-// Limits:    an ID matches only by the ID; the name only offers candidates for the Doppel (16.11.: the admin decides by
+// Limits:    an ID matches only by the ID; the name only offers candidates for the Doppel (16.11.: the moon decides by
 //            eye: ↑ = same person as the one above, Doppel squeezed away + ↑ = a new account); one list of within/ per look.
 
 import { readName } from '../1-model/filename.js';
@@ -59,7 +59,7 @@ export async function firstPieces(store, folder) {
 }
 
 /**
- * A hello's takes for the admin's eye: name sign first, then its password gestures; if an account of that ID or name is
+ * A hello's takes for the moon's eye: name sign first, then its password gestures; if an account of that ID or name is
  * known, each one carries the original of the same piece (pair) → { takes: [{ path, pair }], folder, candidates }.
  */
 export async function helloTakes(store, hello) {

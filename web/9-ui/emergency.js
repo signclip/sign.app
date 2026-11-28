@@ -1,16 +1,16 @@
 // emergency.js — the emergency sheet (Notfallblatt, 14.11.): ↑ on this device's own tile → a PDF in the system
 // share sheet (print, save, send). The screen never shows the paper password; only the paper does.
 //
-// Purpose:   sheetData() turns what share-mount.js holds (list, rules, opened sharing points, index, admin, accounts)
+// Purpose:   sheetData() turns what share-mount.js holds (list, rules, opened sharing points, index, moon, accounts)
 //            into one plain sheet; sheetPages() draws it, in this order:
 //              cover     the app as it looks and the roadmap (view/sheet-cover.js)
 //              backup    paper password, how backups open, access IDs, password gestures and login by hand
 //              points    every sharing point as a tile of the sharing menu, with login and path
 //              stock     numbers, strands at their arcs, weeks, the earth with the spots, the index
 //              context   every take a point, placed by its words
-//              accounts  (admin) hello · join · within · quiet, tiles sized by bytes
+//              accounts  (moon) hello · join · within · quiet, tiles sized by bytes
 //            One colour = one meaning on every page (view/sheet-charts.js INK). The paper password stays the same on every
-//            sheet; a new one only with the current one copied as second factor (paperChoice). The signer code (admin)
+//            sheet; a new one only with the current one copied as second factor (paperChoice). The signer code (moon)
 //            stands on the sheet it was made for and on no device; later sheets name that sheet (27.11.).
 // Depends:   1-model/pdf.js, 3-index/tally.js, 3-index/context-map.js, view/sheet-cover.js, view/sheet-pages.js
 // Test:      tests/model.test.mjs (emergency sheet)
@@ -40,13 +40,13 @@ export function loginOf(spec, path) {
 
 /**
  * What share-mount.js holds → the sheet. entries: the list (readList) · rules: rulesOf · open: Map(n → { spec, store,
- * error, waiting }) · index: the Index or null · admin: { user, server } or null · accounts: [{ user, label, state, v, a,
+ * error, waiting }) · index: the Index or null · moon: { user, server } or null · accounts: [{ user, label, state, v, a,
  * x, l, chains, bytes }] · last: upkeep's ruleKey → ms of the last run · project: project.json · joins: [{ label, state, hello, join }] (time labels of the hello and the
  * answer) · passwordGestures: the words of the gestures one joined with, or null (then fields to write by hand) ·
  * signerCode: the paper's signer code, only on the sheet it was made for · signerPaper: { id, day } on every later sheet ·
- * services: { admin: n, atlas: n } (service tiles) · spots: [{ name, lat, lon, n }] (share-mount fills them from the o_ cells).
+ * services: { moon: n, atlas: n } (service tiles) · spots: [{ name, lat, lon, n }] (share-mount fills them from the o_ cells).
  */
-export function sheetData({ person, device, key, paper, signerCode = null, signerPaper = null, last = {}, joins = [], passwordGestures = null, services = {}, spots = [], date, entries = [], rules = [], open = new Map(), index = null, admin = null, accounts = [], project = null, nameSign = false, gestureSlots = 5, now = Date.now() }) {
+export function sheetData({ person, device, key, paper, signerCode = null, signerPaper = null, last = {}, joins = [], passwordGestures = null, services = {}, spots = [], date, entries = [], rules = [], open = new Map(), index = null, moon = null, accounts = [], project = null, nameSign = false, gestureSlots = 5, now = Date.now() }) {
   const stats = tally(index ?? EMPTY, { now });
   // when something last went to n (upkeep: ruleKey "from>to mark kinds" → ms), as a day: 15.11.
   const lastOf = (n, marks) => { const ms = Math.max(0, ...Object.entries(last).filter(([k]) => { const m = /^\d+>(\d+) (\w+)/.exec(k); return m && Number(m[1]) === n && marks.includes(m[2]); }).map(([, v]) => v)); return ms ? `${new Date(ms).getDate()}.${new Date(ms).getMonth() + 1}.` : null; };
@@ -64,18 +64,18 @@ export function sheetData({ person, device, key, paper, signerCode = null, signe
       kinds: mine.some((r) => !r.kinds?.length) ? [] : [...new Set(mine.flatMap((r) => r.kinds ?? []))],
       files: files.get(e.label) ?? 0, counts: countsOf(e.label) ?? undefined,
       lastCopy: lastOf(n, ['always', 'ask']), lastBackup: lastOf(n, ['backup']),
-      ...(n === services.admin ? { service: 'admin', label: 'Admin' } : n === services.atlas ? { service: 'atlas', label: 'Atlas' } : {}), // as in the app: no storage, no bars
+      ...(n === services.moon ? { service: 'moon', label: 'Moon' } : n === services.atlas ? { service: 'atlas', label: 'Atlas' } : {}), // as in the app: no storage, no bars
     };
   });
-  const atlas = project?.atlas ? `${project.atlas}${admin?.server ? `@${host(admin.server)}` : ''}` : null;
-  const roles = ['signer', ...(admin ? ['admin'] : []), ...(admin && project?.atlas && project.atlas === admin.user ? ['atlas'] : [])];
-  // for the admin, on request (15.11.): who and which device — only passed on when asked, never needed day to day
+  const atlas = project?.atlas ? `${project.atlas}${moon?.server ? `@${host(moon.server)}` : ''}` : null;
+  const roles = ['signer', ...(moon ? ['moon'] : []), ...(moon && project?.atlas && project.atlas === moon.user ? ['atlas'] : [])];
+  // for the moon, on request (15.11.): who and which device — only passed on when asked, never needed day to day
   // the signers kept for the person: every device with q_ and its check key z_, this one first
   const devices = entries.filter((e) => e.key).sort((a, b) => (b.id === device) - (a.id === device)).map((e) => ({ label: e.id === device ? `Gerät · ${e.label}` : e.label, value: `${e.id} z_${e.key}`, small: true }));
   const ids = [{ label: 'Person', value: `sign-person ${person.id}` }, ...(devices.length ? devices : [{ label: 'Gerät', value: key, small: true }])];
-  // only on the sheet of an admin or atlas account (15.11.): a signer never sees these
-  const adminIds = admin ? [
-    { label: 'Konto (Admin)', value: admin.server ? `${admin.user}@${host(admin.server)}` : `${admin.user} · ${admin.there?.gateway ?? ''}` }, // the object storage alone (27.11.): no Nextcloud login, the gateway instead
+  // only on the sheet of a moon or atlas account (15.11.): a signer never sees these
+  const moonIds = moon ? [
+    { label: 'Konto (moon)', value: moon.server ? `${moon.user}@${host(moon.server)}` : `${moon.user} · ${moon.there?.gateway ?? ''}` }, // the object storage alone (27.11.): no Nextcloud login, the gateway instead
     ...(atlas ? [{ label: 'atlas', value: atlas }] : []),
     ...(project?.signer ? [{ label: 'signer des Projekts', value: project.signer, small: true }] : []),
     ...(signerCode ? [{ label: 'Ersatz-signer', code: true, value: `sign-signer ${signerCode.replace(/(.{4})/g, '$1 ').trim()}` }] // the code: on the sheet made with it, on no device (27.11.)
@@ -85,11 +85,11 @@ export function sheetData({ person, device, key, paper, signerCode = null, signe
   const flows = rules.filter((r) => ['always', 'ask', 'backup', 'show'].includes(r.mark)).map((r) => ({ from: r.from ?? 0, to: r.to, mark: r.mark }));
   const day = (label) => { const m = /^(\d{4})\.(\d\d)\.(\d\d)/.exec(label ?? ''); return m ? `${Number(m[3])}.${Number(m[2])}.` : null; };
   const joined = joins.map((j) => ({ label: j.label, state: j.state, hello: day(j.hello), join: day(j.join) })).filter((j) => points.some((pt) => pt.label === j.label));
-  return { name: person.label, person: person.id, date, now, roles, paper, ids, adminIds, admin: Boolean(admin), points, flows, joins: joined, passwordGestures, own, nameSign, gestureSlots, stats, context: contextMap(stats.list), spots,
-    accounts: admin ? accounts.map((a) => ({ ...a, label: a.label ?? a.user })) : null, atlas, device };
+  return { name: person.label, person: person.id, date, now, roles, paper, ids, moonIds, moon: Boolean(moon), points, flows, joins: joined, passwordGestures, own, nameSign, gestureSlots, stats, context: contextMap(stats.list), spots,
+    accounts: moon ? accounts.map((a) => ({ ...a, label: a.label ?? a.user })) : null, atlas, device };
 }
 
-const ROLE = { signer: 'signer', admin: 'Admin', atlas: 'atlas' }; // grey: a role is no colour meaning
+const ROLE = { signer: 'signer', moon: 'moon', atlas: 'atlas' }; // grey: a role is no colour meaning
 
 function frame(p, sheet, no, of, name) {
   arcs(p, M + 11, 38, 8, { width: 1.8, line: false });
@@ -97,7 +97,7 @@ function frame(p, sheet, no, of, name) {
   p.text(M + 66, 43, name, { size: 9, color: INK.mut });
   p.text(M + W, 36, `${sheet.name}  ·  ${sheet.date}`, { size: 8, align: 'right' });
   let rx = M + W;
-  for (const r of sheet.roles.length > 1 ? [...sheet.roles].reverse() : []) { // a role chip only on admin and atlas sheets
+  for (const r of sheet.roles.length > 1 ? [...sheet.roles].reverse() : []) { // a role chip only on moon and atlas sheets
     const label = ROLE[r], w = label.length * 3.6 + 10;
     rx -= w; p.rect(rx, 41, w, 10, { r: 5, stroke: INK.mut, width: 0.6 }); p.text(rx + w / 2, 48.5, label, { size: 6.5, align: 'center' }); rx -= 4;
   }

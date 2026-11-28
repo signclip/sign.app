@@ -1,21 +1,21 @@
 // share-give.js — a group without a chain, at the surface (28.11., user: "Setze Oberfläche vollständig um"): what a
-//            tap and a hold on a person in an open group do, and what waits for me at the doors of my groups.
+//            tap and a hold on a person in an open group do, and what waits for me at the tides of my groups.
 //
 // Purpose:   in an open group everyone within is a bubble (swarm-view.js). On her bubble:
 //              tap    a take lies in the button → this take goes to her now: sealed for her device, left at the
-//                     group's door (4-save/share-take.js into a SealedDrop)
+//                     group's tide (4-save/share-take.js into a SealedDrop)
 //              hold   always ↔ off: my grant for my own folder to her device (8-join/give.js alwaysFor, giveAlways);
 //                     held again = that grant is revoked at the gateway (it stops counting within ≤ 60 s)
-//            What waits for this device at the doors of my groups shows as tiles that wait (dashed blue):
+//            What waits for this device at the tides of my groups shows as tiles that wait (dashed blue):
 //              tap    a grant: her folder becomes a tile of mine (read only, shown in Similar), its chain with my keys
 //                     · a take: its files come into my own files
 //              ↓      not now: this device remembers the note and does not show it again
 //            Someone onto a group tile (28.11., user: "jemand einer Gruppe zuordnen durch Draufziehen"): her bubble
 //            carried out of an open group, or her tile (a grant I took from her), dropped on another group's tile =
-//            that group's invitation, sealed for her device at the door of a group we share. On her side a tile that
+//            that group's invitation, sealed for her device at the tide of a group we share. On her side a tile that
 //            waits with the group's name: tap = the group comes in and her hello goes out (share-group.js
 //            bringInvitation), as if she had pasted the invitation.
-//            The door of a group is not mine to clear, so nothing moves there: what was taken or put aside is kept on
+//            The tide of a group is not mine to clear, so nothing moves there: what was taken or put aside is kept on
 //            this device ('sign.taken'), what I gave too ('sign.given': her device → my grant's id).
 // Depends:   8-join (give, sealed-drop, grant), 4-save/share-take.js, 2-storage/gateway-store.js, 1-model/ids.js;
 //            the engine's ctx (s.entries, keychain, person, device, edit); everything else is handed in
@@ -23,10 +23,10 @@
 // Limits:    object storage only: hello/ of the group must be listable by its members (a Nextcloud drop link is not)
 //            · a bubble is one device: a person with two devices is held twice · her hello must be among the newest
 //            50 of the group (share-swarm.js HELLOS), else her bubble shakes · ≤ 6 groups looked at per opening
-//            (GROUPS), ≤ 50 notes per door (limit drop.notes) · what I gave and what I took is remembered on this
+//            (GROUPS), ≤ 50 notes per tide (limit drop.notes) · what I gave and what I took is remembered on this
 //            device only (≤ 500 and ≤ 200 entries): a second device of mine does not show it, the grant counts there
-//            all the same · a grant given cannot be taken back from her door, only revoked · an invitation goes only
-//            where I hold the group's door (its door grants, or w on its folder: then new door grants are made) – a
+//            all the same · a grant given cannot be taken back from her tide, only revoked · an invitation goes only
+//            where I hold the group's tide (its tide grants, or w on its folder: then new tide grants are made) – a
 //            member whose tiles hold her own grant cannot pass the group on; a Nextcloud group with a password neither.
 
 import { alwaysFor, giveAlways, takeGiven, givenWaiting } from '../8-join/give.js';
@@ -49,7 +49,7 @@ export async function ownFolder(entries, keychain) {
     const parts = gatewayParts(entry.path ?? '');
     if (!parts || parts.side) continue;
     const kept = await Promise.resolve(keychain.get(entry.id)).catch(() => null), chain = chainOf(kept), grant = readGrant(chain.at(-1) ?? '');
-    if (grant && grant.rights.includes('w') && grant.access !== '*' && !/^(groups|admin)\//.test(grant.prefix) && parts.prefix.startsWith(grant.prefix)) return { entry, chain, grant, parts };
+    if (grant && grant.rights.includes('w') && grant.access !== '*' && !/^(groups|moon)\//.test(grant.prefix) && parts.prefix.startsWith(grant.prefix)) return { entry, chain, grant, parts };
   }
   return null;
 }
@@ -60,21 +60,21 @@ export async function ownFolder(entries, keychain) {
  * strands held for this one share · sides(label): the group's stores { read: [], drop, full } · card(id): her hello
  * as read in the open group { label, id, key, pickup, access } · kept / keep: small things on this device.
  */
-export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, card, kept, keep, onTaken = () => {}, now = () => Date.now(), fetch = undefined }) {
+export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, card, kept, keep, onTaken = () => {}, see = async () => null, now = () => Date.now(), fetch = undefined }) {
   const st = { waiting: [] };
   const given = () => { const g = kept('sign.given'); return g && typeof g === 'object' && !Array.isArray(g) ? g : {}; };
   const taken = () => { const l = kept('sign.taken'); return Array.isArray(l) ? l : []; };
   const done = (path) => { keep('sign.taken', [...taken().filter((p) => p !== path), path].slice(-TAKEN)); st.waiting = st.waiting.filter((x) => x.path !== path); };
   const sender = (k) => ({ person: ctx.person, device: { id: ctx.device, label: ctx.person.label, key: k.device.public }, deviceKey: k.device });
-  const doorOf = (label) => { const side = sides(label); return side.full ?? side.drop ?? null; };
+  const tideOf = (label) => { const side = sides(label); return side.full ?? side.drop ?? null; };
   const pathOf = (label) => ctx.s.entries.find((e) => e.label === label && gatewayParts(e.path ?? ''))?.path ?? '';
 
-  /** Tap on her: the take in the button goes to her now, sealed at the group's door. → 'sent' | 'nothing' (no take) | 'no' (her keys or the door are missing) */
+  /** Tap on her: the take in the button goes to her now, sealed at the group's tide. → 'sent' | 'nothing' (no take) | 'no' (her keys or the tide are missing) */
   async function tap(label, id) {
-    const c = card(id), door = doorOf(label), chainPath = await lastChain();
+    const c = card(id), tide = tideOf(label), chainPath = await lastChain();
     if (!chainPath) return 'nothing';
-    if (!c?.pickup || !door) return 'no';
-    const k = await keys(), at = now(), drop = new SealedDrop({ door, to: [{ id: c.id, pickup: c.pickup }], from: sender(k), now: at });
+    if (!c?.pickup || !tide) return 'no';
+    const k = await keys(), at = now(), drop = new SealedDrop({ tide, to: [{ id: c.id, pickup: c.pickup }], from: sender(k), now: at });
     const r = await shareTake({ own, chainPath, device: ctx.device, person: ctx.person, now: at, once: once(), deviceKey: k.device,
       targets: [{ entry: { label: c.label, path: pathOf(label), id: c.id, always: KINDS }, description: { kinds: KINDS }, store: drop }] });
     if (!r.shared.length) return 'nothing';
@@ -84,7 +84,7 @@ export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, 
 
   /** Hold on her: always ↔ off. → 'always' | 'off' | 'no' (no folder of mine there, or her hello names no access key) */
   async function hold(label, id) {
-    const c = card(id), door = doorOf(label), mine = await ownFolder(ctx.s.entries, ctx.keychain);
+    const c = card(id), tide = tideOf(label), mine = await ownFolder(ctx.s.entries, ctx.keychain);
     if (!mine) return 'no';
     const k = await keys(), all = given(), had = all[id];
     if (had) { // held again: that grant counts no longer
@@ -92,14 +92,16 @@ export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, 
       await store.revoke(had.grant);
       const { [id]: _gone, ...rest } = all;
       keep('sign.given', rest);
+      await see(c ?? { id, label: had.label }, false).catch(() => null); // sealed: her view goes too (28.11.)
       return 'off';
     }
-    if (!c?.pickup || !c.access || !door) return 'no';
+    if (!c?.pickup || !c.access || !tide) return 'no';
     const at = now();
     const chain = await alwaysFor({ mine: mine.chain, signer: { device: ctx.device, person: ctx.person, deviceKey: k.device }, to: { access: c.access, device: { label: c.label, id: c.id, key: c.key } }, now: at });
-    await giveAlways({ door, to: [{ id: c.id, pickup: c.pickup }], sender: sender(k), chain, now: at });
+    await giveAlways({ tide, to: [{ id: c.id, pickup: c.pickup }], sender: sender(k), chain, now: at });
     const next = Object.entries({ ...all, [id]: { grant: readGrant(chain.at(-1)).id, label: c.label, group: label, at } }).sort((a, b) => a[1].at - b[1].at).slice(-GIVEN);
     keep('sign.given', Object.fromEntries(next));
+    await see(c, true).catch(() => null); // my folder sealed (28.11.): her own view, every new file named in it
     return 'always';
   }
 
@@ -107,17 +109,17 @@ export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, 
   /** The person behind a tile of mine (a grant I took from her): her card and the group we share. */
   const cardOfTile = (label) => { const c = cards()[label]; return c ? { ...c, card: card(c.card?.id) ?? c.card } : null; };
 
-  /** The invitation of one of my groups, as a paste would bring it – or null when I do not hold its door. */
+  /** The invitation of one of my groups, as a paste would bring it – or null when I do not hold its tide. */
   async function invitationOf(label) {
     const tiles = ctx.s.entries.filter((e) => e.label === label);
     const read = tiles.find((e) => /#read$/.test(e.path ?? '')), add = tiles.find((e) => /#add$/.test(e.path ?? ''));
     if (read && add) { // object storage: two sides with their grants
       const chains = await Promise.all([read, add].map(async (e) => chainOf(await Promise.resolve(ctx.keychain.get(e.id)).catch(() => null))));
-      if (chains.every((c) => readGrant(c.at(-1) ?? '')?.access === '*')) return [label, `${read.path}=${packGrant(chains[0])}`, `${add.path}=${packGrant(chains[1])}`].join('\n'); // the door grants I came in with
+      if (chains.every((c) => readGrant(c.at(-1) ?? '')?.access === '*')) return [label, `${read.path}=${packGrant(chains[0])}`, `${add.path}=${packGrant(chains[1])}`].join('\n'); // the tide grants I came in with
       const own = chains.find((c) => readGrant(c.at(-1) ?? '')?.rights.includes('w'));
       if (!own) return null; // my own grant for the group: mine alone, not to pass on
       const k = await keys();
-      return invitation(label, await gatewayGroup({ path: read.path.replace(/#read$/, ''), grants: own, label, signer: { device: ctx.device, person: ctx.person, deviceKey: k.device }, now: now() })); // I own its folder: new door grants
+      return invitation(label, await gatewayGroup({ path: read.path.replace(/#read$/, ''), grants: own, label, signer: { device: ctx.device, person: ctx.person, deviceKey: k.device }, now: now() })); // I own its folder: new tide grants
     }
     if (tiles.length === 2 && tiles.every((e) => /^https?:/.test(e.path ?? '') && !gatewayParts(e.path))) { // Nextcloud: two links
       const secret = await Promise.all(tiles.map((e) => Promise.resolve(ctx.keychain.get(e.id)).catch(() => null)));
@@ -126,25 +128,25 @@ export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, 
     return null;
   }
 
-  /** Her card onto a group tile: that group's invitation, sealed for her at the door of `via` (a group we share). → 'invited' | 'no' (no card or no door) | 'not-mine' (I hold no door of that group) | 'there' (she is in it) */
+  /** Her card onto a group tile: that group's invitation, sealed for her at the tide of `via` (a group we share). → 'invited' | 'no' (no card or no tide) | 'not-mine' (I hold no tide of that group) | 'there' (she is in it) */
   async function invite(c, via, label) {
-    if (!c?.pickup || !doorOf(via)) return 'no';
+    if (!c?.pickup || !tideOf(via)) return 'no';
     if (via === label) return 'there';
     const text = await invitationOf(label);
     if (!text) return 'not-mine';
     const k = await keys();
-    await inviteTo({ door: doorOf(via), to: [{ id: c.id, pickup: c.pickup }], sender: sender(k), label, text, now: now() });
+    await inviteTo({ tide: tideOf(via), to: [{ id: c.id, pickup: c.pickup }], sender: sender(k), label, text, now: now() });
     return 'invited';
   }
 
-  /** One look at the doors of these groups: what was left there for this device. */
+  /** One look at the tides of these groups: what was left there for this device. */
   async function look(labels) {
     const k = await keys(), skip = new Set(taken()), out = [];
     for (const label of [...new Set(labels)].slice(0, GROUPS)) {
       const store = sides(label).read[0];
       if (!store) continue;
       const list = await givenWaiting({ store, device: ctx.device, pickupKey: k.pickup.privateKey, skip }).catch(() => []);
-      out.push(...list.map((x) => ({ ...x, door: x.group, group: label, label: x.kind === 'door' ? x.group : x.from.person.label }))); // an invitation shows the group's name
+      out.push(...list.map((x) => ({ ...x, tide: x.group, group: label, label: x.kind === 'tide' ? x.group : x.from.person.label }))); // an invitation shows the group's name
     }
     st.waiting = out;
     return out;
@@ -174,12 +176,12 @@ export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, 
       onTaken();
       return { kind: 'grant', label: x.label, until: whenOf({ all: g.chain.map(readGrant) })[1] || null };
     }
-    if (x.kind === 'door') { // a group for me: it comes in as if pasted, and my hello goes out
+    if (x.kind === 'tide') { // a group for me: it comes in as if pasted, and my hello goes out
       const inv = await takeInvitation({ store, notePath: x.path, device: ctx.device, pickupKey });
       if (!(await bringInvitation(ctx, inv.text))) throw new Error('this invitation brings no group');
       done(x.path);
       onTaken();
-      return { kind: 'door', label: inv.label, until: null };
+      return { kind: 'tide', label: inv.label, until: null };
     }
     await acceptDrop({ store, notePath: x.path, device: ctx.device, pickupKey, into: own, leave: true });
     done(x.path);

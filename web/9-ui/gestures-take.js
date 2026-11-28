@@ -4,7 +4,9 @@
 //   button   tap: start · pause · go on (on an earlier take: play / pause) · ready (nothing runs): ← = one picture, kept ·
 //            ↑ = one picture, straight to sharing (21.11., instead of the photo dot) · ← keep / the next · → the one
 //            before · ↑ sharing menu (a line chosen: onto that line) · ↓ a little: context away · ↓ far: take anew
-//            (a line chosen: off that line) · spread on a take: the button across as its clip, slide = the moment, past
+//            (a line chosen: off that line; ▶ = its takes one by one through the button) · spread on a take: the button
+//            across as its clip, its round ends show the takes before and after, slide = the moment, slid past a round
+//            end = that take, still across (28.11.), past
 //            its widest = the mark bends into two round ends, cut there · squeezed below 70 % = the bubble again (21.11.) ·
 //            spread on the empty button: left = a new take by itself (a little: at once,
 //            past the catch: after a countdown), right past the catch = stillness until the take ends (calm.js)
@@ -79,7 +81,7 @@ export function gesturesOf(A) {
       if (r.startsWith('dstrand:') && isOwn(picked()) && !hasStrand(picked(), r.slice(8))) return changeOwn(picked(), r.slice(8)); // one's own result without that strand: only it is taken, onto it (27.11.)
       if (r.startsWith('dstrand:')) { navigator.vibrate?.(8); return A.dispatch({ type: 'dstrand', kind: r.slice(8) }); } // the single view: what one sees and hears (20.11.)
       if (r === 'line') return A.dispatch({ type: 'select-line', n: A.st.lines.length - 1 });
-      if (r.startsWith('old:')) return A.dispatch({ type: 'select-line', n: Number(r.slice(4)) });
+      if (r.startsWith('old:')) return chooseLine(Number(r.slice(4))); // an older line: it comes to the button, then it is chosen (28.11.)
       if (r.startsWith('take:')) return A.dispatch({ type: 'at', at: Number(r.slice(5)) });
       if (r.startsWith('tile:')) { // what lies on top of a chain decides where it opens (21.11., user): ?( ) Similar · a line or _() the take window
         const e = A.data.entries[Number(r.slice(5))];
@@ -95,7 +97,7 @@ export function gesturesOf(A) {
       if (r.startsWith('kind:')) { const k = r.slice(5), f = A.st.filters; return A.dispatch({ type: 'filters', filters: { ...f, on: { ...f.on, [k]: f.on[k] === false } } }); } // which chains the cloud shows
       if (r.startsWith('filter:')) return A.dispatch({ type: 'filters', filters: tapFilter(A.st.filters, r.slice(7)) });
       if (r.startsWith('bundle:')) return openBundleAt(Number(r.slice(7))); // a bundle: only it, one step finer (21.11.)
-      if (/^(cell|axis|area|part):/.test(r)) return openAt(r); // a cell, a row, a column, an area of the arranged cloud: only what is in it, one by one (28.11.)
+      if (/^(cell|axis|area|part|node):/.test(r)) return openAt(r); // a cell, a row, a column, an area of the arranged cloud: only what is in it, one by one (28.11.)
       if (r.startsWith('grip:')) return grip(r.slice(5));
       if (r.startsWith('period:')) return period(r.slice(7)); // a year, month or day on the calendar's rail = only that; again = all (26.11.)
       if (r.startsWith('order:')) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: turnOrder(A.st.filters, r.slice(6)) }); } // the arrow: the other way round, the cloud sorts so
@@ -256,13 +258,37 @@ export function gesturesOf(A) {
     return A.player.show(take, 0, { play: true, onEnd: () => A.paint() }).then((ok) => (ok ? null : A.shake('button')));
   }
 
-  /** A line chosen (26.11., user: selected = ▶ at once): its takes play one after another; tap again = pause. */
+  /**
+   * A line chosen (26.11., user: selected = ▶ at once): its takes play one after another; tap again = pause, ▶ again =
+   * on from the take where it paused. 28.11. (user: "warum sind die Takes dann nicht im Button"): the button walks
+   * along – st.at is the take that plays, so the button holds its picture and the line marks it (app.js showAt plays
+   * it, its end calls A.data.afterTake); at the end the button is free again, right, with ▶. The chosen line is
+   * always the one at the button (an older one comes there first, tap on its arc), so what lies left of the button
+   * is what plays.
+   */
   function playLine() {
-    const takes = A.st.lines[A.st.chosenLine]?.takes ?? [];
-    if (!takes.length) return A.shake('button');
+    if (A.st.chosenLine != null && A.st.chosenLine !== A.st.lines.length - 1) chooseLine(A.st.chosenLine); // chosen while a take ran: to the button now
+    const n = A.st.lines.length - 1;
+    if (A.st.chosenLine !== n || !count(A.st)) return A.shake('button');
     if (A.player.playing) { A.player.pause(); return A.paint(); }
-    const from = (i) => (i < takes.length && A.st.chosenLine != null ? A.player.show(takes[i], 0, { play: true, onEnd: () => { A.paint(); from(i + 1); } }) : A.paint());
-    return Promise.resolve(from(0)).then(() => A.paint());
+    const go = (i) => {
+      if (A.st.chosenLine !== n || A.st.lines.length - 1 !== n || i >= count(A.st)) { A.data.afterTake = null; return A.dispatch({ type: 'at', at: count(A.st) }); } // through, or the line no longer chosen: the button free again
+      if (A.st.lines[n].takes[i]?.saving) return go(i + 1); // still being written: it has no file to play yet
+      A.data.afterTake = Object.assign(() => go(i + 1), { at: i });
+      return A.st.at === i ? A.showAt() : A.dispatch({ type: 'at', at: i }); // a new st.at plays by itself (app.js)
+    };
+    return go(live(A.st) ? 0 : A.st.at);
+  }
+
+  /**
+   * An older line chosen (28.11., user: what ▶ plays lies left of the button): it comes to the button first (as a tap
+   * in the fan, take-flow showLine), then it is chosen. While a take runs it is only chosen – the take being made goes
+   * onto the line at the button, so the lines do not move then; ▶ brings it later.
+   */
+  function chooseLine(n) {
+    if (A.st.rec !== 'idle' || !(n < A.st.lines.length - 1)) return A.dispatch({ type: 'select-line', n });
+    A.take.showLine(n); // it comes to the button, nothing chosen …
+    return A.dispatch({ type: 'select-line', n: A.st.lines.length - 1 }); // … and now it is the chosen one
   }
 
   // ---------- the line under the finger (17.11.): it slides, lets go, rests on the nearest take ----------
@@ -482,7 +508,18 @@ export function gesturesOf(A) {
     if (!take) return null;
     if (scrubFrom == null || ev.fresh) { scrubFrom = A.st.wideMs; A.player.pause(); }
     const { px } = timeline(A.L, take, 0, A.st.wideZoom ?? 1); // the pill moves under the finger: a finger to the left = later
-    const ms = Math.max(0, Math.min(take.ms ?? 0, scrubFrom - ev.dx / px));
+    const raw = scrubFrom - ev.dx / px, len = take.ms ?? 0, round = A.L.button.r / px; // a round end of the pill, in ms
+    // pulled past a round end (28.11., user: "warum komme ich dann nicht zum nächsten take"): the neighbour that lies in
+    // it opens, still across, at its beginning (from the left) or its end (from the right); the finger goes on from there
+    const i = Math.min(A.st.at, count(A.st) - 1), to = raw > len + round && i + 1 < count(A.st) ? i + 1 : raw < -round && i > 0 ? i - 1 : null;
+    if (to != null) {
+      const next = A.st.lines.at(-1).takes[to], at = to > i ? 0 : next.ms ?? 0, npx = timeline(A.L, next, 0, A.st.wideZoom ?? 1).px;
+      scrubFrom = at + ev.dx / npx; // so that raw is at now, and the finger goes on in the neighbour's own time scale
+      navigator.vibrate?.(8);
+      A.dispatch({ type: 'wide-at', at: to, ms: at });
+      return A.player.show(next, at);
+    }
+    const ms = Math.max(0, Math.min(len, raw));
     A.player.show(take, ms);
     return A.dispatch({ type: 'wide', spread: A.st.wide, ms });
   }
@@ -779,6 +816,7 @@ export function gesturesOf(A) {
     if (kind === 'axis' && arr.kind === 'grid') parts = [(a === 'row' ? arr.grid.rows : arr.grid.cols)[Number(b)]?.part];
     if (kind === 'area' && arr.kind === 'map') parts = [[...arr.map.areas, ...(arr.map.none ? [arr.map.none] : [])][Number(a)]?.part];
     if (kind === 'part' && arr.kind === 'map') { const area = arr.map.areas[Number(a)]; parts = [area?.part, area?.parts[Number(b)]?.part]; }
+    if (kind === 'node' && arr.kind === 'graph') parts = [arr.graph.nodes[Number(a)]?.part]; // a node of the graph: alike in every respect
     if (!parts?.length || parts.some((p) => !p)) return null;
     navigator.vibrate?.(6);
     return A.dispatch({ type: 'filters', filters: openCell(A.st.filters, parts) });

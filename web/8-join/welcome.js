@@ -30,36 +30,36 @@ async function inGateway({ ask, gateway, user, signer, now }) {
 }
 
 /**
- * Signer app. door: store with hello/ join/ · admin: { server, user, password } of the instance ·
+ * Signer app. tide: store with hello/ join/ · moon: { server, user, password } of the instance ·
  * also: more sharing points for this person [{ path, id, person }] · atlas: user that reads every Sign/ (or null) ·
  * → path of the answer in join/.
  */
-export async function welcome({ door, helloPath, admin, signer, also = [], quota, atlas = null, group, gateway = null, fetch = globalThis.fetch, now = Date.now() }) {
-  const ask = readHello(dec.decode(await door.read(helloPath)));
-  const account = await createAccount(admin, ask.person, { quota, fetch, ...(group ? { groups: [group] } : {}) });
-  const login = { server: admin.server, ...account };
+export async function welcome({ tide, helloPath, moon, signer, also = [], quota, atlas = null, group, gateway = null, fetch = globalThis.fetch, now = Date.now() }) {
+  const ask = readHello(dec.decode(await tide.read(helloPath)));
+  const account = await createAccount(moon, ask.person, { quota, fetch, ...(group ? { groups: [group] } : {}) });
+  const login = { server: moon.server, ...account };
   await makeFolder(login, FOLDER, { fetch }); // the own Nextcloud of the person is Sign/, not the account's root (14.11.)
-  if (atlas) await shareFolder(login, FOLDER, atlas, { fetch }); // read only to atlas: the index over all (SCHEMA B6), the admin sees only its summary
+  if (atlas) await shareFolder(login, FOLDER, atlas, { fetch }); // read only to atlas: the index over all (SCHEMA B6); what atlas counts stays with atlas (28.11.)
   const appPassword = await appPasswordFor(login, { fetch });
-  const own = { label: ask.person.label, path: webdavUrl(admin.server, account.user, FOLDER), id: newSource() };
+  const own = { label: ask.person.label, path: webdavUrl(moon.server, account.user, FOLDER), id: newSource() };
   const g = await inGateway({ ask, gateway, user: account.user, signer, now });
-  const secret = JSON.stringify({ server: admin.server, user: account.user, appPassword, id: own.id, grants: g.grants });
-  return helloBack({ store: door, helloPath, secret, sharingPoints: [own, ...g.also, ...also], signer, now });
+  const secret = JSON.stringify({ server: moon.server, user: account.user, appPassword, id: own.id, grants: g.grants });
+  return helloBack({ store: tide, helloPath, secret, sharingPoints: [own, ...g.also, ...also], signer, now });
 }
 
 /**
  * Signer app, a known person on a new device (15.11.): no new account; the account gets a new login password, the
- * device its own app password for the same Sign/. user: the account (n_ small) the admin compared the takes with.
+ * device its own app password for the same Sign/. user: the account (n_ small) the moon compared the takes with.
  */
-export async function welcomeDevice({ door, helloPath, admin, signer, user, also = [], gateway = null, fetch = globalThis.fetch, now = Date.now() }) {
-  const ask = readHello(dec.decode(await door.read(helloPath)));
-  const login = { server: admin.server, user, password: newPassword() + newPassword() };
-  await setPassword(admin, user, login.password, { fetch });
+export async function welcomeDevice({ tide, helloPath, moon, signer, user, also = [], gateway = null, fetch = globalThis.fetch, now = Date.now() }) {
+  const ask = readHello(dec.decode(await tide.read(helloPath)));
+  const login = { server: moon.server, user, password: newPassword() + newPassword() };
+  await setPassword(moon, user, login.password, { fetch });
   const appPassword = await appPasswordFor(login, { fetch });
-  const own = { label: ask.person.label, path: webdavUrl(admin.server, user, FOLDER), id: newSource() };
+  const own = { label: ask.person.label, path: webdavUrl(moon.server, user, FOLDER), id: newSource() };
   const g = await inGateway({ ask, gateway, user, signer, now });
-  const secret = JSON.stringify({ server: admin.server, user, appPassword, id: own.id, grants: g.grants });
-  return helloBack({ store: door, helloPath, secret, sharingPoints: [own, ...g.also, ...also], signer, now });
+  const secret = JSON.stringify({ server: moon.server, user, appPassword, id: own.id, grants: g.grants });
+  return helloBack({ store: tide, helloPath, secret, sharingPoints: [own, ...g.also, ...also], signer, now });
 }
 
 /**
@@ -67,15 +67,15 @@ export async function welcomeDevice({ door, helloPath, admin, signer, user, also
  * account is her folder <user>/Sign/ behind the gateway and a grant for the access key of the asking device; a known
  * person on a new device (user given) gets a grant for the same folder. Nothing secret travels: the answer is sealed
  * as always, the grant opens nothing without the device's own access key.
- * door: store with hello/ join/ (the admin's folder in the bucket) · gateway: https://gateway.<domain>
+ * tide: store with hello/ join/ (the moon's folder in the bucket) · gateway: https://gateway.<domain>
  */
-export async function welcomeThere({ door, helloPath, signer, gateway, user = null, also = [], now = Date.now() }) {
-  const ask = readHello(dec.decode(await door.read(helloPath)));
+export async function welcomeThere({ tide, helloPath, signer, gateway, user = null, also = [], now = Date.now() }) {
+  const ask = readHello(dec.decode(await tide.read(helloPath)));
   if (!gateway) throw new Error('no gateway in project.json');
   if (!ask.access) throw new Error('no access key in the hello');
   const u = user ?? ask.person.id.toLowerCase();
   const g = await inGateway({ ask, gateway, user: u, signer, now });
-  return helloBack({ store: door, helloPath, secret: JSON.stringify({ user: u, grants: g.grants }), sharingPoints: [...g.also, ...also], signer, now });
+  return helloBack({ store: tide, helloPath, secret: JSON.stringify({ user: u, grants: g.grants }), sharingPoints: [...g.also, ...also], signer, now });
 }
 
 /**

@@ -38,7 +38,7 @@ export function rulesOf(text) {
     const pair = `${r.from ?? 0}>${r.to}:`;
     if (r.marks.includes('quiet')) {
       for (const k of [...rules.keys()]) if (k.startsWith(pair)) rules.delete(k);
-      if (r.from != null) rules.set(pair + 'quiet', { from: r.from, to: r.to, mark: 'quiet', kinds: r.what ?? [], time: r.time }); // a no from a group to a person stays written (27.11., own-door.js): never asked again
+      if (r.from != null) rules.set(pair + 'quiet', { from: r.from, to: r.to, mark: 'quiet', kinds: r.what ?? [], time: r.time }); // a no from a group to a person stays written (27.11., own-tide.js): never asked again
       continue;
     }
     const mark = r.marks.find((m) => RULE_MARKS.includes(m));
@@ -113,7 +113,7 @@ export function listPath({ id, person, time }) {
 
 /**
  * The list in force: the newest list file in chain/ (by time in its name), or null. person: only that person's (14.11.:
- * several on a device). Two versions of the same second (17.11.: the door's two links are added one right after the
+ * several on a device). Two versions of the same second (17.11.: the tide's two links are added one right after the
  * other): the one in force is the one no other version of that second builds on (its `:chain.1` names the one below).
  * Limits: the tie costs one read per version of that second (≤ 5 in practice); otherwise only the listing.
  */

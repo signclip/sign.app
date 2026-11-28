@@ -3,7 +3,7 @@
    Colour never alone: off = thin and grey, chosen = thick, waiting = dashed, sent = solid. */
 :root {
   --bg: #faf9f7; --rest: #e4e2dd; --chosen: color-mix(in srgb, var(--rest) 72%, #a9c3e0); /* chosen: a ground slightly apart from the rest, one colour (22.11.) */ --fg: #222; --mut: #8a8984; --card: #fff; --line: #e8e6e1; --video: #2F323A;
-  --rc: #f5c6b8; --rc-stroke: #f5a08a; --sc: #d7e6f5; --sc-stroke: #8fb6e0; --hold: #5fbf92;
+  --rc: #f5c6b8; --rc-stroke: #f5a08a; --sc: #d7e6f5; --sc-stroke: #8fb6e0; --hold: #5fbf92; --motion: var(--sc-stroke); /* motion seen now: its own colour (blue), green is the start by itself (28.11.) */
   --c-head: #993C1D; --c-now: #F4A58C; --c-next: #F9CDBE; --c-later: #FDEDE7; --b-now: #A8432A; --b-next: #C9694F; --b-later: #E29C86;
   --nest: #FBF3DA; --nest-b: #A67C00; /* brackets: a light pastel yellow, close to beige (22.11.) */ --mint: #E1F5EE; --mint-b: #1D9E75;
   --ink: #4A1B0C; --paper: #fffdfb; --nest-paper: #FBF3DA; /* text on chips, and what stays light under dark text in dark mode too (21.11.: ≥ 7:1) */
@@ -48,17 +48,17 @@ video::-webkit-media-controls { display: none !important; }
 .line { fill: none; stroke: var(--rc-stroke); stroke-width: 2; opacity: .45; }
 .old { fill: none; stroke: var(--rc-stroke); stroke-width: 2; opacity: .35; stroke-linecap: round; }
 .more { font: 600 11px Inter, system-ui, sans-serif; fill: var(--mut); text-anchor: middle; }
-.thumb { fill: var(--video); stroke: none; } .thumb-edge { fill: none; stroke: var(--rc-stroke); stroke-width: 2; }
+.thumb { fill: var(--video); stroke: none; } .thumb-edge { fill: none; stroke: var(--rc-stroke); stroke-width: 2; } .thumb-edge.now { stroke: var(--b-now); stroke-width: 4; } /* the take of a chosen line that plays in the button (28.11.) */
 
 /* the button */
 .button { fill: var(--card); stroke: var(--rc-stroke); stroke-width: 3; }
 .button-ring { fill: none; stroke: var(--rc-stroke); stroke-width: 1.5; opacity: .5; }
 .calm-base, .calm-goal { fill: var(--card); pointer-events: none; } .calm { stroke-width: 3; pointer-events: none; fill-opacity: .3; } /* the series (21.11.): countdown narrows onto the button, stillness grows to its mark */
 .calm.start { fill: var(--hold); stroke: var(--hold); } .calm.stop { fill: var(--b-now); stroke: var(--b-now); } .calm-goal { stroke: var(--b-now); stroke-width: 1.5; stroke-dasharray: 4 4; } .calm-end { fill: none; stroke: var(--b-now); stroke-width: 4; stroke-linecap: round; pointer-events: none; } /* the end: round like the button (21.11.) */ .timer-tick.start { stroke: var(--hold); }
-.motion { fill: none; stroke: var(--hold); stroke-width: 4; opacity: 0; transition: opacity .15s; pointer-events: none; } /* motion seen now (calm.js, 21.11.): bright = moving, faint = a little, gone = still */
+.motion { fill: none; stroke: var(--motion); stroke-width: 4; opacity: 0; transition: opacity .15s; pointer-events: none; } /* motion seen now (calm.js, 21.11.): bright = moving, faint = a little, gone = still */
 .timer-tick { stroke: var(--b-later); stroke-width: 1.5; stroke-linecap: round; pointer-events: none; } .timer-catch { stroke: var(--b-now); stroke-width: 3; stroke-linecap: round; pointer-events: none; } .timer-catch.ahead { opacity: .35; }
 .button-g.who .button-ring { stroke: #0C447C; stroke-width: 3; opacity: 1; } /* who chosen in Similar (28.11.): the button is who */
-.button-g.auto .button-ring, .button-g.auto.recording .button-ring { stroke: var(--hold); stroke-width: 3; opacity: 1; } .button.wide-edge.auto { stroke: var(--hold); } /* it starts anew by itself (20.11.) */
+.button-g.auto .button-ring, .button-g.auto.recording .button-ring { stroke: var(--hold); stroke-width: 3; opacity: 1; } .button-g.auto.waits .button-ring { stroke-dasharray: 5 5; } /* the start by itself waits for a touch (a stop on the way) or motion (28.11.) */ .button.wide-edge.auto { stroke: var(--hold); } /* it starts anew by itself (20.11.) */
 .button-g.recording .button-ring { stroke: var(--b-now); stroke-width: 3; opacity: 1; stroke-dasharray: 6 5; animation: run 1.2s linear infinite; }
 .button-g.paused .button-ring { stroke-dasharray: 3 5; opacity: .9; }
 .sym { fill: var(--b-now); } .sym.rec { fill: var(--rc-stroke); } .sym-ring { fill: none; stroke: var(--mut); stroke-width: 2.5; }
@@ -232,7 +232,13 @@ video::-webkit-media-controls { display: none !important; }
 #similar > .area { display: flex; align-items: center; justify-content: center; border-radius: 50%; box-sizing: border-box; background: var(--sc); border: 2px solid #0C447C; color: #0C447C; font: 600 12px Inter, system-ui, sans-serif; animation: appear .3s ease-out both; }
 #similar > .area.none { border-radius: 14px; border-style: dashed; background: var(--paper); font-size: 10.5px; white-space: nowrap; }
 #similar > .area-part { display: flex; align-items: center; justify-content: center; border-radius: 50%; box-sizing: border-box; background: var(--nest-paper); border: 1.5px solid var(--nest-b); color: var(--ink); font: 600 8.5px Inter, system-ui, sans-serif; overflow: hidden; white-space: nowrap; animation: appear .3s ease-out both; }
-.area.down, .area-part.down { filter: brightness(.88); }
+.area.down, .area-part.down, .node.down { filter: brightness(.88); }
+/* what she may see of my files (28.11., share-views.js): a small number at her bubble's lower right */
+.sw .sees { position: absolute; right: -4px; bottom: -4px; min-width: 16px; height: 16px; padding: 0 3px; box-sizing: border-box; border-radius: 8px; background: var(--paper); border: 1.5px solid var(--video); font: 600 9.5px/13px Inter, system-ui, sans-serif; font-style: normal; color: var(--ink); text-align: center; }
+/* three or four respects (28.11.): a graph by nearness – nodes as large as they hold takes, a line to the nearest */
+#similar > .graph-lines { position: absolute; pointer-events: none; overflow: visible; } .graph-lines line { stroke: var(--nest-b); stroke-linecap: round; }
+#similar > .node { display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%; box-sizing: border-box; background: var(--nest-paper); border: 2px solid var(--nest-b); color: var(--ink); overflow: hidden; animation: appear .3s ease-out both; }
+.node b { font: 600 10px/1.1 Inter, system-ui, sans-serif; max-width: 88%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .node i { font: 600 10px/1.2 Inter, system-ui, sans-serif; font-style: normal; opacity: .75; }
 .tile .sign { position: absolute; top: 3px; left: 5px; font: 700 13px Inter, system-ui, sans-serif; font-style: normal; color: var(--ink); background: var(--paper); border-radius: 8px; padding: 0 5px; z-index: 1; } /* a chain in the cloud: ? search · # choice · — series · _ template (21.11.) */
 .chip.pick { background: var(--paper); border-color: var(--sc-stroke); color: #0C447C; } .chip.pick.on { background: var(--sc); border-width: 2px; }
 
@@ -244,7 +250,7 @@ video::-webkit-media-controls { display: none !important; }
 #sharing-html > * { position: absolute; pointer-events: all; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .acc { border-radius: 50%; background: var(--card); border: 1.5px solid var(--mut); font: 600 12px Inter, system-ui, sans-serif; }
 .acc.square { border-radius: 6px; background: var(--sc); border-color: var(--sc-stroke); }
-.acc.current { box-shadow: 0 0 0 2px var(--fg); } .acc sup { position: absolute; top: -7px; right: -9px; min-width: 15px; height: 15px; border-radius: 8px; background: var(--hold); color: var(--ink); font: 600 10px/15px Inter, system-ui, sans-serif; text-align: center; padding: 0 3px; } /* admin: persons who gave a view (27.11.) */ .acc.waiting { border-style: dashed; }
+.acc.current { box-shadow: 0 0 0 2px var(--fg); } .acc sup { position: absolute; top: -7px; right: -9px; min-width: 15px; height: 15px; border-radius: 8px; background: var(--hold); color: var(--ink); font: 600 10px/15px Inter, system-ui, sans-serif; text-align: center; padding: 0 3px; } /* moon: persons who gave a view (27.11.) */ .acc.waiting { border-style: dashed; }
 .plus { border-radius: 50%; border: 1.5px dashed var(--mut); font: 400 22px Inter, system-ui, sans-serif; color: var(--mut); }
 .plus.ready { border: 2.5px solid var(--rc-stroke); color: var(--b-now); animation: breathe 1.4s ease-in-out infinite; }
 .tile.device { background: var(--rc); border-color: var(--rc-stroke); border-radius: 22px; }
@@ -257,6 +263,7 @@ video::-webkit-media-controls { display: none !important; }
 #sharing-html .tile.mine { border: 3px solid var(--rc-stroke); }
 #sharing-html .tile.waiting, #sharing-html .tile.error, #sharing-html .tile.closed { border-style: dashed; opacity: .6; }
 #sharing-html .tile.sealed { box-shadow: inset 0 0 0 3px var(--video); }
+#sharing-html .tile.locked { outline: 3px dashed var(--video); outline-offset: -4px; } /* sealed, and no key for this device (yet): hello again brings its line (28.11.) */
 .way-bubble { border-radius: 50%; font: 600 12px Inter, system-ui, sans-serif; background: var(--paper); border: 2px dashed var(--sc-stroke); color: #0C447C; }
 .way-bubble.offer { border-style: solid; animation: breathe 1.4s ease-in-out infinite; }
 .way-bubble.sent { border-style: dashed; } .way-bubble.hello.accepted, .way-bubble.hello.loading { border: 4px solid var(--sc-stroke); }
@@ -271,7 +278,7 @@ video::-webkit-media-controls { display: none !important; }
 .carry { stroke: var(--rc-stroke); stroke-width: 3; stroke-dasharray: 6 5; fill: none; } .carry.all { stroke-width: 6; stroke-dasharray: none; opacity: .7; }
 .native { border-radius: 14px; background: var(--card); border: 1.5px solid var(--line); font-size: 20px; color: var(--fg); }
 /* a group's swarm (26.11., swarm-view.js): within = solid, round the Startpoint (gold); me coral; waiting dashed on the strip; a net apart in one dashed yellow bubble */
-.sw { border-radius: 50%; background: var(--sc); border: 2px solid var(--sc-stroke); font: 600 11px Inter, system-ui, sans-serif; color: #0C447C; overflow: hidden; white-space: nowrap; }
+.sw { border-radius: 50%; background: var(--sc); border: 2px solid var(--sc-stroke); font: 600 11px Inter, system-ui, sans-serif; color: #0C447C; overflow: visible; text-overflow: clip; white-space: nowrap; }
 .sw.start { background: var(--nest-paper); border: 3px solid var(--nest-b); color: var(--ink); }
 .sw.gives { border-color: var(--nest-b); } /* everyone within takes in: the Startpoint's gold edge on each */
 .sw.me { background: var(--rc); border-color: var(--rc-stroke); color: var(--ink); }
@@ -338,7 +345,7 @@ video::-webkit-media-controls { display: none !important; }
 .single .who small { font-weight: 400; opacity: .8; } .single .who i { margin-left: auto; font-style: normal; letter-spacing: 3px; font-size: 10px; }
 /* the timeline in the spread button (17.11.) */
 .button.wide { fill: var(--rest); } .button.wide-edge { fill: none; stroke: var(--rc-stroke); stroke-width: 3; }
-.tl-band { fill: var(--card); } .tl-pic { opacity: .9; }
+.tl-band { fill: var(--card); } .tl-pic { opacity: .9; } .tl-side { opacity: .6; } .tl-side.own { opacity: .3; } /* the round ends: the neighbour, else its own still (28.11.) */
 .tl-row.v { fill: var(--c-later); } .tl-row.a { fill: var(--c-next); } .tl-row.x { fill: var(--nest-paper); } .tl-row.off { fill: var(--mut); opacity: .5; }
 .tl-said { fill: var(--c-now); stroke: var(--b-now); stroke-width: 1; }
 .tl-word { font: 600 11px Inter, system-ui, sans-serif; fill: var(--ink); pointer-events: none; } .tick.full { stroke-width: 2; }

@@ -13,7 +13,7 @@
 //            <name> = keyName (1-model/sealed.js): the same 26 chars that start every run this key seals.
 //            A holder is one of five, and every line has the same form for each:
 //              q_<device>      a device, sealed for its pickup key (crypto.js seal) – one's own, a trusted person's,
-//                              the admin's. The admin opens with the pickup key of his device; the person's consent
+//                              the moon's. The moon opens with the pickup key of his device; the person's consent
 //                              is this one line, written by her device as a signer of her sharing point.
 //              paper           the paper password (backup-key.js; ≈ 0.2 s per line, on purpose)
 //              passkey <26>    32 bytes a passkey gives; it comes along with her account to the next phone
@@ -24,12 +24,12 @@
 //            2 of 3 (user 27.11.): the spare key in parts with three holders. With no device left, two of them
 //            give it to a new device, and with it every group key. Then new keys are made (renewKey, giveSpare):
 //            the lost device keeps what it could open and gets no line for anything new.
-//            A view (user 27.11.: in a group each one says singly who else reads her files; the admin is a
+//            A view (user 27.11.: in a group each one says singly who else reads her files; the moon is a
 //            holder like anyone else): a key of her own under which her device names files once more
 //            (sealed-store.js, `view`). Whoever holds the view key reads exactly these. Its note is sealed by her
 //            device: a member (members: { q_: z_ }) may give view lines and nothing else – never a group key the
 //            others would write under, never a spare key.
-//              giveView   a view key for holders (her devices, the admin, anyone) · views: who holds which view
+//              giveView   a view key for holders (her devices, the moon, anyone) · views: who holds which view
 //              giveKeys   the first key, or keys that exist for a holder who comes in (which ones = from when on
 //                         she reads)
 //              giveSpare  a spare key, whole for some holders and/or in parts for others
@@ -40,7 +40,7 @@
 //              openKeys   a holder takes every key sealed for her by a signer she trusts → SealedStore({ keys });
 //                         what she opens may open more (spare key), parts join as soon as enough are there
 //              partLine   one part for another holder, as a line of its own: it travels in the hello back of the
-//                         new device or lies at her door; readPartLine takes it
+//                         new device or lies at her tide; readPartLine takes it
 //              deposits   where each group key can still be opened; spares: the same for each spare key
 //            Who is in = who holds the group key, not who has the link. With links that are alike for everyone
 //            (Nextcloud, Sciebo) this is what lets one person go: what she copied before stays with her, what comes
@@ -167,7 +167,7 @@ export async function giveKeys({ store, signer, keys, devices = [], paper = null
 
 /**
  * Signer: a spare key – whole for `holders` (her own devices: they seal new group keys with it), in parts for
- * parts.holders (2 of 3: the paper, the admin, a trusted person, a passkey …). Group keys come under it with
+ * parts.holders (2 of 3: the paper, the moon, a trusted person, a passkey …). Group keys come under it with
  * giveKeys / renewKey({ holders: [{ spare: key }] }). → { path, name, key }
  */
 export async function giveSpare({ store, signer, spare = newKey(), holders = [], parts = null, now = Date.now() }) {
@@ -178,7 +178,7 @@ export async function giveSpare({ store, signer, spare = newKey(), holders = [],
 }
 
 /**
- * A member or signer: a view key for these holders – her own devices, the admin's device, anyone's, the spare key.
+ * A member or signer: a view key for these holders – her own devices, the moon's device, anyone's, the spare key.
  * signer: her device { person: { id }, device, deviceKey }. What the view shows is named with a SealedStore
  * ({ keys: [view], view: true }). → { path, name, key, at }
  */
@@ -305,7 +305,7 @@ export async function openKeys({ store, signers, members = null, device = null, 
   };
 }
 
-/** One part for another holder, as a line that travels alone (the hello back of a new device, her door). */
+/** One part for another holder, as a line that travels alone (the hello back of a new device, her tide). */
 export async function partLine(p, holder) {
   const head = `part ${p.name} ${p.x} ${p.need} ${p.of}`;
   return `((${head}) (${await toOf(holder)}) (sealed ${await sealFor(holder, p.part, head)}))`;

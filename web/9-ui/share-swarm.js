@@ -129,7 +129,7 @@ export function swarmPart(ctx, { here = createWhere(), clock = () => Date.now() 
     const can = mayTouch(swarm, me.device.id, rule) && inRule({ at: clock(), where: spot() }, rule);
     st.model = { label: st.label, swarm, me: me.device.id, can, left: windowLeft(rule, clock()), fresh, rule, gives: needOf(rule) > 0 };
     ctx.draw();
-    ctx.afterSwarmLook?.(st.label); // what waits for me at this group's door (share-give.js)
+    ctx.afterSwarmLook?.(st.label); // what waits for me at this group's tide (share-give.js)
   }
 
   /** How many are within this group, as last read – or null before the first look. The tile shows it. */
@@ -209,5 +209,5 @@ export function swarmPart(ctx, { here = createWhere(), clock = () => Date.now() 
 
   /** What swarm-view.js draws, or null while no swarm is open (before the first reading: only the group's name). */
   const view = () => (st.n == null ? null : { ...(st.model ?? { label: st.label, swarm: swarmOf({}), me: ctx.device, can: false, left: null }), busy: st.busy, shake: st.shake, ...(ctx.marksOf?.(st.label) ?? {}) });
-  return { isGroup, open, close, tap, hold, view, count, lookAll, opened: () => st.n != null, sides, card: (id) => cards.get(id) ?? null, shake };
+  return { isGroup, open, close, tap, hold, view, count, lookAll, opened: () => st.n != null, sides, card: (id) => cards.get(id) ?? null, cards: () => [...cards.values()], shake };
 }

@@ -2,7 +2,7 @@
 //            back in when no device holds a key any more).
 //
 // Purpose:   a key that lies whole with one holder is read by that holder; a key that lies nowhere else is lost with the
-//            device. In parts it lies with several holders (the paper, the admin, a trusted person, a passkey …), and
+//            device. In parts it lies with several holders (the paper, the moon, a trusted person, a passkey …), and
 //            only `need` of them together have it. Per byte of the key a random curve of degree need − 1 is drawn whose
 //            value at 0 is that byte (Shamir, in GF(2⁸) as AES counts); part x holds the values at x. Through `need`
 //            points runs one such curve, through fewer run curves to every possible byte: fewer parts do not make

@@ -11,18 +11,26 @@
 //                        runs across, from left (earlier) to right (later); the arrow of its rail turns it
 //              spot      the map fills the cloud: every area a bubble where it lies, as large as it holds takes; a
 //                        second respect lies over it as small bubbles round each area (areasOnMap)
-//            A third respect comes instead of the second: the cloud turns (turnOf says round which axis; turn.js moves it).
+//              three, four  a graph by nearness in all of them at once (user: "Anordnung als Graph nach Nähe in mehreren
+//                        Hinsichten"): every node = the takes alike in every respect at its step, as large as it
+//                        holds takes; two nodes lie the nearer, the less they differ – letters and dates by how far
+//                        apart they stand in their order, spots by the way between them on the map, who by same or
+//                        not; a line joins every node to the one or two nearest (graphOf, nearOf, graphSpots)
+//            Another arrangement than before: the cloud turns (turnOf says round which axis; turn.js moves it).
 //            A bubble, a cell, a row, a column, an area tapped = only what is in it, one by one (similar-zoom.js
 //            openCell); squeezed = the arrangement again. That is the nesting: arrange → open → arrange again.
 // In / out:  arrange(entries, f, box, { k, shapes, near }) → what paint-similar.js draws and gestures-take.js opens
 // Depends:   similar-zoom.js (ladders, keys), spot-map.js (mapView), similar-view.js (MANY)
 // Test:      tests/ui.test.mjs
-// Limits:    ≤ 40 bubbles (MANY); a grid cell ≥ 26 px: phone upright ≈ 10 rows × 12 columns, the last row and column
+// Limits:    a graph: ≤ 40 nodes (MANY, the 40th holds the rest), 60 rounds of placing + ≤ 80 of moving apart =
+//            ≈ 0.2 million steps (measured: < 10 ms for 40 nodes in Node) – placed again at every paint; nodes that
+//            still overlap after that shrink, never below 22 px; the lines are ≤ 2 per node · 
+//            ≤ 40 bubbles (MANY); a grid cell ≥ 26 px: phone upright ≈ 10 rows × 12 columns, the last row and column
 //            hold the rest ("…"); an area's bubble 24–52 px, ≤ 4 small bubbles round it (the 4th holds the rest);
 //            ≤ 60 areas (spot-map.js); takes without a spot lie in one bubble "∅" at the map's lower left corner;
-//            more than two respects at once are not shown – the screen has two directions.
+//            a screen has two directions: three and four respects are nearness, not axes.
 
-import { LADDERS, bundleKey, bundlesOf, bundled, backwards, railsOpen } from './similar-zoom.js';
+import { LADDERS, bundleKey, bundlesOf, bundled, backwards, railsOpen, JOIN } from './similar-zoom.js';
 import { mapView } from './spot-map.js';
 import { MANY, cloudParts } from './similar-view.js';
 
@@ -35,11 +43,14 @@ export const stepOf = (g) => (g.by === 'spot' ? `area${Math.max(0, Math.min(2, g
 
 /**
  * How the cloud is arranged. across / upright: the respect that runs in each direction (what a turn compares).
- * → { kind: 'tiles' } | { kind: 'bundles', by } | { kind: 'grid', rows, cols } | { kind: 'map', spot, other }
+ * → { kind: 'tiles' } | { kind: 'bundles', by } | { kind: 'grid', rows, cols } | { kind: 'map', spot, other } |
+ *   { kind: 'graph', by: [group, cross, …more] }
  */
 export function arrangementOf(f) {
   const g = bundled(f?.group) ? f.group : null, c = g && bundled(f.cross) && f.cross.by !== g.by ? f.cross : null;
   if (!g) return { kind: 'tiles', across: null, upright: null };
+  const more = c && g.by !== 'template' ? (f.more ?? []).filter((m) => LADDERS[m.by] && ![g.by, c.by].includes(m.by)) : [];
+  if (more.length) return { kind: 'graph', by: [g, c, ...more], across: 'near', upright: 'near' };
   const spot = [g, c].find((x) => x?.by === 'spot');
   if (g.by === 'template' || (!c && !spot)) return { kind: 'bundles', by: g.by, across: g.by, upright: null };
   if (spot) return { kind: 'map', spot, other: (g === spot ? c : g) ?? null, across: 'spot', upright: 'spot' };
@@ -166,6 +177,120 @@ export function areasOnMap(entries, f, spotG, otherG, shapes, box, { k = 1 } = {
 }
 
 /**
+ * Three or four respects: the nodes of the graph. Every node = the takes alike in every respect at its step.
+ * → { nodes: [{ key, keys: [one per respect], n, entries, part }], orders: [[keys of a respect, in its order]] }
+ * part: one part over all respects (similar-zoom.js openCell, inCell). More than max: the last node holds the rest.
+ */
+export function graphOf(entries, f, respects, { max = MANY } = {}) {
+  const steps = respects.map(stepOf), by = respects.map((g) => g.by), m = new Map();
+  for (const e of entries) {
+    const keys = respects.map((g, i) => bundleKey(e, g.by, steps[i], f)), key = keys.join(JOIN);
+    if (!m.has(key)) m.set(key, { key, keys, entries: [] });
+    m.get(key).entries.push(e);
+  }
+  const all = [...m.values()].map((x) => ({ ...x, n: x.entries.length })).sort((a, b) => b.n - a.n || (a.key < b.key ? -1 : 1));
+  const kept = all.slice(0, all.length > max ? max - 1 : max), rest = all.slice(kept.length);
+  const nodes = kept.map((x) => ({ ...x, part: { by, step: steps, keys: [x.key] } }));
+  if (rest.length) nodes.push({ key: '…', keys: null, n: rest.reduce((a, x) => a + x.n, 0), entries: rest.flatMap((x) => x.entries), part: { by, step: steps, keys: rest.map((x) => x.key) } });
+  const orders = respects.map((g, i) => [...new Set(nodes.flatMap((x) => (x.keys ? [x.keys[i]] : [])))].filter((k) => k !== '–').sort((a, b) => a.localeCompare(b, 'de', { numeric: true })));
+  return { nodes, orders };
+}
+
+/**
+ * How far two nodes are apart: one number per pair, the sum over the respects, each 0 (alike) … 1 (as far as it gets).
+ *   letters, date   how many steps apart in the order of what is there, by the longest way
+ *   spot            the way between the two areas on the map, by the longest way (no shapes: same or not)
+ *   who             same or not
+ * No value ("–") and the rest node ("…") are 1 from everything. → { d: [[…]], most: how many respects }
+ */
+export function nearOf(nodes, respects, { shapes = null } = {}) {
+  const n = nodes.length, d = Array.from({ length: n }, () => new Array(n).fill(0));
+  respects.forEach((g, r) => {
+    const keys = nodes.map((x) => x.keys?.[r] ?? null);
+    let at = null; // key → a point on a line (letters, date) or on the map (spot)
+    if (g.by === 'spot') {
+      const where = new Map((shapes ?? []).map((sh) => [sh.id, sh]));
+      const pts = [...new Set(keys)].filter((key) => where.has(key));
+      if (pts.length > 1) { const v = mapView(pts.map((key) => where.get(key)), { x: 0, y: 0, w: 1, h: 1 }, 0, 0, 0); at = new Map(v.hexes.map((h) => [h.id, [h.x, h.y]])); }
+    } else if (g.by !== 'who') {
+      const order = [...new Set(keys.filter((key) => key && key !== '–'))].sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
+      at = new Map(order.map((key, i) => [key, [i, 0]]));
+    }
+    let far = 0; const raw = Array.from({ length: n }, () => new Array(n).fill(-1));
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const a = keys[i], b = keys[j];
+      if (a == null || b == null || a === '–' || b === '–') continue; // 1, below
+      if (a === b) { raw[i][j] = 0; continue; }
+      const p = at?.get(a), q = at?.get(b);
+      if (p && q) { raw[i][j] = Math.hypot(p[0] - q[0], p[1] - q[1]); far = Math.max(far, raw[i][j]); }
+    }
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const x = raw[i][j] < 0 ? 1 : raw[i][j] === 0 ? 0 : far ? Math.max(0.15, raw[i][j] / far) : 1; // different = at least a little apart
+      d[i][j] += x; d[j][i] += x;
+    }
+  });
+  return { d, most: respects.length };
+}
+
+/**
+ * The graph in a box: nodes placed so that their distances on the screen follow their nearness (stress, 60 rounds from
+ * a fixed start – the same takes lie the same way every time), stretched to the box, moved apart until none overlap.
+ * → { spots: [{ i, x, y, s }], lines: [{ a, b, w }] } · w 0…1: how near (drawn stronger)
+ */
+export function graphSpots(nodes, near, box, { k = 1, rounds = 60 } = {}) {
+  const n = nodes.length, { d, most } = near;
+  if (!n) return { spots: [], lines: [] };
+  const top = Math.max(1, ...nodes.map((x) => x.n)), gap = 6 * k;
+  let S = Math.max(34 * k, Math.min(104 * k, Math.sqrt((box.w * box.h * 0.32) / n) * 1.7)); // large enough for two or three names; too tight = smaller (below)
+  const size = (i) => S * (0.5 + 0.5 * Math.sqrt(nodes[i].n / top));
+  // start: on a circle in the order of the nodes (largest first) – fixed, and no two on one spot
+  let P = nodes.map((_, i) => { const a = (i * 2.399963) % (2 * Math.PI), r = 0.2 + 0.8 * Math.sqrt((i + 0.5) / n); return [r * Math.cos(a), r * Math.sin(a)]; });
+  for (let it = 0; it < rounds && n > 1; it++) { // SMACOF: every node to the mean of where the others would have it
+    const Q = P.map(() => [0, 0]);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      if (i === j) continue;
+      const dx = P[i][0] - P[j][0], dy = P[i][1] - P[j][1], len = Math.hypot(dx, dy) || 1e-6, want = d[i][j] / most;
+      Q[i][0] += P[j][0] + (want * dx) / len; Q[i][1] += P[j][1] + (want * dy) / len;
+    }
+    P = Q.map(([x, y]) => [x / (n - 1), y / (n - 1)]);
+  }
+  // stretched to the box (both directions used: a phone upright is narrow), the largest node's half kept free
+  const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const laid = () => { const pad = S / 2 + 2 * k; return P.map(([x, y], i) => ({ i, s: size(i), x: box.x + pad + ((x - x0) / (x1 - x0 || 1)) * Math.max(1, box.w - 2 * pad), y: box.y + pad + ((y - y0) / (y1 - y0 || 1)) * Math.max(1, box.h - 2 * pad) })); };
+  const apart = (spots) => { // moved apart, kept inside; → how many pairs still overlap
+    let left = 0;
+    for (let it = 0; it < 80; it++) {
+      left = 0;
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        const a = spots[i], b = spots[j], need = (a.s + b.s) / 2 + gap;
+        let dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+        if (len >= need) continue;
+        left++;
+        if (len < 0.01) { const t = (i * 7 + j * 13) % 360 * (Math.PI / 180); dx = Math.cos(t); dy = Math.sin(t); len = 1; }
+        const push = (need - len) / 2 + 0.5;
+        a.x -= (dx / len) * push; a.y -= (dy / len) * push; b.x += (dx / len) * push; b.y += (dy / len) * push;
+      }
+      for (const p of spots) { p.x = Math.max(box.x + p.s / 2, Math.min(box.x + box.w - p.s / 2, p.x)); p.y = Math.max(box.y + p.s / 2, Math.min(box.y + box.h - p.s / 2, p.y)); }
+      if (!left) break;
+    }
+    return left;
+  };
+  let spots = laid();
+  while (apart(spots) && S > 22 * k) { S = Math.max(22 * k, S * 0.88); spots = laid(); } // too tight: every node smaller, laid out again
+  // the lines: every node to its nearest, and to the second nearest when that one is nearly as near
+  const seen = new Set(), lines = [];
+  for (let i = 0; i < n; i++) {
+    const order = [...Array(n).keys()].filter((j) => j !== i).sort((a, b) => d[i][a] - d[i][b] || a - b);
+    order.slice(0, 2).forEach((j, at) => {
+      if (at && d[i][j] > d[i][order[0]] + 0.34) return;
+      const id = i < j ? `${i}:${j}` : `${j}:${i}`;
+      if (!seen.has(id)) { seen.add(id); lines.push({ a: Math.min(i, j), b: Math.max(i, j), w: Math.max(0, 1 - d[i][j] / most) }); }
+    });
+  }
+  return { spots, lines };
+}
+
+/**
  * Where Similar's parts lie for these filters: every open rail at its edge – but while the spot arranges the cloud, the
  * map fills the cloud itself and the spot's own band is not drawn a second time. shapes: the map's areas, when loaded.
  * → { parts (similar-view.js cloudParts), rails (those drawn) }
@@ -177,13 +302,18 @@ export function layoutOf(box, f, k = 1, shapes = null) {
 
 /**
  * Everything of an arrangement in a box (the cloud without its rails).
- * → { kind: 'tiles' } · { kind: 'bundles', groups, spots } · { kind: 'grid', grid, at } · { kind: 'map', map } –
+ * → { kind: 'tiles' } · { kind: 'bundles', groups, spots } · { kind: 'grid', grid, at } · { kind: 'map', map } ·
+ *   { kind: 'graph', graph, spots, lines } –
  * each with across / upright. A map without shapes yet (h3 still loading, no take has a spot) = bundles by the first respect.
  */
 export function arrange(entries, f, box, { k = 1, shapes = null, near = null } = {}) {
   const a = arrangementOf(f);
   if (a.kind === 'tiles') return a;
   if (a.kind === 'map' && shapes?.length) return { ...a, map: areasOnMap(entries, f, a.spot, a.other, shapes, box, { k }) };
+  if (a.kind === 'graph') {
+    const graph = graphOf(entries, f, a.by);
+    return { ...a, graph, ...graphSpots(graph.nodes, nearOf(graph.nodes, a.by, { shapes }), box, { k }) };
+  }
   if (a.kind === 'grid') {
     const rowLabel = ROW_LABEL[stepOf(a.rows)] ?? 30, fits = gridFits(box, k, rowLabel), grid = gridOf(entries, f, a.rows, a.cols, { maxRows: fits.rows, maxCols: fits.cols });
     return { ...a, grid, at: gridSpots(grid, box, { k, rowLabel }) };

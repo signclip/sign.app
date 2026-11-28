@@ -14,6 +14,7 @@
 //            of it for Whisper while the take runs).
 
 import { constraints, pickVideoType, recorderOptions, measuredFps, deliveredLabel } from './settings.js';
+import { soundOn } from './sound-on.js';
 
 /** Code of the AudioWorklet: passes every block of samples to the page, unchanged. */
 export const TAP_WORKLET = `registerProcessor('sign-tap', class extends AudioWorkletProcessor {
@@ -63,7 +64,7 @@ export function startTake(stream, env) {
 
 /** Real sound tap in the browser (AudioWorklet). Not used in tests. */
 export async function browserTap(stream, AudioContextClass = globalThis.AudioContext) {
-  const ctx = new AudioContextClass();
+  const ctx = soundOn(new AudioContextClass()); // iPhone: suspended until a touch, stopped by a call – sound-on.js (28.11.)
   await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([TAP_WORKLET], { type: 'text/javascript' })));
   const node = new AudioWorkletNode(ctx, 'sign-tap');
   const blocks = [];

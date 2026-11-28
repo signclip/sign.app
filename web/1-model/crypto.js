@@ -5,7 +5,7 @@
 //            devices (join), sign wishes to a gateway. Ed25519 keys (z_ 32 bytes, 52 characters: the paper, keys made
 //            before) are still checked; the length of z_ says which. A key handle may be native (9-ui/native-keys.js):
 //            { sign(bytes) → raw r‖s } or { agree(peer65) → shared bits }, then the private half sits in the Keystore ·
-//            pickup (ECIES): the admin APK seals a device app password so only the asking device
+//            pickup (ECIES): the moon APK seals a device app password so only the asking device
 //            can open it: ECDH P-256 → HKDF-SHA-256 → AES-256-GCM ·
 //            secure randomness for codes and random draws (never Math.random).
 // Depends:   Web Crypto (every current browser, Node 20+). No library.
@@ -79,7 +79,7 @@ async function aesKey(privateKey, publicRaw) {
   return subtle().deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: enc.encode('sign pickup 1') }, hkdf, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
-/** Admin side: seal text for the device whose pickup public key is given. Returns one line of text. */
+/** Moon side: seal text for the device whose pickup public key is given. Returns one line of text. */
 export async function seal(devicePublicB32, text) {
   const eph = await subtle().generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
   const key = await aesKey(eph.privateKey, bytesOf(devicePublicB32, 65));

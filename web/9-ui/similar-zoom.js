@@ -57,34 +57,44 @@ export function railsOpen(f) {
   return RAILED.includes(f.open) ? [...list, f.open] : list;
 }
 /** Is the cloud bundled by this group (not one by one)? */
+export const MORE = 2; // respects beyond the second: four at once at most (letters, date, spot, who)
 export const bundled = (g) => Boolean(g && LADDERS[g.by] && g.level < LADDERS[g.by].length);
 
 /**
  * A spread (scale > 1) or squeeze in a zone: the next step of its ladder. group = { by, level }: level < ladder length
  * = bundled at that step, = length = one by one. Squeezed below the coarsest: closed. While the cloud is bundled by
  * one respect, another zone zoomed = the second respect (cross: always bundled; spread = its finest step, squeeze = its
- * coarsest, below that it goes; a third comes instead of it). The first one closed = the second becomes the first. → filters
+ * coarsest, below that it goes). A third and a fourth respect zoomed join them (more: [{ by, level }], 28.11., user:
+ * "Anordnung als Graph nach Nähe in mehreren Hinsichten") – the cloud then lies as a graph by nearness in all of them
+ * (similar-arrange.js); each steps and goes like the second. The first one closed = the next becomes the first. → filters
  */
 export function zoomZone(f, zone, scale) {
   const ladder = LADDERS[zone], out = scale > 1.12, inn = scale < 0.88;
   if (!ladder || (!out && !inn)) return f;
-  const value = { ...f.value }, g = f.group ?? null, c = f.cross ?? null;
+  const value = { ...f.value }, g = f.group ?? null, c = f.cross ?? null, more = f.more ?? [];
+  const shifted = f.more ? { more: more.slice(1) } : {}; // the first respect goes: every other moves up one
   const rails = { open: zone, opened: RAILED.includes(zone) ? [...railsOpen(f).filter((z) => z !== zone), zone] : railsOpen(f) }; // its rail opens beside the others
-  if (inn && value.cell) { const back = value.cell.back ?? {}; delete value.cell; return { ...f, value, group: back.group ?? null, cross: back.cross ?? null, ...rails, open: f.open ?? zone }; } // out of an opened cell: both respects again
+  if (inn && value.cell) { const back = value.cell.back ?? {}; delete value.cell; return { ...f, value, group: back.group ?? null, cross: back.cross ?? null, ...(back.more?.length ? { more: back.more } : {}), ...rails, open: f.open ?? zone }; } // out of an opened cell: both respects again
   if (inn && value.bundle?.by === zone) { const level = ladder.indexOf(value.bundle.step); delete value.bundle; return { ...f, value, group: { by: zone, level }, ...rails }; } // out of the opened bundle: bundled again
   if (c?.by === zone) { // the second respect: finer, coarser, below its coarsest = gone
     const level = c.level + (out ? 1 : -1);
-    return { ...f, value, cross: level < 0 ? null : { by: zone, level: Math.min(ladder.length - 1, level) }, ...rails };
+    if (level < 0) return { ...f, value, cross: more[0] ?? null, ...shifted, ...rails };
+    return { ...f, value, cross: { by: zone, level: Math.min(ladder.length - 1, level) }, ...rails };
   }
-  if (g && g.by !== zone && g.by !== 'template' && zone !== 'template' && bundled(g)) return { ...f, value, cross: { by: zone, level: out ? ladder.length - 1 : 0 }, ...rails }; // a second respect (a third comes instead of the second)
+  if (more.some((m) => m.by === zone)) { // a further respect of the graph: finer, coarser, below its coarsest = gone
+    const level = more.find((m) => m.by === zone).level + (out ? 1 : -1);
+    return { ...f, value, more: level < 0 ? more.filter((m) => m.by !== zone) : more.map((m) => (m.by === zone ? { by: zone, level: Math.min(ladder.length - 1, level) } : m)), ...rails };
+  }
+  if (g && c && g.by !== zone && bundled(g) && zone !== 'template' && g.by !== 'template' && more.length < MORE) return { ...f, value, more: [...more, { by: zone, level: out ? ladder.length - 1 : 0 }], ...rails }; // a third, a fourth: the graph
+  if (g && g.by !== zone && g.by !== 'template' && zone !== 'template' && bundled(g)) return { ...f, value, cross: { by: zone, level: out ? ladder.length - 1 : 0 }, ...rails }; // a second respect
   const own = g?.by === zone ? g : null;
   let level = own ? own.level + (out ? 1 : -1) : out ? ladder.length : 0;
   if (level < 0) { // below the coarsest: closed; the second respect, if any, is the first now
     const left = railsOpen(f).filter((z) => z !== zone);
-    return { ...f, value, group: c, cross: null, open: f.open === zone ? left.at(-1) ?? null : f.open, opened: left };
+    return { ...f, value, group: c, cross: more[0] ?? null, ...shifted, open: f.open === zone ? left.at(-1) ?? null : f.open, opened: left };
   }
   level = Math.min(ladder.length, level);
-  return { ...f, value, group: { by: zone, level }, cross: level < ladder.length ? c : null, ...rails };
+  return { ...f, value, group: { by: zone, level }, cross: level < ladder.length ? c : null, ...(f.more && level >= ladder.length ? { more: [] } : {}), ...rails };
 }
 
 /** A respect's sign tapped while its rail is shut (28.11.): the rail opens beside the others. The cloud bundled by another respect stays as it is; else it lies one by one, sorted by this one (as before). → filters */
@@ -98,8 +108,8 @@ export function closeZone(f, zone) {
   const value = { ...f.value }, left = railsOpen(f).filter((z) => z !== zone);
   if (value.bundle?.by === zone) delete value.bundle;
   if (value.cell?.parts?.some((p) => p.by === zone)) delete value.cell;
-  const group = f.group?.by === zone ? f.cross ?? null : f.group ?? null, cross = f.group?.by === zone || f.cross?.by === zone ? null : f.cross ?? null;
-  return { ...f, value, group, cross, open: f.open === zone ? left.at(-1) ?? null : f.open, opened: left, full: f.full === zone ? null : f.full };
+  const order = [f.group, f.cross, ...(f.more ?? [])].filter((x) => x && x.by !== zone), [group = null, cross = null, ...more] = order; // whoever stays moves up
+  return { ...f, value, group, cross: group && bundled(group) ? cross : null, ...(f.more ? { more: group && bundled(group) ? more : [] } : {}), open: f.open === zone ? left.at(-1) ?? null : f.open, opened: left, full: f.full === zone ? null : f.full };
 }
 
 /**
@@ -107,12 +117,14 @@ export function closeZone(f, zone) {
  * one part (a row, a column, an area of the map) or two (a cell). Squeezed again = the arrangement it came from (zoomZone). → filters
  */
 export function openCell(f, parts) {
-  const first = parts[0];
-  if (!first || !LADDERS[first.by]) return f;
-  return { ...f, value: { ...f.value, cell: { parts, back: { group: f.group ?? null, cross: f.cross ?? null } } }, group: { by: first.by, level: LADDERS[first.by].length }, cross: null };
+  const first = parts[0], by = Array.isArray(first?.by) ? first.by[0] : first?.by; // a node of the graph: one part over all its respects
+  if (!first || !LADDERS[by]) return f;
+  return { ...f, value: { ...f.value, cell: { parts, back: { group: f.group ?? null, cross: f.cross ?? null, ...(f.more?.length ? { more: f.more } : {}) } } }, group: { by, level: LADDERS[by].length }, cross: null, ...(f.more ? { more: [] } : {}) };
 }
 /** Is an entry in the cell that was opened? */
-export const inCell = (e, cell, f = null) => !cell || cell.parts.every((p) => (p.keys ?? [p.key]).includes(bundleKey(e, p.by, p.step, f)));
+export const inCell = (e, cell, f = null) => !cell || cell.parts.every((p) => (p.keys ?? [p.key]).includes(Array.isArray(p.by) ? p.by.map((b, i) => bundleKey(e, b, p.step[i], f)).join(JOIN) : bundleKey(e, p.by, p.step, f)));
+/** Between the keys of a graph's node: one key per respect. */
+export const JOIN = '\u001f';
 
 /** A bundle opened (tapped or spread): only what is in it, one step finer. → filters */
 export function openBundle(f, key) {

@@ -2,22 +2,22 @@
 //
 // Purpose:   a grant is a small chain, sealed with the device key of whoever gives it (y_):
 //              :chain!(q_<giver> u_<grant id> y_…)@(<giver>)'t(…)
-//              :sharing-point.1^(<holder>)!(q_<device> z_<device key>)      whose access key (missing for a door)
+//              :sharing-point.1^(<holder>)!(q_<device> z_<device key>)      whose access key (missing for a tide)
 //              ((grant) (access <access key> | *) (r|a|ra|rw) (<prefix>))'t(…)
 //            Rights: r = read and list · a = add new files (never over, never away) · w = also remove, move, and give
-//            grants beneath its prefix. `*` = any access key: a group's door (only r or a, never w).
+//            grants beneath its prefix. `*` = any access key: a group's tide (only r or a, never w).
 //            Chains, root first: the root grant is sealed by a signer the gateway trusts (SIGNERS in gateway.env); every
 //            next one by the device key named in the one before, which holds w, inside its prefix, with no more rights.
-//              admin → Lena (rw n_lena/Sign/)                          her own sharing point (hello back of the admin)
-//              admin → Lena → * (ra n_lena/Sign/Kurs 3/)               her group's door, in the invitation
-//              admin → Lena → Anna (ra n_lena/Sign/Kurs 3/)            Anna's own grant, in Lena's hello back
+//              moon → Lena (rw n_lena/Sign/)                          her own sharing point (hello back of the moon)
+//              moon → Lena → * (ra n_lena/Sign/Kurs 3/)               her group's tide, in the invitation
+//              moon → Lena → Anna (ra n_lena/Sign/Kurs 3/)            Anna's own grant, in Lena's hello back
 //            A time (28.11., user: "Zeit ab bis wie bei KDM"): the grant's own 't( ) as a range, 't(from_until), UTC.
 //            Like a KDM in a cinema it is made for one device and counts only inside its window; it may be handed
 //            over at any moment before. A cinema server keeps the time in sealed hardware – a phone has none, so the
 //            gateway's clock decides, at every ask (countsNow): outside the window nothing is handed out; what was
 //            loaded before stays with whoever loaded it. Every grant of a chain must count: a later one never
 //            reaches beyond the one before. Without a range the 't( ) is the moment it was made: no end.
-//            A grant is no secret: without the private half of the access key it names it opens nothing (a door grant
+//            A grant is no secret: without the private half of the access key it names it opens nothing (a tide grant
 //            opens what a group link opened: anyone with the invitation).
 // Depends:   1-model (file, ids, crypto, filename)
 // Test:      tests/gateway.test.mjs
@@ -37,10 +37,10 @@ const FOR_EVER = '9999.12.31 23.59.59'; // a window that only begins
 const LINE = /^\(\(grant\) \(access ([0-9A-Z]+|\*)\) \((r|a|ra|rw)\) \(([^()]*)\)\)/;
 export const MOST = LIMITS['grant.chain'].value; // the preselection, 8; what counts: limit('grant.chain')
 
-/** Signer (or holder of w): a grant. giver: { person, device, deviceKey } · holder: { label, id, key } of the hello (null for a door). */
+/** Signer (or holder of w): a grant. giver: { person, device, deviceKey } · holder: { label, id, key } of the hello (null for a tide). */
 export async function makeGrant({ signer, device = null, access, prefix, rights = 'rw', now = Date.now(), from = null, until = null }) {
   if (!/^([0-9A-Z]+|\*)$/.test(access ?? '')) throw new Error('no access key in the hello');
-  if (access === '*' && rights.includes('w')) throw new Error('a door never gives w');
+  if (access === '*' && rights.includes('w')) throw new Error('a tide never gives w');
   if (!/^(r|a|ra|rw)$/.test(rights)) throw new Error(`rights not known: ${rights}`);
   if ((prefix && !String(prefix).endsWith('/')) || String(prefix).includes('..') || /[()]/.test(prefix)) throw new Error(`prefix not allowed: ${prefix}`);
   const at = timeLabel(now);

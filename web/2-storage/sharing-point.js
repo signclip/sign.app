@@ -31,7 +31,7 @@ export function labelOf(path) {
 /**
  * Text of sharing-point.sign. label: its name · path: where it lies (a planned move = a new path) ·
  * kinds: what consent covers · join: { gestures, vouch | within, where, time } · key: z_ of a device ·
- * signers: [{ label, id, key, pickup }] who may seal the next version (the admin is just the signer of atlas).
+ * signers: [{ label, id, key, pickup }] who may seal the next version (the moon is just the signer of atlas).
  * pickup (26.11., optional): the pickup key of that signer's device, as a row ((pickup …) {:sharing-point.n}) – whoever
  * reads the description can seal something for the signers of this sharing point (8-join/sealed-drop.js).
  */

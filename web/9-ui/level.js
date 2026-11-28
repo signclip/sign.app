@@ -9,6 +9,8 @@
 //            and the camera has a sound track; otherwise the pieces are not seen.
 // Depends:   browser (Web Audio); A.take.camera, A.st.strands, A.L
 
+import { soundOn } from '../5-take/sound-on.js';
+
 export const PIECES = 20;
 const FLOOR = -60, TOP = -12;
 
@@ -25,7 +27,7 @@ export function levelMeter(A, { every = 100 } = {}) {
   function hook(s) {
     source?.disconnect(); source = null; stream = s;
     if (!s?.getAudioTracks?.().length) return;
-    ctx ??= new AudioContext();
+    ctx ??= soundOn(new AudioContext()); // hears on iPhone too (sound-on.js, 28.11.)
     analyser ??= Object.assign(ctx.createAnalyser(), { fftSize: 1024 });
     samples ??= new Float32Array(analyser.fftSize);
     source = ctx.createMediaStreamSource(s); source.connect(analyser);
@@ -35,7 +37,6 @@ export function levelMeter(A, { every = 100 } = {}) {
     if (s !== stream) hook(s);
     let level = 0;
     if (source) {
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
       analyser.getFloatTimeDomainData(samples);
       level = levelOf(Math.sqrt(samples.reduce((n, v) => n + v * v, 0) / samples.length));
     }

@@ -17,7 +17,10 @@
 //                              onto another account's tile    READ for that account (thin blue line, a share, no copy);
 //                                                             its tile tapped = its server's page, to accept there
 //                              onto +                         a GROUP: a read link and a drop link
-//              double-tap    encrypted ↔ readable, for what goes there from now on
+//              double-tap    a folder only I read: encrypted ↔ readable, for what goes there from now on · any
+//                            other storage (28.11., share-seal.js): end to end ON – a group key for this device,
+//                            the paper and every device within; never off (a readable copy = drawn onto another
+//                            tile) · a storage I do not sign: my key is taken if one lies there, else it shakes
 //              ←             consents, how many (28.11.): every strand that goes there ↔ none; the edge bars show
 //                            them (a dot), the line under the tiles says how many of how many · nothing goes there =
 //                            the tile shakes
@@ -29,7 +32,8 @@
 //              edge bar tap  this strand goes there → also consented (bar with a dot) → off
 //              account ○     upper left: tap = what its role does · ← = what its role opens · ↓ = log out
 //            Colours: blue = shows in Similar (view) · coral edge = I write there (view + write) · inner dashed = read
-//            only · dark inner edge = encrypted there · coral line solid = everything over there (full copy, backup),
+//            only · dark inner edge = encrypted there (sealed end to end, or a backup) · dashed dark edge = sealed and
+//            no key for this device · coral line solid = everything over there (full copy, backup),
 //            dashed = a part, new takes go in from now on · blue dotted line = read for another account.
 // Depends:   nothing (rules come from 2-storage/list.js)
 // Test:      tests/ui.test.mjs
@@ -96,7 +100,7 @@ export function tiles(entries, rules, open = new Map(), runs = new Map()) {
  */
 function groups(list, rules) {
   const pairs = list.filter((t) => t.state !== 'device' && list.some((o) => o !== t && o.label === t.label));
-  for (const t of pairs) if (!list.some((o) => o.dropOnly && o.label === t.label) && pairs.find((o) => o.label === t.label) !== t) t.dropOnly = true; // not reachable yet: of two links of one name the later one is the drop (the door adds read, then drop)
+  for (const t of pairs) if (!list.some((o) => o.dropOnly && o.label === t.label) && pairs.find((o) => o.label === t.label) !== t) t.dropOnly = true; // not reachable yet: of two links of one name the later one is the drop (the tide adds read, then drop)
   for (const drop of list.filter((t) => t.dropOnly)) {
     const read = list.find((t) => t !== drop && !t.dropOnly && t.label === drop.label);
     if (!read) continue;
@@ -169,7 +173,7 @@ export function gestureOn(n, gesture, rules, extra = {}) {
       const enc = ruleOf(rules, n, 'backup'), plain = ruleOf(rules, n, 'always');
       const swap = (off, on) => ({ edits: [{ rule: { to: n, mark: off }, on: false }, { rule: { to: n, mark: on, kinds: [] }, on: true }] });
       if (enc) return swap('backup', 'always'); // readable again: others with the link can read new files
-      if (!extra.private) return { deny: n }; // others read it: encrypted only with a group key (not yet)
+      if (!extra.private) return { deny: n }; // others read it: end to end with a group key – the engine asks share-seal.js before it comes here
       return plain ? swap('always', 'backup') : { edit: { rule: { to: n, mark: 'backup', kinds: [] }, on: true } };
     }
 

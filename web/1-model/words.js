@@ -14,7 +14,7 @@ Heft Herz Himmel Hose Hund Hunger Hut Igel Insel Jacke Jahr Junge Kaffee Kamera 
 Koffer Kopf Korb Kreis Krone Kuchen Kuh Küche Lampe Land Laub Leiter Licht Löffel Löwe Luft Mädchen Mann Mantel Markt Maus Meer Messer Milch Mond Morgen
 Musik Mutter Nacht Nase Nest Netz Ohr Onkel Orange Papier Park Pferd Pilz Pizza Platz Polizei Post Puppe Rad Regen Reis Ring Rock rot Rücken Sack Saft
 Salz Sand Schaf Schiff Schlange Schloss Schlüssel Schnee Schrank Schuh Schule Schwein Schwester See Seife Sessel Sonne Spiegel Stadt Stein Stern Stift
-Straße Strand Stuhl Stunde Suppe Tag Tante Tasche Tasse Taxi Tee Teller Tier Tisch Tochter Tomate Topf Tor Traum Tür Turm Uhr Vater Vogel Wagen Wald
+Straße Strand Stuhl Stunde Suppe Tag Tante Tasche Tasse Taxi Tee Teller Tier Tisch Tochter Tomate Topf Tor Traum tide Turm Uhr Vater Vogel Wagen Wald
 Wand Wasser Weg Wein weiß Welt Wind Winter Woche Wolke Wolle Wort Wurst Zahn Zeit Zeitung Zelt Zimmer Zitrone Zucker Zug Zunge Adler Ameise Anker Becher
 Besen Biene Blitz Bohne Burg Dose Drache Eimer Erbse Fahne Ferse Flöte Gans Gurke Hammer Hase Hemd Honig Horn Kamm Kanne Kette Knopf Kohl Kran Krebs
 Kugel Leder Mais Mauer Mehl Mühle Muschel Nadel Nuss Ofen Palme Pfeife Pinsel Quelle Rabe Rakete Raupe Regal Rose Rübe Säge Schal Schere Schirm Seil

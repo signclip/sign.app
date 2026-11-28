@@ -1,4 +1,4 @@
-// confirm-admin.js — the Admin account's own password, typed in the browser and handed to the app sealed (20.11.).
+// confirm-moon.js — the Moon account's own password, typed in the browser and handed to the app sealed (20.11.).
 //
 // Purpose:   Nextcloud makes and changes accounts only with the account's own password ("Password confirmation is
 //            required"); the one-click login gives the app an app password, enough for files. The password is not on
@@ -34,7 +34,7 @@ export function answerOf(url) {
  * web: where the web app lives (project.json web; in the browser its own address) · keychain · onDone(id) after the
  * password was kept · open(url): opens a page outside the app. → { ask({ id, server, user }) }
  */
-export function confirmAdmin({ web, keychain, onDone, open }) {
+export function confirmMoon({ web, keychain, onDone, open }) {
   const native = Boolean(globalThis.Capacitor?.isNativePlatform?.());
   let pending = null; // { id, privateKey }
 

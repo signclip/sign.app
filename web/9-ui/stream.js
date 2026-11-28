@@ -24,8 +24,10 @@
 //            of video per element; beyond that it lets go of what was played, and until it has room the next piece
 //            waits (tried again every second) · to keep playing without a halt the line must bring what the take
 //            needs: 17 Mbit/s today · jumping ahead of what has come waits until it has come (pieces come in order).
-// EXTEND(S10, iPhone): there the browser only has ManagedMediaSource, which opens only for a video element marked
-//            disableRemotePlayback – to be tried on a phone; until then an iPhone reads a far take whole, as before.
+//            iPhone (28.11.): Safari on iOS has only ManagedMediaSource (iOS ≥ 17.1); media.js passes it instead.
+//            It feeds only a video element that does not offer AirPlay (disableRemotePlayback: index.html, player.js,
+//            similar-flow.js) and may let go of pieces when the phone needs memory (then they are fed again). Before
+//            iOS 17.1 an iPhone reads a far take whole, as before. Not yet tried on a phone.
 // EXTEND(W2, sealed): a sealed sharing point gives no range yet (sealed-store.js: readPiece per sealed piece of
 //            8 MiB) – with end-to-end sealing as the default (user 27.11.) that is the step that makes this count.
 
@@ -92,7 +94,7 @@ export function startAt(size, seconds, line) {
  * 1-model/media-codec.js). → { url, done, stop() } · url: for video.src · done: Promise(true) when everything was
  * handed over, Promise(false) when it could not be (told to onError) · stop(): no more pieces.
  */
-export function streamOf(coming, type, { MediaSource: Source = globalThis.MediaSource, urlOf = (x) => URL.createObjectURL(x), revoke = (u) => URL.revokeObjectURL(u), wait = (ms) => new Promise((r) => setTimeout(r, ms)), onError = () => {} } = {}) {
+export function streamOf(coming, type, { MediaSource: Source = globalThis.MediaSource ?? globalThis.ManagedMediaSource, urlOf = (x) => URL.createObjectURL(x), revoke = (u) => URL.revokeObjectURL(u), wait = (ms) => new Promise((r) => setTimeout(r, ms)), onError = () => {} } = {}) {
   const source = new Source();
   const url = urlOf(source);
   let stopped = false;

@@ -1,6 +1,6 @@
 // sharing-engine.js — what the sharing menu does, without drawing it (16.11., taken over from share-mount.js of the
 // version until 16.11., done/4-first-ui/): the list in force, its rules, the opened sharing points, upkeep,
-// join and the admin's door. paint-sharing.js draws the snapshot it hands to onDraw and calls its handlers with the
+// join and the moon's tide. paint-sharing.js draws the snapshot it hands to onDraw and calls its handlers with the
 // same roles as before ('sp:N', 'account:i', 'person:id', 'hello:i', 'own:N', 'app:i', 'add:new', 'sp-kind:N:k', 'bridge:a:b').
 //
 //
@@ -21,7 +21,7 @@
 
 import { connect } from '../2-storage/connect.js';
 import { note as debugNote } from './debug.js';
-import { doorPart } from './share-door.js';
+import { tidePart } from './share-tide.js';
 import { accountPart } from './share-accounts.js';
 import { swarmPart } from './share-swarm.js';
 import { pilesOf, roleOf, accountsOf } from '../8-join/flow.js';
@@ -35,7 +35,7 @@ import { newPaperPassword } from '../2-storage/backup-key.js';
 import { readFile } from '../1-model/file.js';
 import { sheetPdf, sheetData, sheetName, paperChoice } from './emergency.js';
 
-const SIGNER_PAPER_ID = 'paper-signer'; // the signer code on the sheet and the path of its certificate in the door
+const SIGNER_PAPER_ID = 'paper-signer'; // the signer code on the sheet and the path of its certificate in the tide
 import { partsOf } from '../2-storage/layout.js';
 import { quietIds } from '../4-save/remove.js';
 import { deviceKeys, joins, accessKey } from './device-keys.js';
@@ -47,24 +47,26 @@ import { timeLabel, readName } from '../1-model/filename.js';
 import { shown } from '../1-model/time.js'; // the surface shows local time
 import { tiles, gestureOn, targetFor, KINDS } from './share-menu.js';
 import { writeMove, readMove } from '../2-storage/move-note.js';
-import { addNew, bringIn, peek, pickFolder, loginAt, resumeLogin, giveOut, giveToAccount, cloudIdOf, browseChips, waitingShares, acceptWaiting, openPage, askAccount, expectedOf } from './share-add.js';
+import { addNew, bringIn, peek, pickFolder, loginAt, resumeLogin, giveOut, giveToAccount, cloudIdOf, browseChips, waitingShares, acceptWaiting, openPage, askAccount, expectedOf, makeSharingPoint } from './share-add.js';
 import { readHello, devicesOf, quietDevice, takeFiles } from '../8-join/join.js';
 import { helloTakes, accountTakes, firstPieces, knownFolder } from '../8-join/known.js';
-import { doorView, toWithin, backToHello, moveAccount, deleteFolder } from '../8-join/door.js';
-import { makeOrRenew, hellosToWelcome, welcome, followJoins, joinProject, helloToDoor, checkKey, withdrawHello, ensureGroupsHere, ensureAdminHere, wholeHere, doorThereOf, doorLinesHere } from './share-group.js';
-import { DOOR_THERE } from '../8-join/group.js';
+import { tideView, toWithin, backToHello, moveAccount, deleteFolder } from '../8-join/tide.js';
+import { makeOrRenew, hellosToWelcome, welcome, followJoins, joinProject, helloToTide, checkKey, withdrawHello, ensureGroupsHere, ensureMoonHere, wholeHere, tideThereOf, tideLinesHere, groupOf } from './share-group.js';
+import { TIDE_THERE, tidesOf } from '../8-join/group.js';
 import { askRemove } from '../8-join/remove-request.js';
 import { folders, canPick } from './folders.js';
-import { givePart } from './share-give.js';
+import { givePart, ownFolder } from './share-give.js';
+import { sealPart } from './share-seal.js';
+import { viewsPart, personOf } from './share-views.js';
 
 import { revokeAppPassword, setDisplayName } from '../8-join/provision.js';
 import { renames, adoptRename, declineRename } from '../8-join/rename.js';
 import { nameSignOf } from '../8-join/join.js';
 import { listAccounts } from '../8-join/accounts.js';
-import { findPeople, isAdmin, doorFolder, setQuota, nextQuota, sharedWithMe, shareFolder, makeFolder, setEnabled, deleteAccount, groupsOf, setGroup, matchAccounts } from '../8-join/provision.js';
+import { findPeople, isMoon, tideFolder, setQuota, nextQuota, sharedWithMe, shareFolder, makeFolder, setEnabled, deleteAccount, groupsOf, setGroup, matchAccounts } from '../8-join/provision.js';
 import { summarize, readSummary, SUMMARY, EVERY_MS } from '../3-index/atlas.js';
 import { WebDavStore } from '../2-storage/webdav.js';
-import { confirmAdmin } from './confirm-admin.js';
+import { confirmMoon } from './confirm-moon.js';
 import { webdavUrl } from '../2-storage/nextcloud.js';
 import { newSource } from '../1-model/ids.js';
 
@@ -91,14 +93,14 @@ async function clipboardText() {
  * device: q_ · t: translator · lastChain(): newest take chain · selection(): kinds on in the ring ·
  * once(): kinds for this share only (a strand held on the screen while ↑ on the point) or null ·
  * onSources(list): new sources for Similar · nameSign(): bytes of the name sign video or null (goes with each hello) ·
- * project: { label, read, drop } the project's door (project.json): the first join, without a group text.
+ * project: { label, read, drop } the project's tide (project.json): the first join, without a group text.
  * → { show(on), afterTake(paths), runRules(), dropKind(n, kind) }
  */
 /** Where a person looked at may go by a tap on a pile (16.11.): on and back. within ↓ quiet goes by carry (it asks first), quiet ↓ never by tap. */
 const HELD_UP = { hello: 'join', join: 'within', quiet: 'within' };
 const HELD_DOWN = { hello: 'quiet', join: 'hello' };
 
-export async function mountSharing({ panel, chosen = () => [], onChoose = () => {}, onInside = () => {}, onDraw = () => {}, own, keychain, person, device, t, lastChain, selection = () => KINDS, once = () => null, onSources = () => {}, nameSign = async () => null, helloTakes = async () => [], project = null, onHello = () => {}, onDoor = () => {}, onRole = () => {}, onOwnHold = () => {}, onLook = () => {}, onLookAll = () => {}, words = () => [], index = () => null }) {
+export async function mountSharing({ panel, chosen = () => [], onChoose = () => {}, onInside = () => {}, onDraw = () => {}, own, keychain, person, device, t, lastChain, selection = () => KINDS, once = () => null, onSources = () => {}, nameSign = async () => null, helloTakes = async () => [], project = null, onHello = () => {}, onTide = () => {}, onRole = () => {}, onOwnHold = () => {}, onLook = () => {}, onLookAll = () => {}, words = () => [], index = () => null }) {
   const s = {
     entries: [], // the sharing points of the list in force
     rules: [], // its rules (list.js rulesOf)
@@ -112,7 +114,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     incoming: [], // shares waiting for me in my own Nextcloud
     acceptThere: null, // after giving to a cloud id: { url, label } of the other side's page
     hellos: [], // signer: hellos waiting in my group folders
-    signersWaiting: [], // signer (22.11.): new signers of the door within their 48 h, as waiting tiles (tap = agree, ↓ = object)
+    signersWaiting: [], // signer (22.11.): new signers of the tide within their 48 h, as waiting tiles (tap = agree, ↓ = object)
     joinStates: new Map(), // member: label → 'hello' | 'join'
     note: '', // one short line under the circles
     runs: new Map(), // n → how its last run went (upkeep.summary)
@@ -143,15 +145,17 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   // The list is changed by one writer at a time (17.11.): two changes side by side both read the same version and one was lost.
   let writing = Promise.resolve();
   const write = (edit) => { const run = writing.then(() => changeList(own, edit, meta())); writing = run.catch(() => {}); return run; };
-  const every = () => tiles(s.entries, s.rules, s.open, s.runs).filter((x) => { const e = s.entries[x.n - 1]; return e && !(e.key && !e.path); }); // also the door after the join: its state is still followed (quiet note, rename)
-  const given = new Map(); // views given to this admin device and shown in Similar (27.11.): id → source
+  let sealMarks = () => null; // end to end (28.11., share-seal.js): sealed = the dark inner edge, locked = sealed and no key for this device yet
+  const every = () => tiles(s.entries, s.rules, s.open, s.runs).filter((x) => { const e = s.entries[x.n - 1]; return e && !(e.key && !e.path); })
+    .map((x) => { const m = sealMarks(x.n); return m?.sealed || m?.locked ? { ...x, encrypted: x.encrypted || m.sealed, sealed: m.sealed, locked: m.locked, closed: m.closed } : x; }); // also the tide after the join: its state is still followed (quiet note, rename)
+  const given = new Map(); // views given to this moon device and shown in Similar (27.11.): id → source
   const showSources = () => onSources([...sources(s.rules, s.open, own), ...given.values()]);
   const all = () => every()
-    .filter((x) => !(x.group && s.joinStates?.get?.(x.label) === 'within' && s.doorLabels?.has(x.label))) // joined (15.11.): the door is no tile any more; my Sign is
-    .filter((x) => !(doorLabel && x.label === doorLabel && ['join-own', 'within'].includes(s.joinStates?.get?.(x.label)))) // 17.11.: gone the moment my own Sign came, never both side by side
+    .filter((x) => !(x.group && s.joinStates?.get?.(x.label) === 'within' && s.tideLabels?.has(x.label))) // joined (15.11.): the tide is no tile any more; my Sign is
+    .filter((x) => !(tideLabel && x.label === tideLabel && ['join-own', 'within'].includes(s.joinStates?.get?.(x.label)))) // 17.11.: gone the moment my own Sign came, never both side by side
     .map((x) => { const to = s.moved?.get(s.entries[x.n - 1]?.id); return to ? { ...x, moved: to, label: `→ ${to.replace(/^https?:\/\//, '').split('/')[0]}` } : x; })
-    .filter((x) => ![s.adminN, s.atlasN, s.groupsN].includes(x.n)) // Admin, Atlas, Groups (15.11.): a login is an account (the small circle upper left), no storage tile
-    .filter((x) => !(ctx.role && doorLabel && x.label === doorLabel)); // a role has no door // Admin and Atlas are no storage (15.11.) // devices (this one and the person's others) are no tiles: their check keys are for the seals // this device is the own tile (0), not a second one
+    .filter((x) => ![s.moonN, s.atlasN, s.groupsN].includes(x.n)) // Moon, Atlas, Groups (15.11.): a login is an account (the small circle upper left), no storage tile
+    .filter((x) => !(ctx.role && tideLabel && x.label === tideLabel)); // a role has no tide // Moon and Atlas are no storage (15.11.) // devices (this one and the person's others) are no tiles: their check keys are for the seals // this device is the own tile (0), not a second one
 
   // ---------- sending: what a take still owes its sharing points (2-storage/sending.js, 26.11.) ----------
   // In the background, kept on this device until it is there: closing the app or a sharing point that does not answer
@@ -220,26 +224,26 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     s.note = String(why).slice(0, 60); if (!panel.hidden) draw(); return null;
   };
   /**
-   * The project's door, then the hello at once (16.11., user: first start = automatic). The door comes into the list
-   * (joinProject); if no hello went out yet and the door is open, the hello goes with name sign and password gestures.
-   * Tapping or dragging onto the hello bubble stays a second way (a door with a password waits for it first).
+   * The project's tide, then the hello at once (16.11., user: first start = automatic). The tide comes into the list
+   * (joinProject); if no hello went out yet and the tide is open, the hello goes with name sign and password gestures.
+   * Tapping or dragging onto the hello bubble stays a second way (a tide with a password waits for it first).
    */
   let joining = null; // one at a time (17.11.): every change of the list loads anew and asked again, three hellos went out side by side
-  const joinDoor = () => (joining ??= joinDoorOnce().finally(() => { joining = null; }));
-  async function joinDoorOnce() {
+  const joinTide = () => (joining ??= joinTideOnce().finally(() => { joining = null; }));
+  async function joinTideOnce() {
     const label = project?.label || 'Sign';
     if (await joinProject(ctx, project, { report: joinNote })) await load();
-    if (!project?.doors?.length || (await joins.get(label).catch(() => null))) return draw();
+    if (!tidesOf(project).length || (await joins.get(label).catch(() => null))) return draw();
     if (!ctx.s.entries.some((e) => e.label === label) || ctx.s.waitSecret) return draw(); // not in the list, or waiting for its password
-    const ready = await helloTakes({ door: true }).catch(() => []);
+    const ready = await helloTakes({ tide: true }).catch(() => []);
     if (ready.length < 4) return draw(); // name sign + 3 password gestures first (flow.js); until then the bubble waits
-    const m = await helloToDoor(ctx, label).catch((err) => joinNote(`hello: ${err?.message ?? err}`));
+    const m = await helloToTide(ctx, label).catch((err) => joinNote(`hello: ${err?.message ?? err}`));
     if (!m) return joinNote('hello: nothing went out');
-    (s.joinStates ??= new Map()).set(label, m.state); s.fresh.add(label); onHello(); onDoor(m.state);
+    (s.joinStates ??= new Map()).set(label, m.state); s.fresh.add(label); onHello(); onTide(m.state);
     return draw();
   }
   // One load at a time, each after the one before (17.11.): two side by side left the older one's opened sharing
-  // points standing over the newer list, so the door's drop link was missing and no hello went out.
+  // points standing over the newer list, so the tide's drop link was missing and no hello went out.
   let loading = Promise.resolve();
   let firstLoad = Promise.resolve(); // the load at the start (below); what needs the list waits for it, the take never does
   const load = () => (loading = loading.then(loadOnce, loadOnce));
@@ -257,27 +261,28 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     s.open = await openAll(s.entries, { keychain, own, folders, access: accessKey }); // access: an object storage through the gateway (21.11.)
     s.loaded = true; // the list and its sharing points are there (26.11.)
     showSources();
+    lookSealed(); // key notes that lie there for this device (28.11.)
     waitingShares(ctx).then(async (list) => { // asks in the background
       const expected = expectedOf(ctx, list); // from accounts I brought in: taken in without a tap
       for (const item of expected) await acceptWaiting(ctx, item).catch(() => {});
       s.incoming = [...list.filter((x) => !expected.includes(x)), ...await groupFolders().catch(() => [])]; // and group folders others added me to (16.11.)
       if (!panel.hidden) draw();
     });
-    findAdmin().then(refreshDoor); // admin? then the signer: who said hello, and the door's piles
+    findMoon().then(refreshTide); // moon? then the signer: who said hello, and the tide's piles
     lookForJoins(); // member: my joins; a state that changed builds its symbol up once
-    await roleByName(); // Admin, Atlas, Groups (15.11.): known by the login's name, before the door is asked
-    if (!ctx.role) joinDoor().catch((err) => joinNote(`join: ${err?.message ?? err}`)); // the first group: the project's door (also after its password came); a role says no hello
+    await roleByName(); // Moon, Atlas, Groups (15.11.): known by the login's name, before the tide is asked
+    if (!ctx.role) joinTide().catch((err) => joinNote(`join: ${err?.message ?? err}`)); // the first group: the project's tide (also after its password came); a role says no hello
     checkMoves().catch(() => {});
   }
   /** My joins looked at again: on every load, every 15 s while a hello waits, and when the app comes back (17.11.). */
   let looking = null;
   const lookForJoins = () => (looking ??= followJoins(ctx).then(async (states) => {
-    for (const [label, st] of states) if (st === 'within' && (await joins.get(label).catch(() => null))?.door) (s.doorLabels ??= new Set()).add(label); // joined doors: no tile
+    for (const [label, st] of states) if (st === 'within' && (await joins.get(label).catch(() => null))?.tide) (s.tideLabels ??= new Set()).add(label); // joined tides: no tile
     for (const [label, st] of states) if (s.joinStates?.get?.(label) !== st) s.fresh.add(label);
-    const before = doorLabel ? s.joinStates?.get?.(doorLabel) ?? null : null;
+    const before = tideLabel ? s.joinStates?.get?.(tideLabel) ?? null : null;
     s.joinStates = states;
-    const now = doorLabel ? states.get(doorLabel) ?? null : null;
-    if (now !== before) { onDoor(now); if (now === 'ready') navigator.vibrate?.([20, 60, 20]); } // the answer is there: felt, and the button shows the way
+    const now = tideLabel ? states.get(tideLabel) ?? null : null;
+    if (now !== before) { onTide(now); if (now === 'ready') navigator.vibrate?.([20, 60, 20]); } // the answer is there: felt, and the button shows the way
     if (!panel.hidden) draw();
     return states;
   }, () => s.joinStates).finally(() => { looking = null; }));
@@ -302,7 +307,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   async function edit(change) {
     if (change?.remove != null) await moveNote(change.remove).catch(() => {}); // taken away right after everything was copied out: a sealed move note stays behind
     if (change?.remove != null) await logoutEntry(change.remove).catch(() => {}); // a login taken away: its app password deletes itself, the keychain forgets it
-    if (change?.remove != null && [s.adminN, s.atlasN, s.groupsN].includes(change.remove)) { ctx.admin = undefined; ctx.door = null; ctx.doorThere = null; s.adminN = s.atlasN = s.groupsN = null; ctx.groups = null; ctx.atlas = null; s.door = null; s.accounts = s.account = s.index = null; } // Admin or Atlas taken away: asked anew
+    if (change?.remove != null && [s.moonN, s.atlasN, s.groupsN].includes(change.remove)) { ctx.moon = undefined; ctx.tide = null; ctx.tideThere = null; s.moonN = s.atlasN = s.groupsN = null; ctx.groups = null; ctx.atlas = null; s.tide = null; s.accounts = s.account = s.index = null; } // Moon or Atlas taken away: asked anew
     await write(change);
     await load();
     draw();
@@ -325,7 +330,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     if (store) await writeMove(store, { to: c.toPath, device: { id: device, key: keys.device.public }, deviceKey: keys.device, person });
     s.copiedTo = null;
   }
-  /** Log out every tile of one account (a quiet note from the admin, 15.11.). */
+  /** Log out every tile of one account (a quiet note from the moon, 15.11.). */
   async function logout(account) {
     if (!account) return;
     for (let i = 0; i < 10; i++) { // ≤ 10 tiles of one account
@@ -346,16 +351,64 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     s.note = text;
     draw();
   };
-  const doorLabel = (project?.doors?.length || project?.read) ? project.label || 'Sign' : null; // the project's door, if there is one
-  const ctx = { every: () => every(), confirmed: () => confirmed(), project, s, keychain, edit, logout: (a) => logout(a), load, say, t, all, device, person, nameSign, helloTakes, doorLabel, doorSigner: project?.signer ?? null, atlasUser: project?.atlas ?? null, group: project?.group ?? undefined, gateway: project?.gateway || null, tileOf: (n) => all().find((x) => x.n === n), draw: () => draw(), hasGiven: (id) => given.has(id), showGiven: (src) => { given.set(src.id, src); showSources(); }, hideGiven: (id) => { given.delete(id); showSources(); }, show: (on) => show(on), newPerson: () => onOwnHold() };
-  // the admin's door and what Admin, Atlas, Groups do: their own files (15.11., share-door.js, share-accounts.js)
-  const { refreshDoor, lookPile, pileList, adminStore, signerVerdict } = doorPart(ctx, { panel, onLookAll });
+  const tideLabel = tidesOf(project).length ? project.label || 'Sign' : null; // the project's tide, if there is one
+  const ctx = { every: () => every(), confirmed: () => confirmed(), project, s, keychain, edit, logout: (a) => logout(a), load, say, t, all, device, person, nameSign, helloTakes, tideLabel, tideSigner: project?.signer ?? null, atlasUser: project?.atlas ?? null, group: project?.group ?? undefined, gateway: project?.gateway || null, tileOf: (n) => all().find((x) => x.n === n), draw: () => draw(), hasGiven: (id) => given.has(id), showGiven: (src) => { given.set(src.id, src); showSources(); }, hideGiven: (id) => { given.delete(id); showSources(); }, show: (on) => show(on), newPerson: () => onOwnHold() };
+  // the moon's tide and what Moon, Atlas, Groups do: their own files (15.11., share-tide.js, share-accounts.js)
+  const { refreshTide, lookPile, pileList, moonStore, signerVerdict } = tidePart(ctx, { panel, onLookAll });
   const swarm = swarmPart(ctx); // a group's tile spread open (26.11.): who is in, who waits, a tap takes in
-  // a group without a chain (28.11., share-give.js): a tap on a person = this take now, a hold = always; what waits for me at the doors
-  const give = givePart(ctx, { own, keys: deviceKeys, lastChain, once, sides: swarm.sides, card: swarm.card, kept, keep, onTaken: () => showSources() });
+  // a group without a chain (28.11., share-give.js): a tap on a person = this take now, a hold = always; what waits for me at the tides
+  // what each may see of my files (28.11., share-views.js): hold on her = always – her own view in my sealed folder
+  let views = null, seenNow = new Map(); // person id → { label, files, always }
+  const refreshSeen = async () => { seenNow = views ? await views.seen().catch(() => new Map()) : new Map(); if (!panel.hidden) draw(); };
+  const see = async (c, on) => {
+    if (!views || !(await views.sealed())) return null;
+    const p = personOf(swarm.cards(), c);
+    const r = on ? await views.give(p, { always: true }) : await views.hide(p.id);
+    await refreshSeen();
+    return r;
+  };
+  const give = givePart(ctx, { own, keys: deviceKeys, lastChain, once, sides: swarm.sides, card: swarm.card, kept, keep, onTaken: () => showSources(), see });
+  // end to end of every storage one can choose (28.11., share-seal.js): double tap = on · → and every load = keys that lie there for me
+  const reopenOne = async (n) => { const again = (await openAll([s.entries[n - 1]], { keychain, own, folders, access: accessKey })).get(1); if (again && !again.error) s.open.set(n, again); };
+  const twinsOf = (n) => { const label = s.entries[n - 1]?.label, g = label ? groupOf(ctx, label) : null; return [...new Set([g?.read?.n, g?.drop?.n, ctx.tileOf(n)?.drop])].filter((x) => x && x !== n); };
+  const seal = sealPart(ctx, { keys: deviceKeys, kept, keep, reopen: reopenOne, twins: twinsOf, describe: async (n) => ((await makeSharingPoint(ctx, s.entries[n - 1]?.id)) ? s.open.get(n)?.description ?? null : null) });
+  sealMarks = (n) => seal.marks(n);
+  const ownSealed = async () => { // my own sealed storage: my folder in the object storage, else a sealed one I sign that is no group
+    const mineThere = await ownFolder(s.entries, keychain).catch(() => null), n = mineThere ? s.entries.indexOf(mineThere.entry) + 1 : 0;
+    if (n && seal.marks(n).sealed && !seal.marks(n).view) return n;
+    for (const [m] of s.open) { const tile = ctx.tileOf(m), mk = seal.marks(m); if (mk.sealed && !mk.view && !tile?.group && !tile?.under && await seal.signs(m)) return m; }
+    return null;
+  };
+  views = viewsPart(ctx, { keys: deviceKeys, kept, keep, own: ownSealed });
+  ctx.groupKey = (n) => seal.keyOf(n); // travels in the hello back of whoever comes into a sealed group (share-group.js welcome)
+  ctx.renewKey = (n) => seal.renew(n); // a group renewed = a new key for everyone within now
+  /** Double tap on a storage others read too: end to end on (never off), said in one line with who opens it. */
+  async function sealOn(n) {
+    const label = ctx.tileOf(n)?.label ?? s.entries[n - 1]?.label ?? '';
+    const deny = (why) => { s.shake = `sp:${n}`; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return say(t(why, { label })); };
+    if ([s.moonN, s.atlasN, s.groupsN].includes(n) || (tideLabel && label === tideLabel)) return deny('seal.no'); // the project's tide and the roles' logins: the join reads there
+    if ([n, ctx.tileOf(n)?.drop].some((x) => x && s.rules.some((r) => r.to === x && r.mark === 'consent'))) return deny('seal.consent'); // consented = the index reads there; sealed it could not (key for the moon: not at the surface yet)
+    s.flash = `sp:${n}`; draw();
+    const r = await seal.on(n).catch((err) => { debugNote({ method: 'seal', where: label, error: String(err?.message ?? err).slice(0, 200), ms: 0 }); return { state: 'no' }; });
+    s.flash = null;
+    if (r.state === 'on' || r.state === 'in') { showSources(); navigator.vibrate?.(8); }
+    if (r.state === 'on') return say(t(r.holders > 1 || r.paper ? 'seal.on' : 'seal.onlyHere', { label, n: r.holders, paper: r.paper ? t('seal.paper') : '' }) + (r.left ? ` · ${t('seal.left', { n: r.left })}` : ''));
+    if (r.state === 'no' || r.state === 'locked') return deny(`seal.${r.state}`);
+    return say(t(`seal.${r.state}`, { label }));
+  }
+  /** Keys that lie in the storages for this device, and the signer's upkeep; after every load, in the background. */
+  let sealLook = null;
+  const lookSealed = () => (sealLook ??= seal.lookAll().then(async (changed) => {
+    for (const [n] of s.open) await seal.step(n).catch(() => null);
+    await views?.applyAlso().catch(() => {}); // the store was opened again: whoever gets every new file, gets it
+    await refreshSeen();
+    if (changed.length) showSources();
+    if (!panel.hidden) draw();
+  }, () => {}).finally(() => { sealLook = null; }));
   let givenLook = null;
   const lookGiven = () => (givenLook ??= give.look(all().filter((x) => x.group).map((x) => x.label)).then(() => { if (!panel.hidden) draw(); }, () => {}).finally(() => { givenLook = null; }));
-  ctx.marksOf = (label) => ({ ...give.marks(label), chosen: s.meaning === 'choose' ? new Set(chosen()) : null });
+  const seesByDevice = () => { const m = new Map(); for (const c of swarm.cards()) { const p = seenNow.get(c.person?.id ?? c.id); if (p) m.set(c.id, p.files); } return m; };
+  ctx.marksOf = (label) => ({ ...give.marks(label), sees: seesByDevice(), chosen: s.meaning === 'choose' ? new Set(chosen()) : null });
   ctx.afterSwarmLook = () => { lookGiven(); };
   ctx.onPerson = async (how, label, b) => { // a bubble within an open group, not my own
     if (how === 'tap' && s.meaning === 'choose') { navigator.vibrate?.(5); await onChoose(b.label); return draw(); } // opened from Similar: she is who
@@ -370,7 +423,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       return say(t('notReachable'));
     }
   };
-  /** Someone onto a group tile (28.11.): the group's invitation, sealed for her at the door of a group we share. */
+  /** Someone onto a group tile (28.11.): the group's invitation, sealed for her at the tide of a group we share. */
   async function toGroup(card, via, onto) {
     const target = onto ? ctx.tileOf(onto) : null, role = `sp:${onto}`;
     if (!target?.group) { draw(); return null; }
@@ -399,17 +452,17 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     show(false);
     return onInside(tile ? tile.label : 'own');
   }
-  /** A tile that waits for me at a group's door, tapped: taken (a grant = her folder as a tile of mine · a take = into my files). */
+  /** A tile that waits for me at a group's tide, tapped: taken (a grant = her folder as a tile of mine · a take = into my files). */
   async function takeWaiting(i, role) {
     s.sending = role; draw();
-    const r = await give.take(i).catch((err) => { debugNote({ method: 'take', where: 'door', error: String(err?.message ?? err).slice(0, 200), ms: 0 }); return null; });
+    const r = await give.take(i).catch((err) => { debugNote({ method: 'take', where: 'tide', error: String(err?.message ?? err).slice(0, 200), ms: 0 }); return null; });
     s.sending = null;
     if (!r) { s.shake = role; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return say(t('notReachable')); }
     navigator.vibrate?.(20);
     return say(r.until ? t('give.until', { label: r.label, until: shown(r.until) }) : `${t('share')} ← ${r.label}`);
   }
-  const givenAt = (a) => Number(a) - s.incoming.length - (s.signersWaiting?.length ?? 0); // tiles that wait: shares, new signers, then what lies at the doors
-  const { atlasCount, atlasSummary, newGroup, showIndex, indexTiles, showAccounts, accountTiles, showGroups, groupTiles, addToGroup, givenCount, given: givenN } = accountPart(ctx, { words, onLookAll, project });
+  const givenAt = (a) => Number(a) - s.incoming.length - (s.signersWaiting?.length ?? 0); // tiles that wait: shares, new signers, then what lies at the tides
+  const { atlasCount, newGroup, showIndex, indexTiles, showAccounts, accountTiles, showGroups, groupTiles, addToGroup, givenCount, given: givenN } = accountPart(ctx, { words, onLookAll, project });
   ctx.showIndex = showIndex;
 
   // ---------- doing what a gesture says ----------
@@ -470,20 +523,20 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     try { const used = JSON.parse(localStorage.getItem('sign.apps') || '{}'); used[app.pkg] = (used[app.pkg] ?? 0) + 1; localStorage.setItem('sign.apps', JSON.stringify(used)); } catch { /* private mode */ }
   }
 
-  /** Admin: the paper as a signer, certified by this device into the door (lost phone → the code certifies the new one).
+  /** Moon: the paper as a signer, certified by this device into the tide (lost phone → the code certifies the new one).
    *  The code stands on the paper only (27.11., audit H3): the keychain keeps the paper's public half and where its
    *  certificate lies. A sheet made later names the paper without its code; a new code is a new paper (renew). Until
    *  the app closes the code just made is still at hand, for a sheet that did not get through.
    *  → { code (only when just made), id, key, path, at } */
   let paperFresh = null;
-  async function paperForDoor(renew) {
+  async function paperForTide(renew) {
     const { newSignerCode, paperSigner, certify } = await import('../8-join/signers.js');
     const kept = await paperOnly();
     if (kept && !renew) return { ...kept, code: paperFresh?.key === kept.key ? paperFresh.code : null };
     const code = newSignerCode(), paper = await paperSigner(code), me = await deviceKeys();
     const cert = await certify({ by: { id: device, label: person.label, privateKey: me.device.privateKey }, signer: paper, person });
-    await adminStore().write(cert.path, new TextEncoder().encode(cert.text));
-    if (kept?.path) await adminStore().remove(kept.path).catch(() => {}); // the old paper no longer certifies
+    await moonStore().write(cert.path, new TextEncoder().encode(cert.text));
+    if (kept?.path) await moonStore().remove(kept.path).catch(() => {}); // the old paper no longer certifies
     const mine = { id: paper.id, key: paper.key, path: cert.path, at: Date.now() };
     await keychain.set(SIGNER_PAPER_ID, JSON.stringify(mine));
     paperFresh = { code, key: paper.key };
@@ -513,16 +566,16 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
         try { await sealPaper(store, await backupKey(store, { keychain, host: await host() }), paper, { replace: true }); } catch { /* sealed at its next backup */ }
       }
     }
-    const admin = await findAdmin().catch(() => null); // only user and server reach the sheet, never the password
-    const accounts = admin ? await sheetAccounts().catch(() => []) : [];
-    const onPaper = admin && adminStore() ? await paperForDoor(choice !== 'keep').catch(() => null) : null; // admin: the paper becomes a signer too
-    const sheet = sheetData({ person, device, key, paper, signerCode: onPaper?.code ?? null, signerPaper: onPaper && !onPaper.code ? { id: onPaper.id, day: onPaper.at ? shown(onPaper.at, 'day') : null } : null, last: s.last ?? {}, joins: await sheetJoins(), services: { admin: s.adminN, atlas: s.atlasN }, date: shown(Date.now(), 'day'), entries: s.entries, rules: s.rules, open: s.open, index: index(), admin, accounts, project, nameSign: Boolean(await nameSign().catch(() => null)) });
+    const moon = await findMoon().catch(() => null); // only user and server reach the sheet, never the password
+    const accounts = moon ? await sheetAccounts().catch(() => []) : [];
+    const onPaper = moon && moonStore() ? await paperForTide(choice !== 'keep').catch(() => null) : null; // moon: the paper becomes a signer too
+    const sheet = sheetData({ person, device, key, paper, signerCode: onPaper?.code ?? null, signerPaper: onPaper && !onPaper.code ? { id: onPaper.id, day: onPaper.at ? shown(onPaper.at, 'day') : null } : null, last: s.last ?? {}, joins: await sheetJoins(), services: { moon: s.moonN, atlas: s.atlasN }, date: shown(Date.now(), 'day'), entries: s.entries, rules: s.rules, open: s.open, index: index(), moon, accounts, project, nameSign: Boolean(await nameSign().catch(() => null)) });
     sheet.spots = await spotsOf(sheet.stats.cells); // where the takes were: o_ cells → their middle (h3, loaded once)
     const pdf = sheetPdf(sheet);
     const name = sheetName(sheet); // (Sign Overview)@(Name)'t(…)!(u_…).pdf, as every file name
     const paperKey = onPaper ? `${onPaper.id} z_${onPaper.key}` : null; // the paper's public half, kept without its code
-    const doorLines = admin?.there ? await doorLinesHere(ctx, project).catch(() => null) : null; // the door in the object storage: its two lines for project.json doors (27.11.)
-    const p = { title: 'Sign Overview', text: [key, paperKey, doorLines].filter(Boolean).join('\n'), files: [new File([pdf], name, { type: 'application/pdf' })] }; // admin (22.11.): both anchors for project.json signer (device + paper, public halves only)
+    const tideLines = moon?.there ? await tideLinesHere(ctx, project).catch(() => null) : null; // the tide in the object storage: its two lines for project.json tides (27.11.)
+    const p = { title: 'Sign Overview', text: [key, paperKey, tideLines].filter(Boolean).join('\n'), files: [new File([pdf], name, { type: 'application/pdf' })] }; // moon (22.11.): both anchors for project.json signer (device + paper, public halves only)
     if (!s.apps?.list?.length) return send(p).catch(() => null); // no row (iOS, browser): the system sheet
     s.pending = p; s.apps.x = 0; return draw(); // the menu folds down to its share row: choose where it goes (14.11.)
   }
@@ -539,17 +592,18 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     const timeOf = (path) => (path ? readName(path.slice(path.lastIndexOf('/') + 1))?.time ?? null : null);
     const out = [];
     for (const [label, state] of s.joinStates ?? []) {
-      if (state === 'door') continue;
+      if (state === 'tide') continue;
       const mine = await joins.get(label).catch(() => null);
       out.push({ label, state: state === 'join-own' ? 'within' : state, hello: timeOf(mine?.helloPath), join: timeOf(mine?.answer) });
     }
     return out;
   }
-  /** Every account for the sheet (admin): quiet = switched off · within = has logged in or atlas counted it · join = made,
-   *  not yet in · hello = a request without an account; numbers from atlas, bytes from the Nextcloud quota. */
+  /** Every account for the sheet (moon): quiet = switched off · within = has logged in, or lives in the object storage
+   *  · join = made, not yet in · hello = a request without an account; bytes from the Nextcloud quota or the room in the
+   *  object storage. What lies in an account (takes per strand) stays with atlas (28.11.), so none of it is printed here. */
   async function sheetAccounts() {
-    const [list, counts] = await Promise.all([listAccounts(ctx.admin, { doorThere: ctx.doorThere, group: project?.group, skip: [project?.atlas, project?.admin, project?.groups, ctx.admin?.user] }), atlasSummary()]);
-    const made = list.map((a) => { const c = counts.get(a.user) ?? {}; return { user: a.user, label: a.label, state: a.enabled === false ? 'quiet' : a.lastLogin || counts.has(a.user) || a.only === 'there' ? 'within' : 'join', v: c.v ?? 0, a: c.a ?? 0, x: c.x ?? 0, l: c.l ?? 0, chains: c.chains ?? 0, bytes: a.used || c.bytes || 0 }; });
+    const list = await listAccounts(ctx.moon, { tideThere: ctx.tideThere, group: project?.group, skip: [project?.atlas, project?.moon, project?.groups, ctx.moon?.user] });
+    const made = list.map((a) => ({ user: a.user, label: a.label, state: a.enabled === false ? 'quiet' : a.lastLogin || a.only === 'there' ? 'within' : 'join', bytes: a.used || 0 }));
     const asked = (s.hellos ?? []).map((h) => ({ user: h.name ?? 'hello', label: h.name ?? 'hello', state: 'hello', bytes: 0 }));
     return [...made, ...asked];
   }
@@ -624,18 +678,18 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     }
     if (what === 'account') { // an account upper left (16.11.): what its role does; my own: its Sign/ tile lights up
       const acc = logins()[Number(a)];
-      if (acc?.role === 'admin') return lookPile('hello');
+      if (acc?.role === 'moon') return lookPile('hello');
       if (acc?.role === 'atlas') return showIndex();
       if (acc?.role === 'groups') return showGroups(); // Groups (16.11.): tap = all groups; ← = a new one
       const n = acc && [...s.open].find(([, sp]) => sp.spec?.server === acc.server && sp.spec?.user === acc.user && sp.spec?.folder)?.[0];
       if (n) { s.flash = `sp:${n}`; draw(); setTimeout(() => { s.flash = null; draw(); }, 600); }
       return null;
     }
-    if (what === 'person' && a === globalThis.signPersons?.current()) return ctx.role === 'admin' ? lookPile('hello') : ctx.role === 'atlas' ? showIndex() : null; // my own account: what my role does
+    if (what === 'person' && a === globalThis.signPersons?.current()) return ctx.role === 'moon' ? lookPile('hello') : ctx.role === 'atlas' ? showIndex() : null; // my own account: what my role does
     if (what === 'person') { globalThis.signPersons?.switchTo(a); return location.reload(); } // another person on this device: in
     if (what === 'sp' && ctx.tileOf(Number(a))?.moved) return bringIn(ctx, ctx.tileOf(Number(a)).moved); // moved: a tap follows to the new sharing point
     const svc = what === 'sp' ? ctx.tileOf(Number(a))?.service : null;
-    if (svc === 'admin') return lookPile('hello'); // Admin: a tap = the hellos (the piles stand beside it)
+    if (svc === 'moon') return lookPile('hello'); // Moon: a tap = the hellos (the piles stand beside it)
     if (svc === 'atlas') return showIndex(); // Atlas: a tap = the index (takes per account)
     if (what === 'sp' && s.joinStates.get(ctx.tileOf(Number(a))?.label) === 'ready') { // join breathes: a tap takes the answer (15.11.)
       const label = ctx.tileOf(Number(a)).label, mine = await joins.get(label);
@@ -645,7 +699,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       s.sending = null; navigator.vibrate?.(states.get(label) === 'ready' ? [40, 40, 40] : 20);
       for (const [l, st] of states) if (s.joinStates?.get?.(l) !== st) s.fresh.add(l);
       s.joinStates = states;
-      onDoor(states.get(label) ?? null);
+      onTide(states.get(label) ?? null);
       if (states.get(label) === 'ready') { await joins.set(label, { ...(await joins.get(label)), tapped: false }); s.note = t(s.joinWhy ?? 'notReachable'); s.joinWhy = null; s.shake = role; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return null; } // not taken: it shakes and says why (21.11.) // not taken (seal, network): a tap tries again
       if (states.get(label) === 'join-own') return arrived(label);
       return draw();
@@ -655,7 +709,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       await joins.set(label, { ...mine, state: 'within' });
       (s.leaving ??= new Set()).add(label); draw(); // hello and join go …
       await new Promise((ok) => setTimeout(ok, 700));
-      s.leaving.delete(label); (s.doorLabels ??= new Set()).add(label);
+      s.leaving.delete(label); (s.tideLabels ??= new Set()).add(label);
       s.joinStates.set(label, 'within');
       const n = s.entries.findIndex((e, i) => s.open.get(i + 1)?.spec?.kind === 'nextcloud' && e.path?.includes('/Sign')) + 1;
       if (n) { s.fresh.add(`sp:${n}`); s.focus = n; } // … my Sign appears beside me: tap = consent (the first circle), carry me onto it = always there
@@ -665,12 +719,12 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     if (what === 'own') { // my own space still dashed (14.11.): the answer came without an account → ask again (a new hello)
       const label = ctx.tileOf(Number(a))?.label;
       if (!label || s.joinStates.get(label) !== 'join') return null;
-      return helloToDoor(ctx, label).then((m) => { if (m) { s.joinStates.set(label, m.state); s.fresh.add(label); } onHello(); draw(); });
+      return helloToTide(ctx, label).then((m) => { if (m) { s.joinStates.set(label, m.state); s.fresh.add(label); } onHello(); draw(); });
     }
-    if (what === 'sp' && s.joinStates.get(ctx.tileOf(Number(a))?.label) === 'door') { // onboarding: tap the hello bubble = hello (14.11.)
+    if (what === 'sp' && s.joinStates.get(ctx.tileOf(Number(a))?.label) === 'tide') { // onboarding: tap the hello bubble = hello (14.11.)
       const label = ctx.tileOf(Number(a)).label;
       s.sending = role; s.sent = 0; navigator.vibrate?.(10); draw(); // on its way: the line runs, a dot per file (name sign, gestures)
-      return helloToDoor(ctx, label).catch(() => null).then((m) => {
+      return helloToTide(ctx, label).catch(() => null).then((m) => {
         s.sending = null;
         if (m) { s.joinStates.set(label, m.state); s.fresh.add(label); onHello(); navigator.vibrate?.(20); } else { s.shake = role; navigator.vibrate?.([40, 40, 40]); } // sent: the dotted line builds up · nothing went out: it shakes
         draw(); setTimeout(() => { s.shake = null; draw(); }, 400);
@@ -715,17 +769,17 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     if (what === 'incoming') { const x = s.incoming[Number(a)]; return x?.groupFolder ? takeGroupFolder(x) : acceptWaiting(ctx, x); } // a group folder: one tap = in my menu, like join
     if (what === 'hello' && s.carry && s.piles?.[Number(a)]?.pile === s.carry.to) { // a person carried here (within ↓ → quiet, 16.11.): the tap moves her
       const { go } = s.carry; s.carry = null; s.pulse = null; draw();
-      return go().then(() => { navigator.vibrate?.(20); return refreshDoor(); }, () => { navigator.vibrate?.([40, 40, 40]); say(t('notReachable')); });
+      return go().then(() => { navigator.vibrate?.(20); return refreshTide(); }, () => { navigator.vibrate?.([40, 40, 40]); say(t('notReachable')); });
     }
     if (what === 'hello' && s.held) { // a person looked at, then the menu (16.11., user: hello angesehen → tap on join = account + answer)
       const h = s.held, pile = s.piles?.[Number(a)]?.pile, go = pile === HELD_UP[h.pile] ? h.up : pile === HELD_DOWN[h.pile] ? h.down : null;
       if (go) {
         s.held = null; s.pulse = null; draw();
-        return go().then(() => { navigator.vibrate?.(20); return refreshDoor(); }, async (err) => {
+        return go().then(() => { navigator.vibrate?.(20); return refreshTide(); }, async (err) => {
           navigator.vibrate?.([40, 40, 40]);
-          if (await needsConfirm(err)) { s.held = h; s.pulse = `hello:${a}`; s.retry = () => tapped(`hello:${a}`); return say(t('menu.confirm')); } // the Admin password once, in the browser; then this tap goes on by itself
+          if (await needsConfirm(err)) { s.held = h; s.pulse = `hello:${a}`; s.retry = () => tapped(`hello:${a}`); return say(t('menu.confirm')); } // the Moon password once, in the browser; then this tap goes on by itself
           const why = String(err?.message ?? err).slice(0, 60);
-          debugNote({ method: 'door', where: `${h.pile} → ${pile}`, error: why, ms: 0 });
+          debugNote({ method: 'tide', where: `${h.pile} → ${pile}`, error: why, ms: 0 });
           say(why);
         });
       }
@@ -741,14 +795,14 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   }
 
   /**
-   * My own Sign came with the join (17.11.): the door is gone, my Sign stands beside me and asks at once, in the first
+   * My own Sign came with the join (17.11.): the tide is gone, my Sign stands beside me and asks at once, in the first
    * circle, what goes there from now on (strands on/off, the middle = yes; pushed away = nothing goes, a tap on the tile
    * asks again). That yes is the consent: only what the person sends lies on the project's Nextcloud.
    */
   async function arrived(label) {
     const mine = await joins.get(label).catch(() => null);
     if (mine) await joins.set(label, { ...mine, state: 'within' });
-    (s.doorLabels ??= new Set()).add(label);
+    (s.tideLabels ??= new Set()).add(label);
     const n = s.entries.findIndex((e, i) => { const sp = s.open.get(i + 1)?.spec; return sp?.kind === 'nextcloud' && mine?.account && sp.server === mine.account.server && sp.user === mine.account.user; }) + 1;
     navigator.vibrate?.(20);
     if (!n) return draw();
@@ -760,13 +814,13 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
 
   // ---------- drawing ----------
   /**
-   * Is one of my Nextcloud logins an admin of its instance (14.11.)? Then this device is the admin app: hellos in its
+   * Is one of my Nextcloud logins an administrator of its instance or of the group Sign (14.11.)? Then this device is the moon app: hellos in its
    * folders get an account each, and → on that tile shows the accounts. Asked once per login and session.
    */
-  // 15.11. (storage review): every load looks again, so a login added later (Admin, Atlas, Groups) counts at once,
+  // 15.11. (storage review): every load looks again, so a login added later (Moon, Atlas, Groups) counts at once,
   // not only after a restart; a login is asked once whether it may manage accounts, an unreachable one again later.
-  const askedAdmin = new Map(); // "server user" → true | false (null = not reachable: not kept)
-  async function findAdmin() {
+  const askedMoon = new Map(); // "server user" → true | false (null = not reachable: not kept)
+  async function findMoon() {
     for (const [n, sp] of s.open) {
       if (sp.spec?.kind !== 'nextcloud') continue;
       const login = { server: sp.spec.server, user: sp.spec.user, password: await keychain.get(sp.entry.id) };
@@ -774,61 +828,61 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       const user = login.user.toLowerCase(), key = `${login.server} ${user}`;
       if (project?.groups && user === project.groups.toLowerCase() && s.groupsN !== n) { s.groupsN = n; ctx.groups = login; } // the account that holds the group folders (15.11.)
       if (project?.atlas && user === project.atlas.toLowerCase() && s.atlasN !== n) { s.atlasN = n; ctx.atlas = login; atlasCount(login).catch(() => {}); } // this device also holds the atlas login
-      if (ctx.admin) continue;
-      if (!askedAdmin.has(key)) { const yes = await isAdmin(login, { group: project?.group ?? undefined }); if (yes !== null) askedAdmin.set(key, yes); }
-      if (askedAdmin.get(key) || roleOf(login.user, project ?? {}) === 'admin') { // the Admin login of project.json owns the door even without account rights (then welcome says why)
-        ctx.admin = login; s.adminN = n; await setRole('admin', n).catch(() => {});
-        const at = await doorFolder(login, project?.doors ?? []).catch(() => null); // where hello/ and join/ really lie (15.11.)
-        ctx.door = at == null ? null : connect({ kind: 'nextcloud', label: 'door', id: 'door', server: login.server, user: login.user, folder: at }, { secret: login.password }).store;
-        debugNote({ method: 'door', where: user, ...(at == null ? { error: 'not found among the shares of this login' } : { status: `at ${at || '/'}` }), ms: 0 }); // in sign-debug.txt
+      if (ctx.moon) continue;
+      if (!askedMoon.has(key)) { const yes = await isMoon(login, { group: project?.group ?? undefined }); if (yes !== null) askedMoon.set(key, yes); }
+      if (askedMoon.get(key) || roleOf(login.user, project ?? {}) === 'moon') { // the Moon login of project.json owns the tide even without account rights (then welcome says why)
+        ctx.moon = login; s.moonN = n; await setRole('moon', n).catch(() => {});
+        const at = await tideFolder(login, tidesOf(project)).catch(() => null); // where hello/ and join/ really lie (15.11.)
+        ctx.tide = at == null ? null : connect({ kind: 'nextcloud', label: 'tide', id: 'tide', server: login.server, user: login.user, folder: at }, { secret: login.password }).store;
+        debugNote({ method: 'tide', where: user, ...(at == null ? { error: 'not found among the shares of this login' } : { status: `at ${at || '/'}` }), ms: 0 }); // in sign-debug.txt
       }
     }
-    if (project?.gateway) { // the object storage (27.11.): the signer's device is its admin, beside a Nextcloud or alone
+    if (project?.gateway) { // the object storage (27.11.): the signer's device is its moon, beside a Nextcloud or alone
       const w = await wholeHere(ctx).catch(() => null);
       if (w) {
-        const there = { gateway: project.gateway, ...w }, adminPath = `${project.gateway.replace(/\/$/, '')}/s3/${DOOR_THERE}`;
-        if (!ctx.admin && !(doorLabel && (await joins.get(doorLabel).catch(() => null)))) { // alone, and not an account that said hello as a person: the tile at <gateway>/s3/admin/ is the account, its folder the door
-          const e = await ensureAdminHere(ctx, project).catch(() => null);
-          if (e) { ctx.admin = { user: project.admin || 'Admin', there }; s.adminN = s.entries.indexOf(e) + 1; await setRole('admin', s.adminN).catch(() => {}); }
-        } else if (ctx.admin && ctx.admin.there?.grant !== there.grant) ctx.admin = { ...ctx.admin, there };
-        if (ctx.admin) ctx.doorThere ??= await doorThereOf(ctx, project).catch(() => null);
-        if (ctx.admin && !ctx.admin.server) { ctx.door = ctx.doorThere; const i = s.entries.findIndex((x) => x.path === adminPath); if (i >= 0) s.adminN = i + 1; }
+        const there = { gateway: project.gateway, ...w }, moonPath = `${project.gateway.replace(/\/$/, '')}/s3/${TIDE_THERE}`;
+        if (!ctx.moon && !(tideLabel && (await joins.get(tideLabel).catch(() => null)))) { // alone, and not an account that said hello as a person: the tile at <gateway>/s3/moon/ is the account, its folder the tide
+          const e = await ensureMoonHere(ctx, project).catch(() => null);
+          if (e) { ctx.moon = { user: project.moon || 'Moon', there }; s.moonN = s.entries.indexOf(e) + 1; await setRole('moon', s.moonN).catch(() => {}); }
+        } else if (ctx.moon && ctx.moon.there?.grant !== there.grant) ctx.moon = { ...ctx.moon, there };
+        if (ctx.moon) ctx.tideThere ??= await tideThereOf(ctx, project).catch(() => null);
+        if (ctx.moon && !ctx.moon.server) { ctx.tide = ctx.tideThere; const i = s.entries.findIndex((x) => x.path === moonPath); if (i >= 0) s.moonN = i + 1; }
       }
     }
-    if (ctx.admin?.server) { const real = await keychain.get(confirmId(ctx.admin)).catch(() => null); if (real && ctx.admin.password !== real) ctx.admin = { ...ctx.admin, password: real }; } // 17.11.: accounts are managed with the account's own password (below)
-    if (ctx.admin && project?.gateway) await ensureGroupsHere(ctx, project).catch(() => null); // Groups in the object storage (22.11.): the admin's Groups tile there (a tile; ← = new group folder), sealed by this device for itself
-    return ctx.admin ?? null;
+    if (ctx.moon?.server) { const real = await keychain.get(confirmId(ctx.moon)).catch(() => null); if (real && ctx.moon.password !== real) ctx.moon = { ...ctx.moon, password: real }; } // 17.11.: accounts are managed with the account's own password (below)
+    if (ctx.moon && project?.gateway) await ensureGroupsHere(ctx, project).catch(() => null); // Groups in the object storage (22.11.): the moon's Groups tile there (a tile; ← = new group folder), sealed by this device for itself
+    return ctx.moon ?? null;
   }
   /**
    * Nextcloud asks for the account's own password before it creates, changes or deletes an account ("Password
    * confirmation is required"): the app password from the one-click login opens the files, not the user management.
-   * So the admin gives the Admin account's password once: copied, then + (never typed, never shown); it stays in this
-   * device's keychain and goes only to the project's Nextcloud, with each of those requests. Limits: an Admin account
+   * So the moon gives the Moon account's password once: copied, then + (never typed, never shown); it stays in this
+   * device's keychain and goes only to the project's Nextcloud, with each of those requests. Limits: a Moon account
    * with a second factor cannot confirm this way.
    */
   const confirmId = (a) => `confirm ${a.server} ${String(a.user).toLowerCase()}`;
   async function needsConfirm(err) {
     const why = String(err?.message ?? err);
-    if (!ctx.admin?.server || !/confirm|\b403\b|\b401\b|997/i.test(why)) return false; // only a Nextcloud admin has a password to confirm
-    const had = await keychain.get(confirmId(ctx.admin)).catch(() => null);
+    if (!ctx.moon?.server || !/confirm|\b403\b|\b401\b|997/i.test(why)) return false; // only a Nextcloud administrator has a password to confirm
+    const had = await keychain.get(confirmId(ctx.moon)).catch(() => null);
     if (had && /confirm/i.test(why)) return false; // it was sent and still refused: said as it is
-    if (had) await keychain.remove?.(confirmId(ctx.admin)); // a wrong one: asked anew
+    if (had) await keychain.remove?.(confirmId(ctx.moon)); // a wrong one: asked anew
     if (!had && !/confirm/i.test(why)) return false;
     askPassword();
     return true;
   }
-  /** The browser opens with one field for the Admin password (20.11.: it is not on the phone to copy); copied, + still takes it. Only when Nextcloud asks for it. */
+  /** The browser opens with one field for the Moon password (20.11.: it is not on the phone to copy); copied, + still takes it. Only when Nextcloud asks for it. */
   function askPassword() {
-    s.waitSecret = confirmId(ctx.admin); s.waitSecretAlso = null; s.clip = 'ready';
-    confirm.ask({ id: confirmId(ctx.admin), server: ctx.admin.server, user: ctx.admin.user }).catch(() => {});
+    s.waitSecret = confirmId(ctx.moon); s.waitSecretAlso = null; s.clip = 'ready';
+    confirm.ask({ id: confirmId(ctx.moon), server: ctx.moon.server, user: ctx.moon.user }).catch(() => {});
   }
-  const confirm = confirmAdmin({ web: project?.web || 'https://signclip.github.io/sign.app/', keychain, open: openPage, onDone: () => confirmed() });
+  const confirm = confirmMoon({ web: project?.web || 'https://signclip.github.io/sign.app/', keychain, open: openPage, onDone: () => confirmed() });
   /** The password came back from the browser: kept; the tap that asked goes on by itself. */
   async function confirmed() {
     s.waitSecret = null; s.clip = null; s.note = ''; navigator.vibrate?.(20);
     await load();
-    const real = ctx.admin && await keychain.get(confirmId(ctx.admin)).catch(() => null);
-    if (real) ctx.admin = { ...ctx.admin, password: real }; // before the tap goes on (20.11.: it went on with the app password and was refused again)
+    const real = ctx.moon && await keychain.get(confirmId(ctx.moon)).catch(() => null);
+    if (real) ctx.moon = { ...ctx.moon, password: real }; // before the tap goes on (20.11.: it went on with the app password and was refused again)
     const again = s.retry; s.retry = null;
     if (again) return again();
     return draw();
@@ -845,33 +899,33 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     for (const [n, sp] of s.open) {
       const { kind, server, user } = sp.spec ?? {};
       if (!user || !['nextcloud', 'webdav'].includes(kind) || seen.has(`${server} ${user}`)) continue;
-      const role = roleOf(user, project ?? {}, { admin: ctx.admin?.server === server && ctx.admin?.user === user });
+      const role = roleOf(user, project ?? {}, { moon: ctx.moon?.server === server && ctx.moon?.user === user });
       seen.set(`${server} ${user}`, { server, user, label: user, role, n });
     }
     const list = [...seen.values()];
     const inUse = list.find((a) => (ctx.role ? a.role === ctx.role : !a.role)) ?? null;
-    return list.map((a) => ({ ...a, current: a === inUse, ...(a.role === 'admin' && givenN() ? { count: givenN() } : {}) })); // admin: how many persons gave me their view (27.11.)
+    return list.map((a) => ({ ...a, current: a === inUse, ...(a.role === 'moon' && givenN() ? { count: givenN() } : {}) })); // moon: how many persons gave me their view (27.11.)
   }
-  /** This person's role, from her logins' names (project.json); isAdmin may add 'admin' later (findAdmin). */
+  /** This person's role, from her logins' names (project.json); isMoon may add 'moon' later (findMoon). */
   async function roleByName() {
     for (const [n, sp] of s.open) {
       const role = sp.spec?.kind === 'nextcloud' ? roleOf(sp.spec.user, project ?? {}) : null;
       if (role) return setRole(role, n).catch(() => {});
     }
-    if (project?.gateway && !ctx.role && !(doorLabel && (await joins.get(doorLabel).catch(() => null)))) { // the object storage alone (27.11.): the signer's device is the admin, known by its key
-      const e = await ensureAdminHere(ctx, project).catch(() => null);
-      if (e) return setRole('admin', s.entries.indexOf(e) + 1).catch(() => {});
+    if (project?.gateway && !ctx.role && !(tideLabel && (await joins.get(tideLabel).catch(() => null)))) { // the object storage alone (27.11.): the signer's device is the moon, known by its key
+      const e = await ensureMoonHere(ctx, project).catch(() => null);
+      if (e) return setRole('moon', s.entries.indexOf(e) + 1).catch(() => {});
     }
   }
   /**
    * A role login came in (15.11.). This person has not said hello yet: she becomes that account (named after the role,
-   * ringed upper left; her request at the door goes). She has: the login moves to a new account of its own on this device
+   * ringed upper left; her request at the tide goes). She has: the login moves to a new account of its own on this device
    * (its password stays in the keychain by its q_), and the app opens as that account.
    */
   async function setRole(role, n) {
     if (ctx.role === role) return;
-    const P = globalThis.signPersons, label = { admin: project?.admin, atlas: project?.atlas, groups: project?.groups }[role] || role;
-    const e = s.entries[n - 1], said = doorLabel && (await joins.get(doorLabel).catch(() => null));
+    const P = globalThis.signPersons, label = { moon: project?.moon, atlas: project?.atlas, groups: project?.groups }[role] || role;
+    const e = s.entries[n - 1], said = tideLabel && (await joins.get(tideLabel).catch(() => null));
     if (said && P && e && !P.persons().some((x) => x.id === P.current() && x.role)) {
       await write({ remove: n }); // out of my list, not logged out
       const id = P.add();
@@ -882,7 +936,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       return location.reload();
     }
     ctx.role = role; s.note = ''; onRole(role); // a role says no hello: no onboarding steps, no note about one
-    if (role === 'admin') s.adminN ??= n; else if (role === 'atlas') s.atlasN ??= n; else s.groupsN ??= n;
+    if (role === 'moon') s.moonN ??= n; else if (role === 'atlas') s.atlasN ??= n; else s.groupsN ??= n;
     P?.setRole?.(P.current(), role, label);
     s.fresh.add(`person:${P?.current()}`); // it builds up there: the request disappears into the small circle
     if (!panel.hidden) draw();
@@ -937,24 +991,24 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     return true;
   }
   const START = ['direct', 'record', 'choose']; // straight to the take as left · records at once · the persons to choose at start
-  /** The project's own Nextcloud (its door's server), where the admin logs in. */
-  const projectServer = () => { try { return new URL(project?.doors?.[0]?.read ?? project?.read).origin; } catch { return null; } };
+  /** The project's own Nextcloud (its tide's server), where the moon logs in. */
+  const projectServer = () => { try { return new URL(tidesOf(project)[0]?.read).origin; } catch { return null; } };
   /**
    * 16.11. (user): a person shows upper left only once her hello went out whole – dashed while it waits, solid once she
-   * is taken in. Admin, Atlas, Groups: their login is the account, always solid. No door in project.json: always shown.
+   * is taken in. Moon, Atlas, Groups: their login is the account, always solid. No tide in project.json: always shown.
    */
   const personStates = new Map(); let statesAt = 0;
   function refreshPersonStates() {
     const P = globalThis.signPersons;
-    if (!P || !doorLabel || Date.now() - statesAt < 5000) return;
+    if (!P || !tideLabel || Date.now() - statesAt < 5000) return;
     statesAt = Date.now();
-    Promise.all(P.persons().map(async (p) => [p.id, (await joins.getFor(doorLabel, p.id).catch(() => null))?.state ?? null]))
+    Promise.all(P.persons().map(async (p) => [p.id, (await joins.getFor(tideLabel, p.id).catch(() => null))?.state ?? null]))
       .then((list) => { let changed = false; for (const [id, st] of list) if (personStates.get(id) !== st) { personStates.set(id, st); changed = true; } if (changed) draw(); }, () => {});
   }
   const SHOWN = ['hello', 'ready', 'join', 'join-own', 'within'];
   function withState(p) {
-    if (p.role || !doorLabel) return { ...p, joined: 'in' };
-    const st = p.id === globalThis.signPersons?.current() ? s.joinStates.get(doorLabel) ?? personStates.get(p.id) : personStates.get(p.id);
+    if (p.role || !tideLabel) return { ...p, joined: 'in' };
+    const st = p.id === globalThis.signPersons?.current() ? s.joinStates.get(tideLabel) ?? personStates.get(p.id) : personStates.get(p.id);
     return SHOWN.includes(st) ? { ...p, joined: ['hello', 'ready'].includes(st) ? 'waiting' : 'in' } : null;
   }
   function draw() {
@@ -962,15 +1016,15 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     const { width: w, height: h } = panel.getBoundingClientRect();
     const browse = s.index ? indexTiles() : s.accounts ? accountTiles() : s.groupList ? groupTiles() : s.browse ? browseChips(ctx) : null;
     const incoming = [...s.incoming.map((x) => ({ label: x.groupFolder ? x.folder.split('/').pop() : x.share.name })), ...(s.signersWaiting ?? []).map((p) => ({ label: `signer: ${p.signer.label}` })),
-      ...give.waiting().map((x) => ({ label: x.label, given: x.kind }))]; // what was left for this device at the doors of my groups (28.11.): a grant (always) or a take (now)
+      ...give.waiting().map((x) => ({ label: x.label, given: x.kind }))]; // what was left for this device at the tides of my groups (28.11.): a grant (always) or a take (now)
     const ws = words().map((w) => w.toLowerCase());
     const found = (x) => ws.every((w) => x.name.toLowerCase().includes(w)); // context words find persons in the piles too
     const count = (p) => pileList(p).filter(found).length;
-    s.piles = ctx.admin ? pilesOf(Object.fromEntries(['hello', 'join', 'within', 'quiet'].map((p) => [p, count(p)])), { atlas: Boolean(s.atlasN) }) // the admin: always all four (15.11.), 0 = faint
+    s.piles = ctx.moon ? pilesOf(Object.fromEntries(['hello', 'join', 'within', 'quiet'].map((p) => [p, count(p)])), { atlas: Boolean(s.atlasN) }) // the moon: always all four (15.11.), 0 = faint
       : s.hellos.length ? pilesOf({ hello: count('hello') }).slice(0, 1) : []; // a group's signer: its hellos
-    s.piles = s.piles.map((p) => ({ ...p, n: s.adminN, label: p.count == null ? p.pile : `${p.pile} ${p.count}` }));
+    s.piles = s.piles.map((p) => ({ ...p, n: s.moonN, label: p.count == null ? p.pile : `${p.pile} ${p.count}` }));
     const hellos = s.piles;
-    onDraw({ tiles: all().map((t) => (t.group ? { ...t, count: swarm.count(t.label) } : t)), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, admin: s.adminN ?? null, pulse: s.pulse ?? null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, apps: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view(), meaning: s.meaning, chosen: s.meaning === 'choose' ? [...chosen()] : [] });
+    onDraw({ tiles: all().map((t) => (t.group ? { ...t, count: swarm.count(t.label) } : t)), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, moon: s.moonN ?? null, pulse: s.pulse ?? null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, apps: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view(), meaning: s.meaning, chosen: s.meaning === 'choose' ? [...chosen()] : [] });
 
     s.appear = false; // only the first drawing after opening builds up
     s.fresh.clear();
@@ -979,7 +1033,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
 
   // ---------- touch: the role is read when the finger goes down ----------
   let role = null, pinched = 1, spreadOn = null;
-  const roleAt = (el) => el?.closest?.('[data-role]')?.dataset.role ?? null; // 20.11.: was named roleOf and hid flow.js roleOf — Admin, Atlas, Groups never had a role
+  const roleAt = (el) => el?.closest?.('[data-role]')?.dataset.role ?? null; // 20.11.: was named roleOf and hid flow.js roleOf — Moon, Atlas, Groups never had a role
   const circleOf = (r) => (r?.startsWith('sp:') ? Number(r.split(':')[1]) : null);
   const handlers = {
     down: (e) => {
@@ -1003,6 +1057,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
         return draw();
       }
       const n = circleOf(role);
+      if (n && !ctx.tileOf(n)?.private) return sealOn(n); // others read it too (28.11.): end to end with a group key, on and never off
       return n ? apply(gestureOn(n, 'double', s.rules, { private: ctx.tileOf(n)?.private })) : null;
     },
 
@@ -1015,7 +1070,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       }
       if (role?.startsWith('browse:') && s.group && ['down', 'down-out', 'up'].includes(dir)) { const x = groupTiles()[Number(role.split(':')[1])]; return dir === 'up' ? x?.up?.() : x?.down?.(); } // a member ↓ = out of this group · ↑ on the group = new member links
       if (role?.startsWith('browse:') && s.accounts && ['down', 'down-out', 'up'].includes(dir)) { const x = accountTiles()[Number(role.split(':')[1])]; return dir === 'up' ? x?.up?.() : x?.down?.(); } // account: ↓ rests ↑ wakes · device: ↓ quiet · group: ↓ out (14.11.)
-      if (role?.startsWith('person:') && (dir === 'down' || dir === 'down-out')) { // off this device; its files stay, its hello at the door goes back (16.11.)
+      if (role?.startsWith('person:') && (dir === 'down' || dir === 'down-out')) { // off this device; its files stay, its hello at the tide goes back (16.11.)
         const P = globalThis.signPersons, who = P?.persons().find((x) => x.id === role.slice(7));
         if (!who || who.id === P.current()) { s.shake = role; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return null; }
         return withdrawHello(ctx, who, { own, takeFiles, askRemove }).catch((err) => { debugNote({ method: 'withdraw', where: who.label, error: String(err?.message ?? err) }); return false; })
@@ -1023,34 +1078,36 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       }
       if ((role?.startsWith('app:') || role === 'out:system' || role === 'row-area') && dir === 'up') return outside(); // ↑ on the row: the system share sheet // ↑ on the row: the classic Android / iOS share sheet
       if (role?.startsWith('hello:') && dir === 'right' && s.piles?.[Number(role.split(':')[1])]?.pile === 'index') { say(t('menu.wait')); return atlasCount(ctx.atlas, { now: true }).then(showIndex, () => say(t('notReachable'))); } // → on index: atlas counts now
-      if (role?.startsWith('hello:') && dir === 'right') return refreshDoor(); // → look again; deciding is in the tiles (15.11.)
+      if (role?.startsWith('hello:') && dir === 'right') return refreshTide(); // → look again; deciding is in the tiles (15.11.)
       if (role?.startsWith('browse:') && s.accounts && dir === 'right') return back(); // → in the accounts: one step back
       if (role?.startsWith('incoming:') && (dir === 'down' || dir === 'down-out') && givenAt(role.split(':')[1]) >= 0) { give.quiet(givenAt(role.split(':')[1])); navigator.vibrate?.(8); return draw(); } // ↓ = not now: this device does not show it again
       if (role?.startsWith('incoming:') && (dir === 'down' || dir === 'down-out') && Number(role.split(':')[1]) >= s.incoming.length) return signerVerdict(s.signersWaiting[Number(role.split(':')[1]) - s.incoming.length], false); // ↓ = object: it never counts
       const n = circleOf(role);
       if (role?.startsWith('account:')) { // ← = what its role opens · ↓ = log out (its app password deletes itself)
         const acc = logins()[Number(role.split(':')[1])];
-        if (dir === 'left') return acc?.role === 'admin' ? showAccounts() : acc?.role === 'atlas' ? showIndex() : acc?.role === 'groups' ? newGroup(acc.n) : null;
+        if (dir === 'left') return acc?.role === 'moon' ? showAccounts() : acc?.role === 'atlas' ? showIndex() : acc?.role === 'groups' ? newGroup(acc.n) : null;
         if (dir === 'down' || dir === 'down-out') return logout(acc);
       }
-      if (role === `person:${globalThis.signPersons?.current()}` && dir === 'left') return ctx.role === 'admin' ? showAccounts() : ctx.role === 'atlas' ? showIndex() : ctx.role === 'groups' ? newGroup(s.groupsN) : null; // ← on my account: what my role opens
-      if (n && n === s.adminN && dir === 'left') return showAccounts(); // ← on Admin: the accounts (15.11.: ← = further, → = again)
+      if (role === `person:${globalThis.signPersons?.current()}` && dir === 'left') return ctx.role === 'moon' ? showAccounts() : ctx.role === 'atlas' ? showIndex() : ctx.role === 'groups' ? newGroup(s.groupsN) : null; // ← on my account: what my role opens
+      if (n && n === s.moonN && dir === 'left') return showAccounts(); // ← on Moon: the accounts (15.11.: ← = further, → = again)
       if (n && n === s.atlasN && dir === 'left') return showIndex(); // ← on Atlas: the index
       if (n && (n === s.groupsN || /\/s3\/groups\/$/.test(s.entries[n - 1]?.path ?? '')) && dir === 'left') return newGroup(n); // ← on Groups (Nextcloud login or the tile in the object storage): a new group folder, named by the context words
       if (n && dir === 'right') { // → on a tile = look again, and how many files still wait to go there (28.11.)
         s.flash = role; draw();
-        return (n === s.adminN || n === s.atlasN ? refreshDoor() : load()).then(() => {
+        return (n === s.moonN || n === s.atlasN ? refreshTide() : load()).then(() => {
           s.flash = null;
           const tile = ctx.tileOf(n), ids = [n, tile?.drop].filter(Boolean).map((x) => s.entries[x - 1]?.id), owed = sending.waiting.filter((w) => ids.includes(w.to)).length;
-          return owed ? say(t('menu.owed', { label: tile?.label ?? '', n: owed })) : draw();
+          const left = seal.marks(n).readable; // sealed, and files still lie readable there (28.11.)
+          return owed ? say(t('menu.owed', { label: tile?.label ?? '', n: owed })) : left ? say(`${tile?.label ?? ''}: ${t('seal.left', { n: left })}`) : draw();
         });
       }
-      if ((n === 0 || (n && n === s.adminN)) && dir === 'up') return emergency(); // ↑ on my own tile: the emergency sheet as PDF in the share sheet (the check key goes along as text)
+      if ((n === 0 || (n && n === s.moonN)) && dir === 'up') return emergency(); // ↑ on my own tile: the emergency sheet as PDF in the share sheet (the check key goes along as text)
       if (!n) return null;
       const tile = ctx.tileOf(n);
       if (dir === 'left') { // ← = consents, how many (28.11.): every strand that goes there ↔ none
         const r = gestureOn(targetFor(tile, 'tap-kind'), 'left', s.rules);
         if (r?.deny) return apply({ deny: n });
+        if (tile?.sealed && r.consent) { say(t('seal.consent', { label: tile.label })); return apply({ deny: n }); } // consent = someone reads there (index, modeling): sealed, that needs the key for the moon – not at the surface yet
         return Promise.resolve(apply(r)).then(() => say(t('menu.consent', { label: tile?.label ?? '', n: r.consent, of: r.of })));
       }
       if (dir === 'down' && tile?.shown) { navigator.vibrate?.(8); return apply(gestureOn(n, 'down', s.rules)); } // ↓ = quiet first: Similar no longer looks there, the tile stays
@@ -1110,12 +1167,12 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       if (role?.startsWith('person:') && moved) { globalThis.signPersons?.switchTo(role.slice(7)); return location.reload(); } // a small person dragged out = pulled big: that person (15.11.)
       const from = circleOf(role);
       if (!moved && from === 0) return null; // my own tile held still: nothing (16.11.: a new person only by tapping + with nothing fitting on the clipboard)
-      if (!moved && ctx.tileOf(from)?.service) return null; // nothing goes into Admin or Atlas
+      if (!moved && ctx.tileOf(from)?.service) return null; // nothing goes into Moon or Atlas
       if (!moved) return from ? apply(gestureOn(targetFor(ctx.tileOf(from), 'hold'), 'hold', s.rules, { selection: selection(), private: ctx.tileOf(from)?.private })) : null; // held still: new goes there
       const onto = circleOf(roleAt(el));
-      if (from === 0 && onto && s.joinStates.get(ctx.tileOf(onto)?.label) === 'door') { // me onto the door's hello bubble = hello
+      if (from === 0 && onto && s.joinStates.get(ctx.tileOf(onto)?.label) === 'tide') { // me onto the tide's hello bubble = hello
         const label = ctx.tileOf(onto).label;
-        return helloToDoor(ctx, label).then((m) => { if (m) s.joinStates.set(label, m.state); onHello(); draw(); });
+        return helloToTide(ctx, label).then((m) => { if (m) s.joinStates.set(label, m.state); onHello(); draw(); });
       }
       if (from && onto === 0) return home(from); // onto this device: bring its files here (a backup is restored)
       if (from && ctx.tileOf(from)?.canGive && roleAt(el) === 'add:new') return makeOrRenew(ctx, from); // my Nextcloud onto + = a group (read + drop link)
@@ -1124,7 +1181,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       if (person && target?.group) return toGroup(person.card, person.group, onto); // someone's tile onto a group tile = she is invited there (28.11., user)
       const giveTo = Boolean(from && ctx.tileOf(from)?.canGive && target && (target.state === 'cloud' || s.open.get(onto)?.spec?.kind === 'nextcloud')); // my Nextcloud onto another account
       if (giveTo) return apply(gestureOn(onto, 'drop-point', s.rules, { from, give: true }));
-      if (target?.service) return null; // nothing goes into Admin or Atlas
+      if (target?.service) return null; // nothing goes into Moon or Atlas
       navigator.vibrate?.(long ? [15, 40, 15] : 15); // felt: from now on = one pulse, with everything so far = two
       return from != null && onto ? apply(gestureOn(onto, 'drop-point', s.rules, { from, private: ctx.tileOf(onto)?.private, sofar: long })) : null; // carried onto another: from now on; held on first = everything so far too (encrypted when only I read it)
     },
@@ -1170,7 +1227,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     s.meaning = on ? meaning : 'share';
     panel.hidden = !on;
     if (!on) { s.pending = null; s.held = null; if (s.carry) { s.carry = null; s.pulse = null; } swarm.close({ silent: true }); } // closed: nothing prepared waits, nobody carried, no swarm read on
-    if (on) { s.appear = true; draw(); look(); loadApps().catch(() => {}); swarm.lookAll().catch(() => {}); lookGiven(); if (ctx.role === 'admin' || ctx.admin) givenCount().catch(() => {}); }
+    if (on) { s.appear = true; draw(); look(); loadApps().catch(() => {}); swarm.lookAll().catch(() => {}); lookGiven(); if (ctx.role === 'moon' || ctx.moon) givenCount().catch(() => {}); }
   }
   /** One step back (Android back, → in the accounts): an account → the accounts → closed. → true if it stepped */
   function back() {
@@ -1184,11 +1241,11 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   }
 
   return {
-    handlers, debugFile, draw, tapped, carry, roleState: () => ({ adminN: s.adminN ?? null, atlasN: s.atlasN ?? null, groupsN: s.groupsN ?? null, piles: s.piles ?? [] }),
+    handlers, debugFile, draw, tapped, carry, roleState: () => ({ moonN: s.moonN ?? null, atlasN: s.atlasN ?? null, groupsN: s.groupsN ?? null, piles: s.piles ?? [] }),
     show,
     back,
     /**
-     * Admin (16.11.): the person just looked at, when the menu opens: the pile she may go on to breathes, a tap moves her
+     * Moon (16.11.): the person just looked at, when the menu opens: the pile she may go on to breathes, a tap moves her
      * (hello → join = account + answer in join/, join → within, quiet → within; back: hello → quiet, join → hello).
      */
     hold(held) {
@@ -1197,7 +1254,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       if (to) s.pulse = `hello:${s.piles?.findIndex((p) => p.pile === to) ?? -1}`;
       return draw();
     },
-    /** Admin (16.11.): a person to move by hand – the sharing menu opens, the target pile breathes, a tap on it moves her. */
+    /** Moon (16.11.): a person to move by hand – the sharing menu opens, the target pile breathes, a tap on it moves her. */
     carry(to, go) {
       s.carry = { to, go };
       show(true);
@@ -1217,8 +1274,8 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     runRules: () => run(), // what is due (all new rules at the first start)
     /** The open store of the sharing point with this path (a share target named in a chain), or null. */
     storeOf: (path) => [...s.open.values()].find((sp) => sp.entry.path === path)?.store ?? null,
-    /** The name sign was just taken: the hello to the project's door goes out now. */
-    joinProject: () => (ctx.role ? Promise.resolve(null) : joinDoor().catch((err) => joinNote(`join: ${err?.message ?? err}`))),
+    /** The name sign was just taken: the hello to the project's tide goes out now. */
+    joinProject: () => (ctx.role ? Promise.resolve(null) : joinTide().catch((err) => joinNote(`join: ${err?.message ?? err}`))),
     /** A ring arc dropped on tile n (app.js): that strand always goes there. */
     dropKind: (n, kind) => apply(gestureOn(targetFor(ctx.tileOf(n), 'drop-kind'), 'drop-kind', s.rules, { kind })),
   };

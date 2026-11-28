@@ -11,7 +11,7 @@
 import { timeLabel, timeRange, inTime } from '../1-model/time.js';
 
 /**
- * join: may this person join now without the admin? Everything the rule asks must hold.
+ * join: may this person join now without the moon? Everything the rule asks must hold.
  * asked: { now, where (label), gestures (how many known gestures were right), vouches }.
  * Returns "auto" or "signer" (a signer of the sharing point always remains as the other way).
  */

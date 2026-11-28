@@ -54,10 +54,10 @@ const onDisk = async (p) => { const b = p.store.blob ? await p.store.blob(p.path
 
 /**
  * Bind to the device store and a getter for { index, sources }. frame: draws a picture from a video (frame.js; tests
- * pass their own) · Source: the browser's MediaSource (none = far videos are read whole) · first, piece: how much of a
+ * pass their own) · Source: the browser's MediaSource, on iPhone its ManagedMediaSource (28.11.; none = far videos are read whole) · first, piece: how much of a
  * far video comes at once (stream.js) · feed: hands a coming file to a video element (stream.js streamOf). → helpers
  */
-export function mediaOf(store, now, { frame = frameOf, Source = globalThis.MediaSource, first = null, piece = null, feed = streamOf } = {}) {
+export function mediaOf(store, now, { frame = frameOf, Source = globalThis.MediaSource ?? globalThis.ManagedMediaSource, first = null, piece = null, feed = streamOf } = {}) {
   const pics = new Map(), listings = new WeakMap();
   const comings = new Map(); // path → { file, type, ready }: far videos as they come, in order of last use
   let feeding = true; // off once a feeding failed (this browser, this kind of file): whole files from then on

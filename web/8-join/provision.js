@@ -6,7 +6,7 @@
 // Test:      tests/connect.test.mjs (fake server)
 // Limits:    Nextcloud user ids: letters, digits, _ . @ - (we use n_ in lower case, 18 chars) ·
 //            quota as Nextcloud text ("100 GB", "none" = no limit) · one app password per device (revocable) ·
-//            accounts listed per group (Sign, without Admin and Atlas), ≤ 500 per look; Nextcloud tells space, not the number of files.
+//            accounts listed per group (Sign, without Moon and Atlas), ≤ 500 per look; Nextcloud tells space, not the number of files.
 
 import { newPassword } from '../1-model/crypto.js';
 
@@ -14,32 +14,35 @@ const ocsHeaders = (auth) => ({ Authorization: auth, 'OCS-APIRequest': 'true', A
 const basic = (user, password) => 'Basic ' + btoa(`${user}:${password}`);
 
 /**
- * Create an account. admin: { server, user, password } (from the signer device's keychain) ·
+ * Create an account. moon: { server, user, password } (from the signer device's keychain) ·
  * person: { id (n_), label } · → { user, password } — the password goes straight on to appPasswordFor.
  */
-/** New accounts get this much (14.11.: up to 100 GB by default; the admin changes it per account). */
+/** New accounts get this much (14.11.: up to 100 GB by default; the moon changes it per account). */
+/** The group of the Nextcloud's own administrators, as Nextcloud names it – not the moon. */
+const NEXTCLOUD_ADMINISTRATORS = 'admin'; // Nextcloud's own group
+
 export const QUOTA = '100 GB';
-/** The steps the admin walks through per account (↑ more, ↓ less); none = no limit. */
+/** The steps the moon walks through per account (↑ more, ↓ less); none = no limit. */
 export const GB = 2 ** 30, STEP_GB = 10; // space moves in steps of 10 GB (27.11.)
 
-export const GROUP = 'Sign'; // the Nextcloud group of every Sign account (14.11.: Admin, Atlas and the group Sign exist)
+export const GROUP = 'Sign'; // the Nextcloud group of every Sign account (14.11.: Moon, Atlas and the group Sign exist)
 
 /** OCS answers HTTP 200 also when it refused (16.11.): v1 says yes only with 100, v2 with 200; 101–107 = no (102 = exists, 104 = no such group). */
 export const okCode = (c) => c == null || c === 100 || c === 200;
 
-export async function createAccount(admin, person, { groups = [GROUP], quota = QUOTA, fetch = globalThis.fetch } = {}) {
+export async function createAccount(moon, person, { groups = [GROUP], quota = QUOTA, fetch = globalThis.fetch } = {}) {
   const user = person.id.toLowerCase();
   const password = newPassword() + newPassword(); // 52 chars, never shown, never stored
   const body = new URLSearchParams({ userid: user, password, displayName: person.label });
   for (const g of groups) body.append('groups[]', g);
-  const res = await fetch(`${admin.server.replace(/\/$/, '')}/ocs/v1.php/cloud/users?format=json`, {
-    method: 'POST', headers: { ...ocsHeaders(basic(admin.user, admin.password)), 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString(),
+  const res = await fetch(`${moon.server.replace(/\/$/, '')}/ocs/v1.php/cloud/users?format=json`, {
+    method: 'POST', headers: { ...ocsHeaders(basic(moon.user, moon.password)), 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString(),
   });
   const d = await res.json().catch(() => ({}));
   if (!res.ok || !okCode(d.ocs?.meta?.statuscode)) throw new Error(`account: ${d.ocs?.meta?.message || `statuscode ${d.ocs?.meta?.statuscode ?? res.status}`}`);
   if (quota) {
-    await fetch(`${admin.server.replace(/\/$/, '')}/ocs/v1.php/cloud/users/${encodeURIComponent(user)}?format=json`, {
-      method: 'PUT', headers: { ...ocsHeaders(basic(admin.user, admin.password)), 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ key: 'quota', value: quota }).toString(),
+    await fetch(`${moon.server.replace(/\/$/, '')}/ocs/v1.php/cloud/users/${encodeURIComponent(user)}?format=json`, {
+      method: 'PUT', headers: { ...ocsHeaders(basic(moon.user, moon.password)), 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ key: 'quota', value: quota }).toString(),
     });
   }
   return { user, password };
@@ -53,9 +56,9 @@ export async function appPasswordFor({ server, user, password }, { fetch = globa
 }
 
 const base = (server) => server.replace(/\/$/, '');
-const ocs = async (admin, path, { method = 'GET', body = null, fetch = globalThis.fetch } = {}) => {
-  const res = await fetch(`${base(admin.server)}/ocs/v1.php/cloud/${path}${path.includes('?') ? '&' : '?'}format=json`, {
-    method, headers: { ...ocsHeaders(basic(admin.user, admin.password)), ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) }, body,
+const ocs = async (moon, path, { method = 'GET', body = null, fetch = globalThis.fetch } = {}) => {
+  const res = await fetch(`${base(moon.server)}/ocs/v1.php/cloud/${path}${path.includes('?') ? '&' : '?'}format=json`, {
+    method, headers: { ...ocsHeaders(basic(moon.user, moon.password)), ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) }, body,
   });
   const d = await res.json().catch(() => ({}));
   if (!res.ok || !okCode(d.ocs?.meta?.statuscode)) throw new Error(`${path}: ${d.ocs?.meta?.message || `statuscode ${d.ocs?.meta?.statuscode ?? res.status}`}`);
@@ -63,14 +66,14 @@ const ocs = async (admin, path, { method = 'GET', body = null, fetch = globalThi
 };
 
 /**
- * May this login manage the Sign accounts? Then this device is the admin app (14.11.). Yes for an admin of the
- * instance and for a group admin (subadmin) of the Sign group (15.11.): Nextcloud lets a subadmin create, change and
+ * May this login manage the Sign accounts? Then this device is the moon app (14.11.). Yes for a Nextcloud administrator of the
+ * instance and for a group administrator (subadmin) of the Sign group (15.11.): Nextcloud lets a subadmin create, change and
  * delete the accounts of her group, nothing else. → true · false · null (not reachable now: ask again later)
  */
-export async function isAdmin(login, { group = GROUP, fetch = globalThis.fetch } = {}) {
+export async function isMoon(login, { group = GROUP, fetch = globalThis.fetch } = {}) {
   try {
     const d = await ocs(login, `users/${encodeURIComponent(login.user)}`, { fetch });
-    return d.groups?.includes('admin') === true || (d.subadmin ?? []).includes(group);
+    return d.groups?.includes(NEXTCLOUD_ADMINISTRATORS) === true || (d.subadmin ?? []).includes(group);
   } catch (err) { return /: (401|403|404)\b|statuscode|997|998/.test(String(err.message)) ? false : null; }
 }
 
@@ -78,14 +81,14 @@ export async function isAdmin(login, { group = GROUP, fetch = globalThis.fetch }
  * The accounts of a group with their space: [{ user, label, used, quota (bytes, -3 = no limit), lastLogin }],
  * the fullest first. Limits: one request per account; ≤ 500.
  */
-export async function listAccounts(admin, { group = GROUP, skip = [], max = 500, fetch = globalThis.fetch } = {}) {
-  const not = new Set(skip.filter(Boolean).map((u) => u.toLowerCase())); // Admin and Atlas may sit in the group too: they are no person's account
-  const users = ((await ocs(admin, `groups/${encodeURIComponent(group)}`, { fetch })).users ?? []).filter((u) => !not.has(u.toLowerCase())).slice(0, max);
+export async function listAccounts(moon, { group = GROUP, skip = [], max = 500, fetch = globalThis.fetch } = {}) {
+  const not = new Set(skip.filter(Boolean).map((u) => u.toLowerCase())); // Moon and Atlas may sit in the group too: they are no person's account
+  const users = ((await ocs(moon, `groups/${encodeURIComponent(group)}`, { fetch })).users ?? []).filter((u) => !not.has(u.toLowerCase())).slice(0, max);
   const out = [];
   for (const user of users) {
     try {
-      const d = await ocs(admin, `users/${encodeURIComponent(user)}`, { fetch });
-      out.push({ user, label: d.displayname || user, used: d.quota?.used ?? 0, quota: d.quota?.quota ?? -3, lastLogin: d.lastLogin ?? 0, enabled: d.enabled !== false, groups: (d.groups ?? []).filter((g) => g !== 'admin') });
+      const d = await ocs(moon, `users/${encodeURIComponent(user)}`, { fetch });
+      out.push({ user, label: d.displayname || user, used: d.quota?.used ?? 0, quota: d.quota?.quota ?? -3, lastLogin: d.lastLogin ?? 0, enabled: d.enabled !== false, groups: (d.groups ?? []).filter((g) => g !== NEXTCLOUD_ADMINISTRATORS) });
     } catch { out.push({ user, label: user, used: 0, quota: -3, lastLogin: 0, groups: [] }); }
   }
   return out.sort((a, b) => b.used - a.used);
@@ -109,44 +112,44 @@ export async function revokeAppPassword({ server, user, password }, { fetch = gl
 }
 
 /** The name Nextcloud shows for an account (15.11.: a person renamed herself; the account, n_, stays). */
-export async function setDisplayName(admin, user, label, { fetch = globalThis.fetch } = {}) {
-  await ocs(admin, `users/${encodeURIComponent(user)}`, { method: 'PUT', body: new URLSearchParams({ key: 'displayname', value: label }).toString(), fetch });
+export async function setDisplayName(moon, user, label, { fetch = globalThis.fetch } = {}) {
+  await ocs(moon, `users/${encodeURIComponent(user)}`, { method: 'PUT', body: new URLSearchParams({ key: 'displayname', value: label }).toString(), fetch });
 }
 
 /** A new login password for an existing account (15.11.: a new device of a known person gets its own app password;
  * the app passwords of her other devices keep working). Never shown, never stored. */
-export async function setPassword(admin, user, password, { fetch = globalThis.fetch } = {}) {
-  await ocs(admin, `users/${encodeURIComponent(user)}`, { method: 'PUT', body: new URLSearchParams({ key: 'password', value: password }).toString(), fetch });
+export async function setPassword(moon, user, password, { fetch = globalThis.fetch } = {}) {
+  await ocs(moon, `users/${encodeURIComponent(user)}`, { method: 'PUT', body: new URLSearchParams({ key: 'password', value: password }).toString(), fetch });
 }
 
 /** Take an account back (15.11.: join ↓ before the device took it): the Nextcloud user goes, its files with it. */
-export async function deleteAccount(admin, user, { fetch = globalThis.fetch } = {}) {
-  await ocs(admin, `users/${encodeURIComponent(user)}`, { method: 'DELETE', fetch });
+export async function deleteAccount(moon, user, { fetch = globalThis.fetch } = {}) {
+  await ocs(moon, `users/${encodeURIComponent(user)}`, { method: 'DELETE', fetch });
 }
 
-export async function setEnabled(admin, user, on, { fetch = globalThis.fetch } = {}) {
-  await ocs(admin, `users/${encodeURIComponent(user)}/${on ? 'enable' : 'disable'}`, { method: 'PUT', fetch });
+export async function setEnabled(moon, user, on, { fetch = globalThis.fetch } = {}) {
+  await ocs(moon, `users/${encodeURIComponent(user)}/${on ? 'enable' : 'disable'}`, { method: 'PUT', fetch });
 }
 
 /**
  * Groups as context of an account (14.11.: "Gruppe zuordnen = context hinzufügen"): all groups of the instance and
- * the ones the account is in. Limits: ≤ 200 groups per look; Admin's own group "admin" is never offered.
+ * the ones the account is in. Limits: ≤ 200 groups per look; Moon's own group "moon" is never offered.
  */
-export async function groupsOf(admin, user, { fetch = globalThis.fetch } = {}) {
-  const [all, mine] = await Promise.all([ocs(admin, 'groups?limit=200', { fetch }), ocs(admin, `users/${encodeURIComponent(user)}/groups`, { fetch })]);
-  return { all: (all.groups ?? []).filter((g) => g !== 'admin'), mine: (mine.groups ?? []).filter((g) => g !== 'admin') };
+export async function groupsOf(moon, user, { fetch = globalThis.fetch } = {}) {
+  const [all, mine] = await Promise.all([ocs(moon, 'groups?limit=200', { fetch }), ocs(moon, `users/${encodeURIComponent(user)}/groups`, { fetch })]);
+  return { all: (all.groups ?? []).filter((g) => g !== NEXTCLOUD_ADMINISTRATORS), mine: (mine.groups ?? []).filter((g) => g !== NEXTCLOUD_ADMINISTRATORS) };
 }
 
 /** Put an account into a group (on = true) or take it out. */
-export async function setGroup(admin, user, group, on, { fetch = globalThis.fetch } = {}) {
+export async function setGroup(moon, user, group, on, { fetch = globalThis.fetch } = {}) {
   const q = new URLSearchParams({ groupid: group }).toString();
-  if (on) await ocs(admin, `users/${encodeURIComponent(user)}/groups`, { method: 'POST', body: q, fetch });
-  else await ocs(admin, `users/${encodeURIComponent(user)}/groups?${q}`, { method: 'DELETE', fetch }); // DELETE: in the address, not a body
+  if (on) await ocs(moon, `users/${encodeURIComponent(user)}/groups`, { method: 'POST', body: q, fetch });
+  else await ocs(moon, `users/${encodeURIComponent(user)}/groups?${q}`, { method: 'DELETE', fetch }); // DELETE: in the address, not a body
 }
 
 /** Change an account's space: "60 GB" (a step of nextQuota) or "none" (the limit lifted). */
-export async function setQuota(admin, user, quota, { fetch = globalThis.fetch } = {}) {
-  await ocs(admin, `users/${encodeURIComponent(user)}`, { method: 'PUT', body: new URLSearchParams({ key: 'quota', value: quota }).toString(), fetch });
+export async function setQuota(moon, user, quota, { fetch = globalThis.fetch } = {}) {
+  await ocs(moon, `users/${encodeURIComponent(user)}`, { method: 'PUT', body: new URLSearchParams({ key: 'quota', value: quota }).toString(), fetch });
 }
 
 /**
@@ -163,20 +166,20 @@ export function nextQuota(bytes, by, used = 0) {
 }
 
 /**
- * Where the door lies (15.11.): the folder that holds hello/ and join/, found from the door's links (project.json) among
- * the shares of this login, so the admin app never guesses a folder. → 'Sign/Door' · '' (the account itself) · null
+ * Where the tide lies (15.11.): the folder that holds hello/ and join/, found from the tide's links (project.json) among
+ * the shares of this login, so the moon app never guesses a folder. → 'Sign/Tide' · '' (the account itself) · null
  * (none of the links is a share of this login). Limits: one request; ≤ 1000 shares of the login looked through.
  */
-export async function doorFolder({ server, user, password }, doors = [], { fetch = globalThis.fetch } = {}) {
+export async function tideFolder({ server, user, password }, tides = [], { fetch = globalThis.fetch } = {}) {
   const res = await fetch(`${base(server)}/ocs/v2.php/apps/files_sharing/api/v1/shares?format=json`, { headers: ocsHeaders(basic(user, password)) });
   if (!res.ok) return null;
   const shares = (await res.json().catch(() => ({})))?.ocs?.data ?? [];
   const tokenOf = (url) => /\/s\/([A-Za-z0-9]+)/.exec(url ?? '')?.[1] ?? null;
-  for (const d of doors) {
+  for (const d of tides) {
     for (const url of [d.read, d.drop]) {
       const s = shares.find((x) => x.token && x.token === tokenOf(url));
       if (!s) continue;
-      const p = String(s.path ?? '').replace(/^\/+|\/+$/g, ''); // e.g. "Door/join"
+      const p = String(s.path ?? '').replace(/^\/+|\/+$/g, ''); // e.g. "Tide/join"
       return p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
     }
   }
@@ -211,7 +214,7 @@ export async function shareFolder({ server, user, password }, folder, withUser, 
   return d.ocs?.data?.id ?? null;
 }
 
-/** People of this Nextcloud a name finds (16.11., the sharing search, no admin needed). → [{ id, label }] */
+/** People of this Nextcloud a name finds (16.11., the sharing search, no moon needed). → [{ id, label }] */
 export async function findPeople({ server, user, password }, search, { fetch = globalThis.fetch } = {}) {
   const res = await fetch(`${base(server)}/ocs/v2.php/apps/files_sharing/api/v1/sharees?search=${encodeURIComponent(search)}&itemType=folder&shareType[]=0&perPage=20&format=json`, { headers: ocsHeaders(basic(user, password)) });
   if (!res.ok) throw new Error(`sharees: ${res.status}`);

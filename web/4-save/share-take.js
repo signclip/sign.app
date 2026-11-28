@@ -103,7 +103,7 @@ export async function shareTake({ own, chainPath, targets, once = null, device, 
   const sharedNames = new Set();
 
   for (const { entry, description, store } of targets) {
-    if (description.trusted === false) { report.skipped.push(entry.label); continue; } // sharing-point.sign without admin witness
+    if (description.trusted === false) { report.skipped.push(entry.label); continue; } // sharing-point.sign without moon witness
     const kinds = chooseKinds({ always: entry.always, once, allowed: description.kinds });
     const chosen = strands.filter((d) => withFollowers(kinds).includes(d.kind)); // the wake with its :v
     if (!chosen.length) { report.skipped.push(entry.label); continue; }

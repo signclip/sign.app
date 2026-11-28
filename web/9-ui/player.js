@@ -78,7 +78,7 @@ export function playerOf(A, video) {
     try { video.currentTime = where.at / 1000; } catch { /* not seekable yet */ }
     shown(video).then(release);
     if (!play) { if (!video.paused) video.pause(); return true; }
-    video.setAttribute('playsinline', '');
+    video.setAttribute('playsinline', ''); video.disableRemotePlayback = true; // iPhone feeds a coming take only so (stream.js)
     video.play().catch((err) => debugNote({ method: 'play', where: where.id, error: String(err?.message ?? err).slice(0, 200), ms: 0 }));
     readNext(take);
     const step = () => {

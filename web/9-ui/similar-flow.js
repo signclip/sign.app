@@ -1,9 +1,9 @@
 // similar-flow.js — what Similar shows: results for what the take window holds now, or a sharing point's content
-// (a tile tapped in the sharing menu, the admin's piles), with pictures and chips filled in as they load.
+// (a tile tapped in the sharing menu, the moon's piles), with pictures and chips filled in as they load.
 //
 // Purpose:   results = 7-similar/filter.js similar() over the index, for the words of the take now (sticky, the series'
 //            element, what is being typed), then the selection views (similar-view.js passes / ordered). A pile of the
-//            admin's door comes as items from the sharing engine (onLookAll): grouped by person (a hello is one line per
+//            moon's tide comes as items from the sharing engine (onLookAll): grouped by person (a hello is one line per
 //            person: name sign, password gestures), a tap opens the single view and plays her pieces from the first;
 //            a known person on a new device shows her original beside it. The button then decides (16.11.):
 //              hello  ↑ = the sharing menu opens, join pulses, a tap on it = account + answer · ↓ = quiet
@@ -183,7 +183,8 @@ export function similarFlow(A) {
     // by date, chosen by the rails): one's own takes with that strand, newest first – only what is being typed narrows them
     const back = f.earlier ?? null;
     const written = back ? String(A.data.typing ?? '').split(/\s+/).filter(Boolean) : s.search ? s.search.words : A.st.strands.x ? words() : []; // the take's context strand on = its words count (21.11., user); a search chain opened: its words
-    const ws = range.x > 0 && written.length ? widenWords(written, range.x, A.index.tables.context) : written;
+    const typing = Boolean(A.st.typing); // the last word is still being typed: its beginning counts (28.11., Textsuche ①)
+    const ws = (range.x > 0 || typing) && written.length ? widenWords(written, range.x, A.index.tables.context, { typing, lang: A.lang ?? 'de' }) : written;
     const hits = similar(A.index, { words: ws, limit: back ? EARLIER_MAX : MANY });
     const list = hits.map((h) => {
       let chain = chainOf(h.key), heardBy = false;
@@ -232,7 +233,7 @@ export function similarFlow(A) {
   let mapKey = '';
   function mapOf(spots) {
     const f = A.st.filters;
-    const by = [f.group, f.cross].find((g) => g?.by === 'spot' && bundled(g)) ?? null; // the spot arranges the cloud (28.11.): the map fills it, at that step
+    const by = [f.group, f.cross, ...(f.more ?? [])].find((g) => g?.by === 'spot' && bundled(g)) ?? null; // the spot arranges the cloud (28.11.): the map fills it, at that step
     if (!by && !railsOpen(f).includes('spot')) return;
     const areas = areasOf(spots, by ? by.level : f.group?.by === 'spot' ? f.group.level : 2), key = areas.map((a) => a.id + a.n).join();
     if (key === mapKey) return;
@@ -299,7 +300,7 @@ export function similarFlow(A) {
     A.paint();
   }
 
-  /** The admin's pile (or any sharing point's files) as Similar, grouped by person. */
+  /** The moon's pile (or any sharing point's files) as Similar, grouped by person. */
   function lookAt(items) {
     s.look = byPerson(items.map((x) => ({ ...x, person: x.name ?? '' }))).map((g, i) => ({ key: `look:${i}`, person: g.person, words: [g.person].filter(Boolean), t: 0, sharing: [], pieces: g.entries, thumb: null }));
     A.dispatch({ type: 'similar', level: 'many' });
@@ -374,7 +375,7 @@ export function similarFlow(A) {
   }
   /** Start a video and say why if it does not run (17.11.: into sign-debug.txt as 'play', a phone showed nothing). */
   function start(v, where) {
-    v.muted = true; v.setAttribute('playsinline', ''); v.autoplay = true;
+    v.muted = true; v.setAttribute('playsinline', ''); v.autoplay = true; v.disableRemotePlayback = true; // no AirPlay: iPhone feeds a coming take only so (stream.js)
     v.onerror = () => debugNote({ method: 'play', where, error: `media error ${v.error?.code ?? '?'} ${v.error?.message ?? ''}`.trim(), ms: 0 });
     const go = () => v.play().catch((err) => debugNote({ method: 'play', where, error: String(err?.message ?? err).slice(0, 200), ms: 0 }));
     if (v.readyState >= 2) go(); else { v.onloadeddata = go; v.load(); }
@@ -444,7 +445,7 @@ export function similarFlow(A) {
     A.dispatch({ type: 'at', at: A.st.lines.at(-1).takes.length });
   }
 
-  /** The button decides about the person looked at (admin). → true if it did something */
+  /** The button decides about the person looked at (moon). → true if it did something */
   async function decide(dir) {
     const e = s.carried ?? s.entries.find((x) => x.key === A.st.pick); // the one carried into the window, else the one picked
     const at = e?.pieces?.[0];

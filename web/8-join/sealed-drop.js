@@ -1,9 +1,9 @@
-// sealed-drop.js — something sealed for the devices of one person, left at her door (26.11., mechanics; no tile uses
+// sealed-drop.js — something sealed for the devices of one person, left at her tide (26.11., mechanics; no tile uses
 //            it yet).
 //
-// Purpose:   every sharing point of a signer has a door: hello/ takes what anyone leaves there, and nobody but the
+// Purpose:   every sharing point of a signer has a tide: hello/ takes what anyone leaves there, and nobody but the
 //            signer reads it (join.js, group.js). A person is the signer of her own sharing point. So sending her
-//            something = leaving it at her door, sealed for her devices: the storage and whoever else can look into
+//            something = leaving it at her tide, sealed for her devices: the storage and whoever else can look into
 //            the drop learn who sent it and how much, never what.
 //              hello/<26>.sealed                              each file, sealed with its own file key (1-model/sealed.js:
 //                                                             the same file as in a sealed sharing point, same name)
@@ -19,12 +19,12 @@
 //            Whose devices: the description of her sharing point names the pickup key of each signer device
 //            (sharing-point.js); the sender checks its seal against the signers she knows before she seals anything.
 //            First she sees, then she takes: waitingDrops() shows who it is from and whether she knows that device
-//            (within/ of her door); nothing of it is opened or copied before
+//            (within/ of her tide); nothing of it is opened or copied before
 //              acceptDrop  ↑  the files go into her own sharing point – into a sealed one as they are, only their file
-//                             keys are sealed again there; the note moves to within/<account>/, the door is empty again
+//                             keys are sealed again there; the note moves to within/<account>/, the tide is empty again
 //              quietDrop   ↓  note and files move to quiet/<account>/, unopened; nothing is deleted (as with a hello)
 //            SealedDrop is a store like every other (write never over), so what shares a take to a sharing point
-//            (4-save/share-take.js) leaves it at a door unchanged; send() writes the note last: whoever finds it finds
+//            (4-save/share-take.js) leaves it at a tide unchanged; send() writes the note last: whoever finds it finds
 //            its files.
 // Depends:   1-model (sealed, crypto, file, ids, filename), 2-storage (memory, layout), join.js, state.js
 // Test:      tests/drop.test.mjs
@@ -72,30 +72,30 @@ const isNote = (path) => path.startsWith('hello/') && path.endsWith('.chain.sign
 export const devicesOf = (description) => (description?.signers ?? []).filter((s) => s.pickup).map((s) => ({ id: s.id, pickup: s.pickup }));
 
 /**
- * A drop on its way: a store to write into, then send(). door: her door as the sender reaches it (write into hello/) ·
+ * A drop on its way: a store to write into, then send(). tide: her tide as the sender reaches it (write into hello/) ·
  * to: [{ id (q_), pickup }] her devices (devicesOf) · from: { person: { id, label }, device: { id, label, key }, deviceKey }.
  */
 export class SealedDrop {
-  constructor({ door, to, from, now = Date.now() }) {
+  constructor({ tide, to, from, now = Date.now() }) {
     if (!to?.length) throw new Error('nobody to seal for: her description names no pickup key');
-    Object.assign(this, { door, to, from, now });
+    Object.assign(this, { tide, to, from, now });
     this.dropOnly = true;
     this.held = new Map(); // path → { bytes, file, key, size }
     this.sent = null;
   }
 
-  /** Seal one file with a key of its own and leave it at the door. Never over. */
+  /** Seal one file with a key of its own and leave it at the tide. Never over. */
   async write(path, bytes) {
     if (this.sent) throw new Error('this drop is on its way: a new one for more');
     if (this.held.has(path)) throw new ExistsError(path);
     if (this.held.size >= limit('drop.files')) throw new Error(`a drop takes ${limit('drop.files')} files`);
     const plain = typeof bytes === 'string' ? enc.encode(bytes) : bytes;
     const key = newKey(), sealed = await sealFile(plain, key), file = await nameOf(sealed);
-    await this.door.write(sealedPath(file), sealed).catch((e) => { if (!(e instanceof ExistsError)) throw e; });
+    await this.tide.write(sealedPath(file), sealed).catch((e) => { if (!(e instanceof ExistsError)) throw e; });
     this.held.set(path, { bytes: plain, file, key, size: plain.length });
   }
 
-  /** What this drop holds so far (what lies at the door cannot be listed or read by the sender). */
+  /** What this drop holds so far (what lies at the tide cannot be listed or read by the sender). */
   async list(prefix = '') {
     return [...this.held.entries()].filter(([p]) => p.startsWith(prefix)).map(([path, f]) => ({ path, size: f.size })).sort((a, b) => (a.path < b.path ? -1 : 1));
   }
@@ -121,7 +121,7 @@ export class SealedDrop {
     const text = await signed(deviceKey, fileText(headLine('chain', { '!': writeId(id), '@': person.label, "'t": time }),
       [defLine('sharing-point.1', { hint: device.label, id: `${device.id} z_${device.key}` })], rows));
     this.sent = `hello/${buildName({ words: ['sealed'], time, u: uOf(id), kind: 'chain', ext: 'sign' })}`;
-    await this.door.write(this.sent, enc.encode(text));
+    await this.tide.write(this.sent, enc.encode(text));
     for (const f of this.held.values()) f.bytes = null; // the device keeps its own files; this copy has gone
     return this.sent;
   }
@@ -142,7 +142,7 @@ export function readNote(text) {
 }
 
 /**
- * The devices she knows already: everyone within/ her door (their hellos lie there since she took them in).
+ * The devices she knows already: everyone within/ her tide (their hellos lie there since she took them in).
  * → { q_…: z_ } Limits: one listing of within/ and one read per hello.
  */
 export async function knownDevices(store) {
@@ -154,9 +154,9 @@ export async function knownDevices(store) {
 }
 
 /**
- * Her side: the drops waiting at her door, newest first. store: her door as she reaches it · known: { q_: z_ }
+ * Her side: the drops waiting at her tide, newest first. store: her tide as she reaches it · known: { q_: z_ }
  * (knownDevices) · device: this device's q_ (is it one the drop was sealed for?).
- * → [{ path, from, known (a device within her door), mine (sealed for this device), files: n, bytes, time }], .junk = n
+ * → [{ path, from, known (a device within her tide), mine (sealed for this device), files: n, bytes, time }], .junk = n
  */
 export async function waitingDrops(store, { known = {}, device = null, max = limit('drop.notes') } = {}) {
   const listed = await store.list('hello/');
@@ -195,7 +195,7 @@ export async function openDrop({ store, notePath, device, pickupKey }) {
  * ↑ She takes it. into: her own sharing point – a SealedStore gets the sealed bytes as they are (their file keys are
  * sealed again under her group key, nothing is opened), any other store gets them opened. A path she has already
  * stays as it is (never over). Then the note moves to within/<account of the sender>/ and the sealed files leave the
- * door. leave: the door is not hers to clear (a group's door she only reads): nothing moves there, note = null.
+ * tide. leave: the tide is not hers to clear (a group's tide she only reads): nothing moves there, note = null.
  * → { from, paths: [taken], had: [paths she had already], note }
  */
 export async function acceptDrop({ store, notePath, device, pickupKey, into, leave = false }) {
@@ -220,7 +220,7 @@ export async function acceptDrop({ store, notePath, device, pickupKey, into, lea
       paths.push(f.path);
     } catch (e) { if (!(e instanceof ExistsError)) throw e; had.push(f.path); }
   }
-  if (leave) return { from, paths, had, note: null }; // a door she only reads (a group's, 28.11.): the note stays, her device remembers it
+  if (leave) return { from, paths, had, note: null }; // a tide she only reads (a group's, 28.11.): the note stays, her device remembers it
   const note = `within/${accountFolder(from.person)}/${withState(fileOf(notePath), 'within')}`;
   await store.move(notePath, note);
   for (const file of new Set(files.map((f) => f.file))) await store.remove(sealedPath(file)).catch(() => {});

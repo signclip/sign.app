@@ -230,14 +230,14 @@ export async function devicesOf(store, user) {
 
 /** Signer: one device goes quiet (↓, "Gerät sperren"): its hello, name sign and answer move to quiet/; its seals count until now.
  *  signer: { device, person, deviceKey } seals the note (27.11., audit M2); without one the note is not sealed, and a
- *  device that knows the door's signers does not follow it. */
+ *  device that knows the tide's signers does not follow it. */
 export async function quietDevice(store, helloPath, { signer = null, now = Date.now() } = {}) {
   const folder = helloPath.split('/')[1], u = readName(nameOf(helloPath))?.u;
   const takes = new Set(await withHello(store, helloPath)); // its name sign and password gestures (15.11.)
   const mine = (await store.list(`within/${folder}/`)).map((f) => f.path).filter((p) => { const n = readName(nameOf(p)); return takes.has(p) || n?.u === u || n?.words?.includes(u); });
   const moved = [];
   for (const p of mine) { const to = `quiet/${folder}/${withState(nameOf(p), 'quiet')}`; await store.move(p, to); moved.push(to); }
-  const at = timeLabel(now); // a note in join/ (read by the device through the door, 15.11.): it logs itself out, its app password deletes itself
+  const at = timeLabel(now); // a note in join/ (read by the device through the tide, 15.11.): it logs itself out, its app password deletes itself
   if (u) await store.write(`join/${buildName({ words: ['join', u, 'quiet'], time: at, u, kind: 'chain', ext: 'sign' })}`, enc.encode(await quietNote({ u, signer, at, now })));
   return moved;
 }
@@ -251,8 +251,8 @@ async function quietNote({ u, signer, at, now }) {
 }
 
 /**
- * Device: was I quieted? Looks at join/ through the door for a note named for my hello (u). signers: { q_: z_ } the
- * door's trusted signers (signers.js) – then only a note sealed by one of them, naming u inside, counts; null (a door
+ * Device: was I quieted? Looks at join/ through the tide for a note named for my hello (u). signers: { q_: z_ } the
+ * tide's trusted signers (signers.js) – then only a note sealed by one of them, naming u inside, counts; null (a tide
  * that names no signer): the name is enough, as before. The 20 newest notes named so are read; more junk than that
  * hides a real one (the device then stays logged in, its files are in quiet/ all the same). → true | false
  */

@@ -1,10 +1,10 @@
-// room.js — an account's room in the object storage, set by the admin (27.11., user: "Objektspeicher auch individuell,
+// room.js — an account's room in the object storage, set by the moon (27.11., user: "Objektspeicher auch individuell,
 // fließende Grenzen in 10-GB-Schritten").
 //
 // Purpose:   the same zoom on an account that moves its Nextcloud quota moves its room in the object storage: the
 //            account's first folder there (<user>/, where its Sign/ lies) gets the same number of bytes. The gateway
 //            keeps it in the bucket (gateway/rooms.mjs); without one, QUOTA_BYTES of gateway.env counts.
-//            The admin asks with a grant it seals for itself over the whole bucket (rw ''): only the project's signer
+//            The moon asks with a grant it seals for itself over the whole bucket (rw ''): only the project's signer
 //            can make one that counts, and it gives nothing the signer could not already give.
 // Depends:   2-storage/gateway-ask.js, 2-storage/spec.js, grant.js
 // Test:      tests/gateway.test.mjs
@@ -21,10 +21,10 @@ export const bytesOf = (quota) => (quota === 'none' || quota == null ? null : Ma
 /** An account's root in the object storage: its first folder. */
 export const rootOf = (user) => `${String(user).replace(/\/+$/, '')}/`;
 
-/** The admin's own grant over the whole bucket. signer: { device, person, deviceKey } · keys: the device's { device, access }. */
+/** The moon's own grant over the whole bucket. signer: { device, person, deviceKey } · keys: the device's { device, access }. */
 export const wholeGrant = (signer, keys) => makeGrant({ signer, device: { label: signer.person?.label ?? '', id: signer.device, key: keys.device.public }, access: keys.access.public, prefix: '', rights: 'rw' });
 
-/** One ask with the admin's grant. where: { gateway (https://gateway.<domain>), access: async () => key, grant, fetch } */
+/** One ask with the moon's grant. where: { gateway (https://gateway.<domain>), access: async () => key, grant, fetch } */
 export const askThere = ({ gateway, access, grant, fetch = globalThis.fetch.bind(globalThis) }, op, a, b = null, c = null) => {
   const p = gatewayParts(`${String(gateway).replace(/\/$/, '')}/s3/`);
   if (!p) throw new Error(`not a gateway: ${gateway}`);

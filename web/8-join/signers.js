@@ -1,19 +1,19 @@
-// signers.js — who may answer at the door, without a new app when the admin device changes (14.11.).
+// signers.js — who may answer at the tide, without a new app when the moon device changes (14.11.).
 //
 // Purpose:   project.json names the first signer (q_ z_, the anchor, built into the app). Every other signer comes
-//            with a certificate in the door's join/signer/: a small .sign naming q_ z_ of the new signer, sealed by a
+//            with a certificate in the tide's join/signer/: a small .sign naming q_ z_ of the new signer, sealed by a
 //            signer already trusted. Trust = the anchor plus every certificate sealed by someone trusted (a chain).
-//              second device: the admin device certifies it (its check key q_ z_ on the clipboard, + tapped)
-//              paper: a signer code printed on the emergency sheet; its key is derived from the code, the admin device
-//                     certifies it once; a lost admin device → the code on a new device certifies that device
+//              second device: the moon device certifies it (its check key q_ z_ on the clipboard, + tapped)
+//              paper: a signer code printed on the emergency sheet; its key is derived from the code, the moon device
+//                     certifies it once; a lost moon device → the code on a new device certifies that device
 // Depends:   1-model (crypto, ids, file, filename), Web Crypto (Ed25519 from a 32-byte seed via PKCS#8)
 // Test:      tests/join.test.mjs
-//            48 h (22.11., user: "B"): a new certificate counts 48 h after it appeared in the door (the storage's own time,
+//            48 h (22.11., user: "B"): a new certificate counts 48 h after it appeared in the tide (the storage's own time,
 //            which no signer can set), at once when another trusted signer approves ((signer ok)), never when a trusted
-//            signer objects ((signer no)). Every signer device is told meanwhile (share-door.js). A lost admin device:
-//            the paper's new device counts after 48 h; a stolen paper: the real admin objects within them.
+//            signer objects ((signer no)). Every signer device is told meanwhile (share-tide.js). A lost moon device:
+//            the paper's new device counts after 48 h; a stolen paper: the real moon objects within them.
 //            Junk in join/signer/ (22.11.): only files named (signer …) are read, ≤ 200; one without a trusted seal
-//            counts for nothing. Pushing the real ones out takes > 200 files named so, written with the admin's account;
+//            counts for nothing. Pushing the real ones out takes > 200 files named so, written with the moon's account;
 //            the paper as a second anchor in project.json does not depend on any file here.
 //            The paper only (27.11., audit H3): the code stands on the sheet and nowhere else. The device keeps the
 //            paper's public half (q_ z_) and where its certificate lies (paperKept); a sheet made later names the paper
@@ -22,7 +22,7 @@
 //            the file (Nextcloud nc:upload_time, an object storage's own time). `at` (WebDAV getlastmodified) can be set
 //            by whoever writes (X-OC-MTime) and counts only where the storage names nothing else.
 // Limits:    a file moved inside the same storage keeps its `stored`: laid somewhere else 48 h earlier and moved in, a
-//            certificate counts at once (needs the paper and the admin's account 48 h ahead; open, md/TODO.md).
+//            certificate counts at once (needs the paper and the moon's account 48 h ahead; open, md/TODO.md).
 //            ≤ 200 certificates read, ≤ 10 links in a chain · the paper key: PBKDF2-SHA-256, 200 000 rounds (≈ 0.3 s on a
 //            phone, guessing stays slow), code 26 Base32 characters (≈ 130 bit) · a certificate ≈ 0.4 KB.
 
@@ -52,7 +52,7 @@ export async function paperSigner(code) {
 }
 
 /**
- * What the admin device keeps of the paper: its public half and its certificate, never the code.
+ * What the moon device keeps of the paper: its public half and its certificate, never the code.
  * kept: what the keychain holds ({ id, key, path, at } or, from before 27.11., { code, path }) → { id, key, path, at } | null
  */
 export async function paperKept(kept) {
@@ -103,9 +103,9 @@ export async function verdict({ by, u, ok, person, now = Date.now() }) {
 
 /**
  * The trusted signers: anchor ({ q_: z_ } from project.json) plus every certificate sealed by someone trusted, link by
- * link (≤ 10), that is 48 h old in the door or approved by another trusted signer, and that no trusted signer objected
- * to. items: [{ text, at (ms, the storage's own time, see certificatesIn; Infinity = the door names none: only an approval
- * counts) }] or texts alone (no door, as between devices of a swarm: counts as old) (≤ 200). → { q_: z_ }
+ * link (≤ 10), that is 48 h old in the tide or approved by another trusted signer, and that no trusted signer objected
+ * to. items: [{ text, at (ms, the storage's own time, see certificatesIn; Infinity = the tide names none: only an approval
+ * counts) }] or texts alone (no tide, as between devices of a swarm: counts as old) (≤ 200). → { q_: z_ }
  */
 export async function trustedSigners(anchor, items = [], { now = Date.now(), wait = WAIT_MS } = {}) {
   return (await signerState(anchor, items, { now, wait })).trusted;
@@ -148,7 +148,7 @@ async function signerState(anchor, items, { now, wait }) {
 /** The time a certificate counts from: the storage's own (stored) before the one a writer can set (at) → ms | null */
 export const timeOf = (f) => (Number.isFinite(f?.stored) ? f.stored : Number.isFinite(f?.at) ? f.at : null);
 
-/** All certificates, approvals and objections of a door, read through store → [{ path, text, at (ms) }]. A door that
+/** All certificates, approvals and objections of a tide, read through store → [{ path, text, at (ms) }]. A tide that
  *  names no time for a file (27.11., audit M1): at = Infinity, the certificate never counts by time, only by another
  *  signer's approval – a missing time must not read as "long ago". */
 export async function certificatesIn(store) {

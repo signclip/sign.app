@@ -4,14 +4,18 @@
 // Purpose:   six respects, each with steps from exact (0) to wide; they lie round the take where its arcs are – wer
 //            on top (beside the button), Zeit and Ort beside it, Ton right, context below, Bild left – the same in the
 //            halo round the take (paint.js) and in the rings with sectors where they are set (paint.js rangeSvg):
-//              x context  exact words · word forms · related (they come up together) · theme (related of related)
+//              x context  exact words · word forms and slips · related (they come up together) · theme (related of related)
 //              t Zeit     ±1 hour · ±½ day · ±3½ days · ±15 days · ±½ year · always (round the take's time, or now)
 //              o Ort      the cell (o_) · around it (H3 parent, res 4) · region (res 3) · everywhere
 //              w wer      me · my own sharing point · where I write with others · all I can see
 //              v, a       same · similar · far (wait for the picture and sound models: shown pale, not applied)
-// Depends:   –
+// Depends:   7-similar/words.js (word forms, slips, beginnings)
 // Test:      tests/ui.test.mjs
-// Limits:    word forms by cutting German endings (≥ 3 letters stay); related = the 5 words found most often together.
+// Limits:    word forms (28.11.): the same stem (German CISTEM, English plural) and one slip of a finger (two from 7
+//            letters), 7-similar/words.js · while typing the last word counts by its beginning (≤ 8 words) · related =
+//            the 5 words found most often together.
+
+import { wordsOf, complete, expand, stem } from '../7-similar/words.js';
 
 export const SECTORS = Object.freeze({ w: [-20, 20], t: [20, 60], a: [60, 140], x: [140, 220], v: [220, 300], o: [300, 340] });
 export const STEPS = Object.freeze({ x: 4, t: 6, o: 4, w: 4, v: 3, a: 3 });
@@ -56,23 +60,19 @@ export function applyRange(entries, range, focus = {}, { own = ['own'], write = 
   });
 }
 
-const ENDINGS = ['innen', 'ern', 'en', 'er', 'es', 'em', 'e', 'n', 's'];
-/** A word's possible stems: itself and without each German ending that fits (≥ 3 letters stay), äu read as au. */
-export function stemsOf(w) {
-  const s = String(w).toLocaleLowerCase('de').replace(/äu/g, 'au'), out = new Set([s]);
-  for (const e of ENDINGS) if (s.endsWith(e) && s.length - e.length >= 3) out.add(s.slice(0, -e.length));
-  return out;
-}
-/** Are two words forms of one another (Haus, Häuser, Hauses)? */
-export const sameStem = (a, b) => { const x = stemsOf(a); return [...stemsOf(b)].some((s) => x.has(s)); };
+/** Are two words forms of one another (Haus, Häuser, Hauses)? One stemmer for the app (7-similar/words.js). */
+export const sameStem = (a, b, lang = 'de') => stem(a, lang) === stem(b, lang);
 
 /**
- * The written words, widened by the context step. vocabulary: Map word → Set of keys it occurs in (3-index context).
+ * The written words, widened by the context step. vocabulary: Map word → Set of keys it occurs in (3-index context) ·
+ * typing: the last word is still being typed – the words of the takes that begin with it count too (Textsuche ①).
  * → [words] (the written ones first)
  */
-export function widenWords(words, step, vocabulary) {
+export function widenWords(words, step, vocabulary, { typing = false, lang = 'de' } = {}) {
   const out = new Set(words.map((w) => String(w).toLocaleLowerCase('de')));
-  if (step >= 1) { const written = [...out]; for (const v of vocabulary.keys()) if (written.some((w) => sameStem(w, v))) out.add(v); }
+  const known = step >= 1 || typing ? wordsOf(vocabulary, lang) : null; // built once per index (7-similar/words.js)
+  if (typing && words.length) for (const c of complete(known, words.at(-1))) out.add(c.word); // the word being typed: every word of the takes that begins so (28.11., Textsuche ①)
+  if (step >= 1) for (const w of words) for (const e of expand(known, w)) out.add(e.word); // word forms: the same stem, a slip of a finger (②, ③)
   const related = (from) => {
     const near = new Map();
     for (const w of from) for (const key of vocabulary.get(w) ?? []) for (const [v, keys] of vocabulary) if (!out.has(v) && keys.has(key)) near.set(v, (near.get(v) ?? 0) + 1);

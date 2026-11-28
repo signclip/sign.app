@@ -9,7 +9,7 @@
 //              https://host/public.php/dav/files/<token>/           a read-only link
 //              https://<gateway>/s3/<prefix>             an object storage through the Sign gateway (21.11.;
 //                                                      gateway-store.js); #read / #add = a group's two tiles there
-//                                                      (22.11.); pasted as #read=… / #add=… with the door's grant
+//                                                      (22.11.); pasted as #read=… / #add=… with the tide's grant
 //              any other https                         WebDAV, user in the address (https://lena@dav.example/…)
 //            never a password in a path: passwords live in the keychain by q_.
 // Depends:   nextcloud.js (publicWebdavUrl)
@@ -41,7 +41,7 @@ export function specOf({ label, id, path, key }) {
  *   https://host/s/AbC123       { kind: 'link', path }          a read-only link
  *   https://host                { kind: 'login', server }       one-click login (native app); also any page of a
  *   https://host/apps/files/…                                    Nextcloud copied from the browser (…/apps/…, …/login)
- *   https://gw/s3/<prefix>#add=GRANT   { kind: 'gateway', path, grant }  object storage: a group's door (invitation line)
+ *   https://gw/s3/<prefix>#add=GRANT   { kind: 'gateway', path, grant }  object storage: a group's tide (invitation line)
  *   https://host/remote.php/…   { kind: 'nextcloud', path, … }  · any other https: { kind: 'webdav', path }
  */
 export function readPaste(text) {

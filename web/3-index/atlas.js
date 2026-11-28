@@ -1,7 +1,7 @@
 // atlas.js — the summary atlas makes over every account (decided 14.11.): atlas reads each Sign/ (shared read
-// only with it when the account was made) and counts what lies there; only this summary goes on to the admin.
+// only with it when the account was made) and counts what lies there; the summary stays at atlas (28.11., user).
 //
-// Purpose:   the admin sees per account how many takes, chains and strands, and how much space — without
+// Purpose:   the moon sees per account how many takes, chains and strands, and how much space — without
 //            reading anyone's files. atlas itself is the index over all sharing points (SCHEMA B6).
 // Depends:   a store per account (WebDAV on atlas's view of the share), index.js, parts.js
 // Test:      tests/connect.test.mjs
@@ -35,7 +35,7 @@ export async function summarize(shares, { now = Date.now() } = {}) {
   return JSON.stringify({ at: new Date(now).toISOString(), accounts });
 }
 
-/** The summary as the admin reads it → Map(user → counts), or an empty map. */
+/** The summary as atlas reads it (its index) → Map(user → counts), or an empty map. */
 export function readSummary(text) {
   try { return new Map((JSON.parse(text).accounts ?? []).map((a) => [a.user, a])); } catch { return new Map(); }
 }
@@ -43,7 +43,7 @@ export function readSummary(text) {
 /**
  * atlas's index over every account (14.11.): the same index as on a device, read through the parts. An account's
  * Sign/ is shared read only with atlas, so atlas keeps its parts in its own account under index/<user>/;
- * parts the account's devices wrote into Sign/index/ are taken when fresh. keys: roots of trust (the door's
+ * parts the account's devices wrote into Sign/index/ are taken when fresh. keys: roots of trust (the tide's
  * signer); null = no checking. → Index (tables over all accounts; where a file lies: tables.sharingPoints).
  * Limits: ~200–300 B per file in memory → 10⁵ Takes ≈ 150 MB; beyond ~10⁶ files SQLite (EXTEND S14).
  */

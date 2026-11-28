@@ -41,6 +41,7 @@ import { stackOrder } from './similar-view.js';
 import { hintOf, onboardingSeries, onboardingView } from './onboarding-steps.js';
 import { listen } from './touch.js';
 import { takeFlow } from './take-flow.js';
+import { insets, within, noPageZoom } from './safe.js';
 import { intakeOf } from './intake.js';
 import { similarFlow } from './similar-flow.js';
 import { passFlow } from './pass-flow.js';
@@ -60,7 +61,7 @@ import { installDavFetch } from '../2-storage/dav-fetch.js';
 import { adjustAll, limitsNow } from '../1-model/limits.js';
 import { keptLimits, keepLimit } from './limits-kept.js';
 
-installDavFetch(); // native app: PROPFIND, MKCOL, MOVE through the app's own plugin (17.11.: lost in the rewrite, so the door never answered in the APK)
+installDavFetch(); // native app: PROPFIND, MKCOL, MOVE through the app's own plugin (17.11.: lost in the rewrite, so the tide never answered in the APK)
 installDebug();
 const $ = (sel) => document.querySelector(sel);
 const kept = (key, make) => { try { if (localStorage.getItem(key) == null) localStorage.setItem(key, make()); return localStorage.getItem(key); } catch { return make(); } };
@@ -219,7 +220,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // 27.11. (user: "Takes der Line sollen beim Durchgehen abspielen"): an earlier take plays once as soon as it is in the
   // button – stepped to, pulled to, tapped on the line; muted while a take records (its sound would go into it); a tap
   // pauses. play = false: its first picture only (the timeline just closed). A take still being written has no file yet.
-  A.showAt = (play = true) => { const s = A.st; if (isLive(s)) { A.player.stop(); return A.take.liveAgain?.(); } const take = s.lines.at(-1).takes[Math.min(s.at, takesOn(s) - 1)]; return take ? A.player.show(take, 0, play && !take.saving ? { play: true, muted: s.rec === 'recording', onEnd: () => A.paint() } : {}) : A.player.stop(); };
+  A.showAt = (play = true) => { const s = A.st; if (isLive(s)) { A.player.stop(); return A.take.liveAgain?.(); } const take = s.lines.at(-1).takes[Math.min(s.at, takesOn(s) - 1)]; return take ? A.player.show(take, 0, play && !take.saving ? { play: true, muted: s.rec === 'recording', onEnd: () => { A.paint(); const next = A.data.afterTake; A.data.afterTake = null; if (next && next.at === A.st.at) next(); } } : {}) : A.player.stop(); }; // afterTake: a chosen line plays on (gestures-take.js playLine, 28.11.)
   A.similar = similarFlow(A);
 
   // ---------- onboarding: the app teaches itself (onboarding-steps.js) ----------
@@ -240,7 +241,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const o = A.st.onboard;
     if (!o.on) return;
     A.dispatch({ type: 'context', text: onboardingSeries({ ...o, own: o.own ?? '' }) });
-    const h = hintOf({ ...o, takeNow: A.st.rec !== 'idle', shareOpen: A.st.share, join: A.data.sharing?.door?.look });
+    const h = hintOf({ ...o, takeNow: A.st.rec !== 'idle', shareOpen: A.st.share, join: A.data.sharing?.tide?.look });
     if (h.similar && A.st.similar === 'closed') { A.dispatch({ type: 'similar', level: 'many' }); if (!A.data.entries?.length) A.dispatch({ type: 'similar', level: 'closed' }); } // to learn the sign, if Similar knows it
     if (h.step === 'done') { A.dispatch({ type: 'onboard', patch: { on: false } }); keep('sign.series', ''); A.dispatch({ type: 'context', text: '' }); }
   }
@@ -266,14 +267,14 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
       await A.reindex({ all: true });
     },
     words: () => (A.st.onboard.on ? [] : nowWords(A.st.context, A.st.sticky).map((w) => w.text)), // the onboarding's own words ("Name", the drawn ones) find nobody
-    onDoor: (state) => { A.data.door = state; A.paint(); },
-    onRole: () => { if (A.st.onboard.on) { A.dispatch({ type: 'onboard', patch: { on: false } }); A.dispatch({ type: 'context', text: '' }); keep('sign.series', ''); } }, // Admin, Atlas, Groups: their login is their account, no steps
+    onTide: (state) => { A.data.tide = state; A.paint(); },
+    onRole: () => { if (A.st.onboard.on) { A.dispatch({ type: 'onboard', patch: { on: false } }); A.dispatch({ type: 'context', text: '' }); keep('sign.series', ''); } }, // Moon, Atlas, Groups: their login is their account, no steps
     index: () => A.index,
     nameSign: async () => { const p = localStorage.getItem('sign.nameSign'); return p ? store.read(p).catch(() => null) : null; },
-    helloTakes: async ({ door = false } = {}) => {
+    helloTakes: async ({ tide = false } = {}) => {
       const name = localStorage.getItem('sign.nameSign'), list = read('sign.passwords', []);
       return [...(name ? [{ from: store, visual: name, part: 'name sign', words: ['hello'] }] : []),
-        ...(door ? list.slice(0, PASSWORD_PARTS.length).map((visual, i) => ({ from: store, visual, part: PASSWORD_PARTS[i], words: [words[i] ?? A.st.onboard.own ?? ''].filter(Boolean) })) : [])];
+        ...(tide ? list.slice(0, PASSWORD_PARTS.length).map((visual, i) => ({ from: store, visual, part: PASSWORD_PARTS[i], words: [words[i] ?? A.st.onboard.own ?? ''].filter(Boolean) })) : [])];
     },
     onHello: () => A.syncOnboard(),
     onLook: () => {}, onLookAll: (items) => { A.engine.show(false); A.similar.lookAt(items); },
@@ -284,6 +285,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // The keyboard (17.11.): a browser shrinks only the visual viewport, Android's web view shrinks the whole window. Both
   // count: the tallest window seen at this width is the screen, what is missing below is the keyboard.
   const full = { w: 0, h: 0 };
+  let edges = insets(); // the edges a phone keeps for itself: home bar, notch (safe.js)
+  noPageZoom(); // Safari's own two-finger zoom of the page: every zoom here is a gesture of the app
   const measure = () => {
     if (full.w !== innerWidth) { full.w = innerWidth; full.h = 0; } // turned: measured anew
     const vv = globalThis.visualViewport, seen = Math.min(innerHeight, vv ? vv.height + vv.offsetTop : innerHeight);
@@ -296,7 +299,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   const nativeKeyboard = (px) => { A.data.nativeKeyboard = px; keyboardNow(); };
   globalThis.Capacitor?.Plugins?.Keyboard?.addListener?.('keyboardWillShow', (e) => nativeKeyboard(e?.keyboardHeight ?? 0));
   globalThis.Capacitor?.Plugins?.Keyboard?.addListener?.('keyboardWillHide', () => { nativeKeyboard(0); if (A.st.typing) $('#say').blur(); }); // closed by Android (back, swipe): done writing
-  const size = () => ({ w: innerWidth, h: full.h || innerHeight, keyboard: A.st.keyboard });
+  const size = () => within({ w: innerWidth, h: full.h || innerHeight, keyboard: A.st.keyboard }, edges); // above the home bar, clear of the notch (safe.js, 28.11.)
   /** A take's own context in the row: every word in the colour of the take now (it is one take, 21.11.). */
   const asNow = (n) => (n.take ? { ...n, tone: 'now', words: n.words.map((w) => ({ ...w, tone: 'now' })) } : { ...n, head: (n.head ?? []).map((w) => ({ ...w, tone: 'now' })), children: n.children.map(asNow) });
   /**
@@ -376,8 +379,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     win.classList.toggle('gone', st.similar === 'full');
     A.data.fanRows = L.stackRows ?? 0; // how many older lines stand between button and window at once (27.11.)
     A.data.stackOrder = L.stackRows ? stackOrder(st.lines, st.filters, (t) => ({ t: t.t ?? 0, words: chipTexts(t.context ?? '').flat(), person: A.person?.id ?? A.person?.label ?? '', sharing: ['own'], spot: t.spot ?? t.o ?? null })) : null; // chosen and ordered by the same rails as the cloud // Similar full glides by itself (glideFull)
-    const svg = takeSvg(st, L, { w: innerWidth, fan: A.data.fan, fanOff: A.data.fanOff, fanShift: A.data.fanShift, stackDrag: A.data.stackDrag, stackOrder: A.data.stackOrder, /* the stacked lines follow the finger and the rails (27.11.) */ playing: Boolean(A.player?.playing), thumbs: A.data.thumbs, thumbOf: A.thumbOf, buttonPic: A.data.buttonPic, cut: A.data.cut, lineShift: A.data.lineShift, split: A.data.split, calm: A.data.calm, timers: A.data.timers, flow: A.heard?.state, auto: A.settings.restartMs != null, meter: A.settings.restartMs != null || A.settings.stillEndMs > 0, range: st.filters.range ?? {}, ranging: A.data.ranging, series: isLive(st) && !st.typing ? A.data.kindCounts?.series ?? 0 : 0 });
-    if ($('#take').dataset.svg !== svg) { $('#take').innerHTML = svg; $('#take').dataset.svg = svg; }
+    const svg = takeSvg(st, L, { w: innerWidth, fan: A.data.fan, fanOff: A.data.fanOff, fanShift: A.data.fanShift, stackDrag: A.data.stackDrag, stackOrder: A.data.stackOrder, /* the stacked lines follow the finger and the rails (27.11.) */ playing: Boolean(A.player?.playing), thumbs: A.data.thumbs, thumbOf: A.thumbOf, buttonPic: A.data.buttonPic, cut: A.data.cut, lineShift: A.data.lineShift, split: A.data.split, calm: A.data.calm, timers: A.data.timers, flow: A.heard?.state, auto: A.settings.restartMs != null, autoWaits: A.settings.restartMs != null && Boolean(A.calm?.waiting), meter: A.settings.restartMs != null || A.settings.stillEndMs > 0, range: st.filters.range ?? {}, ranging: A.data.ranging, series: isLive(st) && !st.typing ? A.data.kindCounts?.series ?? 0 : 0 });
+    if ($('#take').dataset.svg !== svg) { $('#take').innerHTML = svg; $('#take').dataset.svg = svg; const ring = $('#take .motion'); if (ring) ring.style.opacity = (A.data.motionSeen ?? 0).toFixed(2); } // the motion ring as bright as it was (28.11.: it flickered)
     slide(L); // the picture, the drawing, the words and the row: one way, one clock (26.11.)
     const ob = st.onboard.on ? onboardingView(st.onboard, st.typing ? A.data.typing ?? '' : '') : null; // onboarding: typed into its green chip (21.11.)
     const earlier = !isLive(st) ? st.lines.at(-1)?.takes[st.at] : null; // an earlier take in the button: its own context, in the window and to change (21.11.)
@@ -432,8 +435,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     else if (pv.src) { pv.pause(); pv.removeAttribute('src'); pv.poster = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; pv.load(); } // transparent: never the WebView's grey placeholder
     $('#note').textContent = A.data.note ?? '';
     const o = st.onboard;
-    let h = o.on ? hintOf({ ...o, takeNow: st.rec !== 'idle', shareOpen: st.share, join: A.data.sharing?.door?.look }) : null;
-    if (A.data.door === 'ready' && !st.share) h = { step: 'join', role: 'button', gesture: 'swipe-up' }; // the admin answered (17.11.): the button shows the way to join
+    let h = o.on ? hintOf({ ...o, takeNow: st.rec !== 'idle', shareOpen: st.share, join: A.data.sharing?.tide?.look }) : null;
+    if (A.data.tide === 'ready' && !st.share) h = { step: 'join', role: 'button', gesture: 'swipe-up' }; // the moon answered (17.11.): the button shows the way to join
     if (st.share && h && h.role !== 'hello') h = null; // the menu is open: nothing of the take pulses through it
     const hint = hintSvg(h, { L, sharing: A.data.sharing?.layout ?? null, w: innerWidth, h: innerHeight });
     if ($('#hint').dataset.svg !== hint) { $('#hint').innerHTML = hint; $('#hint').dataset.svg = hint; }
@@ -493,7 +496,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   globalThis.visualViewport?.addEventListener('resize', keyboardNow);
   globalThis.visualViewport?.addEventListener('scroll', keyboardNow);
   say.addEventListener('focus', () => setTimeout(keyboardNow, 300));
-  addEventListener('resize', () => { keyboardNow(); paintSharing(); });
+  addEventListener('resize', () => { edges = insets(); keyboardNow(); paintSharing(); });
   // Android's back button (native app; also lost in the rewrite): one step back — typing, the sharing menu's lists, the menu, Similar — then the app goes to the background
   globalThis.Capacitor?.Plugins?.App?.addListener?.('backButton', () => {
     if (A.st.typing) return say.blur();

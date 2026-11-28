@@ -22,13 +22,14 @@
 //              show-line {n}        an older line to the button (the fan, 22.11.)
 //              choose {what}        what goes over with ↑ on Similar's side (21.11., user): 'cloud' · 'element' · null =
 //                                   the take's side (the take in the button, a chosen line, else ready). The last touched counts.
-// Depends:   line.js, similar-view.js, chips.js
+// Depends:   line.js, similar-view.js, chips.js, gesture-table.js (what a gesture on the button means)
 // Test:      tests/ui.test.mjs
 // Limits:    synchronous, < 1 µs per event; unknown events return the same state.
 
 import { noLines, addTake } from './line.js';
 import { noFilters } from './similar-view.js';
 import { stepAfter } from './chips.js';
+import { BUTTON, meaningIn, situationOf } from './gesture-table.js';
 
 export const initial = () => Object.freeze({
   rec: 'idle', form: { round: 0, aspect: 1 }, // the window's form (form.js), standard the 1:1 rectangle (20.11., user); a take is always recorded 1:1
@@ -78,6 +79,7 @@ export function next(s, e) {
       return { ...s, at, wide: 0, sel: null };
     }
     case 'at': return { ...s, at: Math.max(0, Math.min(count(s), e.at)), wide: 0, sel: null };
+    case 'wide-at': return { ...s, at: Math.max(0, Math.min(count(s) - 1, e.at)), wideMs: e.ms ?? 0, sel: null }; // the open clip pulled past its end (28.11.): the neighbour, still open
     case 'select-line': return { ...s, chosenLine: s.chosenLine === e.n ? null : e.n, sel: null };
     case 'show-line': { // an older line chosen in the fan (22.11., user): it comes to the button – nothing written until it changes
       if (!(e.n >= 0 && e.n < s.lines.length - 1)) return s;
@@ -115,28 +117,9 @@ export function next(s, e) {
  *   ready: ← a little = the innermost out, far = the whole nesting out – nothing saved; nothing written: ← = one picture ·
  *     ↑ = one picture to share · ↓ far = the context goes · → = the take before, far = the nesting before
  *   an earlier take in the button: ← / → = the next / the one before, far = the next nesting / the one before · tap = it plays · a line chosen: tap = it plays through
+ * Since 28.11. the rows are data (gesture-table.js BUTTON): Beyond adds voice, a hand in the picture and glasses as
+ * channels to the same rows.
  */
-export function buttonMeaning(s, g) {
-  if (g.type === 'tap') {
-    if (!live(s)) return { do: 'play' };
-    if (s.chosenLine != null && s.rec === 'idle') return { do: 'play-line' }; // a line chosen: ▶ plays it through (26.11., user)
-    return { do: s.rec === 'idle' ? 'start' : s.rec === 'recording' ? 'pause' : 'resume' };
-  }
-  if (g.type !== 'swipe') return null;
-  const running = live(s) && s.rec !== 'idle';
-  const ready = live(s) && s.rec === 'idle' && s.chosenLine == null;
-  const step = g.far ? 'whole' : 'inner';
-  // what is chosen besides the take (21.11.): the element shown single, the cloud, a chosen line – the last touched
-  const chosen = s.sel === 'element' && s.similar === 'single' ? 'element' : s.sel === 'cloud' && s.similar !== 'closed' ? 'cloud' : s.chosenLine != null ? 'line' : null;
-  if (g.dir === 'up') return { do: chosen === 'element' ? 'share-element' : chosen === 'cloud' ? 'share-cloud' : chosen === 'line' ? 'share-line' : ready && s.strands.v && !s.onboard?.on ? 'photo-share' : 'share' };
-  if (chosen && !running && (g.dir === 'left' || g.dir === 'down')) { // ← far onto all of it, ↓ far out of all of it (26.11., user)
-    if (!g.far) return null;
-    const out = g.dir === 'down';
-    return chosen === 'line' ? { do: out ? 'line-without' : 'line-with' } : { do: out ? 'without' : 'with', what: chosen };
-  }
-  if (g.dir === 'down') return running ? { do: g.far ? 'anew-all' : 'anew' } : g.far ? { do: 'clear-context' } : null;
-  // not recording (26.11., user): ← takes out without saving – a little the innermost, far the whole nesting; nothing written = one picture
-  if (g.dir === 'left') return running ? { do: 'keep', step } : ready ? (s.context ? { do: 'peel', step } : { do: 'photo', step }) : { do: g.far ? 'next-nest' : 'next' };
-  if (g.dir === 'right') return running ? { do: 'keep-play' } : { do: g.far ? 'before-nest' : 'before' }; // far: to the nesting before (26.11.)
-  return null;
-}
+export const buttonMeaning = (s, g) => meaningIn(BUTTON, situationOf(s, live(s)), g);
+/** The seven facts the button's meanings depend on (gesture-table.js). */
+export const situation = (s) => situationOf(s, live(s));

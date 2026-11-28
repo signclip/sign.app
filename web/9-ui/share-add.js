@@ -115,13 +115,13 @@ export async function bringIn(ctx, given = null) { // given: a text instead of t
     s.lastSecret = s.waitSecret;
     s.waitSecret = null;
     s.waitSecretAlso = null;
-    await ctx.load(); // a door waiting for its password: the hello goes out now (joinProject)
-    if (ctx.confirmed && /^confirm /.test(String(ctx.s.lastSecret ?? ''))) return ctx.confirmed(); // the Admin password (20.11.): Atlas, Groups, the waiting join go on
+    await ctx.load(); // a tide waiting for its password: the hello goes out now (joinProject)
+    if (ctx.confirmed && /^confirm /.test(String(ctx.s.lastSecret ?? ''))) return ctx.confirmed(); // the Moon password (20.11.): Atlas, Groups, the waiting join go on
     return say(t('copied'));
   }
   if (s.giveTo) return giveOut(ctx, s.giveTo, text.trim());
-  if (SIGNER_KEY.test(text.trim()) || SIGNER_CODE.test(text.trim())) return addSigner(ctx, text.trim()); // admin: a second device, or the paper
-  const back = PERSON_CODE.exec(text.trim())?.[1]?.toUpperCase().replace(/^N_/, 'n_'); // a person comes back from her paper (15.11.): her ID here, the hello carries it, the admin finds her account by it
+  if (SIGNER_KEY.test(text.trim()) || SIGNER_CODE.test(text.trim())) return addSigner(ctx, text.trim()); // moon: a second device, or the paper
+  const back = PERSON_CODE.exec(text.trim())?.[1]?.toUpperCase().replace(/^N_/, 'n_'); // a person comes back from her paper (15.11.): her ID here, the hello carries it, the moon finds her account by it
   if (back) return globalThis.signPersons?.adopt(back) ? location.reload() : say(t('notReachable'));
   const what = readPaste(text);
   if (!what) return say(t('menu.paste'));
@@ -165,7 +165,7 @@ async function bringRole(ctx, what, password) {
 /**
  * Log in at a Nextcloud (Login Flow v2): its page opens in the system browser, the server makes an app password for
  * this device, the app waits for it (every 2 s), keeps it in the keychain, then shows the account's folders to pick.
- * Also the admin's own way (14.11.): hold the copy sign / + = log in at the project's server, no clipboard needed.
+ * Also the moon's own way (14.11.): hold the copy sign / + = log in at the project's server, no clipboard needed.
  */
 export async function loginAt(ctx, server, id = newSource()) {
   const { say, t } = ctx;
@@ -199,7 +199,7 @@ export async function resumeLogin(ctx) {
 
 /**
  * The login is through: the app password goes into the keychain; then the folders that matter are taken at once (15.11.):
- * the door (a folder with hello/ and join/, for the admin) and Sign/ (each account's own). Only if neither is there,
+ * the tide (a folder with hello/ and join/, for the moon) and Sign/ (each account's own). Only if neither is there,
  * the account's folders are shown to choose.
  */
 async function finishLogin(ctx, got, id) {
@@ -208,7 +208,7 @@ async function finishLogin(ctx, got, id) {
   globalThis.Capacitor?.Plugins?.Browser?.close?.().catch?.(() => {}); // logged in: back to the app by itself
   await keychain.set(id, got.appPassword);
   got = { ...got, user: await userId({ server: got.server, user: got.user, password: got.appPassword }) }; // the id, not the typed login (16.11.): the WebDAV path needs it
-  if (roleOf(got.user, ctx.project ?? {})) { // Admin, Atlas, Groups (16.11.): an account, no folder to choose; it shows as its circle upper left
+  if (roleOf(got.user, ctx.project ?? {})) { // Moon, Atlas, Groups (16.11.): an account, no folder to choose; it shows as its circle upper left
     await edit({ add: { label: got.user, path: webdavUrl(got.server, got.user, ''), id } });
     ctx.show?.(true);
     return say(t('menu.account'));
@@ -217,12 +217,12 @@ async function finishLogin(ctx, got, id) {
   const { store } = connect(account, { secret: got.appPassword });
   const root = await store.folders('');
   const name = (f) => f.replace(/\/$/, '').split('/').pop();
-  const isDoor = (list, at = '') => list.includes(`${at}hello/`) && list.includes(`${at}join/`);
-  let door = isDoor(root) ? '' : null;
-  for (const f of root.slice(0, 20)) { if (door !== null) break; if (isDoor(await store.folders(f).catch(() => []), f)) door = f; }
+  const isTide = (list, at = '') => list.includes(`${at}hello/`) && list.includes(`${at}join/`);
+  let tide = isTide(root) ? '' : null;
+  for (const f of root.slice(0, 20)) { if (tide !== null) break; if (isTide(await store.folders(f).catch(() => []), f)) tide = f; }
   const sign = root.find((f) => /^sign\/?$/i.test(f));
-  // the person chooses (15.11.): the folders found go first and are taken with one tap — the door (hello/, join/) first, then Sign/
-  const suggest = [...(door !== null ? [door] : []), ...(sign && sign !== door ? [sign] : [])];
+  // the person chooses (15.11.): the folders found go first and are taken with one tap — the tide (hello/, join/) first, then Sign/
+  const suggest = [...(tide !== null ? [tide] : []), ...(sign && sign !== tide ? [sign] : [])];
   s.browse = { id, server: got.server, user: got.user, store, at: '', inside: [...suggest, ...root.filter((f) => !suggest.includes(f))], suggest };
   ctx.show?.(true);
   ctx.draw?.();
@@ -230,13 +230,13 @@ async function finishLogin(ctx, got, id) {
 }
 
 /**
- * Admin (14.11.): another signer for the door, so a changed admin device needs no new app.
+ * Moon (14.11.): another signer for the tide, so a changed moon device needs no new app.
  *   "q_… z_…" on the clipboard (the check key of a second device) → this device certifies it.
- *   "sign-signer CODE" (from the emergency sheet) → the paper certifies THIS device (the admin phone was lost).
- * Needs the admin's own folder (hold + = log in). The certificate goes to join/signer/ of the door.
+ *   "sign-signer CODE" (from the emergency sheet) → the paper certifies THIS device (the moon phone was lost).
+ * Needs the moon's own folder (hold + = log in). The certificate goes to join/signer/ of the tide.
  */
 export async function addSigner(ctx, text) {
-  const store = ctx.adminStore?.();
+  const store = ctx.moonStore?.();
   if (!store) return ctx.say(ctx.t('notReachable'));
   const { deviceKeys } = await import('./device-keys.js');
   const { certify, paperSigner } = await import('../8-join/signers.js');

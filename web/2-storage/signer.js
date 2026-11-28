@@ -1,5 +1,5 @@
 // signer.js — signers of a sharing point: who may change it, move it, or name a new location.
-// The same for an own sharing point, a group and atlas (decision 08.11.: the admin is just a signer).
+// The same for an own sharing point, a group and atlas (decision 08.11.: the moon is just a signer).
 //
 // Purpose:   a new version of sharing-point.sign counts only with the seal y_ of a signer listed in
 //            the last trusted version. The old version is never changed: it moves (rename only) to

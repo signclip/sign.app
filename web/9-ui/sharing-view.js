@@ -1,6 +1,6 @@
 // sharing-view.js — the sharing menu as positions and looks (16.11.), opened by ↑ on the button.
 //
-// Purpose:   top left the accounts on this device as small bubbles (Admin, Atlas, Groups square: they come straight from
+// Purpose:   top left the accounts on this device as small bubbles (Moon, Atlas, Groups square: they come straight from
 //            our Nextcloud; every other account round), the current one ringed; top right the + (takes the clipboard:
 //            a folder, a federated id, a local folder; empty clipboard = a new account on this device = onboarding).
 //            Below the tiles: first this device with the current account's name in a round bubble (in front: what is
@@ -19,21 +19,21 @@
 // Test:      tests/ui.test.mjs
 // Limits:    ≤ 8 account bubbles (more scroll) · tiles 3 per row on a phone, 5 on a tablet · ≤ 5 system targets.
 
-export const ROLES = ['admin', 'atlas', 'groups'];
+export const ROLES = ['moon', 'atlas', 'groups'];
 export const JOIN_LOOKS = ['none', 'offer', 'sending', 'sent', 'accepted', 'loading', 'joined'];
 export const PILES = ['hello', 'join', 'within', 'quiet'];
 
 /**
- * The look of the way in, from what share-group.js reports. door: null | 'door' | 'hello' | 'ready' | 'join' |
+ * The look of the way in, from what share-group.js reports. tide: null | 'tide' | 'hello' | 'ready' | 'join' |
  * 'join-own' | 'within' · busy: 'hello' | 'join' while it is on its way · ready: enough takes for a hello (name sign
  * + 3 password gestures) · linked: the account already has its own Nextcloud. → one of JOIN_LOOKS
  */
-export function joinLook({ door = null, busy = null, ready = false, linked = false } = {}) {
-  if (linked || door === 'join' || door === 'join-own' || door === 'within') return 'joined';
+export function joinLook({ tide = null, busy = null, ready = false, linked = false } = {}) {
+  if (linked || tide === 'join' || tide === 'join-own' || tide === 'within') return 'joined';
   if (busy === 'join') return 'loading';
-  if (door === 'ready') return 'accepted';
+  if (tide === 'ready') return 'accepted';
   if (busy === 'hello') return 'sending';
-  if (door === 'hello') return 'sent';
+  if (tide === 'hello') return 'sent';
   return ready ? 'offer' : 'none';
 }
 
@@ -44,7 +44,7 @@ export const isRole = (account) => ROLES.includes(account?.role);
 export const plusDoes = (clip) => (String(clip ?? '').trim() ? 'paste' : 'new-account');
 
 /**
- * Positions. menu: { accounts, tiles, piles (admin: { hello: n, … } or null), join (JOIN_LOOKS), native } · size { w, h }
+ * Positions. menu: { accounts, tiles, piles (moon: { hello: n, … } or null), join (JOIN_LOOKS), native } · size { w, h }
  * → { k, accounts: [{ x, y, s, square, current }], plus, device: { x, y, s, front, back }, hello, join, tiles: [{ n, x, y, s }],
  *     piles: [{ pile, x, y, s, n }], native: [{ id, x, y, s }] }
  */

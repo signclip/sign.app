@@ -6,7 +6,7 @@
 //            are there: context alone is a take too. Keep = the take onto the line at once (27.11., fix), then saveTake
 //            behind it (originals first, chain last): a series is one line in the chain (add-line.js), the next take lays on it.
 //            Onboarding: the first take is the name sign (localStorage sign.nameSign), the next three the password
-//            gestures (sign.passwords); after the third the hello goes to the project's door (engine.joinProject).
+//            gestures (sign.passwords); after the third the hello goes to the project's tide (engine.joinProject).
 //            The camera after being away (26.11., user: the picture stood still when coming back to the take): the
 //            phone takes the camera from an app in the background, the stream then ends or simply stops giving
 //            pictures. So the camera is let go when the app is no longer seen (no take running), opened again when
@@ -153,14 +153,14 @@ export function takeFlow(A) {
    * step (26.11.): 'inner' = the innermost of the series goes next (← a little) · 'whole' = the whole gesture (← far).
    */
   let saving = Promise.resolve();
-  function keep(step = 'inner') {
-    if (busy) return busy.then(() => (A.st.rec !== 'idle' ? keep(step) : null)); // still starting: kept once it runs
+  function keep(step = 'inner', { auto = false } = {}) { // auto: kept by the end without motion (calm.js), not by a hand
+    if (busy) return busy.then(() => (A.st.rec !== 'idle' ? keep(step, { auto }) : null)); // still starting: kept once it runs
     if (A.st.rec === 'idle' && !t.recorder) return Promise.resolve(null); // kept already (a second ← arriving late)
     const rec = t.recorder, began = t.began, wake = t.wake, heard = A.heard?.cut() ?? null; // heard: what Whisper read of it so far
     t.recorder = null;
     navigator.vibrate?.([15, 60, 15]);
     A.dispatch({ type: 'rec', to: 'idle' });
-    const fixed = fix(step, began, Date.now() - began);
+    const fixed = fix(step, began, Date.now() - began, auto);
     const run = saving.then(async () => {
       const r = rec ? await rec.stop() : { video: null, audio: null, lengthMs: Date.now() - began };
       const out = await save({ video: r.video, audio: r.audio, lengthMs: r.lengthMs, began, wake, fixed });
@@ -179,7 +179,7 @@ export function takeFlow(A) {
    * the series shows its next word at once, so a take that starts by itself right after never shows the old word.
    * → what save() needs
    */
-  function fix(step, began, ms) {
+  function fix(step, began, ms, auto = false) {
     const st = A.st, adding = t.addTo, from = A.data.takeFrom, pic = A.data.buttonPic;
     t.addTo = null; A.data.takeFrom = null; A.data.buttonPic = null; // the button is free: its picture went with the take
     const fixed = { step, adding, from, typed: st.context, strands: { ...st.strands }, pending: null,
@@ -192,8 +192,9 @@ export function takeFlow(A) {
     const n = A.st.lines.length - 1;
     Object.assign(fixed, { n, first: A.st.lines[n].takes.length === 1, after: A.st.context }); // first of its line: its own chain, else onto the line's (save) · after: the series moved on to
     // a stop on the way (27.11., user): ← left a nesting – the next take has other prefixes – so the start by itself waits
-    // for a touch: ((Obst)((Banane) (Apfel))) after Apfel → ((Obst)()) stops (more can be written into it); flat words never stop; the end neither
-    if (A.st.context && leadOf(fixed.context).join('\n') !== leadOf(contextForTake(A.st.context, A.st.sticky)).join('\n')) A.calm?.hold();
+    // for a touch: ((Obst)((Banane) (Apfel))) after Apfel → ((Obst)()) stops (more can be written into it); flat words never stop; the end neither.
+    // 28.11. (user): only when the end without motion kept it – kept by a hand (←), the countdown begins at once
+    if (auto && A.st.context && leadOf(fixed.context).join('\n') !== leadOf(contextForTake(A.st.context, A.st.sticky)).join('\n')) A.calm?.hold();
     A.slideIn?.();
     return fixed;
   }

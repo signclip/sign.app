@@ -11,7 +11,7 @@
 //                          learn it if it is new · button pulses, then ←
 //              own         the row pulses: type one's own word, then take it, then ←
 //              share       a pale point swipes ↑ on the button: the sharing menu opens, the hello bubble pulses
-//              hello       tap the hello bubble (it carries name sign and password gestures to the door)
+//              hello       tap the hello bubble (it carries name sign and password gestures to the tide)
 // Depends:   8-join/flow.js (PASSWORD_PARTS)
 // Test:      tests/ui.test.mjs
 // Limits:    3 password gestures (flow.js); two of them are preset words drawn for this hello (offers).

@@ -89,7 +89,7 @@ export async function selfBuild(store, { roots = null, whole = false, now = Date
 export const nextPass = (last, now = Date.now()) => (!last?.whole || now - last.whole >= RARELY_MS ? 'whole' : 'often');
 
 /**
- * The index of a sealed group, built by whoever holds its group key: a member's device, or the admin once a member
+ * The index of a sealed group, built by whoever holds its group key: a member's device, or the moon once a member
  * gave the key (8-join/key-for.js, 27.11., user). The parts are written through the sealed store, so they lie sealed
  * like every other file and every member reads them. backing: the group's store as it lies · key: the group key.
  * → { read, folders, skipped }

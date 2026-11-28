@@ -1,4 +1,4 @@
-// door.js — the admin's door as four piles (15.11.): hello · join · within · quiet, and the step a swipe makes.
+// tide.js — the moon's tide as four piles (15.11.): hello · join · within · quiet, and the step a swipe makes.
 //            hello ↑ = welcome (share-group) · ↓ = quiet · join ↑ = within at once (no waiting for the device's ((join));
 //            the answer stays in join/ until the device took it, then groupUpkeep moves it after, 15.11.)
 //            · join ↓ = back: answer and hello to quiet/, an again-note (join u_ again) asks the device to say hello anew
@@ -6,7 +6,7 @@
 //
 // Depends:   1-model/filename, state.js, join.js, known.js
 // Test:      tests/join.test.mjs
-// Limits:    one list of the door per look; an account folder by ID or by the admin's choice in the Doppel (16.11.).
+// Limits:    one list of the tide per look; an account folder by ID or by the moon's choice in the Doppel (16.11.).
 
 import { buildName, readName, timeLabel } from '../1-model/filename.js';
 import { withState, nameOf, accountFolder } from './state.js';
@@ -17,7 +17,7 @@ const dec = new TextDecoder(), enc = new TextEncoder();
 const folderName = (folder) => /^@\(([^)]*)\)/.exec(folder)?.[1] ?? folder;
 
 /** → { hello: [{ helloPath, name }], join: [{ helloPath, name, answer }], within: [{ folder, name }], quiet: [...] } */
-export async function doorView(store) {
+export async function tideView(store) {
   const paths = (await store.list()).map((f) => f.path);
   const hellos = paths.filter((p) => p.startsWith('hello/') && p.endsWith('.chain.sign') && /^\(hello /.test(nameOf(p)));
   const item = (p) => ({ helloPath: p, name: readName(nameOf(p))?.person ?? '?' });
@@ -39,9 +39,9 @@ const groupOf = async (store, helloPath) => {
 
 /**
  * join ↑: hello and its takes into the account folder (a known one for a new device). The answer stays in join/:
- * the device reads it there through the door; once its ((join)) is in hello/, groupUpkeep moves both after (15.11.).
+ * the device reads it there through the tide; once its ((join)) is in hello/, groupUpkeep moves both after (15.11.).
  */
-export async function toWithin(store, helloPath, { into } = {}) { // into: the account the admin confirmed in the Doppel (16.11.), null = her own new one
+export async function toWithin(store, helloPath, { into } = {}) { // into: the account the moon confirmed in the Doppel (16.11.), null = her own new one
   const { person, files } = await groupOf(store, helloPath);
   const answer = files.find((p) => p.startsWith('join/'));
   const folder = into !== undefined ? into : await knownFolder(store, person.label, person.id);
