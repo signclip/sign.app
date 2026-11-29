@@ -10,7 +10,7 @@
 //            a grant needs a hello that names an access key (devices since 21.11.).
 
 import { keyId } from '../2-storage/sealed-store.js';
-import { createAccount, appPasswordFor, makeFolder, shareFolder, setPassword } from './provision.js';
+import { createAccount, appPasswordFor, makeFolder, shareFolder, setPassword, setEnabled } from './provision.js';
 import { newPassword } from '../1-model/crypto.js';
 /** Each person's own folder in her account. */
 export const FOLDER = 'Sign';
@@ -19,14 +19,17 @@ import { connect } from '../2-storage/connect.js';
 import { webdavUrl } from '../2-storage/nextcloud.js';
 import { newSource } from '../1-model/ids.js';
 import { makeGrant } from './grant.js';
+import { givenGrant } from './room.js';
 
 const dec = new TextDecoder();
 
 /** The person's own sharing point in the object storage, mirrored on her Nextcloud path (<user>/Sign/), with a grant. */
-async function inGateway({ ask, gateway, user, signer, now }) {
+async function inGateway({ ask, gateway, user, signer, whole = null, now }) {
   if (!gateway || !ask.access) return { also: [], grants: {} };
   const prefix = `${user}/${FOLDER}/`, sp = { label: ask.person.label, path: `${gateway.replace(/\/$/, '')}/s3/${prefix}`, id: newSource() };
-  return { also: [sp], grants: { [sp.id]: await makeGrant({ signer, device: ask.device, access: ask.access, prefix, now }) } };
+  // through the moon's whole grant (g, 29.11.): the chain [whole, hers] – else a root of its own (no ROOT at the gateway)
+  const grant = whole ? await givenGrant({ whole, signer, device: ask.device, access: ask.access, prefix, now }) : await makeGrant({ signer, device: ask.device, access: ask.access, prefix, now });
+  return { also: [sp], grants: { [sp.id]: grant } };
 }
 
 /**
@@ -45,6 +48,30 @@ export async function welcome({ tide, helloPath, moon, signer, also = [], quota,
   const g = await inGateway({ ask, gateway, user: account.user, signer, now });
   const secret = JSON.stringify({ server: moon.server, user: account.user, appPassword, id: own.id, grants: g.grants });
   return helloBack({ store: tide, helloPath, secret, sharingPoints: [own, ...g.also, ...also], signer, now });
+}
+
+/**
+ * Moon, a person moves into the Nextcloud (29.11., move.js): her account there – made, or (she was here before) awake
+ * again with a new login password –, her Sign/ (read only to atlas). → { login: { server, user, password }, path }
+ * The login password is never stored: each of her devices gets its own app password from it (deviceAccess).
+ */
+export async function nextcloudPlace({ moon, person, quota, atlas = null, group = null, fetch = globalThis.fetch }) {
+  const user = person.id.toLowerCase();
+  let login;
+  try { login = { server: moon.server, ...(await createAccount(moon, person, { quota, fetch, ...(group ? { groups: [group] } : {}) })) }; }
+  catch {
+    login = { server: moon.server, user, password: newPassword() + newPassword() };
+    await setPassword(moon, user, login.password, { fetch });
+    await setEnabled(moon, user, true, { fetch }).catch(() => {});
+  }
+  await makeFolder(login, FOLDER, { fetch }).catch(() => {});
+  if (atlas) await shareFolder(login, FOLDER, atlas, { fetch }).catch(() => {});
+  return { login, path: webdavUrl(moon.server, user, FOLDER) };
+}
+
+/** An app password for one more device of hers, as the secret a move note carries. id: the new sharing point's id. */
+export async function deviceAccess(login, id, { fetch = globalThis.fetch } = {}) {
+  return JSON.stringify({ server: login.server, user: login.user, appPassword: await appPasswordFor(login, { fetch }), id });
 }
 
 /**
@@ -69,12 +96,12 @@ export async function welcomeDevice({ tide, helloPath, moon, signer, user, also 
  * as always, the grant opens nothing without the device's own access key.
  * tide: store with hello/ join/ (the moon's folder in the bucket) · gateway: https://gateway.<domain>
  */
-export async function welcomeThere({ tide, helloPath, signer, gateway, user = null, also = [], now = Date.now() }) {
+export async function welcomeThere({ tide, helloPath, signer, gateway, user = null, also = [], whole = null, now = Date.now() }) {
   const ask = readHello(dec.decode(await tide.read(helloPath)));
   if (!gateway) throw new Error('no gateway in project.json');
   if (!ask.access) throw new Error('no access key in the hello');
   const u = user ?? ask.person.id.toLowerCase();
-  const g = await inGateway({ ask, gateway, user: u, signer, now });
+  const g = await inGateway({ ask, gateway, user: u, signer, whole, now });
   return helloBack({ store: tide, helloPath, secret: JSON.stringify({ user: u, grants: g.grants }), sharingPoints: [...g.also, ...also], signer, now });
 }
 

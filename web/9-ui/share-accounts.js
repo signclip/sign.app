@@ -16,7 +16,7 @@ import { accountTakes } from '../8-join/known.js';
 import { nextQuota, sharedWithMe, shareFolder, makeFolder, matchAccounts, sharesOf, unshare, findPeople } from '../8-join/provision.js';
 import { listAccounts, setQuota, setEnabled, groupsOf, setGroup, held, quietDeviceThere } from '../8-join/accounts.js'; // Nextcloud, the object storage, or both (27.11.)
 import { summarize, readSummary, SUMMARY, EVERY_MS } from '../3-index/atlas.js';
-import { makeOrRenew, groupOf, signerOf } from './share-group.js';
+import { makeOrRenew, groupOf, signerOf, locateIn } from './share-group.js';
 import { answerFor, withHello } from '../8-join/join.js';
 import { readName } from '../1-model/filename.js';
 import { WebDavStore } from '../2-storage/webdav.js';
@@ -100,7 +100,7 @@ export function accountPart(ctx, { words, onLookAll, project }) {
     s.accounts = [];
     say(t('menu.wait'));
     try {
-      s.accounts = await listAccounts(ctx.moon, { tideThere: ctx.tideThere, group: project?.group, skip: [project?.atlas, project?.moon, project?.groups, ctx.moon?.user] }); // name, space, last login – what lies in an account stays with atlas (28.11.)
+      s.accounts = await listAccounts(ctx.moon, { tideThere: ctx.tideThere, locate: locateIn(ctx, project), group: project?.group, skip: [project?.atlas, project?.moon, project?.groups, ctx.moon?.user] }); // name, space, last login – what lies in an account stays with atlas (28.11.)
       say('');
     } catch { s.accounts = null; return say(t('notReachable')); }
     return draw();
@@ -118,8 +118,8 @@ export function accountPart(ctx, { words, onLookAll, project }) {
     }))];
   }
   /** An account that lives only in the object storage (it came through the tide there, 27.11.): Nextcloud is not asked; its tide is that one. */
-  const only = (a) => ({ thereOnly: a.only === 'there' });
-  const tideOf = (a) => (a.only === 'there' ? ctx.tideThere ?? null : moonStore());
+  const only = (a) => ({ thereOnly: a.only === 'there', gateway: a.gateway ?? null }); // her bucket (29.11.: several)
+  const tideOf = (a) => (a.only === 'there' ? ctx.tideThere ?? null : moonStore()); // the tides are mirrored (mirror.js): the first bucket's holds every device of hers
   /** An account's name signs and password gestures (all its devices), oldest first, as Similar tiles. */
   async function lookAccount(a) {
     const store = tideOf(a), folder = store && (await store.list('within/').catch(() => [])).map((f) => f.path).find((p) => p.toLowerCase().includes(`!(${a.user.toLowerCase()})/`));

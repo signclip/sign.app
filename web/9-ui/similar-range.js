@@ -8,7 +8,7 @@
 //              t Zeit     ±1 hour · ±½ day · ±3½ days · ±15 days · ±½ year · always (round the take's time, or now)
 //              o Ort      the cell (o_) · around it (H3 parent, res 4) · region (res 3) · everywhere
 //              w wer      me · my own sharing point · where I write with others · all I can see
-//              v, a       same · similar · far (wait for the picture and sound models: shown pale, not applied)
+//              v, a       same · similar · far – v acts once the device has movement vectors (motion.js, 28.11.), a waits for a sound model (pale)
 // Depends:   7-similar/words.js (word forms, slips, beginnings)
 // Test:      tests/ui.test.mjs
 // Limits:    word forms (28.11.): the same stem (German CISTEM, English plural) and one slip of a finger (two from 7
@@ -19,7 +19,10 @@ import { wordsOf, complete, expand, stem } from '../7-similar/words.js';
 
 export const SECTORS = Object.freeze({ w: [-20, 20], t: [20, 60], a: [60, 140], x: [140, 220], v: [220, 300], o: [300, 340] });
 export const STEPS = Object.freeze({ x: 4, t: 6, o: 4, w: 4, v: 3, a: 3 });
-export const READY = Object.freeze({ x: true, t: true, o: true, w: true, v: false, a: false });
+/** Which respects act (the others are drawn pale): v when the device knows the movement of its takes (motion.js, 28.11.), a when a sound model is there. */
+export const READY = { x: true, t: true, o: true, w: true, v: false, a: false };
+/** A respect's model is there (or gone): drawing and gestures read READY anew each time. */
+export function readyNow(k, on = true) { if (k in READY) READY[k] = Boolean(on); }
 export const SIGN = Object.freeze({ w: '@', t: '▮', a: '◗', x: '◡', v: '◖', o: '◎' });
 /** As Similar looked before 21.11.: the written words exactly, every time, every spot, everyone. */
 export const wideOpen = () => ({ x: 0, t: 5, o: 3, w: 3, v: 0, a: 0 });
@@ -68,17 +71,28 @@ export const sameStem = (a, b, lang = 'de') => stem(a, lang) === stem(b, lang);
  * typing: the last word is still being typed – the words of the takes that begin with it count too (Textsuche ①).
  * → [words] (the written ones first)
  */
-export function widenWords(words, step, vocabulary, { typing = false, lang = 'de' } = {}) {
-  const out = new Set(words.map((w) => String(w).toLocaleLowerCase('de')));
-  const known = step >= 1 || typing ? wordsOf(vocabulary, lang) : null; // built once per index (7-similar/words.js)
-  if (typing && words.length) for (const c of complete(known, words.at(-1))) out.add(c.word); // the word being typed: every word of the takes that begins so (28.11., Textsuche ①)
-  if (step >= 1) for (const w of words) for (const e of expand(known, w)) out.add(e.word); // word forms: the same stem, a slip of a finger (②, ③)
+export function widenWords(words, step, vocabulary, opts = {}) { return [...wordWeights(words, step, vocabulary, opts).keys()]; }
+
+/**
+ * The same words with how near each is to what was written (29.11., user: „von direkt langsam abfaden“): written 1,
+ * begun (typing) 0.9, same stem 0.8, a slip ≤ 0.6 (7-similar/words.js expand), a word that often stands beside it
+ * 0.5 (step 2) and 0.35 (step 3). → Map(word → weight), the best weight of each
+ */
+export function wordWeights(words, step, vocabulary, { typing = false, lang = 'de' } = {}) {
+  const out = new Map();
+  const put = (w, k) => { const x = String(w).toLocaleLowerCase('de'); if ((out.get(x) ?? -1) < k) out.set(x, k); };
+  for (const w of words) put(w, 1);
+  if (!(step >= 1 || typing) || !words.length) return out;
+  const known = wordsOf(vocabulary, lang); // built once per index (7-similar/words.js)
+  if (typing) for (const c of complete(known, words.at(-1))) put(c.word, 0.9); // the word being typed: every word of the takes that begins so (28.11., Textsuche ①)
+  if (step >= 1) for (const w of words) for (const e of expand(known, w)) put(e.word, e.weight); // word forms: the same stem, a slip of a finger (②, ③)
   const related = (from) => {
     const near = new Map();
     for (const w of from) for (const key of vocabulary.get(w) ?? []) for (const [v, keys] of vocabulary) if (!out.has(v) && keys.has(key)) near.set(v, (near.get(v) ?? 0) + 1);
     return [...near].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([v]) => v);
   };
-  if (step >= 2) for (const v of related([...out])) out.add(v);
-  if (step >= 3) for (const v of related([...out])) out.add(v);
-  return [...out];
+  if (step >= 2) for (const v of related([...out.keys()])) put(v, 0.5);
+  if (step >= 3) for (const v of related([...out.keys()])) put(v, 0.35);
+  return out;
 }
+

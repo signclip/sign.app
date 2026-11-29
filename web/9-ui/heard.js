@@ -14,7 +14,8 @@
 //                      with a wave, each lights up while the take plays there; Similar finds the take by them
 //            Silence is not read (5-take/whisper.js voiced: Whisper invents words there – a take of signs is mostly
 //            silent), nor what Whisper writes from its training credits (INVENTED).
-// In / out:  heardOf(A, { load }) → { on, toggle, state, begin(tap), cut(), finish(session, audio, out), words(take) }
+// In / out:  heardOf(A, { load }) → { on, toggle, state, begin(tap), cut(), finish(session, audio, out), listen(channels, rate), listenFor(stream, ms) (a word that turns the graph) }
+//            Commands (28.11.): a command said during the take (channels.js, A.data.said) is taken out of its words.
 // Depends:   5-take (whisper, whisper-engine, resample), 4-save/add-echo, 1-model/file
 // Test:      tests/ui.test.mjs (with a fake engine: live pieces, the tail on keep, the echo on top)
 // Limits:    model ≈ 250 MB once, not loaded while the phone saves data · a piece of 8 s takes ≈ 1–3 s on a phone
@@ -26,6 +27,7 @@ import { toMono, resample } from '../5-take/resample.js';
 import { addEcho } from '../4-save/add-echo.js';
 import { readFile } from '../1-model/file.js';
 import { allowed } from './ahead.js';
+import { apart } from '../5-take/voice.js';
 
 export const FLOW = 'a>x';
 const RATE = 16000, PIECE_MS = 8000, STEP_MS = 7000, LIVE_SHOWN = 4;
@@ -79,7 +81,7 @@ export function heardOf(A, { load = loadWhisper } = {}) {
   function begin(tap) {
     if (!on() || !tap || !A.st.strands.a) return;
     ensure();
-    live = { tap, words: [], fromMs: 0, busy: false, timer: null };
+    live = { tap, words: [], fromMs: 0, busy: false, timer: null, startedAt: Date.now() }; // startedAt: to find commands said during it (channels.js)
     const me = live;
     me.timer = setInterval(() => {
       if (me.busy || !s.engine || live !== me) return;
@@ -111,7 +113,8 @@ export function heardOf(A, { load = loadWhisper } = {}) {
     while (session.busy) await new Promise((done) => setTimeout(done, 100)); // a live piece is still being read
     const rate = audio.sampleRate, from = session.fromMs, start = Math.round((from * rate) / 1000);
     const rest = audio.channels.map((c) => c.subarray(Math.min(c.length, start)));
-    const words = joinWords([...session.words, ...(rest[0]?.length ? await inTurn(() => read(rest, rate, from)) : [])]);
+    const said = (A.data.said ?? []).map((c) => ({ from: c.from - (session.startedAt ?? 0), to: c.to - (session.startedAt ?? 0) })); // a command said aloud is no word of the take (28.11.)
+    const words = apart(joinWords([...session.words, ...(rest[0]?.length ? await inTurn(() => read(rest, rate, from)) : [])]), session.startedAt ? said : []);
     if (!words.length) return null;
     const chainPath = out.saved.chain.path;
     try {
@@ -129,8 +132,30 @@ export function heardOf(A, { load = loadWhisper } = {}) {
     } catch (err) { console.warn('heard', err); return null; }
   }
 
+  /**
+   * A short listen (28.11., the graph turned by a word): ms of sound from the camera's stream → its words. Only when the
+   * flow is on and the model is there (never loads 250 MB for a word). → [word] or null
+   */
+  async function listenFor(stream, ms = 2500) {
+    if (!on() || !s.engine) return null;
+    const audio = stream?.getAudioTracks?.() ?? [];
+    if (!audio.length || typeof MediaRecorder === 'undefined') return null;
+    const rec = new MediaRecorder(new MediaStream(audio)), parts = [];
+    rec.ondataavailable = (e) => { if (e.data?.size) parts.push(e.data); };
+    await new Promise((ok) => { rec.onstop = ok; rec.start(); setTimeout(() => rec.stop(), ms); });
+    const ctx = new AudioContext(), buf = await ctx.decodeAudioData(await new Blob(parts).arrayBuffer()).finally(() => ctx.close?.());
+    const mono = toMono(Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i)));
+    return joinWords(await readPiece(s.engine, resample(mono, buf.sampleRate, 16000))).map((w) => w.text ?? w.word ?? String(w));
+  }
+
+  /** A short stretch of sound read at once (a spoken command, channels.js): in turn with the take's pieces. → words */
+  function listen(channels, rate) {
+    if (!s.engine) return Promise.resolve([]);
+    return inTurn(() => read(channels, rate, 0));
+  }
+
   return {
-    on, toggle, ensure, begin, cut, finish,
+    on, toggle, ensure, begin, cut, finish, listen, listenFor,
     get state() { return { on: on(), status: s.status, progress: s.progress, bytes: s.bytes }; },
     /** For tests and the harness: a ready engine instead of the model. */
     useEngine(engine, label = 'whisper test 00000000') { s.engine = engine; s.label = label; s.status = 'ready'; },

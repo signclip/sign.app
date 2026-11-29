@@ -12,8 +12,9 @@
 // Depends:   a directory handle whose files have createSyncAccessHandle (OPFS in a worker: Safari ≥ 15.2, Chrome ≥ 102)
 // Test:      tests/storage.test.mjs ("sync write")
 // Limits:    one write at a time per file (the browser locks a file while a sync handle is open; a second open waits
-//            for the first to close) · a piece is copied once into the worker (moved, not copied, where the bytes
-//            are an ArrayBuffer of their own) · the worker is made at the first write and kept: ≈ 0.2 MB of memory.
+//            for the first to close) · bytes given by the caller are copied into the worker (they may go on to other
+//            sharing points), a piece read from a Blob here is moved · the worker is made at the first write and kept:
+//            ≈ 0.2 MB of memory.
 
 /** Walk to the folder of path (made where missing) → { dir, name }. */
 async function folderOf(root, path) {
@@ -72,17 +73,18 @@ export function workerWriter(makeWorker) {
     waiting.set(id, { ok, no });
     worker.postMessage({ ...msg, id }, move);
   });
-  const own = (b) => (typeof b === 'string' ? new TextEncoder().encode(b) : b instanceof Uint8Array ? b : new Uint8Array(b));
-  const movable = (u) => (u.byteOffset === 0 && u.byteLength === u.buffer.byteLength ? [u.buffer] : []); // only a buffer of its own is moved
+  const asBytes = (b) => (typeof b === 'string' ? new TextEncoder().encode(b) : b instanceof Uint8Array ? b : new Uint8Array(b));
   return {
-    async write(path, bytes) { const u = own(bytes); return ask({ op: 'write', path, bytes: u }, movable(u)); },
+    // the caller's bytes are copied into the worker, never moved: they may still be written to other sharing points
+    async write(path, bytes) { return ask({ op: 'write', path, bytes: asBytes(bytes) }); },
     async writeFrom(path, pieces, { piece = 8 * 2 ** 20 } = {}) {
       const file = await ask({ op: 'open', path });
       try {
         for (let at = 0; at < pieces.size; at += piece) {
           const part = await pieces.slice(at, Math.min(at + piece, pieces.size));
-          const u = own(part instanceof Uint8Array || typeof part === 'string' ? part : new Uint8Array(await part.arrayBuffer()));
-          await ask({ op: 'piece', file, bytes: u }, movable(u));
+          if (part instanceof Uint8Array || typeof part === 'string') { await ask({ op: 'piece', file, bytes: asBytes(part) }); continue; } // a view of the caller's bytes: copied
+          const u = new Uint8Array(await part.arrayBuffer()); // read here for this piece alone: moved, not copied
+          await ask({ op: 'piece', file, bytes: u }, [u.buffer]);
         }
         return await ask({ op: 'close', file });
       } catch (err) {

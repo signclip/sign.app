@@ -3,17 +3,17 @@
 //
 // Purpose:   the moon's tide (tide.js) lets a device into a group. What that new member may read of a person's
 //            files, the person says herself, singly, through her view (2-storage/sealed-keys.js giveView):
-//              hello   a member of the group whose devices hold none of her view keys and whom she has not said no to
+//              hello   a member of the group whose devices hold none of her views and whom she has not said no to
 //                      – a question to her, nothing happens by itself
-//              join    her answer yes: her device gives her view key to each of the member's devices (view lines,
+//              join    her answer yes: her device gives her view to each of the member's devices (view lines,
 //                      sealed for each device's pickup key) → within
 //              within  members whose devices hold her view; a device they add later gets it without a question (the
 //                      person said yes, not the phone) – ownTide lists it in `give`
 //              quiet   her answer no, or the member gone (left the group): a relation line in her own list
 //                      `{} {:sharing-point.<group>} {:sharing-point.<member>} (quiet)` (SCHEMA G4a, list.js) – never
 //                      asked again until she moves it back (↑ = join)
-//            The view key only opens what she named under it; a member in quiet keeps what she could open before,
-//            nothing new (a new view key for those who stay: sealed-keys.js renewal, as for a lost device).
+//            The view only opens what she named under it; a member in quiet keeps what she could open before,
+//            nothing new (a new view for those who stay: sealed-keys.js renewal, as for a lost device).
 // Depends:   2-storage/sealed-keys.js (giveView, views), 2-storage/relations.js (relationLine), 2-storage/list.js
 //            (rulesOf, for quietOf)
 // Test:      tests/own-tide.test.mjs
@@ -46,7 +46,7 @@ export function ownTide({ members = [], views = [], mine = [], me = null, quiet 
 }
 
 /**
- * Yes (↑ on a hello, or on quiet again): her view key for each of the member's devices. view: her view key (one she
+ * Yes (↑ on a hello, or on quiet again): her view for each of the member's devices. view: her view (one she
  * already gave, so all who read her see the same; or a new one) · signer: her device. → giveView's { path, name, key, at }
  */
 export async function joinMember({ store, signer, view, member, devices = null, now = Date.now() }) {

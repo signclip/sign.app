@@ -31,6 +31,7 @@ import { backup } from './backup.js';
 import { readDescription, describe, trusted, signerKeys } from './sharing-point.js';
 import { signed } from '../1-model/crypto.js';
 import { specOf } from './spec.js';
+import { tieredStore, wakeFor, under, LOCAL } from './tiered.js';
 import { SELF } from './layout.js';
 import { ExistsError } from './memory.js';
 import { KINDS, withFollowers } from '../1-model/symbols.js';
@@ -46,7 +47,7 @@ const within = (ms, work) => new Promise((done, fail) => {
 });
 
 /** Open one sharing point of the list. → { entry, spec, store, description } · { entry, spec, waiting } · throws */
-async function openOne(entry, spec, { keychain, own, folders, fetch, access }) {
+async function openOne(entry, spec, { keychain, own, folders, fetch, access, wake }) {
   if (spec.kind === 'folder') {
     const store = await folders?.open(entry.id);
     return store ? { entry, spec, store } : { entry, spec, waiting: true }; // not plugged in = waiting
@@ -58,7 +59,14 @@ async function openOne(entry, spec, { keychain, own, folders, fetch, access }) {
     const { read, write } = await store.inner.rights().catch(() => ({ read: true, write: false }));
     if (write) ({ store } = connect({ ...spec, write: true, drop: !read }, { secret, fetch }));
   }
-  // end to end (27.11.): group keys in the keychain = this sharing point is sealed. Its description stays in the open
+  // two stores (29.11., project.json "wake"): the wake of every take (its first picture, the first seconds of each file, its context) also on a fast store – local storage, an SSD
+  // bucket, a server beside a NAS (tiered.js); outside the seal, so the fast store holds sealed bytes only
+  const fastAt = wakeFor(entry, wake);
+  if (fastAt) {
+    const fast = fastAt === LOCAL ? (own ? under(own, `wake/${entry.id ?? entry.label}/`) : null) : connect(specOf({ path: fastAt }), { access, fetch, local: own }).store;
+    if (fast) store = tieredStore({ slow: store, fast });
+  }
+  // end to end (27.11.): view alls in the keychain = this sharing point is sealed. Its description stays in the open
   // (28.11.): a device needs the signers before it holds any key; the join's folders too (sealed-beside.js).
   let description = null;
   try {
@@ -77,11 +85,11 @@ async function openOne(entry, spec, { keychain, own, folders, fetch, access }) {
  * description }) or { entry, error } · own: store of this device · keychain: { get(q_) } · devices are skipped.
  * The numbers n and their order are those of the list, whichever answered first.
  */
-export async function openAll(entries, { keychain, own, folders = null, fetch = globalThis.fetch, access = null, limitMs = OPEN_MS }) {
+export async function openAll(entries, { keychain, own, folders = null, fetch = globalThis.fetch, access = null, wake = [], limitMs = OPEN_MS }) {
   const opened = await Promise.all(entries.map((entry) => {
     const spec = specOf(entry);
     if (!spec || spec.kind === 'cloud') return null; // devices and expected accounts have no store here
-    return within(limitMs, openOne(entry, spec, { keychain, own, folders, fetch, access })).catch((err) => ({ entry, error: String(err.message ?? err) }));
+    return within(limitMs, openOne(entry, spec, { keychain, own, folders, fetch, access, wake })).catch((err) => ({ entry, error: String(err.message ?? err) }));
   }));
   const open = new Map();
   opened.forEach((sp, i) => { if (sp) open.set(i + 1, sp); });

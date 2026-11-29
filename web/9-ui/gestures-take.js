@@ -33,9 +33,12 @@ import { buttonMeaning, live, count } from './take-state.js';
 import { joinTakes, cutTake, withContext, nestStep } from './line.js';
 import { nowWords, stepAfter } from './chips.js';
 import { slotPx, onTake, similarSide, onArc, timeline, wideButton, STACK, stackReach } from './layout.js';
-import { zoomed, tapFilter, turnOrder, setFilter } from './similar-view.js';
-import { zoneOf, zoomZone, openBundle, bundlesOf, periodRange, spanBetween, spreadAcross, railsOpen, openRail, closeZone, openCell } from './similar-zoom.js';
-import { arrange, layoutOf } from './similar-arrange.js';
+import { zoomed, tapFilter, turnOrder, setFilter, panWithin } from './similar-view.js';
+import { zoneOf, zoomZone, openBundle, bundlesOf, periodRange, spanBetween, spreadAcross, railsOpen, openRail, closeZone, openCell, LADDERS } from './similar-zoom.js';
+import { arrange, layoutOf, arrangementOf, TURN, LINES_FIRST, withFar } from './similar-arrange.js';
+import { dragTurn, snap as snapFace, twistOf } from './graph-space.js';
+import { watchHand, commandOf } from './graph-hand.js';
+import { loadHolistic } from '../6-compute/holistic.js';
 import { roleAt } from './touch.js';
 import { SECTORS, READY, wideOpen, stepRange } from './similar-range.js';
 import { insertGesture, fromField, contextTree, leadOf } from '../1-model/context.js';
@@ -53,6 +56,9 @@ export const ZW = '\u200b'; // a mark at the start of the typing field: deleting
 const inRow = (r) => r === 'context' || r === 'under' || r.startsWith('gap:') || r.startsWith('chip:') || r.startsWith('bubble:') || r.startsWith('xt:');
 const pathOf = (r) => r.slice(r.indexOf(':') + 1).split('.').filter(Boolean).map(Number); // xt:0.1 → [0, 1]
 
+
+/** The plane gliding on after a move (29.11.): speed from the last `window` ms, `keep` per ms, ends below `stop`, starts above `least` (px/ms). */
+export const GLIDE = Object.freeze({ window: 100, keep: 0.996, stop: 0.02, least: 0.15 });
 export function gesturesOf(A) {
   const say = document.querySelector('#say');
   let wide = null, facing = A.settings.facing, shaping = null; // shaping: two fingers on the picture, the form at their start (20.11.)
@@ -60,6 +66,7 @@ export function gesturesOf(A) {
 
   function onEvent(ev, e) {
     if (A.st.share) return sharing(ev, e);
+    if (inGraph(ev)) { const done = graphTurn(ev); if (done !== undefined) return done; } // the graph in space turned (28.11.)
     if (A.st.filters.full && railsOpen(A.st.filters).includes(A.st.filters.full) && (A.st.similar === 'many' || A.st.similar === 'full')) return over(ev); // a respect over everything (26.11.)
     if (A.data.ranging) return ranging(ev);
     if ((ev.role ?? '').startsWith('initial:') && railsOpen(A.st.filters).includes('initial') && (ev.type === 'drag' || ev.type === 'drag-end' || (ev.type === 'swipe' && ev.dir !== 'left'))) return drawLetters(ev); // drawn along the letters' rail (28.11.); to the left = pushed out
@@ -67,8 +74,11 @@ export function gesturesOf(A) {
     if (ev.type === 'hold' && ev.role === 'window' && (A.st.similar === 'many' || A.st.similar === 'single')) { A.data.ranging = true; navigator.vibrate?.(10); return A.paint(); } // how far Similar looks: the rings with sectors (21.11.)
     const inStack = (e) => A.L.stackRows > 0 && e.y > A.L.button.y && e.y < A.L.cy - A.L.ry; // the band between the button and the window
     if (A.data.fan && ev.type !== 'pinch' && (A.st.similar === 'closed' || (ev.role ?? '').startsWith('fan:') || inStack(ev))) return fan(ev); // the stacked lines: a take = that line, elsewhere = closed; with the cloud open its rails and tiles stay its own (27.11.)
+    if (planeGlide && ['tap', 'hold', 'drag', 'pinch'].includes(ev.type)) { const wasTap = ev.type === 'tap'; stopGlide(); if (wasTap) return null; } // a touch stops the gliding plane; a tap only stops it
+    if (ev.type === 'pinch' && panning(ev)) return panBy(ev, 'pinch');
     if (ev.type === 'pinch') return pinch(ev);
     const r = ev.role ?? '';
+    if (panning(ev)) return panBy(ev, 'drag');
     if (onLine(r) && (ev.type === 'drag' || ev.type === 'swipe' || ev.type === 'drag-end')) return pull(ev); // the line follows the finger (17.11.)
     const endsTyping = A.st.typing && ev.type === 'tap' && !inRow(r);
     if (endsTyping) say.blur(); // a tap anywhere else takes over what is written (blur commits), then does what it does
@@ -162,7 +172,7 @@ export function gesturesOf(A) {
     return null;
   }
 
-  /** ← → on a result in the single view: the next / the one before (F5). */
+  /** ← → on a result in the single view: the next / the one before (FLOWS „Similar“). */
   function nextResult(dir) {
     const list = A.data.entries ?? [], i = list.findIndex((e) => e.key === A.st.pick);
     if (i < 0 || list.length < 2) return null;
@@ -389,6 +399,62 @@ export function gesturesOf(A) {
     return null;
   }
   let lifting = false; // a finger on the line going up: the fan opens when it lets go (26.11.)
+  // ---------- the graph in space (28.11., user: "drehbar durch Gesten, Wischgesten, Ziehen mit mehreren Fingern"; graph-space.js) ----------
+  // one finger dragged = it turns freely (half a degree per pixel) · a far swipe = the next face to the front (x·y → z·y → x·z)
+  // · two fingers turned (> 15°) = round the line of sight · a line switch tapped = that kind of line on/off · a node tapped
+  // = only its takes (openAt, as before) · two fingers spread or squeezed without turning = finer, coarser (as before)
+  let turning = null; // { base, twist }
+  const graphNow = () => (A.st.similar === 'many' || A.st.similar === 'full') && A.L?.similarBox && arrangementOf(A.st.filters).kind === 'graph';
+  function inGraph(ev) {
+    if (!graphNow()) return false;
+    if ((ev.role ?? '').startsWith('lines:') || ev.role === 'graph:hand' || turning) return true;
+    if (ev.type === 'hold' && (ev.role ?? 'screen') === 'screen') { const b = layoutOf(A.L.similarBox, A.st.filters, A.L.k, A.data.spotMap ?? null).parts.inner; return ev.x >= b.x && ev.x <= b.x + b.w && ev.y >= b.y && ev.y <= b.y + b.h; }
+    const p = ev.type === 'pinch' ? ev.centre : ev.x != null ? { x: ev.x - (ev.dx ?? 0), y: ev.y - (ev.dy ?? 0) } : null;
+    const box = layoutOf(A.L.similarBox, A.st.filters, A.L.k, A.data.spotMap ?? null).parts.inner;
+    return Boolean(p && p.x >= box.x && p.x <= box.x + box.w && p.y >= box.y && p.y <= box.y + box.h && ['drag', 'pinch'].includes(ev.type));
+  }
+  /** → undefined = not for the graph (the usual handling goes on) · null / paint = done */
+  function graphTurn(ev) {
+    const r = ev.role ?? '', turn = A.st.turn3 ?? TURN;
+    if (r.startsWith('lines:') && ev.type === 'tap') {
+      const kind = r.slice(6), on = A.st.filters.lines ?? LINES_FIRST;
+      navigator.vibrate?.(6);
+      return A.dispatch({ type: 'filters', filters: { ...A.st.filters, lines: on.includes(kind) ? on.filter((x) => x !== kind) : [...on, kind] } });
+    }
+    if (r === 'graph:hand' && ev.type === 'tap') { // ✋: the camera watches a hand; again = off (graph-hand.js)
+      A.st.handWatch = !A.st.handWatch;
+      if (A.st.handWatch) watchHand({ video: document.querySelector('#live'), load: () => loadHolistic(), onTurn: (t) => { A.st.turn3 = t; A.paint(); }, now: () => A.st.turn3 ?? TURN, on: () => A.st.handWatch && graphNow() });
+      navigator.vibrate?.(8);
+      return A.paint();
+    }
+    if (ev.type === 'hold') { // held on the empty graph: a word turns it (Whisper on)
+      if (!A.heard?.state?.on || A.heard.state.status !== 'ready') return A.say?.('Whisper an: Ton-Bogen auf den context-Bogen ziehen');
+      navigator.vibrate?.(10);
+      A.heard.listenFor(document.querySelector('#live')?.srcObject).then((words) => {
+        const arr = arrangedNow(), c = words ? commandOf(words, arr?.axes ?? [], A.st.turn3 ?? TURN) : null;
+        if (c?.turn) { A.st.turn3 = c.turn; navigator.vibrate?.(6); }
+        A.paint();
+      }, () => {});
+      return null;
+    }
+    if (ev.type === 'drag') { turning ??= { base: turn, one: true }; A.st.turn3 = dragTurn(turning.base, ev.dx ?? 0, ev.dy ?? 0); return A.paint(); }
+    if (turning?.one && (ev.type === 'drag-end' || ev.type === 'swipe')) {
+      const base = turning.base; turning = null;
+      A.st.turn3 = ev.type === 'swipe' && ev.far ? snapFace(base, ev.dir === 'left' || ev.dir === 'up' ? 1 : -1) : dragTurn(base, ev.dx ?? 0, ev.dy ?? 0);
+      return A.paint();
+    }
+    if (ev.type === 'pinch') {
+      const twist = twistOf(ev.at, ev.now);
+      if (!turning && Math.abs(twist) > 15) turning = { base: turn, twist: true };
+      if (!turning?.twist) return undefined; // spread or squeezed: finer, coarser as before
+      A.st.turn3 = { ...turning.base, roll: (turning.base.roll ?? 0) + twist };
+      if (ev.phase === 'end') turning = null;
+      return A.paint();
+    }
+    if (turning && ev.type !== 'drag') turning = null;
+    return undefined;
+  }
+
   function pinch(ev) {
     const L = A.L, [a, b] = ev.roles ?? [];
     const upright = ev.at?.length === 2 && Math.abs(ev.at[0].y - ev.at[1].y) > Math.abs(ev.at[0].x - ev.at[1].x);
@@ -788,11 +854,68 @@ export function gesturesOf(A) {
   }
   /** A bundle of the cloud opened: only what is in it, one step finer. */
   function openBundleAt(i) {
-    const groups = bundlesOf(A.data.entries ?? [], A.st.filters, { near: A.take?.here?.() }), g = groups?.[i];
+    const c = cloudNow(), groups = withFar(bundlesOf(A.data.entries ?? [], c.eff, { near: A.take?.here?.() }) ?? [], c.eff, c.extra), g = groups?.[i];
     if (!g) return null;
     navigator.vibrate?.(6);
-    return A.dispatch({ type: 'filters', filters: openBundle(A.st.filters, g.key) });
+    const next = openBundle(c.eff, g.key);
+    // a far sharing point's takes of that time (29.11., far.js): a month opened into days = its days counted; opened one by one = its first page
+    if (c.extra && next.group?.by === 'date') { if (next.group.level >= LADDERS.date.length) A.far?.open(g.key); else if (g.key.length === 7) A.far?.open(g.key, { count: true }); }
+    return A.dispatch({ type: 'filters', filters: next });
   }
+  /**
+   * The plane of all takes moves (29.11., user: „statt +n weiter scrollen oder mich bewegen wie in einer größeren Ebene“):
+   * one finger on the cloud's ground or across a tile (a tile drawn up or down still goes into the take), two fingers
+   * moved together without spreading (spreading still zooms), while a plane is there (similar-flow.js plane).
+   */
+  let panFrom = null, panTrack = [], planeGlide = 0;
+  function panning(ev) {
+    if (!(A.st.similar === 'many' || A.st.similar === 'full') || A.st.share) return false;
+    if (panFrom && ['drag', 'drag-end', 'swipe', 'pinch'].includes(ev.type)) return true; // a move that began goes on to its end
+    const b = A.L?.similarBox, at = ev.type === 'pinch' ? ev.centre : ev;
+    if (!b || !at || at.x < b.x || at.x > b.x + b.w || at.y < b.y || at.y > b.y + b.h || !A.similar.plane?.()) return false;
+    if (ev.type === 'pinch') { const c0 = { x: (ev.at[0].x + ev.at[1].x) / 2, y: (ev.at[0].y + ev.at[1].y) / 2 }; return ev.phase === 'move' && Math.abs(Math.log(ev.scale)) < 0.06 && Math.hypot(ev.centre.x - c0.x, ev.centre.y - c0.y) > 12; } // moved together before they spread: a move, not a zoom
+    if (ev.type !== 'drag') return false;
+    const r = ev.role ?? '';
+    return r === 'screen' || r === '' || r === 'plane' || (r.startsWith('tile:') && Math.abs(ev.dx) > 1.5 * Math.abs(ev.dy) && Math.abs(ev.dx) > 10);
+  }
+  function panBy(ev, how) {
+    stopGlide();
+    const from = ev.type === 'pinch' ? { x: (ev.at[0].x + ev.at[1].x) / 2, y: (ev.at[0].y + ev.at[1].y) / 2 } : null;
+    const dx = how === 'pinch' ? ev.centre.x - from.x : ev.dx ?? 0, dy = how === 'pinch' ? ev.centre.y - from.y : ev.dy ?? 0;
+    const P = A.similar.plane?.(), now = performance.now();
+    if (!panFrom) panFrom = { ...(A.data.pan ?? { x: 0, y: 0 }) };
+    const to = { x: panFrom.x + dx, y: panFrom.y + dy };
+    panTrack = [...panTrack.filter((p) => now - p.t < GLIDE.window), { ...to, t: now }];
+    if (P) A.data.pan = panWithin(to, P.range);
+    const ends = ev.type === 'drag-end' || ev.type === 'swipe' || (ev.type === 'pinch' && ev.phase === 'end');
+    if (ends) { const a = panTrack[0], z = panTrack.at(-1), dt = z.t - a.t; panFrom = null; panTrack = []; glideOn(dt > 8 ? { x: (z.x - a.x) / dt, y: (z.y - a.y) / dt } : { x: 0, y: 0 }); }
+    return A.paint();
+  }
+  /**
+   * Let go while it moves: the plane glides on and slows (29.11., user: „gerne so“ – like a map): the speed of the last
+   * 100 ms, × 0.996 per ms (a flick of 1 px/ms glides ≈ 250 px, ≈ 1 s), until it is slower than 0.02 px/ms or its edge
+   * stops it; any touch stops it. Then the pictures of what came into sight (seen).
+   */
+  function glideOn(v) {
+    const P = A.similar.plane?.(), raf = globalThis.requestAnimationFrame;
+    if (!P || !raf || Math.hypot(v.x, v.y) < GLIDE.least) return A.similar.seen?.();
+    let last = performance.now();
+    const step = (t) => {
+      const dt = Math.min(32, Math.max(0, t - last)); last = t;
+      const was = A.data.pan ?? { x: 0, y: 0 }, next = panWithin({ x: was.x + v.x * dt, y: was.y + v.y * dt }, P.range);
+      const k = GLIDE.keep ** dt;
+      v = { x: next.x === was.x ? 0 : v.x * k, y: next.y === was.y ? 0 : v.y * k }; // at an edge that direction stops
+      A.data.pan = next;
+      A.paint();
+      if (Math.hypot(v.x, v.y) < GLIDE.stop) { planeGlide = 0; return A.similar.seen?.(); }
+      planeGlide = raf(step);
+    };
+    planeGlide = raf(step);
+    return null;
+  }
+  function stopGlide() { if (planeGlide) { globalThis.cancelAnimationFrame?.(planeGlide); planeGlide = 0; A.similar.seen?.(); } }
+  /** The cloud as painted: all takes bundled by date when more than fit (similar-flow.js refresh, similar-zoom.js autoGroup). */
+  function cloudNow() { const c = A.data.cloud; return c?.of === A.st.filters ? c : { eff: A.st.filters, extra: null }; }
   /**
    * A respect in the row at the top tapped (27.11.): its rail opens (the cloud one by one, sorted by it); tapped again
    * = closed, as by pushing the rail out or squeezing it. What was chosen stays chosen and stays written in the row.
@@ -805,8 +928,8 @@ export function gesturesOf(A) {
   }
   /** The arranged cloud as it is drawn (similar-arrange.js), to know what a cell, a row or an area holds. */
   function arrangedNow() {
-    const L = A.L, f = A.st.filters, shapes = A.data.spotMap ?? null;
-    return arrange(A.data.entries ?? [], f, layoutOf(L.similarBox, f, L.k, shapes).parts.inner, { k: L.k, shapes, near: A.take?.here?.() });
+    const L = A.L, c = cloudNow(), f = c.eff, shapes = A.data.spotMap ?? null;
+    return arrange(A.data.entries ?? [], f, layoutOf(L.similarBox, f, L.k, shapes).parts.inner, { k: L.k, shapes, near: A.take?.here?.(), turn: A.st.turn3 ?? null, extra: c.extra });
   }
   /** A cell (cell:r:c), a row or column (axis:row:i), an area of the map (area:i) or a small bubble round it (part:i:j) tapped: only what is in it, one by one. */
   function openAt(role) {
@@ -970,13 +1093,13 @@ export function gesturesOf(A) {
       return A.engine.tapped(r);
     }
     if (ev.type === 'double' && r) { on(deviceRole(r)); return H.doubleTap(); }
-    if (ev.type === 'drag' && (r?.startsWith('dev:') || r?.startsWith('sp:'))) {
+    if (ev.type === 'drag' && (r?.startsWith('dev:') || r?.startsWith('sp:') || (r === 'add:new' && A.data.snap?.swarm))) { // + carried in an open group: onto a bubble = her connection from the clipboard (29.11.)
       A.data.drag = { from: r, x0: ev.x - ev.dx, y0: ev.y - ev.dy, x: ev.x, y: ev.y };
       return A.paintSharing();
     }
     if (ev.type === 'drag' && r?.startsWith('swarm:') && r !== 'swarm:me') { // her bubble carried out of an open group (28.11.): past 36 px the tiles come back, a group tile takes her
       const d = A.data.drag ?? { from: r, x0: ev.x - ev.dx, y0: ev.y - ev.dy };
-      if (!d.carried && Math.hypot(ev.dx, ev.dy) > 36) d.carried = A.engine.carry(r.slice(6));
+      if (!d.carried && Math.hypot(ev.dx, ev.dy) > 36 && !A.engine.connectionAt(r.slice(6), ev.dx, ev.dy)) d.carried = A.engine.carry(r.slice(6)); // towards one of her connections: a swipe that opens it, not a carry (29.11.)
       A.data.drag = { ...d, x: ev.x, y: ev.y };
       return A.paintSharing();
     }
@@ -984,6 +1107,9 @@ export function gesturesOf(A) {
       const drag = A.data.drag;
       A.data.drag = null;
       const el = e && document.elementFromPoint(e.clientX, e.clientY), onto = el?.closest?.('[data-role]')?.dataset.role;
+      if (drag?.from === 'add:new') { A.paintSharing(); return onto?.startsWith('swarm:') && onto !== 'swarm:me' ? A.engine.addConnection(onto.slice(6)) : null; }
+      const bubble = drag?.from?.startsWith('swarm:') ? drag.from : r?.startsWith('swarm:') ? r : null; // a swipe from a bubble towards one of its connections: that app opens (from mine: everyone in the group)
+      if (bubble && !drag?.carried) { const way = A.engine.connectionAt(bubble.slice(6), ev.dx ?? 0, ev.dy ?? 0); if (way) { A.paintSharing(); return A.engine.connect(bubble.slice(6), way); } }
       if (drag && onto && onto !== drag.from && (onto.startsWith('sp:') || onto === 'add:new')) { on(deviceRole(drag.from)); H.dragEnd(el, true, null, { long: drag.from === 'dev:all' }); return A.paintSharing(); }
       if (drag?.carried) { on(drag.from); H.dragEnd(el, true, null); return A.paintSharing(); } // carried, dropped beside a tile: nothing, the tiles stay
       A.paintSharing();

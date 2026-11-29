@@ -1,10 +1,10 @@
-// key-for.js — a group key given to the moon, by a member, with her consent (27.11., user).
+// key-for.js — a view all given to the moon, by a member, with her consent (27.11., user).
 //
 // Purpose:   end to end means the moon and every server see sizes and months only. For what needs reading — building
-//            the index of a sealed group on a server, helping after a lost device — a member can give the group key:
+//            the index of a sealed group on a server, helping after a lost device — a member can give the view all:
 //            her device seals it for the moon's pickup key and signs what it did. Nothing else can produce this file.
 //              e2e/for/<moon key, 26>/<device key, 26>.json   { group, for, z, at, sealed, sig }
-//              sealed   the group key, readable only with the private half of `for` (crypto.js seal: ECDH P-256 + AES-GCM)
+//              sealed   the view all, readable only with the private half of `for` (crypto.js seal: ECDH P-256 + AES-GCM)
 //              sig      her device key over all other fields: who gave which group's key to whom, and when
 //            The moon opens it with takeKey, which first checks the signature and that the file is meant for this key.
 //            Taking it back: remove the file — but a key once opened is known. To really end it the group gets a new
@@ -22,11 +22,11 @@ export const KEYS_FOR = 'e2e/for/';
 const said = (b) => ['sign key for 1', b.group, b.for, b.z, b.at, b.sealed].join('\n');
 const enc = new TextEncoder(), dec = new TextDecoder();
 
-/** Where the file lies inside the group's sharing point (outside the sealed part: the moon has no group key yet). */
+/** Where the file lies inside the group's sharing point (outside the sealed part: the moon has no view all yet). */
 export const keyPath = (to, z) => `${KEYS_FOR}${to.slice(0, 26)}/${z.slice(0, 26)}.json`;
 
 /**
- * Member: give the group key to `to` (the moon's pickup public key). store: the group's backing store (not the
+ * Member: give the view all to `to` (the moon's pickup public key). store: the group's backing store (not the
  * sealed one) · deviceKey: her device key · group: its label. → path
  */
 export async function giveKey({ store, key, to, deviceKey, group, now = Date.now() }) {

@@ -46,10 +46,19 @@
             "text/markdown",
             ".md",
             "text/plain",
-            ".txt"
+            ".txt",
+            "text/html",
+            ".html",
+            ".htm",
+            "text/vcard",
+            "text/x-vcard",
+            ".vcf"
           ]
         }
-      ]
+      ],
+      "title": "title",
+      "text": "text",
+      "url": "url"
     }
   }
 }

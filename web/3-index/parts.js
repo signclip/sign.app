@@ -80,7 +80,9 @@ const isSign = (p) => p.endsWith('.sign');
 /**
  * Every file of a sharing point, .sign with its text, read through the parts.
  * store: the sharing point · write: true = may write its own index/ (refresh stale parts there) ·
- * cache: { store, prefix } = where this reader keeps parts it may not write into the sharing point (device, atlas).
+ * cache: { store, prefix, all? } = where this reader keeps parts it may not write into the sharing point (device, atlas);
+ * all: true = keep every part there, also the fresh ones the sharing point holds itself (an atlas, whose index/ is
+ * shared further up: composeAtlas) — one listing of the cache per reading, a write only for a part that changed.
  * under: [prefix] = read only these folders (default: all).
  * → { files: [{ path, size, text? }], skipped: [{ path, error }], read: number of .sign opened one by one }
  */
@@ -89,6 +91,7 @@ export async function readThroughParts(store, { write = false, cache = null, und
   const all = under ? (await Promise.all(under.map((prefix) => store.list(prefix)))).flat() : await store.list();
   const listed = all.filter((f) => !f.path.startsWith(PARTS));
   const own = new Map((await store.list(PARTS).catch(() => [])).map((f) => [f.path, f]));
+  const keptHere = cache?.all ? new Map((await cache.store.list(cache.prefix).catch(() => [])).map((f) => [f.path, f.size ?? 0])) : null;
   const byFolder = new Map();
   for (const f of listed) (byFolder.get(folderOf(f.path)) ?? byFolder.set(folderOf(f.path), []).get(folderOf(f.path))).push(f);
   const out = [], skipped = [];
@@ -111,6 +114,9 @@ export async function readThroughParts(store, { write = false, cache = null, und
       const text = makePart(folder, files, texts);
       if (write) { forgetPart(store, at); await replace(store, at, text).catch(() => {}); } // the sharing point's own index/, for every reader
       if (cached) await replace(cache.store, cached, text).catch(() => {});
+    } else if (keptHere && part) {
+      const text = makePart(folder, files, texts);
+      if (keptHere.get(cached) !== enc.encode(text).length) await replace(cache.store, cached, text).catch(() => {});
     }
     for (const f of files) out.push(texts.has(f.path) ? { ...f, text: texts.get(f.path) } : f);
   }

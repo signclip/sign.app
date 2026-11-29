@@ -17,6 +17,10 @@
 //                        apart they stand in their order, spots by the way between them on the map, who by same or
 //                        not; a line joins every node to the one or two nearest (graphOf, nearOf, graphSpots)
 //            Another arrangement than before: the cloud turns (turnOf says round which axis; turn.js moves it).
+//            Turned on purpose (28.11., user: „multidimensionale Drehung, auch durch Handdrehung“; f.turn, turned()): a grid
+//            swaps what stands upright and what runs across; a graph of three or four brings the next respect to the
+//            front – the two in front weigh full, the others BEHIND (0.35) – so the same takes lie as seen from another
+//            side of the four dimensions. By voice „Sign drehen“, by a hand turned while it holds (channels.js).
 //            A bubble, a cell, a row, a column, an area tapped = only what is in it, one by one (similar-zoom.js
 //            openCell); squeezed = the arrangement again. That is the nesting: arrange → open → arrange again.
 // In / out:  arrange(entries, f, box, { k, shapes, near }) → what paint-similar.js draws and gestures-take.js opens
@@ -31,11 +35,16 @@
 //            a screen has two directions: three and four respects are nearness, not axes.
 
 import { LADDERS, bundleKey, bundlesOf, bundled, backwards, railsOpen, JOIN } from './similar-zoom.js';
+import { linesOf, KINDS as LINE_KINDS } from './graph-lines.js';
+import { axesOf, space, project, axisEnd, rotate, fitOf, DEPTH } from './graph-space.js';
 import { mapView } from './spot-map.js';
 import { MANY, cloudParts } from './similar-view.js';
 
 export const UPRIGHT_FIRST = ['initial', 'who', 'spot', 'date']; // of two respects the earlier one lies upright
 export const CELL = 26, COL_LABEL = 16, PARTS = 4;
+export const BEHIND = 0.35; // a respect behind the two in front still counts this much in the graph's nearness
+/** The cloud turned one step on through its respects (+1) or back (−1): a grid swaps its directions, a graph brings the next respect to the front. → filters */
+export const turned = (f, by = 1) => ({ ...f, turn: (f.turn ?? 0) + by });
 const ROW_LABEL = { letter: 22, two: 28, word: 64, sharing: 58, person: 58 };
 
 /** The step a group stands at (spot: the map's areas – region, surroundings). */
@@ -50,11 +59,14 @@ export function arrangementOf(f) {
   const g = bundled(f?.group) ? f.group : null, c = g && bundled(f.cross) && f.cross.by !== g.by ? f.cross : null;
   if (!g) return { kind: 'tiles', across: null, upright: null };
   const more = c && g.by !== 'template' ? (f.more ?? []).filter((m) => LADDERS[m.by] && ![g.by, c.by].includes(m.by)) : [];
-  if (more.length) return { kind: 'graph', by: [g, c, ...more], across: 'near', upright: 'near' };
+  if (more.length) { // three or four: turned through the respects (28.11., user: „multidimensionale Drehung“) – the two in front weigh full, the others less
+    const all = [g, c, ...more], k = ((f.turn ?? 0) % all.length + all.length) % all.length, by = [...all.slice(k), ...all.slice(0, k)];
+    return { kind: 'graph', by, weights: by.map((_, i) => (i < 2 ? 1 : BEHIND)), across: by[0].by, upright: by[1].by };
+  }
   const spot = [g, c].find((x) => x?.by === 'spot');
   if (g.by === 'template' || (!c && !spot)) return { kind: 'bundles', by: g.by, across: g.by, upright: null };
   if (spot) return { kind: 'map', spot, other: (g === spot ? c : g) ?? null, across: 'spot', upright: 'spot' };
-  const [rows, cols] = [g, c].sort((a, b) => UPRIGHT_FIRST.indexOf(a.by) - UPRIGHT_FIRST.indexOf(b.by));
+  const sorted = [g, c].sort((a, b) => UPRIGHT_FIRST.indexOf(a.by) - UPRIGHT_FIRST.indexOf(b.by)), [rows, cols] = (f.turn ?? 0) % 2 ? sorted.reverse() : sorted; // turned once: what stood upright runs across
   return { kind: 'grid', rows, cols, across: cols.by, upright: rows.by };
 }
 
@@ -203,7 +215,7 @@ export function graphOf(entries, f, respects, { max = MANY } = {}) {
  *   who             same or not
  * No value ("–") and the rest node ("…") are 1 from everything. → { d: [[…]], most: how many respects }
  */
-export function nearOf(nodes, respects, { shapes = null } = {}) {
+export function nearOf(nodes, respects, { shapes = null, weights = null } = {}) {
   const n = nodes.length, d = Array.from({ length: n }, () => new Array(n).fill(0));
   respects.forEach((g, r) => {
     const keys = nodes.map((x) => x.keys?.[r] ?? null);
@@ -226,10 +238,11 @@ export function nearOf(nodes, respects, { shapes = null } = {}) {
     }
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
       const x = raw[i][j] < 0 ? 1 : raw[i][j] === 0 ? 0 : far ? Math.max(0.15, raw[i][j] / far) : 1; // different = at least a little apart
-      d[i][j] += x; d[j][i] += x;
+      const w = weights?.[r] ?? 1;
+      d[i][j] += w * x; d[j][i] += w * x;
     }
   });
-  return { d, most: respects.length };
+  return { d, most: weights ? weights.reduce((a, w) => a + w, 0) : respects.length };
 }
 
 /**
@@ -290,6 +303,36 @@ export function graphSpots(nodes, near, box, { k = 1, rounds = 60 } = {}) {
   return { spots, lines };
 }
 
+/** The view a graph opens with: a little from the left and from above, so depth is seen. */
+export const TURN = { yaw: -22, pitch: 14, roll: 0 };
+/** The lines shown until the person switches: words and links; the model when vectors are there. */
+export const LINES_FIRST = ['terms', 'links', 'model'];
+let kept = null; // the last space: turning only projects it again
+/**
+ * Three or four respects (28.11., user: graph in space): nodes laid on two or three axes of metadata, pulled
+ * together by their lines (graph-lines.js), projected by the turn. Kept while nodes, lines and axes stay the same.
+ */
+export function graphInSpace(entries, f, respects, box, { k = 1, turn = TURN, linksOf = null, vecOf = null } = {}) {
+  const graph = graphOf(entries, f, respects), kinds = (f.lines ?? LINES_FIRST).filter((x) => LINE_KINDS.includes(x));
+  const order = (r) => (r.by === 'template' ? (f.value.template ?? []).map((t) => t.key ?? t) : null);
+  const id = [graph.nodes.map((x) => `${x.key}:${x.n}`).join(','), kinds.join(), respects.map((r) => `${r.by}${r.level}${r.by !== 'date' && backwards(f, r.by) ? '-' : ''}`).join()].join('|');
+  if (kept?.id !== id) {
+    const lines = linesOf(graph.nodes, { kinds, linksOf, vecOf });
+    const axes = axesOf(graph.nodes, respects, { backwards: (r) => (r.by === 'date' ? false : backwards(f, r.by)), order }); // time runs early → late, as in the grid
+    kept = { id, lines, axes, points: space(graph.nodes, axes, lines) };
+  }
+  const n = graph.nodes.length, top = Math.max(1, ...graph.nodes.map((x) => x.n));
+  const S = Math.max(24 * k, Math.min(92 * k, Math.sqrt((box.w * box.h * 0.22) / Math.max(1, n)) * 1.5, box.h / 3.5));
+  const pad = Math.min(S / 2 + 4 * k, box.h / 5, box.w / 5), ends = [[1.2, 0, 0], [0, 1.2, 0], [0, 0, 1.2]].slice(0, kept.axes.length);
+  const raw = [...kept.points, ...ends, [0, 0, 0]].map((p, i) => { const [X, Y, Z] = rotate(p, turn), persp = DEPTH / (DEPTH - Z); return { i, X: X * persp, Y: -Y * persp }; });
+  const fit = fitOf(raw, box, pad); // nodes and the ends of the axes fitted together: the axes stay inside too
+  const spots = project(kept.points, turn, box, { pad, fit }).map((p) => ({ ...p, s: Math.max(22 * k, S * (0.5 + 0.5 * Math.sqrt(graph.nodes[p.i].n / top)) * p.s) }));
+  const at = []; for (const p of spots) at[p.i] = p;
+  const from = project([[0, 0, 0]], turn, box, { pad, fit })[0];
+  const axes = kept.axes.map((x, d) => ({ by: x.by, ticks: x.ticks, end: axisEnd(d, turn, box, pad, fit), from }));
+  return { graph, spots, at, lines: kept.lines, axes, turn, kinds };
+}
+
 /**
  * Where Similar's parts lie for these filters: every open rail at its edge – but while the spot arranges the cloud, the
  * map fills the cloud itself and the spot's own band is not drawn a second time. shapes: the map's areas, when loaded.
@@ -303,21 +346,32 @@ export function layoutOf(box, f, k = 1, shapes = null) {
 /**
  * Everything of an arrangement in a box (the cloud without its rails).
  * → { kind: 'tiles' } · { kind: 'bundles', groups, spots } · { kind: 'grid', grid, at } · { kind: 'map', map } ·
- *   { kind: 'graph', graph, spots, lines } –
+ *   { kind: 'graph', graph, spots (far first), at (by node), lines, axes, turn } – in space (graph-space.js) –
  * each with across / upright. A map without shapes yet (h3 still loading, no take has a spot) = bundles by the first respect.
  */
-export function arrange(entries, f, box, { k = 1, shapes = null, near = null } = {}) {
+export function arrange(entries, f, box, { k = 1, shapes = null, near = null, turn = null, linksOf = null, vecOf = null, extra = null } = {}) { // graph: in space (#173); bundles: a far sharing point counted in (extra, 29.11.)
   const a = arrangementOf(f);
   if (a.kind === 'tiles') return a;
   if (a.kind === 'map' && shapes?.length) return { ...a, map: areasOnMap(entries, f, a.spot, a.other, shapes, box, { k }) };
-  if (a.kind === 'graph') {
-    const graph = graphOf(entries, f, a.by);
-    return { ...a, graph, ...graphSpots(graph.nodes, nearOf(graph.nodes, a.by, { shapes }), box, { k }) };
-  }
+  if (a.kind === 'graph') return { ...a, ...graphInSpace(entries, f, a.by, { ...box, y: box.y + 32 * k, h: Math.max(60 * k, box.h - 32 * k) }, { k, turn: turn ?? TURN, linksOf, vecOf }) }; // the row of switches stays free
   if (a.kind === 'grid') {
     const rowLabel = ROW_LABEL[stepOf(a.rows)] ?? 30, fits = gridFits(box, k, rowLabel), grid = gridOf(entries, f, a.rows, a.cols, { maxRows: fits.rows, maxCols: fits.cols });
     return { ...a, grid, at: gridSpots(grid, box, { k, rowLabel }) };
   }
-  const groups = bundlesOf(entries, f, { near }) ?? [];
-  return { ...a, kind: 'bundles', by: f.group.by, groups, spots: bubbleSpots(groups.map((g) => g.entries.length), box, { k }) };
+  const groups = withFar(bundlesOf(entries, f, { near }) ?? [], f, extra);
+  return { ...a, kind: 'bundles', by: f.group.by, groups, spots: bubbleSpots(groups.map((g) => g.n ?? g.entries.length), box, { k }) };
+}
+
+/**
+ * Date bundles with a far sharing point's takes counted in (29.11., far.js counts): each bundle's n = its takes here +
+ * those not here yet; a time with far takes only is a bundle of its own (no pictures until it is opened). extra:
+ * (step) → Map(key → n) | null. → groups in the date's order
+ */
+export function withFar(groups, f, extra) {
+  const step = f?.group?.by === 'date' ? LADDERS.date[f.group.level] : null, ex = step ? extra?.(step) : null;
+  if (!ex?.size) return groups;
+  const out = groups.map((g) => ({ ...g, n: g.entries.length + (ex.get(g.key) ?? 0) }));
+  for (const [key, n] of ex) if (!out.some((g) => g.key === key)) out.push({ key, label: key, entries: [], n, far: true });
+  const down = backwards(f, 'date');
+  return out.sort((a, b) => (a.key === '–') - (b.key === '–') || (down ? -1 : 1) * a.key.localeCompare(b.key, 'de', { numeric: true }));
 }

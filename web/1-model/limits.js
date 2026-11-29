@@ -20,7 +20,9 @@
 // Test:      tests/limits.test.mjs
 // Limits:    a value counts for what starts after it was given: an upload under way keeps the piece it began with
 //            (2-storage/gateway-store.js, webdav.js) · a worker has its own table and reads the preselection ·
-//            26 adjustable and 6 fixed entries (27.11.) · limit() ≈ two Map reads.
+//            23 adjustable and 6 fixed entries (29.11., user: "alle nacheinander" – what only cut off a count is gone:
+//            hellos, drop notes and files, touches, key notes and tries, takes in a line, grants in a chain, takes per word, atlas,
+//            mirroring) · limit() ≈ two Map reads.
 
 const KiB = 2 ** 10, MiB = 2 ** 20, GiB = 2 ** 30;
 
@@ -49,20 +51,18 @@ export const LIMITS = Object.freeze({
   'ahead.line': one(2, 0, 10, N, '9-ui/ahead.js', 'takes of a line read ahead'),
   // what comes in from outside
   'intake': one(500 * MiB, 50 * MiB, 2 * GiB, B, '5-take/intake.js', 'a file from outside that is read at once (memory: about twice its size)'),
-  'drop.files': one(100, 10, 1000, N, '8-join/sealed-drop.js', 'files in one sealed drop'),
-  'drop.notes': one(50, 10, 500, N, '8-join/sealed-drop.js', 'notes of drops read per look, the newest'),
   'drop.hold': one(64 * MiB, 16 * MiB, 256 * MiB, B, '8-join/sealed-drop.js', 'sealed bytes held between checking a drop and taking it'),
   // the index on the device
   'index.parts': one(32 * MiB, 8 * MiB, 256 * MiB, B, '3-index/parts.js', 'parts of the index kept per store before all are read once more'),
   'index.proven': one(64e6, 8e6, 512e6, CHARS, '3-index/index.js', 'texts whose seal was checked and is remembered'),
-  // who comes in
-  'hellos': one(50, 10, 500, N, '8-join/group.js', 'hellos read per look at a tide, the newest'),
-  'touches': one(500, 50, 2000, N, '8-join/swarm.js', 'touches read per look at a swarm (a swarm that is one long line costs rings × touches: 500 = 8 ms, 2,000 ≈ 0.15 s)'),
-  'keys': one(200, 200, 2000, N, '2-storage/sealed-keys.js', 'notes with sealed keys read per look, the newest (never fewer: a holder must find its line)'),
-  'key.tries': one(100, 100, 1000, N, '2-storage/sealed-keys.js', 'tries to join the parts of a key'),
-  'grant.chain': one(8, 3, 32, N, '8-join/grant.js', 'grants in one chain, root first: one per step from the project to a device (a group inside a group needs one more); the gateway checks every seal'),
-  // what a line holds
-  'line': one(64, 8, 256, N, '9-ui/line.js, 4-save/add-line.js', 'takes in one line'),
+  // a large sharing point asked from far (29.11.)
+  'index.word-part': one(512 * KiB, 64 * KiB, 8 * MiB, B, '3-index/word-parts.js', 'a word part of words larger than this is cut by one more letter'),
+  // how a take is recorded (28.11., user: „gerne maximale Bitrate, die auf dem Gerät verfügbar ist“)
+  'take.bitrate': one(15_000_000, 1_000_000, 50_000_000, 'bit/s', '5-take/settings.js', 'the bitrate of the picture asked of the device; it gives at most what its encoder can (1080 × 1080 at 60 fps: ≈ 15 Mbit/s looks the same as more) – 15 Mbit/s ≈ 7.5 MB per 4 s take, 2.5 ≈ 1.25 MB'),
+  // commands by voice and by hand, told apart from the take's words and signs (28.11.)
+  'voice.quiet': one(600, 300, 2000, 'ms', '5-take/voice.js', 'quiet before and after a spoken command: shorter = it is talk, the take\'s words'),
+  'voice.most': one(2500, 1000, 5000, 'ms', '5-take/voice.js', 'the longest utterance that may be a command'),
+  'air.hold': one(400, 200, 1500, 'ms', '6-compute/air.js', 'thumb and index tip held together and still before a movement in the air counts'),
   // the gateway (gateway.env LIMITS=)
   'gateway.asks': one(3000, 300, 60000, 'per minute', 'gateway/gateway.mjs', 'asks one key may make, and all who hold one tide together'),
   'gateway.nonces': one(1e6, 1e5, 1e7, N, 'gateway/gateway.mjs', 'asks remembered so that none counts twice (≈ 100 B each)'),

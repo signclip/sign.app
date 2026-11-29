@@ -4,6 +4,7 @@
 // Purpose:   one set of calls for the moon's menu. Each does its work on every system this moon holds:
 //              moon.server (a Nextcloud login)          the account there (provision.js), as before
 //              moon.there  { gateway, access, grant }   the account's folder <user>/ in the object storage, asked with
+//              moon.theres [{ gateway, … }]            several buckets (29.11.): o.gateway picks hers, else the first;
 //                                                         the signer's own grant over the whole bucket (room.js)
 //            In the object storage an account is no login. It is the folder <user>/Sign/, one grant per device, and
 //            what the tide keeps of the person (within/). So there:
@@ -29,6 +30,10 @@ import { userOf } from './known.js';
 
 const onNextcloud = (moon, o = {}) => Boolean(moon?.server) && !o.thereOnly;
 const there = (moon) => moon?.there ?? null;
+// several buckets (29.11., user): moon.theres = one { gateway, access, grant } per gateway of project.json; an account
+// lies in one of them – o.gateway names it, else the first (moon.there)
+const thereFor = (moon, o = {}) => (o.gateway && moon?.theres?.find((w) => w.gateway === o.gateway)) || there(moon);
+const allThere = (moon) => (moon?.theres?.length ? moon.theres : [there(moon)]).filter(Boolean);
 const everyoneAt = '*'; // revoked.mjs: every grant inside a root
 
 /**
@@ -36,10 +41,9 @@ const everyoneAt = '*'; // revoked.mjs: every grant inside a root
  * limit), enabled, lastLogin, groups, only? }]. tideThere: the tide in the object storage (the moon's own folder
  * there) – accounts that came through it and have no Nextcloud account are added with only: 'there'.
  */
-export async function listAccounts(moon, { tideThere = null, ...opts } = {}) {
+export async function listAccounts(moon, { tideThere = null, locate = null, ...opts } = {}) {
   const out = onNextcloud(moon) ? await nextcloud.listAccounts(moon, opts) : [];
-  const where = there(moon);
-  if (!where || !tideThere) return out;
+  if (!there(moon) || !tideThere) return out;
   const have = new Set(out.map((a) => a.user.toLowerCase())), found = new Map();
   const view = await tideView(tideThere);
   for (const [pile, enabled] of [['within', true], ['quiet', false]]) {
@@ -51,8 +55,9 @@ export async function listAccounts(moon, { tideThere = null, ...opts } = {}) {
   const list = [...found.values()], more = [];
   for (let i = 0; i < list.length; i += 8) {
     more.push(...await Promise.all(list.slice(i, i + 8).map(async (a) => {
+      const where = thereFor(moon, { gateway: await Promise.resolve(locate?.(a.user)).catch(() => null) }); // her bucket (29.11.: several)
       const h = await roomHeld(where, rootOf(a.user)).catch(() => null);
-      return { user: a.user, label: a.label, used: h?.used ?? 0, quota: h?.room ?? -3, lastLogin: 0, enabled: h ? !h.rests : a.enabled, groups: [], only: 'there' };
+      return { user: a.user, label: a.label, used: h?.used ?? 0, quota: h?.room ?? -3, lastLogin: 0, enabled: h ? !h.rests : a.enabled, groups: [], only: 'there', gateway: where.gateway };
     })));
   }
   return [...out, ...more.sort((a, b) => b.used - a.used)];
@@ -61,26 +66,26 @@ export async function listAccounts(moon, { tideThere = null, ...opts } = {}) {
 /** An account's space: "60 GB" (a step of provision.nextQuota). In the object storage: the room of <user>/. */
 export async function setQuota(moon, user, quota, o = {}) {
   if (onNextcloud(moon, o)) await nextcloud.setQuota(moon, user, quota, o.fetch ? { fetch: o.fetch } : {});
-  if (there(moon)) await setRoom(there(moon), rootOf(user), bytesOf(quota));
+  if (thereFor(moon, o)) await setRoom(thereFor(moon, o), rootOf(user), bytesOf(quota));
 }
 
 /** An account rests (on = false) or wakes (true). In the object storage: every grant inside <user>/ stops counting, or counts again. */
 export async function setEnabled(moon, user, on, o = {}) {
   if (onNextcloud(moon, o)) await nextcloud.setEnabled(moon, user, on, o.fetch ? { fetch: o.fetch } : {});
-  if (there(moon)) await askThere(there(moon), 'revoke', everyoneAt, rootOf(user), on ? 'off' : null);
+  if (!o.nextcloudOnly && thereFor(moon, o)) await askThere(thereFor(moon, o), 'revoke', everyoneAt, rootOf(user), on ? 'off' : null); // nextcloudOnly: her old Nextcloud account goes quiet, her bucket stays (29.11.)
 }
 
 /** What an account holds in the object storage. → { root, used, room, rests } or null (no access there) */
-export const held = (moon, user) => (there(moon) ? roomHeld(there(moon), rootOf(user)) : null);
+export const held = (moon, user, o = {}) => (thereFor(moon, o) ? roomHeld(thereFor(moon, o), rootOf(user)) : null);
 
 /** A device goes quiet ("Gerät sperren"): in the object storage no grant naming it counts any more, anywhere in the bucket. */
-export const quietDeviceThere = (moon, deviceId) => (there(moon) && deviceId ? askThere(there(moon), 'revoke', deviceId, '') : null);
+export const quietDeviceThere = (moon, deviceId) => (deviceId && allThere(moon).length ? Promise.all(allThere(moon).map((w) => askThere(w, 'revoke', deviceId, ''))) : null); // in every bucket (29.11.)
 
 /** Before a device is welcomed (again): its account is awake and the device itself counts – both taken back if they were set. */
-export async function welcomeBack(moon, user, deviceId) {
-  if (!there(moon)) return;
-  await askThere(there(moon), 'revoke', everyoneAt, rootOf(user), 'off');
-  if (deviceId) await askThere(there(moon), 'revoke', deviceId, '', 'off');
+export async function welcomeBack(moon, user, deviceId, o = {}) {
+  if (!thereFor(moon, o)) return;
+  await askThere(thereFor(moon, o), 'revoke', everyoneAt, rootOf(user), 'off');
+  if (deviceId) for (const w of allThere(moon)) await askThere(w, 'revoke', deviceId, '', 'off'); // the device counts again in every bucket
 }
 
 /**
@@ -89,7 +94,7 @@ export async function welcomeBack(moon, user, deviceId) {
  */
 export async function deleteAccount(moon, user, o = {}) {
   if (onNextcloud(moon, o)) await nextcloud.deleteAccount(moon, user, o.fetch ? { fetch: o.fetch } : {});
-  const where = there(moon);
+  const where = thereFor(moon, o);
   if (!where) return 0;
   await askThere(where, 'revoke', everyoneAt, rootOf(user));
   let gone = 0;

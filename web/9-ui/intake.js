@@ -35,6 +35,10 @@ export function intakeOf(A) {
     for (const f of files) {
       const file = { name: f.name ?? 'file', type: f.type ?? '', size: f.size ?? 0 };
       try {
+        if (/\.vcf$/i.test(file.name) || /^text\/(x-)?vcard|^text\/directory/i.test(file.type)) { // a contacts app's export (29.11.): no Take – my description of each someone (connections.js)
+          if (A.engine?.importContacts(await f.text()) ?? 0) came += 1; else refused.push(file.name);
+          continue;
+        }
         if (sortFile(file).refused) { refused.push(file.name); continue; } // sorted before reading: a refused file is never loaded
         const bytes = new Uint8Array(await f.arrayBuffer());
         const got = await takeFromFile({ ...file, bytes }, { store: A.store, device: A.device, person: A.person, deviceKey, now: Date.now(), lengthMs: sortFile(file).as === 'v' ? await lengthOf(f) : 0 });

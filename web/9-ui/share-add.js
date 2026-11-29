@@ -43,7 +43,7 @@ import { folders, canPick } from './folders.js';
 import { copy } from './system-share.js';
 import { bringInvitation } from './share-group.js';
 
-async function clipboard() { // at most 1 s: a clipboard that asks and never answers must not swallow the tap
+export async function clipboard() { // at most 1 s: a clipboard that asks and never answers must not swallow the tap
   const cap = globalThis.Capacitor?.Plugins?.Clipboard;
   const read = cap ? cap.read().then((r) => r.value) : navigator.clipboard.readText();
   return Promise.race([read, new Promise((_, no) => setTimeout(() => no(new Error('clipboard')), 1000))]);

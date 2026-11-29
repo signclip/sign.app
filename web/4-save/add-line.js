@@ -14,7 +14,7 @@
 //            line underneath and the new take is laid on it (14.11.).
 // Depends:   1-model (file, ids, hash, crypto, json, filename), 2-storage/layout
 // Test:      tests/take.test.mjs
-// Limits:    one line ≈ 0.3 KB + 0.15 KB per element; at most 64 elements per line (a longer one = two lines).
+// Limits:    one line ≈ 0.3 KB + 0.15 KB per element; any number of elements (29.11.).
 
 import { readFile, headLine, defLine, fileText } from '../1-model/file.js';
 import { newId, writeId, uOf } from '../1-model/ids.js';
@@ -22,9 +22,7 @@ import { hashBytes } from '../1-model/hash.js';
 import { signed } from '../1-model/crypto.js';
 import { timeLabel } from '../1-model/filename.js';
 import { pathOf, partsOf } from '../2-storage/layout.js';
-import { limit, LIMITS } from '../1-model/limits.js';
 
-export const MAX_ELEMENTS = LIMITS.line.value; // the preselection, 64; what counts: limit('line')
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
@@ -36,7 +34,6 @@ const dec = new TextDecoder();
  */
 export async function addLine({ own, chainPath = null, below: belowBytes = null, elements, together = false, context = null, without = false, device, person, deviceKey = null, now = Date.now() }) {
   if (!elements?.length) throw new Error('a line needs at least one element');
-  if (elements.length > limit('line')) throw new Error(`at most ${limit('line')} elements in one line`);
   const at = timeLabel(now);
   const defs = [];
   let below = null;

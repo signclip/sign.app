@@ -1,13 +1,13 @@
-// sealed-keys.js — the group keys of a sealed sharing point, one after the other, kept in the sharing point itself
+// sealed-keys.js — the view alls of a sealed sharing point, one after the other, kept in the sharing point itself
 //            (26.11., mechanics; no group uses it yet) – and every way back to them (27.11.): for whom a key lies
 //            there, whole or in parts.
 //
-// Purpose:   a group key reaches a holder as a key note: a small chain in e2e/key/, sealed (y_) by a signer of the
+// Purpose:   a view all reaches a holder as a key note: a small chain in e2e/key/, sealed (y_) by a signer of the
 //            sharing point, one line per holder that may open it:
 //              :chain!(q_<signer device> n_ t_ u_ y_…)'t(<when the note was written>)
 //              ((key <name>) (<holder>) (sealed <a> <b> <c>))'t(<since when this key writes>)
 //              ((spare <name>) (<holder>) (sealed …))'t(…)                 the spare key, whole
-//              ((view <name>) (<holder>) (sealed …))'t(…)                  a person's view key (see below)
+//              ((view <name>) (<holder>) (sealed …))'t(…)                  a person's view (see below)
 //              ((part <name> <x> <need> <of>) (<holder>) (sealed …))'t(…)  part x of the spare key <name>: `need` of
 //                                                                         `of` give it back (1-model/shares.js)
 //            <name> = keyName (1-model/sealed.js): the same 26 chars that start every run this key seals.
@@ -18,31 +18,31 @@
 //              paper           the paper password (backup-key.js; ≈ 0.2 s per line, on purpose)
 //              passkey <26>    32 bytes a passkey gives; it comes along with her account to the next phone
 //              thing <26>      the same from a card or stick                                  (9-ui/passkey.js)
-//              spare <name>    the spare key: one more key that seals keys, never files. A group key sealed with it
-//                              comes back with it, so a new group key needs neither paper nor passkey at hand.
-//                              Only a spare key lies in parts; a group key in parts = a group key under such a one.
+//              spare <name>    the spare key: one more key that seals keys, never files. A view all sealed with it
+//                              comes back with it, so a new view all needs neither paper nor passkey at hand.
+//                              Only a spare key lies in parts; a view all in parts = a view all under such a one.
 //            2 of 3 (user 27.11.): the spare key in parts with three holders. With no device left, two of them
-//            give it to a new device, and with it every group key. Then new keys are made (renewKey, giveSpare):
+//            give it to a new device, and with it every view all. Then new keys are made (renewKey, giveSpare):
 //            the lost device keeps what it could open and gets no line for anything new.
 //            A view (user 27.11.: in a group each one says singly who else reads her files; the moon is a
 //            holder like anyone else): a key of her own under which her device names files once more
-//            (sealed-store.js, `view`). Whoever holds the view key reads exactly these. Its note is sealed by her
-//            device: a member (members: { q_: z_ }) may give view lines and nothing else – never a group key the
+//            (sealed-store.js, `view`). Whoever holds the view reads exactly these. Its note is sealed by her
+//            device: a member (members: { q_: z_ }) may give view lines and nothing else – never a view all the
 //            others would write under, never a spare key.
-//              giveView   a view key for holders (her devices, the moon, anyone) · views: who holds which view
+//              giveView   a view for holders (her devices, the moon, anyone) · views: who holds which view
 //              giveKeys   the first key, or keys that exist for a holder who comes in (which ones = from when on
 //                         she reads)
 //              giveSpare  a spare key, whole for some holders and/or in parts for others
 //              renewKey   someone leaves, a device is lost: a new key for every holder that stays; it writes from
 //                         now on (SealedStore takes the newest), the keys before keep opening what they sealed
 //              renewAfterLoss  back in with no device left: the old keys for the new device, a new spare key in
-//                         new parts over old and new, a new group key – three notes
+//                         new parts over old and new, a new view all – three notes
 //              openKeys   a holder takes every key sealed for her by a signer she trusts → SealedStore({ keys });
 //                         what she opens may open more (spare key), parts join as soon as enough are there
 //              partLine   one part for another holder, as a line of its own: it travels in the hello back of the
 //                         new device or lies at her tide; readPartLine takes it
-//              deposits   where each group key can still be opened; spares: the same for each spare key
-//            Who is in = who holds the group key, not who has the link. With links that are alike for everyone
+//              deposits   where each view all can still be opened; spares: the same for each spare key
+//            Who is in = who holds the view all, not who has the link. With links that are alike for everyone
 //            (Nextcloud, Sciebo) this is what lets one person go: what she copied before stays with her, what comes
 //            after is closed to her. A key that no signer sealed counts for nothing: nobody who may only add can
 //            make the others write under a key of his, and nobody can add a holder.
@@ -51,7 +51,7 @@
 // Limits:    a line = 324 B for a device, ≈ 235 B for the others (measured); sealing one for a device ≈ 0.8 ms, with
 //            a secret ≈ 0.25 ms (server CPU): a renewal for 1,000 devices = one note of ≈ 0.3 MB in ≈ 0.8 s, a phone
 //            some seconds (estimate); a device finds its line there in ≈ 70 ms · a spare key 2 of 3 = one note of
-//            ≈ 1.3 KB, a part passed on ≈ 0.3 KB · ≤ 200 notes read per look (the newest by the storage's time,
+//            ≈ 1.3 KB, a part passed on ≈ 0.3 KB · every note read (29.11., no count; newest first by the storage's time,
 //            else by name); a note without the seal of a trusted signer counts for nothing · a key's time has whole
 //            seconds: two renewals in one second are told apart by name, alike on every device · opening with the
 //            paper ≈ 0.2 s per line (on purpose) · parts: need 2 … of ≤ 255, each needs its own holder; with parts of
@@ -70,11 +70,8 @@ import { newId, writeId, uOf } from '../1-model/ids.js';
 import { timeLabel, buildName } from '../1-model/filename.js';
 import { msOf } from '../1-model/time.js';
 import { sealForPaper, openWithPaper } from './backup-key.js';
-import { limit, LIMITS } from '../1-model/limits.js';
 
 export const KEYS = 'e2e/key/';
-export const MOST = LIMITS.keys.value; // the preselection, 200; what counts: limit('keys')
-export const MOST_TRIES = LIMITS['key.tries'].value; // the preselection, 100; what counts: limit('key.tries')
 const NAME = '[0-9A-Z]{26}', N = '[1-9]\\d{0,2}';
 const HOLDER = `q_[0-9A-Z]+|paper|(?:passkey|thing|spare) ${NAME}`;
 const LINE = new RegExp(`^\\(\\(((key|spare|view) (${NAME})|part (${NAME}) (${N}) (${N}) (${N}))\\) \\((${HOLDER})\\) \\(sealed ([0-9A-Z]+ [0-9A-Z]+ [0-9A-Z]+)\\)\\)`);
@@ -148,7 +145,7 @@ async function writeNote({ store, signer, lines, now }) {
 }
 
 /**
- * Signer: group keys into the sharing point, each sealed for these holders.
+ * Signer: view alls into the sharing point, each sealed for these holders.
  * signer: { person: { id }, device (q_), deviceKey } · keys: [{ key, at (ms: since when it writes; none = now) }] ·
  * devices: [{ id (q_), pickup (ECDH public, Base32) }] · paper: the paper password or null · holders: more of any kind
  * (see toOf). → { path, keys: [{ name, key, at }] }
@@ -166,8 +163,8 @@ export async function giveKeys({ store, signer, keys, devices = [], paper = null
 }
 
 /**
- * Signer: a spare key – whole for `holders` (her own devices: they seal new group keys with it), in parts for
- * parts.holders (2 of 3: the paper, the moon, a trusted person, a passkey …). Group keys come under it with
+ * Signer: a spare key – whole for `holders` (her own devices: they seal new view alls with it), in parts for
+ * parts.holders (2 of 3: the paper, the moon, a trusted person, a passkey …). View alls come under it with
  * giveKeys / renewKey({ holders: [{ spare: key }] }). → { path, name, key }
  */
 export async function giveSpare({ store, signer, spare = newKey(), holders = [], parts = null, now = Date.now() }) {
@@ -178,7 +175,7 @@ export async function giveSpare({ store, signer, spare = newKey(), holders = [],
 }
 
 /**
- * A member or signer: a view key for these holders – her own devices, the moon's device, anyone's, the spare key.
+ * A member or signer: a view for these holders – her own devices, the moon's device, anyone's, the spare key.
  * signer: her device { person: { id }, device, deviceKey }. What the view shows is named with a SealedStore
  * ({ keys: [view], view: true }). → { path, name, key, at }
  */
@@ -196,7 +193,7 @@ export async function giveView({ store, signer, view = newKey(), holders = [], a
  */
 export async function keyNotes({ store, signers, members = null }) {
   const listed = (await store.list(KEYS).catch(() => [])).filter((f) => named(f.path));
-  const newest = listed.sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || (a.path < b.path ? 1 : -1)).slice(0, limit('keys'));
+  const newest = listed.sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || (a.path < b.path ? 1 : -1)); // every note (29.11., no count): a holder finds its line however many there are
   const out = [];
   for (const f of newest) {
     try {
@@ -211,7 +208,7 @@ export async function keyNotes({ store, signers, members = null }) {
   return out;
 }
 
-/** Since when each group key writes: the earliest time a trusted note gives it (alike for every holder, whoever it was sealed for). */
+/** Since when each view all writes: the earliest time a trusted note gives it (alike for every holder, whoever it was sealed for). */
 function timesOf(notes) {
   const at = new Map();
   for (const n of notes) for (const l of n.lines) if (l.kind === 'key') at.set(l.name, Math.min(at.get(l.name) ?? Infinity, l.at));
@@ -227,17 +224,14 @@ function spareNames(notes) {
 /** The key `name` from the parts at hand, or null. Parts of several splits may lie among them: each choice of `need` is tried. */
 async function joined(name, parts) {
   const seen = new Set(), all = parts.filter((p) => { const id = `${p.x} ${p.need} ${keyText(p.part)}`; return seen.has(id) ? false : seen.add(id); });
-  let tries = 0;
-  const most = limit('key.tries');
   for (const need of new Set(all.map((p) => p.need))) {
     const pool = all.filter((p) => p.need === need);
     const pick = async (from, chosen) => {
       if (chosen.length === need) {
-        if (tries++ >= most) return null;
         const key = joinParts(chosen);
         return (await keyName(key)) === name ? key : null;
       }
-      for (let i = from; i < pool.length && tries < most; i++) {
+      for (let i = from; i < pool.length; i++) { // every choice, one after another (29.11.: no count of tries)
         if (chosen.some((c) => c.x === pool[i].x)) continue;
         const key = await pick(i + 1, [...chosen, pool[i]]);
         if (key) return key;
@@ -258,7 +252,7 @@ async function joined(name, parts) {
  *     missing: [{ name, at }], spares: [{ name, key }], views: [{ name, key, at, by }] (never among keys: no group
  *     store writes under a view),
  *     parts: [{ name, x, need, of, part }] (what these holders opened; alone they are no key) }
- * missing = group keys the signers gave that this holder cannot open: newer than her newest = she is out, or her
+ * missing = view alls the signers gave that this holder cannot open: newer than her newest = she is out, or her
  * line has not come yet (hello again); older = she came in later and reads from then on.
  */
 export async function openKeys({ store, signers, members = null, device = null, pickupKey = null, paper = null, secrets = [], parts = [] }) {
@@ -320,7 +314,7 @@ export async function readPartLine(text, how = {}) {
 }
 
 /**
- * Signer: a new group key that writes from now on, for every holder that stays. Whoever is not among them keeps the
+ * Signer: a new view all that writes from now on, for every holder that stays. Whoever is not among them keeps the
  * keys she has and gets no line for this one. → { path, name, key, at }
  */
 export async function renewKey({ store, signer, signers, devices = [], paper = null, holders = [], now = Date.now() }) {
@@ -333,9 +327,9 @@ export async function renewKey({ store, signer, signers, devices = [], paper = n
 
 /**
  * Signer on a new device, back in after every device was lost (user 27.11.: "that means new keys are made"):
- * device: { id, pickup } the new one · keys: the old group keys it opened (openKeys with 2 of 3) · devices: every
+ * device: { id, pickup } the new one · keys: the old view alls it opened (openKeys with 2 of 3) · devices: every
  * device that stays in (her own sharing point: only the new one) · parts: { need, holders } for the new spare key ·
- * holders: more holders of the new group key. The old keys stay readable to the new device and come under the new
+ * holders: more holders of the new view all. The old keys stay readable to the new device and come under the new
  * spare key too; whatever is written from now on lies under a key no lost device has a line for.
  * → { key: { name, key, at }, spare: { name, key }, paths }
  */
@@ -379,7 +373,7 @@ const where = (d) => ({ name: d.name, at: d.at, devices: d.devices, signers: d.s
 const away = (d) => d.paper || d.passkeys.length > 0 || d.things.length > 0 || d.parts.some((s) => s.held.length >= s.need);
 
 /**
- * Where each group key can still be opened → [{ name, at, devices: [q_…], signers: n, paper, passkeys: [<26>],
+ * Where each view all can still be opened → [{ name, at, devices: [q_…], signers: n, paper, passkeys: [<26>],
  * things: [<26>], spares: [name], safe }], oldest first.
  * safe = a signer's device holds it and it comes back without any device: by the paper, a passkey, a thing, or a
  * spare key that itself comes back so (spares()). A key that is not safe is one lost phone away from files nobody
@@ -394,7 +388,7 @@ export async function deposits({ store, signers }) {
 /**
  * Where each spare key lies → [{ name, at, devices, signers, paper, passkeys, things, parts: [{ need, of, held:
  * [holder …] }] (one entry per split), safe }]. safe = it comes back without any device of hers: the paper, a
- * passkey, a thing, or enough parts of one split. Only then does a group key under it count as safe.
+ * passkey, a thing, or enough parts of one split. Only then does a view all under it count as safe.
  */
 export async function spares({ store, signers }) {
   const notes = await keyNotes({ store, signers }), all = held(notes, signers), names = spareNames(notes), keys = timesOf(notes);

@@ -4,7 +4,7 @@
 //
 // Purpose:   my storage is sealed with MY key (share-seal.js: my devices and the paper hold it, nobody else). For every
 //            person I give to, one view of her own (2-storage/sealed-keys.js giveView, sealed-store.js view):
-//              e2e/key/…            a key note: her view key, sealed for each of her devices (and this one, to count)
+//              e2e/key/…            a key note: her view, sealed for each of her devices (and this one, to count)
 //              e2e/view/<26>/…      runs that name my files once more – the same sealed bytes, the same file keys;
 //                                   nothing sealed again but the run (≈ 0.3 KB per file named)
 //            She reads exactly what her view names, from my storage (her device needs to reach it: the grant

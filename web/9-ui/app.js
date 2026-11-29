@@ -41,9 +41,12 @@ import { stackOrder } from './similar-view.js';
 import { hintOf, onboardingSeries, onboardingView } from './onboarding-steps.js';
 import { listen } from './touch.js';
 import { takeFlow } from './take-flow.js';
+import { motionOf } from './motion.js';
+import { channelsOf } from './channels.js';
 import { insets, within, noPageZoom } from './safe.js';
 import { intakeOf } from './intake.js';
 import { similarFlow } from './similar-flow.js';
+import { farOf } from './far.js';
 import { passFlow } from './pass-flow.js';
 import { mediaOf } from './media.js';
 import { playerOf } from './player.js';
@@ -83,9 +86,10 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // no build after every take. A.reindex() after own writes only waits for those; A.reindex({ all: true }) reads every
   // sharing point again (start, every SYNC_MS, new sharing points, something written elsewhere), one build at a time.
   const asked = new Map(); // small pictures asked for (A.thumbOf below)
+  A.far = farOf(A); // a sharing point too large to read whole is asked word by word (29.11., far.js)
   const follower = followIndex({
     first: new Index(), // empty until the first build is in: the start does not wait for it
-    build: () => { indexedAt = Date.now(); return buildIndex(A.sources, { keys: ownKeys, cache: A.merged?.store ?? store }); },
+    build: async () => { indexedAt = Date.now(); const { near } = await A.far.split(A.sources); return A.far.again(await buildIndex(near, { keys: ownKeys, cache: A.merged?.store ?? store })); },
     onIndex: (index, { all }) => {
       A.index = index;
       A.similar?.refresh();
@@ -93,7 +97,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     },
   });
   follower.follow(store);
-  A.reindex = (how) => follower.reindex(how);
+  A.reindex = (how) => { const r = follower.reindex(how); Promise.resolve(r).then(() => A.motion?.fill(), () => {}); return r; }; // new landmarks in the index: their movement vectors follow (motion.js)
   // All sharing points in one SQLite database on the device (21.11., user; 3-index/merged.js). Opened beside the start,
   // never in its way: until it is there (and if it cannot be: no OPFS, library not loadable) the parts stay as files.
   if (globalThis.Worker && navigator.storage?.getDirectory) {
@@ -195,7 +199,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     if (A.st.context !== before.context && !A.st.onboard.on) keep('sign.series', A.st.context);
     if (A.st.similar !== before.similar || A.st.filters !== before.filters || A.st.context !== before.context || A.st.strands !== before.strands) A.similar?.refresh(); // strands on/off = what counts as similar (21.11.)
     if ((A.st.similar === 'full') !== (before.similar === 'full')) glideFull(A.st.similar === 'full' ? 1 : 0); // the button slides down, the arcs to the screen's edges (21.11.)
-    if (A.st.similar === 'closed' && before.similar !== 'closed') { A.similar?.close(); A.data.ranging = false; A.data.kindCloud = null; }
+    if (A.st.similar === 'closed' && before.similar !== 'closed') { A.similar?.close(); A.far?.closed(); A.data.ranging = false; A.data.kindCloud = null; }
     if (!A.st.share && before.share) { A.data.shareChain = null; A.data.suggest = null; } // what was made to share is shared (or not): the next ↑ shares the line again
     if ((A.st.at !== before.at || (A.st.rec !== before.rec && isLive(A.st))) && A.st.wide < 0.02 && !A.similar?.comparing) A.showAt?.(); // the take running pauses while an earlier one plays: that one plays on
     if (A.st.dstrands !== before.dstrands || A.st.pick !== before.pick || A.st.similar !== before.similar) A.similar?.sound?.(); // the single view's sound (20.11.)
@@ -210,6 +214,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.heard = heardOf(A); // words from the sound by Whisper (26.11.): the audio arc dragged onto the context arc
   if (A.heard.on()) A.heard.ensure(); // switched on before: the model comes from the browser's cache
   A.computed = computedOf(A); // landmarks and mask of one's own takes, after the take, on this device (27.11.)
+  A.motion = motionOf(A); // the Weite of the picture: a movement vector per take with landmarks (28.11.)
   A.pass = passFlow(A); // passing on others' takes: free, or a request to the author (21.11.)
   A.calm = calmOf(A); // the button's times: start when calm, end by itself (20.11.)
   A.level = levelMeter(A); // the sound level on the audio arc while audio is on (21.11.)
@@ -402,7 +407,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const nTemplates = A.data.kindCounts?.template ?? 0; // the templates' bubble at the end of the row (21.11.): spread or tap = their cloud
     const rowAll = rowText + (!earlier && !ob && !st.typing && nTemplates ? `<span class="kind-bubble" data-role="kinds:template"><em>_</em><b>${nTemplates}</b></span>` : '');
     if (rowEl.dataset.html !== rowAll) { rowEl.innerHTML = rowAll; rowEl.dataset.html = rowAll; }
-    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null, me: A.person?.label ?? '' });
+    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), linksOf: graphLinks, picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null, me: A.person?.label ?? '', cloud: A.data.cloud ?? null, pan: A.data.pan ?? null });
     const cloud = $('#similar'), cloudOpen = st.similar !== 'closed';
     if (cloudOpen !== Boolean(A.data.cloudOpen)) { // Similar appears and goes moving (26.11., user): it comes in while the take glides down, fades while it glides back
       A.data.cloudOpen = cloudOpen;
@@ -474,6 +479,13 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
 
   // ---------- touches and keys ----------
   const g = gesturesOf(A);
+  A.gesture = (ev) => { // a gesture from another channel than the finger: voice, a hand in the picture (channels.js, 28.11.) – it means what it means on the button
+    A.calm.poke();
+    if (A.st.share) return ev.type === 'swipe' && ev.dir === 'down' ? A.engine?.show(false) : null; // the sharing menu open: only ↓ (closed); its tiles need a finger
+    return g.onEvent(ev, null);
+  };
+  A.touch = (ev) => { A.calm.poke(); return g.onEvent(ev, null); }; // a finger in the air (a hand, channels.js): the finger's own handler, wherever it points
+  A.channels = channelsOf(A).start();
   // what the window shows decides how the picture covers it (20.11.): the camera (asked 1:1, the device decides), a take, a file
   const picture = () => { const r = $('#replay'), v = r && !r.hidden && r.videoWidth ? r : $('#live'); const a = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 1; if (Math.abs(a - (A.data.picture ?? 1)) > 0.01) { A.data.picture = a; A.paint(); } };
   for (const v of [$('#live'), $('#replay')]) for (const e of ['loadedmetadata', 'resize', 'play']) v.addEventListener(e, picture);
@@ -518,3 +530,10 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.engine?.runRules?.().catch(() => {});
   globalThis.SIGN = A; // for the debugging console only
 }
+/** The graph's lines joined on purpose (28.11.): what the index's weave holds for a take – chains that build on it, series it is in. */
+function graphLinks(e) {
+  const w = A.index?.tables?.weave;
+  if (!w) return [];
+  return [...new Set([e.chain?.key, e.key, e.id].filter(Boolean).flatMap((k) => [...(w.get(k) ?? [])]))];
+}
+

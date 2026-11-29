@@ -10,15 +10,18 @@
 //              join   ↑ = within · ↓ = back to hello        within ↓ = quiet        quiet ↑ = within
 // Depends:   browser; 1-model (ids), 7-similar/filter.js, similar-view.js, chips.js, media.js
 // Test:      the filters in tests/ui.test.mjs and tests/similar.test.mjs; pictures need a browser.
-// Limits:    40 results per look (MANY); pictures and chips load one after another (≈ 10 ms each from the device).
+// Limits:    every take found (29.11.: no longer the first 40); ≤ 40 in the box at once – bundles by date or
+//            a plane that moves; pictures only for what is in sight (≈ 30–40 tiles, ≤ 4 per bundle × 40 = 160), one after another (≈ 10 ms each).
 
 import { idKey } from '../1-model/ids.js';
 import { similar } from '../7-similar/filter.js';
-import { passes, ordered, byPerson, MANY, EARLIER_MAX } from './similar-view.js';
-import { inBundle, inCell, sortedBy, railsOpen, bundled } from './similar-zoom.js';
+import { passes, ordered, byPerson, EARLIER_MAX, cloudSpots, planeSpots, panWithin, seenOn } from './similar-view.js';
+import { layoutOf } from './similar-arrange.js';
+import { inBundle, inCell, sortedBy, railsOpen, bundled, autoGroup, bundlesOf } from './similar-zoom.js';
 import { areasOf, aroundOf } from './spot-map.js';
 import { baseOf } from './basemap.js';
-import { wideOpen, widenWords, applyRange } from './similar-range.js';
+import { wideOpen, wordWeights, applyRange } from './similar-range.js';
+import { withinMotion } from './motion.js';
 import { nowWords, seriesRow } from './chips.js';
 import { saveSimilar, readSimilar } from '../4-save/save-similar.js';
 import { deviceKeys } from './device-keys.js';
@@ -184,14 +187,21 @@ export function similarFlow(A) {
     const back = f.earlier ?? null;
     const written = back ? String(A.data.typing ?? '').split(/\s+/).filter(Boolean) : s.search ? s.search.words : A.st.strands.x ? words() : []; // the take's context strand on = its words count (21.11., user); a search chain opened: its words
     const typing = Boolean(A.st.typing); // the last word is still being typed: its beginning counts (28.11., Textsuche ①)
-    const ws = (range.x > 0 || typing) && written.length ? widenWords(written, range.x, A.index.tables.context, { typing, lang: A.lang ?? 'de' }) : written;
-    const hits = similar(A.index, { words: ws, limit: back ? EARLIER_MAX : MANY });
+    if (A.st.similar !== 'closed') A.far?.ask(written, { typing }); // large sharing points are asked for these words from far (29.11., far.js)
+    s.written = written;
+    // every word with how near it is to what was written (29.11., user: „von direkt langsam abfaden“): the tile fades by it
+    const weights = written.length ? wordWeights(written, range.x, A.index.tables.context, { typing, lang: A.lang ?? 'de' }) : null;
+    const ws = weights ? [...weights.keys()] : written, nearOf = new Map();
+    for (const [w, k] of weights ?? []) for (const key of A.index.tables.context.get(w) ?? []) if ((nearOf.get(key) ?? -1) < k) nearOf.set(key, k);
+    const hits = similar(A.index, { words: ws, limit: back ? EARLIER_MAX : Infinity }); // all takes (29.11., user): the cloud bundles or pages what does not fit
+    const before = new Map((s.all ?? s.entries).map((e) => [e.key, e]));
     const list = hits.map((h) => {
       let chain = chainOf(h.key), heardBy = false;
       if (isEcho(chain) && A.index.tables.chains.has(chain.below)) { chain = A.index.tables.chains.get(chain.below); heardBy = true; } // found by what was said in it (Whisper, 26.11.): the take itself
       const head = (heardBy ? chain.head : h.entry.head) ?? {};
-      const old = s.entries.find((e) => e.key === h.key);
-      return old ?? dress({ key: h.key, words: [], t: (() => { try { return msOf(String(head["'t"] ?? '')) || 0; } catch { return 0; } })(), person: head['@'] ?? '', sharing: [h.entry.from?.store].filter(Boolean), spot: head.id?.o ?? null, where: head['°'] ?? null, thumb: null, chain, heardBy });
+      const old = before.get(h.key), near = weights ? (nearOf.get(h.key) ?? 0) * (heardBy ? 0.8 : 1) : null; // heard by Whisper: found through a model, a little further
+      if (old) { old.near = near; return old; }
+      return dress({ key: h.key, words: [], t: (() => { try { return msOf(String(head["'t"] ?? '')) || 0; } catch { return 0; } })(), person: head['@'] ?? '', sharing: [h.entry.from?.store].filter(Boolean), spot: head.id?.o ?? null, where: head['°'] ?? null, thumb: null, chain, heardBy, near });
     });
     const seen = new Set(), one = list.filter((e) => { const k = e.chain?.key ?? e.key; if (seen.has(k)) return false; seen.add(k); return true; }); // a take once, however many of its strands matched
     const own = (c) => !c || [...c.defs.values()].some((d) => ['v', 'a', 'x', 'l'].includes(d.kind)); // a line (only references to takes) is no result of its own (17.11.: every take showed twice)
@@ -200,7 +210,9 @@ export function similarFlow(A) {
     const reach = { own: ['own'], write: (A.sources ?? []).filter((x) => x.write && x.name !== 'own').map((x) => x.name) };
     const strandOf = (e, k) => (k === 'x' ? Boolean(e.words?.length) || [...(e.chain?.defs?.values() ?? [])].some((d) => d.kind === 'x') : [...(e.chain?.defs?.values() ?? [])].some((d) => d.kind === k));
     const mine = (e) => (e.sharing ?? []).includes('own');
-    const found = (back ? one.filter((e) => own(e.chain) && mine(e) && strandOf(e, back)) : applyRange(one.filter((e) => own(e.chain)), range, focus, reach)).map((e) => { const k = kindOf(e.chain); if (k) e.kind = k; return e; });
+    const want = !back && range.v > 0 && A.motion ? `${range.v} ${A.motion.focusKey()}` : null; // the Weite of the picture: the nearest movements of the take in the button (motion.js, 28.11.)
+    if (want !== s.motionAsked) { s.motionAsked = want; (want ? A.motion.focus(range.v) : Promise.resolve(A.data.motion = null)).then(() => refresh(), () => {}); }
+    const found = (back ? one.filter((e) => own(e.chain) && mine(e) && strandOf(e, back)) : withinMotion(applyRange(one.filter((e) => own(e.chain)), range, focus, reach), range.v > 0 ? A.data.motion : null)).map((e) => { const k = kindOf(e.chain); if (k) e.kind = k; return e; });
     const beside = chainsBeside(found, ws);
     // 21.11. (user): the cloud holds takes only; templates, series and saved similar lie as a bubble where they are used
     // (the row, the line, the top of Similar) – spread on it = their own cloud, to choose from
@@ -289,12 +301,50 @@ export function similarFlow(A) {
     await Promise.all(Array.from({ length: AT_ONCE }, next));
   }
 
+  /** The far takes per date key, only when nothing narrows but time and who (far.js counts): (step) → Map | null. */
+  function farCounts(f) {
+    if (!A.far?.names.length || s.written?.length || f.earlier) return null;
+    return (step) => A.far.counts(step, f);
+  }
+  /** Which bundle, cell and grouping the cloud shows: another one = the plane starts unmoved. */
+  const planeKey = (f) => JSON.stringify([f.value?.bundle ?? null, f.value?.cell?.parts ?? null, f.group ?? null, s.written ?? []]);
+  /**
+   * The cloud one by one as a larger plane (29.11., user: „statt +n weiter scrollen oder mich bewegen wie in einer größeren
+   * Ebene“): null while all tiles fit the box (cloudSpots), else { spots, range, box } (similar-view.js planeSpots).
+   */
+  function plane() {
+    const L = A.L, c = A.data.cloud, f = c?.of === A.st.filters ? c.eff : A.st.filters, n = s.entries.length;
+    if (!L?.similarBox || !n || bundled(f.group) || A.st.similar === 'single' || A.st.similar === 'closed') return null;
+    const box = layoutOf(L.similarBox, f, L.k, A.data.spotMap ?? null).parts.inner, opts = { beside: L.wide && !L.full, k: L.k };
+    if (cloudSpots(n, box, opts).length >= n) return null;
+    return { ...planeSpots(n, box, opts), box };
+  }
+  /** After the plane moved (and after a refresh): pictures for what is in sight; at its far edge a far sharing point gives its next takes of that time. */
+  function seen() {
+    const P = plane();
+    if (!P) return;
+    const pan = panWithin(A.data.pan, P.range), shown = seenOn(P, P.box, pan);
+    fill(shown.map((p) => s.entries[p.i]).filter(Boolean));
+    const b = A.st.filters.value?.bundle, edge = shown.some((p) => p.i >= s.entries.length - 6); // the last few in sight: more from far
+    if (b && edge && A.far?.more(b.key)) A.far.open(b.key);
+    else if (!b && edge && A.far?.moreWords?.()) A.far.further(); // words written: the next takes of a far sharing point, in turn (29.11.)
+  }
+
   /** Refresh after the take or the filters changed. */
   function refresh() {
     if (A.st.similar === 'closed') { if (A.index) { try { compute(); } catch { /* not ready */ } A.paint(); } return; } // closed: only how many templates and series there are, for their bubbles (21.11.)
-    s.entries = compute();
+    const all = compute(), f = A.st.filters;
+    s.all = all;
+    // all takes (29.11., user: „alle verfügbaren Takes, gegebenenfalls geclustert oder scrollbar, zoombar“): bundled by date
+    // when more than fit (a far sharing point's takes counted in), else one by one – more than the box holds lie on a plane that moves
+    const extra = s.look ? null : farCounts(f), eff = s.look ? f : autoGroup(f, all, { extra });
+    A.data.cloud = { of: f, eff, extra }; // what paint-similar.js draws and gestures-take.js opens
+    s.entries = all;
     A.data.entries = s.entries;
-    fill(s.entries);
+    if (A.data.planeOf !== planeKey(f)) { A.data.planeOf = planeKey(f); A.data.pan = { x: 0, y: 0 }; } // another set: the plane starts unmoved
+    if (bundled(eff.group)) fill((bundlesOf(all, eff) ?? []).flatMap((g) => g.entries.slice(0, 4))); // pictures only for what is seen: ≤ 4 per bundle
+    else if (plane()) seen(); // on the plane: what is in sight
+    else fill(s.entries);
     clearTimeout(s.aheadTimer); // the first results are read once they stay for 0.6 s (not at every typed letter), so a tap plays at once (21.11.)
     s.aheadTimer = setTimeout(() => A.media.ahead?.(firstOf(s.entries)), 600);
     A.paint();
@@ -502,5 +552,5 @@ export function similarFlow(A) {
   }
 
   const close = () => { if (s.carried) return; s.look = null; s.playing = null; s.cmp = null; A.data.picked = null; stopBelow(); tell(); }; // someone lies in the window: her pile stays until she is decided
-  return { refresh, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareCloud, shareElement, saveSearch: (...a) => shareCloud(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, get comparing() { return Boolean(s.cmp); } };
+  return { refresh, plane, seen, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareCloud, shareElement, saveSearch: (...a) => shareCloud(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, get comparing() { return Boolean(s.cmp); } };
 }

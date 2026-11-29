@@ -179,18 +179,18 @@ async function trust(sealed, roots) {
  * id: name of its parts in the cache (default: name).
  * keys: { q_…: z_… } roots of trust (this device, signers known from join), or null = no checking.
  * cache: a store of this reader (device: its own store; atlas: the atlas account) for parts it cannot write
- * into the sharing point, under index/<id>/.
+ * into the sharing point, under index/<id>/. keepAll: keep every part there (atlas: its index/ is shared further up).
  * witnessed: true (sealed by a trusted key) · false (missing, wrong, or no trusted key: shown apart, not used).
  * index.read = .sign files opened one by one (0 when every part was fresh).
  */
-export async function buildIndex(stores, { keys = null, cache = null } = {}, index = new Index()) {
+export async function buildIndex(stores, { keys = null, cache = null, keepAll = false } = {}, index = new Index()) {
   index.skipped = []; // [{ store, path?, error }]: not part of the tables, never stops the rest (a brought-in
   //                     sharing point may be offline or hold a file this version cannot read)
   index.read = 0;
   const sealed = [], turn = calm();
   for (const { name, store, write = false, id = null } of stores) {
     let got;
-    try { got = await readThroughParts(store, { write, cache: cache ? { store: cache, prefix: cachePrefix(id ?? name) } : null }); }
+    try { got = await readThroughParts(store, { write, cache: cache ? { store: cache, prefix: cachePrefix(id ?? name), all: keepAll } : null }); }
     catch (err) { index.skipped.push({ store: name, error: String(err.message ?? err) }); continue; }
     index.skipped.push(...got.skipped.map((s) => ({ store: name, ...s })));
     index.read += got.read;
@@ -233,6 +233,17 @@ export async function addFiles(index, name, files) {
     } catch (err) { (index.skipped ??= []).push({ store: name, path: f.path, error: String(err.message ?? err) }); }
   }
   return added;
+}
+
+/**
+ * Keys from far (29.11., word-parts.js keys.json): texts that announce keys, each counted only when sealed by a key the index
+ * already trusts – the same chain of trust as a build (trust()). index.keys null = no checking, nothing to learn.
+ * → how many keys are trusted now
+ */
+export async function learnKeys(index, texts = []) {
+  if (!index.keys || !texts.length) return Object.keys(index.keys ?? {}).length;
+  index.keys = await trust(texts.map((text) => ({ entry: null, text })), index.keys);
+  return Object.keys(index.keys).length;
 }
 
 /** Files whose witness is missing or wrong (only after buildIndex with keys). */

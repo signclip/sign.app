@@ -15,7 +15,7 @@ import { tideView, toWithin, backToHello, moveAccount, deleteFolder } from '../8
 import { renames, adoptRename, declineRename } from '../8-join/rename.js';
 import { sharedWithMe, makeFolder } from '../8-join/provision.js';
 import { setDisplayName, setEnabled, deleteAccount } from '../8-join/accounts.js'; // Nextcloud, the object storage, or both (27.11.)
-import { hellosToWelcome, welcome, choices, trustedHere, signerOfText } from './share-group.js';
+import { hellosToWelcome, welcome, choices, trustedHere, signerOfText, movesDue, mirrorDue, quietDue, projectTides } from './share-group.js';
 import { certificatesIn, pendingSigners, verdict } from '../8-join/signers.js';
 import { deviceKeys } from './device-keys.js';
 import { copyRoute } from '../2-storage/routes.js';
@@ -32,13 +32,15 @@ export function tidePart(ctx, { panel, onLookAll }) {
   const moonStore = () => ctx.tide ?? [...s.open.values()].find((sp) => sp.store && sp.spec?.kind === 'nextcloud' && sp.spec.server === ctx.moon?.server && sp.spec.user === ctx.moon?.user)?.store ?? null; // the tide's folder (from its links), else the moon's tile
   ctx.moonStore = moonStore; // share-add.js (another signer) reaches the tide through it
   /** A tide in the object storage beside the Nextcloud tide (27.11.): both are looked at, every item knows its tide. */
-  const tidesHere = () => [moonStore(), ctx.tideThere].filter((d, i, all) => d && all.indexOf(d) === i);
-  const only = (store) => ({ thereOnly: Boolean(ctx.tideThere) && store === ctx.tideThere }); // an account of that tide has no Nextcloud account
+  // the first tide of project.json first (28.11.), then the Nextcloud tide and every bucket's (29.11.): the spares hold the
+  // same steps (mirror.js), so each one is shown once – from the first, where the moon's ↑ ↓ act
+  const tidesHere = () => projectTides(ctx, moonStore());
+  const only = (store) => ({ thereOnly: (ctx.tidesThere ?? [ctx.tideThere]).filter(Boolean).includes(store), gateway: store?.gateway ?? null }); // an account of a bucket's tide has no Nextcloud account
   async function viewAll() {
-    const out = { hello: [], join: [], within: [], quiet: [] };
+    const out = { hello: [], join: [], within: [], quiet: [] }, seen = new Set(); // a step in both tides (mirrored): once
     let reached = 0;
     for (const store of tidesHere()) {
-      try { const v = await tideView(store); reached += 1; for (const k of Object.keys(out)) out[k].push(...v[k].map((x) => ({ ...x, store }))); } catch { /* this tide is not reachable now */ }
+      try { const v = await tideView(store); reached += 1; for (const k of Object.keys(out)) out[k].push(...v[k].filter((x) => !seen.has(x.folder ?? x.path)).map((x) => (seen.add(x.folder ?? x.path), { ...x, store }))); } catch { /* this tide is not reachable now */ }
     }
     if (!reached) throw new Error('no tide reachable');
     return out;
@@ -51,6 +53,7 @@ export function tidePart(ctx, { panel, onLookAll }) {
     s.renames = tide ? await renames(tide).catch(() => s.renames ?? []) : []; // a person renamed herself: in the hello pile
     if (tide) { const ok = await trustedHere(ctx, tide).catch(() => true); if (!ok) s.note = t('tide.notSigner'); else if (s.note === t('tide.notSigner')) s.note = ''; } // this moon device is not project.json's signer: said at once, not after a welcome (21.11.)
     s.signersWaiting = tide ? await waitingSigners(tide).catch(() => s.signersWaiting ?? []) : [];
+    if (tide) movesDue(ctx, ctx.project).then(() => quietDue(ctx, ctx.project)).then(() => mirrorDue(ctx, ctx.project)).catch(() => 0); // in the background (28./29.11.): move notes (project.json "accounts"), old locations that asked to go quiet, then the spare tides like the first
     if (s.signersWaiting.length) s.note = t('signer.waiting', { name: s.signersWaiting[0].signer.label, date: Number.isFinite(s.signersWaiting[0].until) ? new Date(s.signersWaiting[0].until).toLocaleString().slice(0, -3) : t('signer.onlyYes') }); // told on every signer device
     if (!panel.hidden) draw();
   }

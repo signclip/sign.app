@@ -26,7 +26,7 @@
 // Limits:    ≤ 40 bundles shown (MANY); times as the device's local calendar; a rail lists ≤ RAIL_MAX = 24 values
 //            before it takes the next coarser step (24 × 26 px = 624 px: more than a phone's cloud, so it scrolls).
 
-import { initialOf } from './similar-view.js';
+import { initialOf, MANY } from './similar-view.js';
 import { parentCell } from './similar-range.js';
 import { MAP_RES } from './spot-map.js';
 
@@ -59,6 +59,22 @@ export function railsOpen(f) {
 /** Is the cloud bundled by this group (not one by one)? */
 export const MORE = 2; // respects beyond the second: four at once at most (letters, date, spot, who)
 export const bundled = (g) => Boolean(g && LADDERS[g.by] && g.level < LADDERS[g.by].length);
+
+/**
+ * All takes (29.11., user: „alle verfügbaren Takes, gegebenenfalls geclustert oder scrollbar, zoombar“): more than
+ * `many` and nothing arranges (no group, no cell opened) = bundled by date at the finest step that gives ≤ many bubbles
+ * (day → month → year; more years than many: the last bubble holds the rest). extra: (step) → Map(key → takes not among
+ * the entries: a far sharing point's, far.js). A bundle opened from here is a zoom like any other (openBundle).
+ * → filters, with group { by: 'date', level, auto: true } when bundled here
+ */
+export function autoGroup(f, entries, { many = MANY, extra = null } = {}) {
+  if (!f || f.group || f.value?.cell) return f;
+  const count = (step) => { const keys = new Set(entries.map((e) => bundleKey(e, 'date', step))); for (const k of extra?.(step)?.keys() ?? []) keys.add(k); return keys.size; };
+  if (entries.length + [...(extra?.('year')?.values() ?? [])].reduce((a, n) => a + n, 0) <= many) return f;
+  const farAt = (step) => [...(extra?.(step)?.values() ?? [])].reduce((a, n) => a + n, 0), farAll = farAt('year');
+  const ladder = LADDERS.date, level = [2, 1].find((l) => count(ladder[l]) <= many && farAt(ladder[l]) === farAll) ?? 0; // a step where far takes cannot be told yet (a month counted whole, not by day) is too fine
+  return { ...f, group: { by: 'date', level, auto: true } };
+}
 
 /**
  * A spread (scale > 1) or squeeze in a zone: the next step of its ladder. group = { by, level }: level < ladder length

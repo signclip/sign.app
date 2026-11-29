@@ -29,8 +29,8 @@
 // Depends:   1-model (sealed, crypto, file, ids, filename), 2-storage (memory, layout), join.js, state.js
 // Test:      tests/drop.test.mjs
 // Limits:    a note ≈ 0.3 KB + 0.3 KB per device of hers + ≈ 0.4 KB per file (measured: a take of 4 files for one
-//            device = 2.1 KB); ≤ 100 files per drop · names of files and keys: 130 bit · a drop is open to
-//            anyone: per look the newest 50 notes are read, only those sealed by the device they name are shown, the
+//            device = 2.1 KB) · any number of files per drop (29.11.) · names of files and keys: 130 bit · a drop is open to
+//            anyone: every note is read, each once (once.js; 29.11.: no count), only those sealed by the device they name are shown, the
 //            rest is counted as junk · the files of a drop lie whole in memory until send() (as a take does) · a drop
 //            opens only on the devices its note names: a device she adds later reads it after she accepted it into her
 //            sharing point, not before · the sender cannot take it back once it lies there (a drop is write only) ·
@@ -46,10 +46,9 @@ import { ExistsError, MissingError } from '../2-storage/memory.js';
 import { partsOf } from '../2-storage/layout.js';
 import { readHello } from './join.js';
 import { withState, accountFolder, nameOf as fileOf } from './state.js';
-import { limit, LIMITS } from '../1-model/limits.js';
+import { limit } from '../1-model/limits.js';
+import { once } from '../2-storage/once.js';
 
-export const MOST_FILES = LIMITS['drop.files'].value; // the preselection, 100; what counts: limit('drop.files')
-export const MAX_NOTES = LIMITS['drop.notes'].value; // the preselection, 50; what counts: limit('drop.notes')
 // sealed bytes kept in memory between checking a drop and taking it: limit('drop.hold'), 64 MiB
 const LABEL = 'sign run 1';
 const RUN = /^\(\(sealed ([0-9A-Z]+)\)((?: \([0-9A-Z]{26}\))*) \{:sharing-point\.1\}\)/;
@@ -88,7 +87,6 @@ export class SealedDrop {
   async write(path, bytes) {
     if (this.sent) throw new Error('this drop is on its way: a new one for more');
     if (this.held.has(path)) throw new ExistsError(path);
-    if (this.held.size >= limit('drop.files')) throw new Error(`a drop takes ${limit('drop.files')} files`);
     const plain = typeof bytes === 'string' ? enc.encode(bytes) : bytes;
     const key = newKey(), sealed = await sealFile(plain, key), file = await nameOf(sealed);
     await this.tide.write(sealedPath(file), sealed).catch((e) => { if (!(e instanceof ExistsError)) throw e; });
@@ -158,19 +156,19 @@ export async function knownDevices(store) {
  * (knownDevices) · device: this device's q_ (is it one the drop was sealed for?).
  * → [{ path, from, known (a device within her tide), mine (sealed for this device), files: n, bytes, time }], .junk = n
  */
-export async function waitingDrops(store, { known = {}, device = null, max = limit('drop.notes') } = {}) {
+export async function waitingDrops(store, { known = {}, device = null } = {}) {
   const listed = await store.list('hello/');
   const size = new Map(listed.map((f) => [f.path, f.size]));
   const notes = listed.map((f) => f.path).filter(isNote);
-  const newest = notes.sort((a, b) => (readName(fileOf(b))?.time ?? '').localeCompare(readName(fileOf(a))?.time ?? '')).slice(0, max);
+  const newest = notes.sort((a, b) => (readName(fileOf(b))?.time ?? '').localeCompare(readName(fileOf(a))?.time ?? '')); // every note, each read once (once.js, 29.11.)
   const out = [];
   for (const path of newest) {
-    const text = dec.decode(await store.read(path)), n = readNote(text);
-    if (!n || !(await checkWitness(n.from.device.key, text).catch(() => false))) continue; // only a note sealed by the device it names can come from that device
+    const n = await once(store, { path, size: size.get(path) }, async () => { const text = dec.decode(await store.read(path)), x = readNote(text); return x && (await checkWitness(x.from.device.key, text).catch(() => false)) ? x : null; });
+    if (!n) continue; // only a note sealed by the device it names can come from that device
     out.push({ path, from: n.from, known: known[n.from.device.id] === n.from.device.key, mine: n.keys.some((k) => k.to === device),
       files: n.files.length, bytes: n.files.reduce((sum, f) => sum + (size.get(sealedPath(f)) ?? 0), 0), time: n.time });
   }
-  Object.defineProperty(out, 'junk', { value: notes.length - out.length }); // named like a note, but not one (or beyond the newest 50)
+  Object.defineProperty(out, 'junk', { value: notes.length - out.length }); // named like a note, but not one
   return out;
 }
 
@@ -193,7 +191,7 @@ export async function openDrop({ store, notePath, device, pickupKey }) {
 
 /**
  * ↑ She takes it. into: her own sharing point – a SealedStore gets the sealed bytes as they are (their file keys are
- * sealed again under her group key, nothing is opened), any other store gets them opened. A path she has already
+ * sealed again under her view all, nothing is opened), any other store gets them opened. A path she has already
  * stays as it is (never over). Then the note moves to within/<account of the sender>/ and the sealed files leave the
  * tide. leave: the tide is not hers to clear (a group's tide she only reads): nothing moves there, note = null.
  * → { from, paths: [taken], had: [paths she had already], note }

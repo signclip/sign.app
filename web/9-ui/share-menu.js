@@ -18,7 +18,7 @@
 //                                                             its tile tapped = its server's page, to accept there
 //                              onto +                         a GROUP: a read link and a drop link
 //              double-tap    a folder only I read: encrypted ↔ readable, for what goes there from now on · any
-//                            other storage (28.11., share-seal.js): end to end ON – a group key for this device,
+//                            other storage (28.11., share-seal.js): end to end ON – a view all for this device,
 //                            the paper and every device within; never off (a readable copy = drawn onto another
 //                            tile) · a storage I do not sign: my key is taken if one lies there, else it shakes
 //              ←             consents, how many (28.11.): every strand that goes there ↔ none; the edge bars show
@@ -173,7 +173,7 @@ export function gestureOn(n, gesture, rules, extra = {}) {
       const enc = ruleOf(rules, n, 'backup'), plain = ruleOf(rules, n, 'always');
       const swap = (off, on) => ({ edits: [{ rule: { to: n, mark: off }, on: false }, { rule: { to: n, mark: on, kinds: [] }, on: true }] });
       if (enc) return swap('backup', 'always'); // readable again: others with the link can read new files
-      if (!extra.private) return { deny: n }; // others read it: end to end with a group key – the engine asks share-seal.js before it comes here
+      if (!extra.private) return { deny: n }; // others read it: end to end with a view all – the engine asks share-seal.js before it comes here
       return plain ? swap('always', 'backup') : { edit: { rule: { to: n, mark: 'backup', kinds: [] }, on: true } };
     }
 

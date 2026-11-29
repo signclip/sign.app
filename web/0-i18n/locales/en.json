@@ -75,5 +75,10 @@
   "seal.open": "{label}: not sealed",
   "seal.no": "{label}: end to end is switched on by who signs and writes there",
   "seal.left": "{n} still lie readable there",
-  "seal.consent": "{label}: sealed or consent – both at once need the key for the moon (not yet)"
+  "seal.consent": "{label}: sealed or consent – both at once need the key for the moon (not yet)",
+  "points.added": "{label}: {who} now receives there for {group}",
+  "points.came": "{n} arrived",
+  "connections.added": "{who}: {n} connection added",
+  "connections.none": "Nothing fitting copied: a number, a mail address or a profile link",
+  "connections.contacts": "{n} contacts in"
 }

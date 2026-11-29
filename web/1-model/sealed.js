@@ -1,18 +1,18 @@
 // sealed.js — end to end (22.11., built as mechanics, switched on in no group yet): a key per file, pieces of 8 MiB,
-//            file keys kept by a group key.
+//            file keys kept by a view all.
 //
 // Purpose:   a group's files are sealed on the device before they leave; Nextcloud, Hetzner, the gateway and the
 //            moon see sizes, times and month folders only. Three levels (md/infrastructure-setup.svg §9):
-//              pickup key (P-256, crypto.js)  opens the group key once: it came sealed in the hello back
-//              group key (AES-256, 32 bytes)  opens the group's runs (2-storage/sealed-store.js), which hold the file keys
+//              pickup key (P-256, crypto.js)  opens the view all once: it came sealed in the hello back
+//              view all (AES-256, 32 bytes)  opens the group's runs (2-storage/sealed-store.js), which hold the file keys
 //              file key (AES-256, 32 bytes)   drawn new for every file; opens that file's pieces, nothing else
 //            A sealed file = its pieces one after the other, each AES-256-GCM. Nonce = piece number: a file key seals
 //            one file only, so a counter never repeats. Piece number and "last" are bound into every piece: a piece
 //            moved, swapped or cut off never opens. Name = SHA-256 of the sealed bytes: the same sealed file has the
 //            same name everywhere, so a copy into another group moves the bytes as they are and only the 32-byte file
 //            key is sealed again (≈ 0.1 ms).
-//            Key name (26.11.): a group key has a name, 26 Base32 chars of SHA-256("sign key 1" + key). It says which
-//            key seals a run and nothing about the key, so a sharing point can have its group keys one after the
+//            Key name (26.11.): a view all has a name, 26 Base32 chars of SHA-256("sign key 1" + key). It says which
+//            key seals a run and nothing about the key, so a sharing point can have its view alls one after the
 //            other (2-storage/sealed-keys.js: someone leaves, a device is lost) and each device knows which one opens.
 // Depends:   Web Crypto, ids.js (Base32), crypto.js (seal/unseal for the pickup key)
 // Test:      tests/sealed.test.mjs
@@ -30,7 +30,7 @@ const STEP = PIECE + TAG;
 const subtle = () => globalThis.crypto.subtle;
 const enc = new TextEncoder();
 
-/** A new key of 32 random bytes: a group key or a file key. Nothing is derived, no password. */
+/** A new key of 32 random bytes: a view all or a file key. Nothing is derived, no password. */
 export const newKey = () => globalThis.crypto.getRandomValues(new Uint8Array(32));
 
 /** 32 bytes ↔ 52 Base32 chars (as the backup key). */
@@ -57,7 +57,7 @@ function bound(i, last) { // what every piece carries along unseen: which file f
   return a;
 }
 
-/** The name of a group key: which key seals a run (sealed-store.js), which key a note gives (sealed-keys.js). 130 bit. */
+/** The name of a view all: which key seals a run (sealed-store.js), which key a note gives (sealed-keys.js). 130 bit. */
 export async function keyName(key) {
   const mark = enc.encode('sign key 1');
   const all = new Uint8Array(mark.length + 32);
@@ -120,7 +120,7 @@ export async function openBytes(sealed, key, label) {
   return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: sealed.subarray(0, 12), additionalData: enc.encode(label) }, await aes(key, ['decrypt']), sealed.subarray(12)));
 }
 
-/** The group key for one device: sealed for its pickup key (ECDH P-256 → HKDF → AES-GCM, crypto.js), one line. */
+/** The view all for one device: sealed for its pickup key (ECDH P-256 → HKDF → AES-GCM, crypto.js), one line. */
 export const sealGroupKey = (pickupPublicB32, groupKey) => seal(pickupPublicB32, keyText(groupKey));
 export const openGroupKey = async (pickupPrivateKey, line) => keyBytes(await unseal(pickupPrivateKey, line));
 

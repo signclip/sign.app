@@ -24,17 +24,21 @@ import { readPaste } from '../2-storage/spec.js';
 import { connect } from '../2-storage/connect.js';
 import { SELF } from '../2-storage/layout.js';
 import { trustedSigners, certificatesIn } from '../8-join/signers.js';
-import { makeGroup, renewGroup, invitation, waitingHellos, welcomeToGroup, tideLinks, describeJoin, gatewayGroup, gatewayTide, TIDE_THERE, tidesOf } from '../8-join/group.js';
+import { makeGroup, renewGroup, invitation, waitingHellos, welcomeToGroup, tideLinks, describeJoin, gatewayGroup, gatewayTide, TIDE_THERE, tidesOf, gatewayOf, gatewaysOf } from '../8-join/group.js';
 import { readGrant, chainOf, makeGrant } from '../8-join/grant.js';
 import { GatewayStore } from '../2-storage/gateway-store.js';
 import { gatewayParts } from '../2-storage/spec.js';
+import { askGateway } from '../2-storage/gateway-ask.js';
 import { sayHello, answerFor, join, advance, readHello, quieted } from '../8-join/join.js';
 import { honorRemove } from '../8-join/remove-request.js';
-import { welcome as welcomeWithAccount, welcomeDevice, welcomeThere, arrive } from '../8-join/welcome.js';
-import { welcomeBack } from '../8-join/accounts.js';
-import { wholeGrant } from '../8-join/room.js';
+import { welcome as welcomeWithAccount, welcomeDevice, welcomeThere, arrive, nextcloudPlace, deviceAccess } from '../8-join/welcome.js';
+import { welcomeBack, listAccounts, setEnabled } from '../8-join/accounts.js';
+import { wholeGrant, tideGrant } from '../8-join/room.js';
 import { knownFolder, userOf } from '../8-join/known.js';
-import { isAgain } from '../8-join/tide.js';
+import { isAgain, tideView } from '../8-join/tide.js';
+import { moveTarget, moveAim, movedFor, movesFor, movedTo, askQuiet, quietAsks, allMoved } from '../8-join/move.js';
+import { ruleKey } from '../2-storage/upkeep.js';
+import { mirrorTides } from '../8-join/mirror.js';
 import { sayRename } from '../8-join/rename.js';
 import { QUOTA } from '../8-join/provision.js';
 import { readName } from '../1-model/filename.js';
@@ -142,8 +146,8 @@ async function makeOrRenewHere(ctx, n) {
  * a new folder groups/<name>/ (share-accounts newGroup): a group outlives the account of any one person.
  */
 export async function ensureGroupsHere(ctx, project) {
-  if (!project?.gateway || !ctx.moon) return null;
-  const path = `${project.gateway.replace(/\/$/, '')}/s3/groups/`;
+  if (!gatewayOf(project) || !ctx.moon) return null;
+  const path = `${gatewayOf(project).replace(/\/$/, '')}/s3/groups/`;
   const there = ctx.s.entries.find((e) => e.path === path);
   if (there) return there;
   const pinned = signerOfText(ctx.tideSigner), keys = await deviceKeys();
@@ -163,13 +167,14 @@ export async function signerHere(ctx) {
   return pinned ? pinned[ctx.device] === keys.device.public : Boolean(ctx.moon?.server);
 }
 
-let whole = null; // the moon's grant over the whole bucket, made once per session (the gateway remembers a chain it checked)
+let whole = null, tideHeld = null; // the moon's grant over the whole bucket, made once per session (the gateway remembers a chain it checked)
 /** The moon's access to the object storage (27.11.): its own grant over the whole bucket; only the signer's device has one that counts. → { grant, access } or null */
 export async function wholeHere(ctx) {
   if (!(await signerHere(ctx))) return null;
   const keys = await deviceKeys();
-  whole ??= await wholeGrant(await signerOf(ctx), keys);
-  return { grant: whole, access: async () => keys.access };
+  whole ??= await wholeGrant(await signerOf(ctx), keys); // g m over the bucket: gives and manages, reads nothing (29.11.)
+  tideHeld ??= await tideGrant(await signerOf(ctx), keys); // rw moon/: its tide
+  return { grant: whole, tide: tideHeld, access: async () => keys.access };
 }
 
 /**
@@ -178,8 +183,8 @@ export async function wholeHere(ctx) {
  * within/ quiet/ are the project's tide there. → the entry, or null (no gateway, or not the signer's device)
  */
 export async function ensureMoonHere(ctx, project) {
-  if (!project?.gateway || !(await signerHere(ctx))) return null;
-  const path = `${project.gateway.replace(/\/$/, '')}/s3/${TIDE_THERE}`;
+  if (!gatewayOf(project) || !(await signerHere(ctx))) return null;
+  const path = `${gatewayOf(project).replace(/\/$/, '')}/s3/${TIDE_THERE}`;
   const there = ctx.s.entries.find((e) => e.path === path);
   if (there) return there;
   const keys = await deviceKeys(), id = newSource();
@@ -189,16 +194,28 @@ export async function ensureMoonHere(ctx, project) {
 }
 
 /** The tide in the object storage as the moon reaches it: one store over moon/ (hello/ join/ within/ quiet/). */
-export async function tideThereOf(ctx, project) {
+export async function tideThereOf(ctx, project, gateway = gatewayOf(project)) {
   const w = await wholeHere(ctx);
-  return w && project?.gateway ? new GatewayStore({ path: `${project.gateway.replace(/\/$/, '')}/s3/${TIDE_THERE}`, access: w.access, grant: w.grant, name: 'tide' }) : null;
+  return w && gateway ? Object.assign(new GatewayStore({ path: `${gateway.replace(/\/$/, '')}/s3/${TIDE_THERE}`, access: w.access, grant: w.tide, name: 'tide' }), { gateway }) : null;
 }
 
-/** The two lines of the tide there, as project.json keeps them in "tides" (public: they open only join/ to read and hello/ to add). → text or null */
+/** Several buckets (29.11., user): the tide moon/ of each gateway in project.json, in its order. → [store] (each knows .gateway) */
+export async function tidesThereOf(ctx, project) {
+  return (await Promise.all(gatewaysOf(project).map((g) => tideThereOf(ctx, project, g).catch(() => null)))).filter(Boolean);
+}
+
+/** The bucket a person lies in (29.11.): moved there (a move note's hash, move.js movedTo), else the first one – where she came in. */
+export const locateIn = (ctx, project) => async (user) => {
+  const first = projectTides(ctx, ctx.moonStore?.())[0];
+  return (first ? await movedTo(first, user, gatewaysOf(project)).catch(() => null) : null) ?? gatewayOf(project);
+};
+
+/** The lines of the tides there – one per bucket (29.11.) –, as project.json keeps them in "tides" (public: they open only join/ to read and hello/ to add). → text or null */
 export async function tideLinesHere(ctx, project) {
-  if (!project?.gateway || !(await signerHere(ctx))) return null;
-  const d = await gatewayTide({ gateway: project.gateway, signer: await signerOf(ctx) });
-  return `"tides": [${JSON.stringify({ hello: d.drop, join: d.read })}]`;
+  if (!gatewayOf(project) || !(await signerHere(ctx))) return null;
+  const signer = await signerOf(ctx), all = [];
+  for (const gateway of gatewaysOf(project)) { const d = await gatewayTide({ gateway, signer }); all.push(JSON.stringify({ hello: d.drop, join: d.read })); }
+  return `"tides": [${all.join(', ')}]`;
 }
 
 /** The chain that may give grants for a gateway path: a tile of mine there without a side, whose prefix holds it (own folder or Groups). */
@@ -221,21 +238,30 @@ async function groupsHere(ctx) {
 }
 
 /** Signer: hellos waiting in my group folders → [{ n, helloPath, name }]. */
+/** The moon's two tides – its Nextcloud tide and the one in the first bucket – the first of project.json first (28.11.). */
+export function projectTides(ctx, tide) {
+  const all = [tide, ...(ctx.tidesThere ?? [ctx.tideThere])].filter((d, i, list) => d && list.indexOf(d) === i), first = tidesOf(ctx.project)[0];
+  const at = first ? all.findIndex((d) => d.gateway && first.read.startsWith(d.gateway)) : -1; // the first of project.json first
+  return at > 0 ? [all[at], ...all.filter((_, i) => i !== at)] : all;
+}
+/** Is this store one of the project's tides (the Nextcloud one or one in a bucket)? */
+const isProjectTide = (ctx, store, tide) => store === tide || (ctx.tidesThere ?? [ctx.tideThere]).includes(store);
+
 export async function hellosToWelcome(ctx) {
   const out = [];
   const tide = ctx.moon ? ctx.moonStore?.() : null; // the moon: the tide's folder (found from its links, 15.11.)
   const groupsAt = (label) => (ctx.groups ? new WebDavStore({ base: webdavUrl(ctx.groups.server, ctx.groups.user, label), user: ctx.groups.user, password: ctx.groups.password, name: label }) : null); // Groups (16.11.): its own folders, with rights to move and to honour remove requests
   const look = [...[...ctx.s.open].filter(([, sp]) => (sp.spec?.kind === 'nextcloud' || (sp.spec?.kind === 'gateway' && !/#(read|add)$/.test(sp.entry.path)) || (ctx.groups && sp.spec?.kind === 'link' && !sp.store?.dropOnly)) && groupOf(ctx, sp.entry.label)) // gateway: my own folder there, not the group's two tiles.filter(([, sp], i, all) => all.findIndex(([, x]) => x.entry.label === sp.entry.label) === i) // one look per group
       .map(([n, sp]) => [n, sp.spec?.kind === 'link' ? groupsAt(sp.entry.label) : sp.store]),
-    ...(tide ? [[ctx.s.moonN, tide]] : []),
-    ...(ctx.tideThere && ctx.tideThere !== tide ? [[ctx.s.moonN, ctx.tideThere]] : []), // the tide in the object storage beside a Nextcloud tide (27.11.)
+    ...projectTides(ctx, tide).map((store) => [ctx.s.moonN, store]), // the Nextcloud tide and the one in the object storage (27.11.), the first of project.json first (28.11.)
     ...(await groupsHere(ctx))];
   for (const [n, store] of look) {
     try {
       const waiting = await waitingHellos(store);
-      const taken = store === tide || store === ctx.tideThere ? [] // the project's tide keeps its signer: an account is made there
+      const taken = isProjectTide(ctx, store, tide) ? [] // the project's tide keeps its signer: an account is made there
         : await signerLook({ store, description: ctx.s.open.get(n)?.description, waiting, welcome: (helloPath) => welcome(ctx, { n, helloPath, store }) }).catch(() => []); // a group's swarm (26.11.): touches published, who is within by its rule welcomed without a tap
-      for (const helloPath of waiting.filter((p) => !taken.includes(p))) out.push({ n, store, helloPath, name: /@\(([^)]*)\)/.exec(helloPath)?.[1] ?? '?' });
+      const mirrored = (p) => isProjectTide(ctx, store, tide) && out.some((o) => o.helloPath === p && isProjectTide(ctx, o.store, tide)); // the same hello in a spare tide (mirror.js): once
+      for (const helloPath of waiting.filter((p) => !taken.includes(p) && !mirrored(p))) out.push({ n, store, helloPath, name: /@\(([^)]*)\)/.exec(helloPath)?.[1] ?? '?' });
       await groupUpkeep(store);
     } catch { /* not reachable now */ }
   }
@@ -306,17 +332,20 @@ export async function welcome(ctx, { n, helloPath, store = null }, { into } = {}
     const known = into !== undefined ? into : await knownFolder(sp.store, asker.label, asker.id); // the moon's choice in the single view (16.11.), else her ID (paper); her account, a new app password
     choices.set(helloPath, into); // join ↑ and the upkeep follow the same choice
     const user = known ? userOf(known) : asker.id.toLowerCase();
-    await welcomeBack(ctx.moon, user, hello.device?.id ?? null).catch(() => {}); // object storage: her account awake, this device counts (again)
-    if (!ctx.moon.server || sp.store === ctx.tideThere) { // the object storage alone (27.11.): no Nextcloud account – her folder there and a grant for this device
-      await welcomeThere({ tide: sp.store, helloPath, signer: await signerOf(ctx), gateway: ctx.gateway, user: known ? user : null, also: sharingPoints });
+    await welcomeBack(ctx.moon, user, hello.device?.id ?? null, { gateway: await locateIn(ctx, ctx.project)(user).catch(() => null) }).catch(() => {}); // object storage: her account awake, this device counts (again)
+    if (!ctx.moon.server || (ctx.tidesThere ?? [ctx.tideThere]).includes(sp.store)) { // the object storage alone (27.11.): no Nextcloud account – her folder there and a grant for this device
+      const gateway = (known ? await locateIn(ctx, ctx.project)(user).catch(() => null) : null) ?? sp.store?.gateway ?? ctx.gateway; // a known person's new device: her bucket; someone new: the bucket of the tide she came through (29.11.)
+      await welcomeThere({ tide: sp.store, helloPath, signer: await signerOf(ctx), gateway, user: known ? user : null, also: sharingPoints, whole: (await wholeHere(ctx))?.grant ?? null });
       return ctx.say(`${ctx.t('share')} → ${/@\(([^)]*)\)/.exec(helloPath)?.[1] ?? ''}`);
     }
-    if (known) await welcomeDevice({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), also: sharingPoints, user: userOf(known), gateway: ctx.gateway });
-    else await welcomeWithAccount({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), also: sharingPoints, quota: ctx.quota ?? QUOTA, atlas: ctx.atlasUser, group: ctx.group, gateway: ctx.gateway })
+    // a hello through the Nextcloud tide makes a Nextcloud account – and nothing in a bucket (28.11., user: one person, one location;
+    // to a bucket later only by a move, project.json "accounts", 8-join/move.js)
+    if (known) await welcomeDevice({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), also: sharingPoints, user: userOf(known) });
+    else await welcomeWithAccount({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), also: sharingPoints, quota: ctx.quota ?? QUOTA, atlas: ctx.atlasUser, group: ctx.group })
       .catch(async (e) => { // the account is there already (welcomed once, sent back from join): only a new device app password
         const { person } = readHello(new TextDecoder().decode(await sp.store.read(helloPath)));
         if (!/exist/i.test(e.message)) throw e;
-        return welcomeDevice({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), also: sharingPoints, user: person.id.toLowerCase(), gateway: ctx.gateway });
+        return welcomeDevice({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), also: sharingPoints, user: person.id.toLowerCase() });
       });
   } else if (sharingPoints.length) {
     const here = sp.spec?.kind === 'gateway' ? { gateway: { grants: await ownerChainFor(ctx, sp.entry.path) } } : {}; // object storage: her own grant, chained to mine (own folder or Groups)
@@ -451,6 +480,14 @@ export async function followJoins(ctx) {
         const pinned = signerOfText(ctx.tideSigner); // project.json names the signer: only a note it (or whoever it certified) sealed logs this device out (27.11.)
         const note = await quieted(tide, u, pinned ? await trustedSigners(pinned, await certificatesIn(tide).catch(() => [])) : null);
         if (note) { await ctx.logout?.(mine.account); await joins.set(t.label, null); states.set(t.label, 'tide'); continue; }
+        // her sharing point goes to another location (28.11., move.js): (always) = taken and connected now, the copy runs in the
+        // background; (ask) = a tile that waits until she taps it (takeMove). Once per note.
+        const moved = await movedFor(tide, u, { pickupKey: (await deviceKeys()).pickup.privateKey, signers: pinned ? await trustedSigners(pinned, await certificatesIn(tide).catch(() => [])) : null }).catch(() => null);
+        if (mine.moving && (await moveOver(ctx, mine.moving, tide).catch(() => false))) { await joins.set(t.label, { ...mine, moving: null }); continue; } // everything over: the old location asked to go quiet (29.11.)
+        if (moved && mine.moved !== moved.path) {
+          if (moved.mark === 'ask') (ctx.s.movesWaiting ??= new Map()).set(moved.path, { ...moved, tide: t.label });
+          else { await takeMove(ctx, moved); await joins.set(t.label, { ...mine, moved: moved.path, moving: { from: moved.from, to: moved.to.path } }); continue; }
+        }
         if (!mine.label) await joins.set(t.label, { ...mine, label: ctx.person.label }); // the name it joined with
         else if (ctx.person.label && mine.label !== ctx.person.label) { // renamed (15.11.): the moon is told, sealed, with the new name sign; the ID stays
           const keys = await deviceKeys();
@@ -506,6 +543,117 @@ async function takeOwn(ctx, r) {
   return s.server || added ? { server: s.server ?? null, user: s.user ?? null } : false; // kept with the join: a quiet note later logs exactly this account out
 }
 
+/** A path without its last slash, to compare two ways of writing the same folder. */
+const samePath = (a, b) => String(a ?? '').replace(/\/+$/, '') === String(b ?? '').replace(/\/+$/, '');
+
+/**
+ * Device: take a move (28.11., move.js) – the new sharing point comes into the list with its grant (welcome.arrive),
+ * and the old one is connected to it: {} old → new (always), everything so far too; upkeep copies in the background.
+ * A waiting (ask) move is taken by a tap. → true when the new sharing point is in the list
+ */
+export async function takeMove(ctx, moved, { tide = null } = {}) {
+  const { entries } = await arrive({ secret: moved.secret, sharingPoints: [{ label: moved.to.label, path: moved.to.path, id: moved.to.id }], keychain: ctx.keychain });
+  const e = entries.find((x) => samePath(x.path, moved.to.path));
+  if (!e) return false;
+  let to = ctx.s.entries.findIndex((x) => samePath(x.path, e.path)) + 1;
+  if (!to) { await ctx.edit({ add: { label: e.label, path: e.path, id: e.id }, marks: ['show', 'write'] }); to = ctx.s.entries.findIndex((x) => samePath(x.path, e.path)) + 1; }
+  const from = ctx.s.entries.findIndex((x) => samePath(x.path, moved.from.path)) + 1;
+  if (from && to && from !== to) await ctx.edit({ rule: { from, to, mark: 'always', kinds: [], all: true }, on: true });
+  if (tide) { const mine = await joins.get(tide); if (mine) await joins.set(tide, { ...mine, moved: moved.path, moving: { from: moved.from, to: moved.to.path } }); } // until everything is over (moveOver)
+  ctx.s.movesWaiting?.delete(moved.path);
+  return Boolean(to);
+}
+
+/**
+ * Moon, in the background (28.11., user: where someone lies is not shown in the app): project.json "accounts" says
+ * where accounts go; for every person in within/ of a tide who lies elsewhere, each of her devices gets a move note
+ * (move.js movesFor). A target is one of project.json "gateways"; "(ask)" after it = she confirms. Into a Nextcloud:
+ * not yet. At most every 5 min. → how many notes were written
+ */
+let moveLook = 0;
+export async function movesDue(ctx, project, { now = Date.now(), every = 5 * 60_000 } = {}) {
+  if (!project?.accounts || !ctx.moon || now - moveLook < every) return 0;
+  moveLook = now;
+  if (!(await signerHere(ctx))) return 0;
+  const signer = await signerOf(ctx), buckets = gatewaysOf(project), first = projectTides(ctx, ctx.moonStore?.())[0];
+  if (!first) return 0;
+  // who lies where (29.11.): a Nextcloud account, else her bucket (locateIn); the notes go into the first tide only –
+  // the spares get them by mirror.js, her device reads them where it joined
+  const accounts = await listAccounts(ctx.moon, { tideThere: ctx.tideThere, locate: locateIn(ctx, project), skip: [project?.atlas, project?.moon, project?.groups, ctx.moon?.user] }).catch(() => []);
+  const at = new Map(accounts.map((a) => [a.user.toLowerCase(), a.only === 'there' ? a.gateway : 'nextcloud']));
+  const view = await tideView(first).catch(() => null);
+  let n = 0;
+  for (const f of view?.within ?? []) {
+    const user = userOf(f.folder), aim = moveTarget(project.accounts, user);
+    if (!user || !aim) continue;
+    const { target, mark } = moveAim(aim), now_ = at.get(user) ?? (ctx.moon.server ? 'nextcloud' : gatewayOf(project));
+    if (now_ === target || !(buckets.includes(target) || (target === 'nextcloud' && ctx.moon.server))) continue; // a bucket of the project or its Nextcloud, and not where she lies
+    const from = now_ === 'nextcloud' ? { label: f.name, path: webdavUrl(ctx.moon.server, user, 'Sign') } : { label: f.name, path: `${now_.replace(/\/$/, '')}/s3/${user}/Sign/` };
+    if (target === 'nextcloud') { // into the Nextcloud (29.11.): her account made or woken once, an app password per device
+      const path = webdavUrl(ctx.moon.server, user, 'Sign');
+      if (await allMoved(first, user, path).catch(() => true)) continue; // every device has its note: no new login password
+      const placed = await nextcloudPlace({ moon: ctx.moon, person: { id: user, label: f.name }, quota: ctx.quota ?? QUOTA, atlas: ctx.atlasUser, group: ctx.group }).catch(() => null);
+      if (!placed) continue;
+      n += await movesFor({ tide: first, user, label: f.name, from, into: { path: placed.path, secret: (ask, id) => deviceAccess(placed.login, id) }, mark, signer, now }).catch(() => 0);
+      continue;
+    }
+    n += await movesFor({ tide: first, user, label: f.name, from, gateway: target, mark, signer, whole: (await wholeHere(ctx))?.grant ?? null, now }).catch(() => 0);
+  }
+  return n;
+}
+
+/**
+ * Moon, in the background (28.11., user: any instance can stand alone): the spare tide keeps the same hello/ join/
+ * within/ quiet/ as the first (project.json "tides": the first is where people come in) – 8-join/mirror.js. Both
+ * tides must be reachable for the moon: the Nextcloud tide (its folder, from the links) and the tide moon/ of the first
+ * bucket. At most every 5 min. → the counts, or null when there is nothing to mirror
+ */
+let mirrorLook = 0;
+export async function mirrorDue(ctx, project, { now = Date.now(), every = 5 * 60_000 } = {}) {
+  const all = projectTides(ctx, ctx.moonStore?.());
+  if (!ctx.moon || !tidesOf(project).length || all.length < 2 || now - mirrorLook < every) return null;
+  mirrorLook = now;
+  return mirrorTides(all[0], all.slice(1)).catch(() => null); // the first of project.json → the Nextcloud tide and every bucket's (29.11.)
+}
+
+/**
+ * Device (29.11.): is everything over at the new location? The rule old → new has run since it was made and copied
+ * nothing more (upkeep: ok, 0). Then the old location is asked to go quiet (move.js askQuiet, sealed by this device,
+ * into the tide's hello/), the rule and the old tile go – a removed tile leaves its move note as before. → true when asked
+ */
+async function moveOver(ctx, moving, tide) {
+  const from = ctx.s.entries.findIndex((x) => samePath(x.path, moving.from.path)) + 1, to = ctx.s.entries.findIndex((x) => samePath(x.path, moving.to)) + 1;
+  if (!to) return false;
+  if (!from) return true; // the old tile is gone already: nothing left to ask for
+  const rule = ctx.s.rules?.find((r) => r.from === from && r.to === to && r.mark === 'always');
+  const run = ctx.s.runs?.get(to);
+  if (!rule || !ctx.s.last?.[ruleKey(rule)] || run?.state !== 'ok' || run.copied) return false; // not run yet, or still copying
+  const keys = await deviceKeys();
+  await askQuiet({ store: tide, from: moving.from, device: ctx.device, person: ctx.person, deviceKey: keys.device });
+  await ctx.edit({ rule, on: false }).catch(() => {});
+  await ctx.edit({ remove: from }).catch(() => {});
+  return true;
+}
+
+/**
+ * Moon, in the background (29.11.): an old location asked to go quiet by one of her own devices (move.js quietAsks) –
+ * her old Nextcloud account rests (nothing in a bucket), or her room in the old bucket rests. The ask moves to quiet/
+ * as the record. Only in the first tide (the spares get it by mirror.js). → how many went quiet
+ */
+export async function quietDue(ctx, project) {
+  const first = projectTides(ctx, ctx.moonStore?.())[0];
+  if (!ctx.moon || !first) return 0;
+  let n = 0;
+  for (const ask of await quietAsks(first)) {
+    const bucket = gatewaysOf(project).find((g) => ask.from.path.startsWith(g));
+    const done = bucket ? setEnabled(ctx.moon, ask.user, false, { thereOnly: true, gateway: bucket })
+      : ctx.moon.server && ask.from.path.includes('/remote.php/dav/files/') ? setEnabled(ctx.moon, ask.user, false, { nextcloudOnly: true }) : null;
+    if (!done) continue;
+    try { await done; await first.move(ask.path, `quiet/${ask.path.slice(ask.path.lastIndexOf('/') + 1)}`); n += 1; } catch { /* again at the next look */ }
+  }
+  return n;
+}
+
 /** Renewed links in a join: replace the group's two entries when the paths changed. */
 async function follow(ctx, tile, sharingPoints) {
   const now = [tile.n, tile.drop].map((n) => ctx.s.entries[n - 1].path);
@@ -537,4 +685,34 @@ export async function withdrawHello(ctx, who, { own, takeFiles, askRemove }) {
   await askRemove({ store: tideLinks(drop, drop), strands, device: ctx.device, person: { id: who.id, label: who.label }, deviceKey: keys.device });
   await joins.setFor(label, who.id, null);
   return true;
+}
+
+/**
+ * Keys that wait in her folders (29.11., gateway PIN=on, gateway/pins.mjs): a key the moon gave past her waits for her
+ * yes or no, else counts after 14 days. Asked at every own gateway tile without a side in an account folder, at most
+ * every 5 min. → how many wait (in ctx.s.pinsWaiting: key → { root, key, by, since, api, grant }), or null when not due.
+ * Limits: one ask per own folder per look; a gateway without PIN answers 400, taken as nothing waiting.
+ */
+export async function pinsDue(ctx, { now = Date.now(), every = 5 * 60_000, fetch = globalThis.fetch.bind(globalThis) } = {}) {
+  if (now - (ctx.s.pinsAt ?? 0) < every) return null;
+  ctx.s.pinsAt = now;
+  const out = new Map();
+  for (const e of ctx.s.entries ?? []) {
+    const p = gatewayParts(e.path);
+    if (!p || p.side || !p.prefix || /^(moon|groups|atlas)\//.test(p.prefix)) continue;
+    const root = `${p.prefix.split('/')[0]}/`, grant = await ctx.keychain.get(e.id).catch(() => null);
+    if (!grant) continue;
+    try {
+      const r = await askGateway({ api: p.api, access: accessKey, fetch }, 'pins', root, null, null, { grant });
+      for (const w of r.waiting ?? []) if (!w.no) out.set(w.key, { ...w, root, api: p.api, grant });
+    } catch { /* PIN off there, or not reachable now */ }
+  }
+  ctx.s.pinsWaiting = out;
+  return out.size;
+}
+
+/** Her yes (the key counts now) or no (it never counts, until yes) to a key waiting in her folder. */
+export async function answerPin(ctx, w, yes, { fetch = globalThis.fetch.bind(globalThis) } = {}) {
+  await askGateway({ api: w.api, access: accessKey, fetch }, 'pin', w.root, w.key, yes ? 'yes' : 'no', { grant: w.grant });
+  ctx.s.pinsWaiting?.delete(w.key);
 }

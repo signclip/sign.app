@@ -58,7 +58,7 @@ export async function sealBackupKey(store, backupKey, { hosts = [], paper = null
 }
 
 /**
- * Any key text of 52 chars (a group key: sealed-keys.js) sealed with the paper password, as paper.key above:
+ * Any key text of 52 chars (a view all: sealed-keys.js) sealed with the paper password, as paper.key above:
  * one line "salt iv data". Opening takes ~0.2 s on a phone, on purpose.
  */
 export async function sealForPaper(keyText, paper) {

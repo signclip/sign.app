@@ -10,16 +10,21 @@
 //            A large store holds many sharing points (one per account: <n_…>/Sign/, groups/<name>/): rootsOf finds them
 //            by their folders, under() gives each as a store of its own.
 //            The builder reads .sign texts only. Sealed groups (e2e/) it cannot read and leaves alone: their index
-//            is built by their members' devices. The seals y_ stay in the texts: a builder that lies is found out
+//            is built by their members' devices.
+//            Word parts of words (29.11., word-parts.js): a sharing point whose parts reach 8 MiB (WORD_PARTS_FROM) also gets its
+//            words cut into word parts, so a device asks it from far instead of reading it whole – all of it in the whole
+//            pass (index/words/), the open months in every often pass (index/words/now/). The seals y_ stay in the texts: a builder that lies is found out
 //            by every reader (index.js trust()).
 // Depends:   parts.js, 2-storage/layout.js; any store with list, read, write, remove
 // Test:      tests/tables.test.mjs
 // Limits:    often: 6–10 listings per sharing point (one per folder of the month) + one read per new .sign:
 //            500 accounts ≈ 5,000 listings ≈ 1–3 min against an object storage, so "often" = every 5 min ·
 //            rarely: one listing of the whole store (1,000 names per page: 10⁶ files ≈ 1,000 pages ≈ 2–5 min) +
-//            one listing per folder: once a day · a part ≈ 0.25 MB per person and month.
+//            one listing per folder: once a day · a part ≈ 0.25 MB per person and month · word parts: one listing of index/
+//            per sharing point in the whole pass, the words of its texts once more in memory (≈ 200 B per take).
 
 import { readThroughParts } from './parts.js';
+import { buildWordParts, partsBytes, WORDS, NOW, WORD_PARTS_FROM } from './word-parts.js';
 import { monthOf } from '../2-storage/layout.js';
 import { KINDS } from '../1-model/symbols.js';
 import { timeLabel } from '../1-model/time.js';
@@ -66,20 +71,28 @@ export function openMonths(now = Date.now()) {
 
 /**
  * Build the parts of every sharing point in a store.
- * roots: the sharing points known from the last whole pass (null = none yet) · whole: read everything.
- * → { roots, folders, read, skipped, whole }   read = .sign opened one by one (0 when nothing was new)
+ * roots: the sharing points known from the last whole pass (null = none yet) · whole: read everything ·
+ * withWords: the roots that got word parts in the last whole pass (their now/ layer follows in an often pass) ·
+ * words: false = parts only.
+ * → { roots, folders, read, skipped, whole, withWords }   read = .sign opened one by one (0 when nothing was new)
  */
-export async function selfBuild(store, { roots = null, whole = false, now = Date.now() } = {}) {
+export async function selfBuild(store, { roots = null, whole = false, now = Date.now(), withWords = [], words = true } = {}) {
   const all = whole || !roots;
   if (all) roots = rootsOf((await store.list('')).map((f) => f.path));
-  const out = { roots, folders: 0, read: 0, skipped: [], whole: all };
+  const out = { roots, folders: 0, read: 0, skipped: [], whole: all, withWords: all ? [] : [...withWords] };
   const folders = all ? null : openMonths(now).flatMap(monthFolders);
   for (const root of roots) {
     try {
-      const got = await readThroughParts(under(store, root), { write: true, under: folders });
+      const sp = under(store, root);
+      const got = await readThroughParts(sp, { write: true, under: folders });
       out.read += got.read;
       out.folders += new Set(got.files.map((f) => f.path.slice(0, f.path.lastIndexOf('/')))).size;
       out.skipped.push(...got.skipped.map((s) => ({ root, ...s })));
+      if (!words) continue;
+      if (all) {
+        const parts = await partsBytes(sp);
+        if (parts >= WORD_PARTS_FROM) { await buildWordParts(sp, { files: got.files, into: WORDS, parts, now }); out.withWords.push(root); }
+      } else if (withWords.includes(root)) await buildWordParts(sp, { files: got.files, into: WORDS + NOW, parts: 0, now });
     } catch (err) { out.skipped.push({ root, error: String(err.message ?? err) }); }
   }
   return out;
@@ -89,9 +102,9 @@ export async function selfBuild(store, { roots = null, whole = false, now = Date
 export const nextPass = (last, now = Date.now()) => (!last?.whole || now - last.whole >= RARELY_MS ? 'whole' : 'often');
 
 /**
- * The index of a sealed group, built by whoever holds its group key: a member's device, or the moon once a member
+ * The index of a sealed group, built by whoever holds its view all: a member's device, or the moon once a member
  * gave the key (8-join/key-for.js, 27.11., user). The parts are written through the sealed store, so they lie sealed
- * like every other file and every member reads them. backing: the group's store as it lies · key: the group key.
+ * like every other file and every member reads them. backing: the group's store as it lies · key: the view all.
  * → { read, folders, skipped }
  */
 export async function sealedBuild(backing, key, { now = () => Date.now() } = {}) {

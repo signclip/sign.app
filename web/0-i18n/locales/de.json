@@ -75,5 +75,10 @@
   "seal.open": "{label}: nicht versiegelt",
   "seal.no": "{label}: Ende zu Ende schaltet ein, wer dort signiert und schreibt",
   "seal.left": "{n} liegen noch lesbar dort",
-  "seal.consent": "{label}: versiegelt oder Einwilligung – beides zugleich braucht den Schlüssel für den moon (noch nicht)"
+  "seal.consent": "{label}: versiegelt oder Einwilligung – beides zugleich braucht den Schlüssel für den moon (noch nicht)",
+  "points.added": "{label}: dort empfängt {who} jetzt für {group}",
+  "points.came": "{n} angekommen",
+  "connections.added": "{who}: {n} connection dazu",
+  "connections.none": "Nichts Passendes kopiert: Nummer, Mail oder Profil-Link",
+  "connections.contacts": "{n} Kontakte herein"
 }

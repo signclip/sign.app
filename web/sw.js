@@ -13,6 +13,14 @@ self.addEventListener('fetch', (e) => {
     e.respondWith((async () => {
       const form = await e.request.formData(), cache = await caches.open('sign-shared');
       let n = 0;
+      // a post or a page shared as text and link (28.11.): kept as a small page, so it becomes a Take of words like any page
+      const words = ['title', 'text', 'url'].map((k) => String(form.get(k) ?? '').trim());
+      if (words.some(Boolean)) {
+        const esc = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+        const link = words[2] || (words[1].match(/https?:\/\/\S+/) ?? [''])[0], host = (() => { try { return new URL(link).hostname.replace(/^www\./, ''); } catch { return 'shared'; } })();
+        const page = `<html><head><title>${esc(words[0] || host)}</title></head><body><p>${esc(words[1])}</p><a href="${esc(link)}">${esc(link)}</a></body></html>`;
+        await cache.put(`./shared/${Date.now()}-${n++}`, new Response(page, { headers: { 'content-type': 'text/html', 'x-name': encodeURIComponent(`${host}.html`) } }));
+      }
       for (const f of form.getAll('files')) if (f && typeof f !== 'string') await cache.put(`./shared/${Date.now()}-${n++}`, new Response(f, { headers: { 'content-type': f.type || 'application/octet-stream', 'x-name': encodeURIComponent(f.name || 'shared') } }));
       return Response.redirect('./index.html', 303);
     })());

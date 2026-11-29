@@ -17,8 +17,8 @@
 //            sealed by her device key, travel in the invitation. A member's hello back carries her own grant (her access
 //            key, ra) for both tiles: renewing the tide (new tide grants, the old ones revoked) leaves members as they are.
 // Limits:    two shares per group on the owner's server; renewing = 2 + n requests (n members) · a drop is open
-//            to anyone: per look at most 50 hellos are read (newest first), only sealed ones are shown; the rest
-//            is counted as junk (set a small quota on the drop's account so a flood cannot fill more).
+//            to anyone: every hello is read, each once (once.js; 29.11.: no count), only sealed ones are shown; the
+//            rest is counted as junk (set a small quota on the drop's account so a flood cannot fill more).
 
 import { keyText } from '../1-model/sealed.js';
 import { helloBack, answerFor, readHello } from './join.js';
@@ -30,11 +30,10 @@ import { ExistsError } from '../2-storage/memory.js';
 import { gatewayParts, packGrant } from '../2-storage/spec.js';
 import { newSource } from '../1-model/ids.js';
 import { makeGrant, chainOf } from './grant.js';
-import { limit, LIMITS } from '../1-model/limits.js';
+import { once } from '../2-storage/once.js';
 
 const dec = new TextDecoder();
 /** Hellos read per look into a drop: the newest; a flood of junk costs at most this many reads. */
-export const MAX_HELLOS = LIMITS.hellos.value; // the preselection, 50; what counts: limit('hellos')
 
 /**
  * Make the two links of a group folder. nc: the owner's Nextcloud · folder: path in the owner's tree ·
@@ -75,6 +74,16 @@ export const TIDE_THERE = 'moon/';
  * The project's tides as project.json keeps them (28.11., user: everything is said by hello · join · within · quiet): "tides": [{ "hello": the drop link (hello/, add only), "join": the read link (join/) }], several =
  * tried in order. Only this form, no older keys. → [{ read, drop }] as the links are used inside (read = join/, drop = hello/).
  */
+/**
+ * The object storages of the project (28.11., user: "wir können auch mehrere Buckets haben"): project.json "gateways",
+ * one gateway per bucket, each with its own tide moon/ and its own moon. The first is where the project's own
+ * folders (tide, Groups) lie and where a hello through the object storage makes an account; the others are locations a
+ * person's sharing point can go to (move.js). Only this key, no older one. → [url]
+ */
+export const gatewaysOf = (project) => (Array.isArray(project?.gateways) ? project.gateways : []).map((g) => String(g ?? '').trim()).filter(Boolean);
+/** The first object storage of the project, or null. */
+export const gatewayOf = (project) => gatewaysOf(project)[0] ?? null;
+
 export const tidesOf = (project) => (Array.isArray(project?.tides) ? project.tides : []).filter((d) => d?.hello && d?.join).map((d) => ({ read: d.join, drop: d.hello }));
 
 const linksOf = (label, read, drop) => [{ label, path: read.webdav, id: null }, { label, path: drop.webdav, id: null }];
@@ -85,7 +94,7 @@ const linksOf = (label, read, drop) => [{ label, path: read.webdav, id: null }, 
  */
 export async function welcomeToGroup({ store, helloPath, group, signer, now = Date.now() }) {
   await describeJoin(store);
-  // group.key (27.11., user: end to end everywhere): the group key travels in the sealed hello back, per sharing point
+  // group.key (27.11., user: end to end everywhere): the view all travels in the sealed hello back, per sharing point
   const keysFor = (sps) => (group.key ? { keys: Object.fromEntries(sps.map((x) => [x.id ?? x.path, keyText(group.key)])) } : {});
   if (!group.gateway) return helloBack({ store, helloPath, secret: group.key ? JSON.stringify(keysFor(group.sharingPoints)) : '', sharingPoints: group.sharingPoints, signer, now });
   const ask = readHello(dec.decode(await store.read(helloPath))), p = gatewayParts(group.sharingPoints[0].path);
@@ -120,15 +129,15 @@ export const invitation = (label, group) => (group.gateway
  * Hellos in the group folder still without an answer in join/. store: the folder as the signer reaches
  * it. → [helloPath]
  */
-export async function waitingHellos(store, { max = limit('hellos') } = {}) {
-  const paths = (await store.list()).map((f) => f.path);
+export async function waitingHellos(store) {
+  const listed = await store.list(), paths = listed.map((f) => f.path), size = new Map(listed.map((f) => [f.path, f.size]));
   const named = paths.filter((p) => p.startsWith('hello/') && p.endsWith('.chain.sign') && /\(hello /.test(p) && !answerFor(paths, p));
-  // the drop is open to anyone (spam): only the newest few are read, and only a hello sealed by the device key
-  // it names counts; everything else is only counted (junk), never shown
-  const newest = named.sort((a, b) => (readName(nameOf(b))?.time ?? '').localeCompare(readName(nameOf(a))?.time ?? '')).slice(0, max);
+  // the drop is open to anyone (spam): every hello is read, each once (once.js, 29.11.: all, one after another),
+  // newest first; only a hello sealed by the device key it names counts; everything else is only counted (junk)
+  const newest = named.sort((a, b) => (readName(nameOf(b))?.time ?? '').localeCompare(readName(nameOf(a))?.time ?? ''));
   const out = [];
-  for (const h of newest) if (await sealedHello(dec.decode(await store.read(h)))) out.push(h);
-  Object.defineProperty(out, 'junk', { value: named.length - out.length }); // named like a hello, but not one (or beyond the newest 50)
+  for (const h of newest) if (await once(store, { path: h, size: size.get(h) }, async () => sealedHello(dec.decode(await store.read(h))))) out.push(h);
+  Object.defineProperty(out, 'junk', { value: named.length - out.length }); // named like a hello, but not one
   return out;
 }
 

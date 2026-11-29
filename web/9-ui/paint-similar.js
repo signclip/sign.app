@@ -13,7 +13,7 @@
 // Limits:    ≤ 40 tiles; a rail lists ≤ 24 values before it takes a coarser step; ≤ 6 persons shown in a sharing point's
 //            bubble; ≤ 16 spots in the strip that stands in for the map.
 
-import { cloudSpots, cloudParts } from './similar-view.js';
+import { cloudSpots, cloudParts, fadeOf, planeSpots, panWithin, seenOn } from './similar-view.js';
 import { LADDERS, railValues, periodLabel, inSpan, shortLabel, railsOpen } from './similar-zoom.js';
 import { arrange, layoutOf } from './similar-arrange.js';
 import { spotMapSvg, quickHtml } from './paint-over.js';
@@ -44,9 +44,9 @@ export function tileForm(s, L) {
 const fitFont = (word, w) => Math.max(9.5, Math.min(11.5, w / (0.66 * Math.max(1, word.length)))).toFixed(1);
 const wordsOf = (list) => (list ?? []).flatMap((w) => String(w).split(/\s+/)).filter((w, i, ws) => w && ws.indexOf(w) === i);
 
-export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindCloud = null, searches = 0, asks = 0, spotMap = null, spotBase = null, spots = [], all = null, lang = 'de', near = null, arranged = null, me = '' } = {}) {
+export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindCloud = null, searches = 0, asks = 0, spotMap = null, spotBase = null, spots = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, cloud = null, pan = null } = {}) {
   if (st.similar === 'closed' || !L.similarBox) return '';
-  const box = L.similarBox, f = st.filters, out = [], k = L.k, single = st.similar === 'single' && L.singleBox;
+  const box = L.similarBox, f = cloud?.of === st.filters ? cloud.eff : st.filters, extra = cloud?.of === st.filters ? cloud.extra : null, /* all takes (29.11.): bundled by date when more than fit (similar-zoom.js autoGroup) */ out = [], k = L.k, single = st.similar === 'single' && L.singleBox;
   const lay = single ? { parts: cloudParts(box, [], k), rails: [] } : layoutOf(box, f, k, spotMap), rails = lay.rails; // several rails at once (28.11.); the map that fills the cloud is not drawn a second time as a band
   const open = single ? null : railsOpen(f).at(-1) ?? null, parts = lay.parts, inner = parts.inner; // the last one opened is the active one
   if (single) {
@@ -58,12 +58,13 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
     out.push(singleStrands(L, st.dstrands ?? {}, { v: Boolean(e?.at || e?.thumb || e?.pieces), x: Boolean(e?.words?.length || e?.heard?.length), a: Boolean(e?.sound) }));
   } else {
     // how the cloud is arranged (28.11., similar-arrange.js): as found · by one respect (bubbles as large as they hold takes) · by two (a grid) · on the map
-    const arr = arranged ?? arrange(entries, f, inner, { k, shapes: spotMap, near }), step = f.group ? LADDERS[f.group.by]?.[f.group.level] : null;
+    const arr = arranged ?? arrange(entries, f, inner, { k, shapes: spotMap, near, turn: st.turn3 ?? null, linksOf, extra }), step = f.group ? LADDERS[f.group.by]?.[f.group.level] : null;
     const title = (g) => (f.group?.by === 'date' ? periodLabel(g.key, lang, { year: step !== 'day' }) + (step === 'day' ? ` ${periodLabel(g.key.slice(0, 7), lang)}` : '') : g.label);
     const named = (part, key, prev = null) => (key === '…' || key === '–' ? key : part.by === 'date' ? shortLabel(key, lang) + (part.step === 'month' && prev?.slice(0, 4) !== key.slice(0, 4) ? ` ’${key.slice(2, 4)}` : '') : part.by === 'spot' ? '◎' : key === 'own' ? me || '●' : key); // own = my own takes: my name
     if (arr.kind === 'bundles') for (const sp of arr.spots) { // bundled (21.11.): a pastel bubble, up to four pictures, how many – its size says how many too (28.11., user)
       const g = arr.groups[sp.i], small = sp.s < 60 * k, pics = small ? [] : g.entries.filter((e) => e.thumb).slice(0, 4), q = Math.max(8, (sp.s - 30) / 2); // 2 × 2 under the name
-      out.push(`<div class="bundle${small ? ' small' : ''}" data-key="bundle:${esc(g.key)}" data-role="bundle:${sp.i}" style="left:${px(sp.x - sp.s / 2)};top:${px(sp.y - sp.s / 2)};width:${px(sp.s)};height:${px(sp.s)}"><b>${esc(title(g))}</b>${pics.map((e) => `<img src="${esc(e.thumb)}" alt="" style="width:${px(q)};height:${px(q)}">`).join('')}<i>${g.entries.length}</i></div>`);
+      const near = g.entries.reduce((m, e) => (e.near == null ? m : Math.max(m ?? 0, e.near)), null); // the nearest in it decides how strongly it shows (29.11.)
+      out.push(`<div class="bundle${small ? ' small' : ''}${g.far ? ' far' : ''}" data-key="bundle:${esc(g.key)}" data-role="bundle:${sp.i}" style="left:${px(sp.x - sp.s / 2)};top:${px(sp.y - sp.s / 2)};width:${px(sp.s)};height:${px(sp.s)};opacity:${fadeOf(near).toFixed(2)}"><b>${esc(title(g))}</b>${pics.map((e) => `<img src="${esc(e.thumb)}" alt="" style="width:${px(q)};height:${px(q)}">`).join('')}<i>${g.n ?? g.entries.length}</i></div>`);
     }
     else if (arr.kind === 'grid') { // two respects (28.11.): rows upright, columns across, in every cell a bubble as large as it holds takes
       const G = arr.at;
@@ -71,14 +72,19 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
       G.cols.forEach((c, i) => out.push(`<span class="axis col" data-key="axis:col:${esc(c.key)}" data-role="axis:col:${i}" style="left:${px(c.x)};top:${px(c.y)};width:${px(c.w)};height:${px(c.h)}">${esc(named(c.part, c.key, G.cols[i - 1]?.key))}</span>`));
       for (const c of G.cells) out.push(`<div class="cell" data-key="cell:${esc(arr.grid.rows[c.r].key)}|${esc(arr.grid.cols[c.c].key)}" data-role="cell:${c.r}:${c.c}" style="left:${px(c.x - G.cell.w / 2)};top:${px(c.y - G.cell.h / 2)};width:${px(G.cell.w)};height:${px(G.cell.h)}"><i style="width:${px(c.s)};height:${px(c.s)}">${c.s >= 17 * k ? c.n : ''}</i></div>`);
     }
-    else if (arr.kind === 'graph') { // three or four respects (28.11.): a graph by nearness in all of them – a line to the nearest, every node as large as it holds takes
-      const N = arr.graph.nodes, at = arr.spots;
-      out.push(`<svg class="graph-lines" data-key="graph-lines" style="left:${px(inner.x)};top:${px(inner.y)};width:${px(inner.w)};height:${px(inner.h)}">${arr.lines.map((l) => `<line x1="${(at[l.a].x - inner.x).toFixed(1)}" y1="${(at[l.a].y - inner.y).toFixed(1)}" x2="${(at[l.b].x - inner.x).toFixed(1)}" y2="${(at[l.b].y - inner.y).toFixed(1)}" style="opacity:${(0.25 + 0.6 * l.w).toFixed(2)};stroke-width:${(1 + 2 * l.w).toFixed(1)}"/>`).join('')}</svg>`);
-      for (const sp of at) {
+    else if (arr.kind === 'graph') { // three or four respects (28.11.): a graph in space – axes of metadata, lines by words, model, links; turned with the fingers
+      const N = arr.graph.nodes, at = arr.at, ox = inner.x, oy = inner.y, f1 = (v) => v.toFixed(1);
+      const SIGN = { initial: 'A', date: '▮', spot: '◎', who: '●', template: '≡' };
+      out.push(`<svg class="graph-lines" data-key="graph-lines" style="left:${px(ox)};top:${px(oy)};width:${px(inner.w)};height:${px(inner.h)}">${arr.axes.map((x) => `<line class="axis3" x1="${f1(x.from.x - ox)}" y1="${f1(x.from.y - oy)}" x2="${f1(x.end.x - ox)}" y2="${f1(x.end.y - oy)}"/>`).join('')}${arr.lines.filter((l) => at[l.a] && at[l.b]).map((l) => `<line class="${l.kind}" x1="${f1(at[l.a].x - ox)}" y1="${f1(at[l.a].y - oy)}" x2="${f1(at[l.b].x - ox)}" y2="${f1(at[l.b].y - oy)}" style="opacity:${(0.3 + 0.6 * l.w).toFixed(2)};stroke-width:${(1 + 2 * l.w).toFixed(1)}"/>`).join('')}</svg>`);
+      for (const x of arr.axes) out.push(`<b class="axis3-name" data-key="axis3:${x.by}" style="left:${px(x.end.x - 9 * k)};top:${px(x.end.y - 9 * k)}">${SIGN[x.by] ?? '·'}</b>`);
+      for (const sp of arr.spots) { // far first: the near ones lie on top
         const g = N[sp.i], names = g.keys ? g.keys.map((key, r) => named({ by: g.part.by[r], step: g.part.step[r] }, key, key)).filter((x) => x !== '–') : ['…']; // a date without its year: the rail says it
         const rows = Math.max(0, Math.min(names.length, Math.floor((sp.s - 13 * k) / (10.5 * k)))); // as many names as fit above the number; a node too small for both says its first name (its size says how many)
-        out.push(`<div class="node" data-key="node:${esc(g.key)}" data-role="node:${sp.i}" style="left:${px(sp.x - sp.s / 2)};top:${px(sp.y - sp.s / 2)};width:${px(sp.s)};height:${px(sp.s)}">${names.slice(0, Math.max(1, rows)).map((x) => `<b>${esc(x)}</b>`).join('')}${rows ? `<i>${g.n}</i>` : ''}</div>`);
+        out.push(`<div class="node" data-key="node:${esc(g.key)}" data-role="node:${sp.i}" style="left:${px(sp.x - sp.s / 2)};top:${px(sp.y - sp.s / 2)};width:${px(sp.s)};height:${px(sp.s)};opacity:${(0.55 + 0.45 * Math.min(1, (sp.z + 1.2) / 2.4)).toFixed(2)}">${names.slice(0, Math.max(1, rows)).map((x) => `<b>${esc(x)}</b>`).join('')}${rows ? `<i>${g.n}</i>` : ''}</div>`);
       }
+      const LS = { terms: 'Aa', model: '≈', links: '↗' }, d = 28 * k; // the three kinds of line, each on and off; ✋ = the camera watches a hand
+      ['terms', 'model', 'links'].forEach((kind, j) => out.push(`<span class="line-kind ${kind}${arr.kinds.includes(kind) ? ' on' : ''}" data-key="lines:${kind}" data-role="lines:${kind}" style="left:${px(inner.x + inner.w - (4 - j) * (d + 4 * k))};top:${px(inner.y + 2 * k)};width:${px(d)};height:${px(d)}">${LS[kind]}</span>`));
+      out.push(`<span class="line-kind hand${st.handWatch ? ' on' : ''}" data-key="graph:hand" data-role="graph:hand" style="left:${px(inner.x + inner.w - (d + 4 * k))};top:${px(inner.y + 2 * k)};width:${px(d)};height:${px(d)}">✋</span>`);
     }
     else if (arr.kind === 'map') { // the spot arranges (28.11.): the map fills the cloud, every area a bubble where it lies; a second respect as small bubbles round it
       const M = arr.map;
@@ -88,9 +94,18 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
         (a.parts ?? []).forEach((p, j) => out.push(`<div class="area-part" data-key="part:${esc(a.id)}:${esc(p.key)}" data-role="part:${i}:${j}" style="left:${px(inner.x + p.x - p.s / 2)};top:${px(inner.y + p.y - p.s / 2)};width:${px(p.s)};height:${px(p.s)}">${esc(named(p.part, p.key).slice(0, p.part.by === 'date' ? 6 : 2))}</div>`));
       });
     }
-    else for (const sp of cloudSpots(entries.length, inner, { beside: L.wide && !L.full, k })) {
+    else {
+      // more than the box holds: all of them on a larger plane that moves (29.11., user: „statt +n weiter scrollen oder mich
+      // bewegen wie in einer größeren Ebene“) – drawn are only the tiles in sight, cut at the box's edge
+      const opts = { beside: L.wide && !L.full, k }, few = cloudSpots(entries.length, inner, opts);
+      const P = few.length < entries.length ? planeSpots(entries.length, inner, opts) : null, at = P ? panWithin(pan, P.range) : null;
+      const spots = P ? seenOn(P, inner, at).map((p) => ({ ...p, x: p.x + at.x, y: p.y + at.y })) : few;
+      if (P) out.push(`<div class="plane" data-key="plane" style="clip-path:polygon(${px(inner.x)} ${px(inner.y)},${px(inner.x + inner.w)} ${px(inner.y)},${px(inner.x + inner.w)} ${px(inner.y + inner.h)},${px(inner.x)} ${px(inner.y + inner.h)})">`);
+      for (const sp of spots) {
       const e = entries[sp.i], t = tileForm(sp.s, L); // the window's form (21.11.): its aspect and its corners
-      out.push(`<div class="tile${e.key === st.pick ? ' picked' : ''}${e.kind ? ` chain-${e.kind}` : ''}" data-key="tile:${esc(e.key)}" data-role="tile:${sp.i}" style="left:${px(sp.x - t.w / 2)};top:${px(sp.y - t.h / 2)};width:${px(t.w)};height:${px(t.h)};clip-path:path('${t.d}');--r:${(L.round ?? 1).toFixed(2)}">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}${e.kind ? `<em class="sign">${KIND_SIGN[e.kind] ?? ''}</em>` : ''}<div class="tags">${wordsOf(e.words).slice(0, 4).map((w) => `<span class="chip tag" data-role="tword:${sp.i}" style="font-size:${fitFont(w, t.w * (1 - 0.28 * (L.round ?? 0)) - 18)}px">${esc(w)}</span>`).join('')}${(e.words?.length ? [] : e.heard ?? []).slice(0, 3).map((w) => `<span class="chip tag heard">${esc(w)}</span>`).join('')}</div><svg class="tile-edge" viewBox="0 0 ${t.w.toFixed(1)} ${t.h.toFixed(1)}"><path d="${t.d}"/></svg></div>`);
+      out.push(`<div class="tile${e.key === st.pick ? ' picked' : ''}${e.kind ? ` chain-${e.kind}` : ''}" data-key="tile:${esc(e.key)}" data-role="tile:${sp.i}" style="left:${px(sp.x - t.w / 2)};top:${px(sp.y - t.h / 2)};width:${px(t.w)};height:${px(t.h)};clip-path:path('${t.d}');--r:${(L.round ?? 1).toFixed(2)};opacity:${fadeOf(e.near).toFixed(2)}">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}${e.kind ? `<em class="sign">${KIND_SIGN[e.kind] ?? ''}</em>` : ''}<div class="tags">${wordsOf(e.words).slice(0, 4).map((w) => `<span class="chip tag" data-role="tword:${sp.i}" style="font-size:${fitFont(w, t.w * (1 - 0.28 * (L.round ?? 0)) - 18)}px">${esc(w)}</span>`).join('')}${(e.words?.length ? [] : e.heard ?? []).slice(0, 3).map((w) => `<span class="chip tag heard">${esc(w)}</span>`).join('')}</div><svg class="tile-edge" viewBox="0 0 ${t.w.toFixed(1)} ${t.h.toFixed(1)}"><path d="${t.d}"/></svg></div>`);
+      }
+      if (P) out.push('</div>');
     }
     // nothing found: the cloud stays empty, no sign in its middle (27.11., user)
   }

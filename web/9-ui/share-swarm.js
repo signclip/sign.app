@@ -36,7 +36,7 @@ import { deviceKeys } from './device-keys.js';
 import { note as debugNote } from './debug.js';
 
 const dec = new TextDecoder(), enc = new TextEncoder();
-const LOOK_MS = 20_000, HELLOS = 50, WINDOW_MS = 12 * 3_600_000;
+const LOOK_MS = 20_000, WINDOW_MS = 12 * 3_600_000;
 export const COUNT_GROUPS = 6, COUNT_MS = 5 * 60_000; // the number on a group's tile: ≤ 6 groups per opening, each at most every 5 min
 
 /** A group's description as it stands now: taken when sealed by a signer of the version this device knew (else that one stays). */
@@ -49,9 +49,9 @@ export async function descriptionNow(store, known = null) {
 }
 
 /** The devices that said hello in a store, as cards → [{ label, id, key, path, pickup, access, person }]; a store that does not list hello/ = []. */
-export async function hellosIn(store, { max = HELLOS } = {}) {
+export async function hellosIn(store) {
   const files = (await store.list('hello/').catch(() => [])).filter((f) => f.path.endsWith('.chain.sign') && /\(hello /.test(f.path))
-    .sort((a, b) => (a.path < b.path ? 1 : -1)).slice(0, max);
+    .sort((a, b) => (a.path < b.path ? 1 : -1)); // every hello (29.11., no count)
   const out = [];
   for (const f of files) {
     try {
@@ -209,5 +209,5 @@ export function swarmPart(ctx, { here = createWhere(), clock = () => Date.now() 
 
   /** What swarm-view.js draws, or null while no swarm is open (before the first reading: only the group's name). */
   const view = () => (st.n == null ? null : { ...(st.model ?? { label: st.label, swarm: swarmOf({}), me: ctx.device, can: false, left: null }), busy: st.busy, shake: st.shake, ...(ctx.marksOf?.(st.label) ?? {}) });
-  return { isGroup, open, close, tap, hold, view, count, lookAll, opened: () => st.n != null, sides, card: (id) => cards.get(id) ?? null, cards: () => [...cards.values()], shake };
+  return { isGroup, open, close, tap, hold, view, count, lookAll, opened: () => st.n != null, sides, card: (id) => cards.get(id) ?? null, cards: () => [...cards.values()], group: () => (st.n != null ? st.label : null), shake };
 }

@@ -5,10 +5,12 @@
 //            sound raw: the browser's own float numbers, no echo cancelling, no noise filter,
 //            no automatic gain, rate as delivered, mono (stereo asked, kept if it comes).
 //            The device decides; what it really delivered goes into the head of the files.
-// Depends:   nothing (pure); the browser objects are passed in.
+// Depends:   1-model/limits.js (take.bitrate); the browser objects are passed in.
 // Test:      tests/take.test.mjs
 // Limits:    Android Chrome may report 60 fps and deliver 30: measuredFps() counts real frames ·
 //            iPhone Safari records MP4/H.264; Firefox only WebM.
+
+import { limit } from '../1-model/limits.js';
 
 /** getUserMedia constraints for a Take. */
 export function constraints({ fps = 60, size = 1080, facing = 'user', stereo = true } = {}) {
@@ -28,7 +30,7 @@ export function pickVideoType(isTypeSupported) {
 }
 
 /** Options for the video recorder: highest bitrate, a keyframe every second where the browser allows it. */
-export function recorderOptions(type, { bitsPerSecond = 15e6 } = {}) {
+export function recorderOptions(type, { bitsPerSecond = limit('take.bitrate') } = {}) { // the highest the project allows (15 Mbit/s preselected, limits.js); the device gives at most what it can
   return { mimeType: type, videoBitsPerSecond: bitsPerSecond, videoKeyFrameIntervalDuration: 1000 };
 }
 

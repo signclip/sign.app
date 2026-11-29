@@ -13,7 +13,55 @@
 //            matches a take if any of its chips starts with it.
 // Depends:   nothing
 // Test:      tests/ui.test.mjs
-// Limits:    ≤ MANY tiles in the cloud (the rest by scrolling); initials A–Z plus Ä Ö Ü and digits (# = digits).
+// All takes (29.11., user: „alle verfügbaren Takes, gegebenenfalls geclustert oder scrollbar, zoombar“): Similar finds
+//            every take, not the first 40. More than MANY and nothing arranges = bundled by date (similar-zoom.js
+//            autoGroup); one by one with more than fit in the box = a larger plane that moves (planeSpots; 29.11.,
+//            user: „statt +n weiter scrollen oder mich bewegen wie in einer größeren Ebene“).
+//            How alike (29.11., user: „visuelle, Audio-similar durch modeling von direkt langsam abfaden“): every tile
+//            carries near (0–1) – the words written 1, a word begun 0.9, the same stem 0.8, a slip ≤ 0.6, a word that
+//            often stands beside 0.5 / 0.35, heard by Whisper × 0.8, the movement's likeness – and shows as fadeOf(near):
+//            1 → full, 0 → FADE_LEAST (30 %), in between linear; the change of opacity takes 0.6 s (look.css).
+// Limits:    ≤ MANY tiles in the box (the rest in bundles or on the plane: drawn are only the tiles in sight); initials A–Z plus Ä Ö Ü and digits (# = digits).
+
+/** How a take shows by how alike it is: near 1 = full, near ≤ floor = FADE_LEAST, linear between; null = full. */
+export const FADE_LEAST = 0.3;
+export const fadeOf = (near, floor = 0) => (near == null ? 1 : FADE_LEAST + (1 - FADE_LEAST) * Math.max(0, Math.min(1, (near - floor) / Math.max(1e-6, 1 - floor))));
+
+/**
+ * The cloud as a larger plane (29.11., user: „statt +n weiter scrollen oder mich bewegen wie in einer größeren Ebene“):
+ * more takes than cloudSpots can lay in the box = all of them on a plane that reaches past the box away from the take
+ * and to both sides, the plane's shape like the box's; the nearest to the take (the best match) lies where the take
+ * is, the rest in rings further out – one finger on the ground (or across a tile), two fingers moved together, a wheel:
+ * the plane moves (pan). Tiles 52 px, 10 px apart: a phone upright shows ≈ 30, 300 takes ≈ 3 × 3 boxes, 3,000 ≈ 10 × 10.
+ * → { spots: [{ i, x, y, s }] (unmoved), range: { x: [least, most], y: [least, most] } (how far the plane may move) }
+ */
+const planes = new Map(); // the last few planes (a paint and a move ask for the same)
+export function planeSpots(n, box, { beside = false, k = 1 } = {}) {
+  const id = `${n}|${box.x}|${box.y}|${box.w}|${box.h}|${beside}|${k}`;
+  if (planes.has(id)) return planes.get(id);
+  const s = 52 * k, gap = 10 * k, step = s + gap, rowStep = s * 0.92 + gap;
+  const along = beside ? box.h : box.w, across = beside ? box.w : box.h;
+  const cols = Math.max(Math.floor((along + gap) / step), Math.ceil(Math.sqrt((n * along * rowStep) / (across * step)))) | 1; // odd: one in the middle
+  const half = (cols - 1) / 2, cells = [];
+  for (let r = 0; cells.length < n * 1.6 + cols; r++) for (let c = -half; c <= half; c++) cells.push({ c, r, d: Math.hypot(c * step, r * rowStep * 1.15) });
+  cells.sort((a, b) => a.d - b.d || a.r - b.r || Math.abs(a.c) - Math.abs(b.c));
+  const spots = cells.slice(0, n).map(({ c, r }, i) => {
+    const a = along / 2 + c * step + (r % 2 ? step / 2 : 0), b = across - (s / 2 + r * rowStep);
+    return { i, x: beside ? box.x + b : box.x + a, y: beside ? box.y + a : box.y + b, s };
+  });
+  const xs = spots.map((p) => p.x), ys = spots.map((p) => p.y);
+  const span = (lo, hi, from, size) => (hi - lo + s <= size ? [0, 0] : [from + size - (hi + s / 2), from - (lo - s / 2)]); // the plane's edge may come to the box's edge, no further
+  const out = { spots, range: { x: span(Math.min(...xs), Math.max(...xs), box.x, box.w), y: span(Math.min(...ys), Math.max(...ys), box.y, box.h) } };
+  if (planes.size > 8) planes.delete(planes.keys().next().value);
+  planes.set(id, out);
+  return out;
+}
+
+/** A move of the plane kept within its range. pan: { x, y } → { x, y } */
+export const panWithin = (pan, range) => ({ x: Math.max(range.x[0], Math.min(range.x[1], pan?.x ?? 0)), y: Math.max(range.y[0], Math.min(range.y[1], pan?.y ?? 0)) });
+
+/** The spots of a plane that can be seen in the box when it is moved by pan (a tile's width more on every side). */
+export const seenOn = (plane, box, pan) => plane.spots.filter((p) => p.x + pan.x > box.x - p.s && p.x + pan.x < box.x + box.w + p.s && p.y + pan.y > box.y - p.s && p.y + pan.y < box.y + box.h + p.s);
 
 export const LEVELS = ['closed', 'many', 'single', 'full'];
 export const MANY = 40;

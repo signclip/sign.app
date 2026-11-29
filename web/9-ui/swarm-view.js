@@ -27,6 +27,7 @@
 //            48² / 2 × 9 ≈ 10 000 per drawing (< 1 ms).
 
 import { arcPath } from './layout.js';
+import { ring } from './connections.js';
 
 export const SHOWN = 48;
 const SMALLEST = 11; // radius in px
@@ -143,8 +144,9 @@ export function swarmView(model, size, { area } = {}) {
   for (const p of L.pills) svg.push(`<rect class="sw-net" x="${f1(p.x)}" y="${f1(p.y)}" width="${f1(p.w)}" height="${f1(p.h)}" rx="${f1(Math.min(p.w, p.h) / 2)}"/>`);
   html.push(`<span class="sw-name" data-role="swarm" style="left:${f1(L.area.x)}px;top:${f1(L.area.y - 4 * L.k)}px">${esc(model.label)}</span>`);
   const fresh = (id) => (model.fresh?.has?.(id) ? ' fresh' : ''); // just come in: it pops up once
-  const mine = (b) => (b.me ? '' : `${model.always?.has?.(b.id) ? ' always' : ''}${model.from?.has?.(b.id) ? ' brings breathe' : ''}${model.chosen?.has?.(b.label) ? ' chosen' : ''}`); // what is between her and me (28.11.)
+  const mine = (b) => (b.me ? '' : `${model.always?.has?.(b.id) ? ' always' : ''}${model.from?.has?.(b.id) ? ' brings breathe' : ''}${model.chosen?.has?.(b.label) ? ' chosen' : ''}${model.receives?.has?.(b.id) ? ' receives' : ''}`); // what is between her and me (28.11.) · receives: she named where she receives in this group (29.11.)
   for (const b of L.nodes) html.push(`<span class="sw${b.start ? ' start' : ''}${b.me ? ' me' : ''}${model.gives && !b.start ? ' gives' : ''}${mine(b)}${fresh(b.id)}${model.shake === b.id ? ' shake' : ''}" data-role="swarm:${b.me ? 'me' : esc(b.id)}" style="${box(b)}">${esc(short(b.label, b.r))}${!b.me && model.sees?.has?.(b.id) ? `<i class="sees">${Number(model.sees.get(b.id))}</i>` : ''}</span>`); // sees (28.11.): how many of my files she may see
+  for (const b of L.nodes) for (const w of ring(model.ways?.get?.(b.me ? 'me' : b.id) ?? [], b.r)) html.push(`<i class="way ${w.kind}" style="left:${f1(b.x + w.x - 8)}px;top:${f1(b.y + w.y - 8)}px"><svg viewBox="0 0 24 24"><path d="${w.path}"/></svg></i>`); // connections (29.11.): a ring of Material icons, each kind in its fixed direction
   for (const b of L.waiting) html.push(`<span class="sw waits${b.me ? ' me' : ''}${model.can && !b.me ? ' breathe' : ''}${model.busy === b.id ? ' sending' : ''}${model.shake === b.id ? ' shake' : ''}" data-role="swarm:${esc(b.id)}" style="${box(b)}">${esc(short(b.label, b.r))}</span>`);
   for (const m of L.more) html.push(`<span class="sw more${m.kind === 'waiting' ? ' waits' : ''}" data-role="swarm" style="${box(m)}">${m.count}</span>`);
   return { html: html.join(''), svg: svg.join(''), layout: L };

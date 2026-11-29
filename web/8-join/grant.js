@@ -7,7 +7,8 @@
 //            Rights: r = read and list · a = add new files (never over, never away) · w = also remove, move, and give
 //            grants beneath its prefix. `*` = any access key: a group's tide (only r or a, never w).
 //            Chains, root first: the root grant is sealed by a signer the gateway trusts (SIGNERS in gateway.env); every
-//            next one by the device key named in the one before, which holds w, inside its prefix, with no more rights.
+//            next one by the device key named in the one before, which holds w or g, inside its prefix, with no more rights
+//            (g gives r, a, w without holding them – 29.11.).
 //              moon → Lena (rw n_lena/Sign/)                          her own sharing point (hello back of the moon)
 //              moon → Lena → * (ra n_lena/Sign/Kurs 3/)               her group's tide, in the invitation
 //              moon → Lena → Anna (ra n_lena/Sign/Kurs 3/)            Anna's own grant, in Lena's hello back
@@ -21,27 +22,24 @@
 //            opens what a group link opened: anyone with the invitation).
 // Depends:   1-model (file, ids, crypto, filename)
 // Test:      tests/gateway.test.mjs
-// Limits:    ≈ 350 B each, chains ≤ 8 (27.11.: was 3 = the three cases above; a group inside a group needs one more
-//            per step, the user's "Tiefe frei"; a bound stays because the gateway checks every seal, ≈ 0.2 ms each;
-//            limit('grant.chain'), 3 … 32) · one prefix per grant · no end date: taken back by a revocation in the bucket
+// Limits:    ≈ 350 B each, a chain of any length (29.11., user: no count; one grant per step, "Tiefe frei"): the
+//            gateway checks every seal, ≈ 0.2 ms each, and an ask's body stays ≤ 64 KiB (≈ 150 grants) · one prefix per grant · no end date: taken back by a revocation in the bucket
 //            (gateway: op revoke, setup.mjs revoke) by the grant's id, its access key, device or holder.
 
 import { readFile, headLine, defLine, fileText } from '../1-model/file.js';
 import { newId, writeId } from '../1-model/ids.js';
 import { signed, checkWitness } from '../1-model/crypto.js';
 import { timeLabel } from '../1-model/filename.js';
-import { limit, LIMITS } from '../1-model/limits.js';
 import { timeRange, inTime } from '../1-model/time.js';
 
 const FOR_EVER = '9999.12.31 23.59.59'; // a window that only begins
-const LINE = /^\(\(grant\) \(access ([0-9A-Z]+|\*)\) \((r|a|ra|rw)\) \(([^()]*)\)\)/;
-export const MOST = LIMITS['grant.chain'].value; // the preselection, 8; what counts: limit('grant.chain')
+const LINE = /^\(\(grant\) \(access ([0-9A-Z]+|\*)\) \(([rawgm]{1,5})\) \(([^()]*)\)\)/;
 
 /** Signer (or holder of w): a grant. giver: { person, device, deviceKey } · holder: { label, id, key } of the hello (null for a tide). */
 export async function makeGrant({ signer, device = null, access, prefix, rights = 'rw', now = Date.now(), from = null, until = null }) {
   if (!/^([0-9A-Z]+|\*)$/.test(access ?? '')) throw new Error('no access key in the hello');
-  if (access === '*' && rights.includes('w')) throw new Error('a tide never gives w');
-  if (!/^(r|a|ra|rw)$/.test(rights)) throw new Error(`rights not known: ${rights}`);
+  if (access === '*' && /[wgm]/.test(rights)) throw new Error('a tide never gives w, g or m');
+  if (!RIGHTS.test(rights)) throw new Error(`rights not known: ${rights}`);
   if ((prefix && !String(prefix).endsWith('/')) || String(prefix).includes('..') || /[()]/.test(prefix)) throw new Error(`prefix not allowed: ${prefix}`);
   const at = timeLabel(now);
   if (until != null && until <= (from ?? now)) throw new Error('a time must end after it begins');
@@ -70,7 +68,13 @@ export function chainOf(grants) {
   return s ? [s] : [];
 }
 
+// the rights (29.11., user: g and m): r read · a add · w also remove, move · g give grants inside the prefix (r, a, w to
+// others) without holding them · m manage: room, rest/wake, a device quiet, what an account holds – without reading.
+// w holds g and m as before (a grant with w gives and manages, as until 29.11.).
+export const RIGHTS = /^(?!.*(.).*\1)[rawgm]{1,5}$/;
 const within = (inner, outer) => [...inner].every((r) => (r === 'a' ? /[aw]/.test(outer) : outer.includes(r)));
+/** May a grant with these rights give a grant with those? g gives r, a, w; g and m only who holds them. */
+const mayGive = (up, inner) => /[wg]/.test(up) && [...inner].every((r) => ('raw'.includes(r) && up.includes('g')) || within(r, up));
 
 /**
  * A chain of grants checked: the root sealed by one of the signers (public keys, Base32), every next one sealed by the
@@ -78,13 +82,13 @@ const within = (inner, outer) => [...inner].every((r) => (r === 'a' ? /[aw]/.tes
  */
 export async function checkChain(grants, signers = [], { now = null } = {}) {
   const texts = chainOf(grants);
-  if (!texts.length || texts.length > limit('grant.chain')) return null;
+  if (!texts.length) return null; // any length (29.11.: no count): one grant per step, however deep groups go; every seal is checked
   const all = [];
   for (const [i, text] of texts.entries()) {
     const g = readGrant(text), up = all[i - 1];
     if (!g) return null;
     const keys = up ? [up.device?.key].filter(Boolean) : signers;
-    if (up && !(up.rights.includes('w') && up.access !== '*' && g.prefix.startsWith(up.prefix) && within(g.rights, up.rights))) return null;
+    if (up && !(up.access !== '*' && g.prefix.startsWith(up.prefix) && mayGive(up.rights, g.rights))) return null;
     let sealed = false;
     for (const key of keys) sealed ||= await checkWitness(key, text).catch(() => false);
     if (!sealed) return null;
@@ -111,4 +115,14 @@ export function whenOf(chain) {
 export const checkGrant = async (text, signers = []) => (await checkChain([text], signers))?.grant ?? null;
 
 /** May this grant do this (r | a | w) with this object name? */
-export const grantAllows = (g, name, right) => Boolean(g) && String(name).startsWith(g.prefix) && (right === 'a' ? /[aw]/.test(g.rights) : g.rights.includes(right));
+export const grantAllows = (g, name, right) => Boolean(g) && String(name).startsWith(g.prefix) && (right === 'a' ? /[aw]/.test(g.rights) : right === 'm' ? /[mw]/.test(g.rights) : g.rights.includes(right));
+
+/**
+ * What a root grant may carry at this gateway (29.11., gateway.env ROOT): "rw:moon/,groups/ gm:*" – a root sealed by a
+ * signer is refused when its rights or prefix lie beyond every entry. No ROOT = no limit (as until 29.11.).
+ */
+export function rootFits(g, root) {
+  const entries = String(root ?? '').trim().split(/\s+/).filter(Boolean).map((e) => { const [r, p = '*'] = e.split(':'); return { r, prefixes: p.split(',').filter(Boolean) }; });
+  if (!entries.length) return true;
+  return entries.some((e) => [...g.rights].every((x) => e.r.includes(x)) && e.prefixes.some((p) => p === '*' || g.prefix.startsWith(p)));
+}

@@ -1,0 +1,100 @@
+// motion.js — the Weite for the picture (◖ v): Similar narrowed by how alike the movement is (28.11., Beyond · Rechnen).
+//
+// Purpose:   until 28.11. the respects v (picture) and a (sound) of the Weite were drawn pale and did nothing
+//            (similar-range.js READY): there was no model. Now the device computes the landmarks :~l of its takes
+//            (computed.js); from them 6-compute/motion.js makes one vector per take. Here:
+//              fill    the takes with landmarks get their vector, one after another, the newest first, only while
+//                      nothing records (their :~l is read from where it lies; ≈ 0.85 MB per 4 s take)
+//              ready   with the first vector the respect v is no longer pale (readyNow('v'))
+//              focus   when the Weite of v is set (1 same · 2 similar · 3 far) and the take in the button has a vector,
+//                      the nearest takes are asked (vectors.js near) and kept in A.data.motion = { key, step, keys }
+//                      – similar-flow.js orders by it, nearest first, and every take fades by how alike it moves
+//                      (29.11., user: „visuelle, Audio-similar durch modeling von direkt langsam abfaden“): the take
+//                      itself 1, the step's likeness and below = the faintest (30 %), between them linear; no take is
+//                      left out any more (user: „alle verfügbaren Takes“)
+// Depends:   6-compute/motion.js, 6-compute/landmarks.js, 3-index/vectors.js, similar-range.js
+// Test:      tests/ui.test.mjs ("motion": index, store and vectors in memory)
+// Limits:    where the fade reaches the faintest per step: same 0.85, similar 0.7, far 0.5 (alike: 1 = the same direction) ·
+//            ≤ 1,000 nearest get a likeness (vectors.js near: the best 1,000 by bits, then the angle), the rest count 0
+//            · vectors in memory only (32 + 256 B each; 20,000 takes ≈ 6 MB), made anew after a restart, ≤ 200 per
+//            session (≈ 200 × 0.85 MB read once) · first method, explainable, not trained: a take is near one of the same
+//            form and path of the hands, not yet of the same meaning.
+
+import { motionVector, doneLandmarks, METHOD } from '../6-compute/motion.js';
+import { readLandmarks } from '../6-compute/landmarks.js';
+import { vectorsOf } from '../3-index/vectors.js';
+import { readyNow } from './similar-range.js';
+import { idKey } from '../1-model/ids.js';
+
+export const FLOOR = Object.freeze({ 1: 0.85, 2: 0.7, 3: 0.5 });
+const MOST = 1000, BUDGET = 200;
+
+export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGET } = {}) {
+  const s = { table, own: new Map(), done: new Set(), failed: new Set(), filling: null, asking: null, budget };
+  const calm = () => A.st.rec === 'idle';
+  const vectors = async () => (s.table ??= await vectorsOf());
+  const storeOf = (name) => (A.sources ?? []).find((x) => x.name === name)?.store ?? (name === 'own' ? A.store : null);
+
+  /** The vectors of every take with landmarks that has none yet. */
+  function fill() {
+    s.filling ??= (async () => {
+      const t = await vectors();
+      for (const d of doneLandmarks(A.index)) {
+        if (s.budget <= 0) break;
+        if (s.done.has(d.key) || s.failed.has(d.key)) continue;
+        while (!calm()) await new Promise((r) => setTimeout(r, 300)); // never while a take records
+        const store = storeOf(d.l.store);
+        if (!store) { s.failed.add(d.key); continue; }
+        s.budget -= 1;
+        try {
+          const v = motionVector((await read(await store.read(d.l.path))).frames);
+          if (!v) { s.failed.add(d.key); continue; } // no hand in it: no vector
+          await t.put([{ key: d.key, part: 0, echo: METHOD, store: d.l.store, vector: v }]);
+          s.own.set(d.key, v); s.done.add(d.key);
+          if (s.done.size === 1) { readyNow('v', true); A.paint?.(); }
+        } catch (err) { s.failed.add(d.key); console.warn('motion', err?.message ?? err); }
+      }
+    })().finally(() => { s.filling = null; });
+    return s.filling;
+  }
+
+  /** The :v key of the take in the button (an earlier one on the line, else the last kept). */
+  function focusKey() {
+    const line = A.st.lines?.at?.(-1), take = line?.takes?.[Math.min(A.st.at ?? 0, (line?.takes?.length ?? 1) - 1)];
+    if (!take) return null;
+    const chain = [...A.index.tables.chains.values()].find((c) => c.from?.path === take.id || c.key === take.id) ?? null;
+    const v = chain ? [...chain.defs.values()].find((d) => d.kind === 'v' && !d.echo && d.id) : null;
+    return v ? idKey(v.id) : null;
+  }
+
+  /** The Weite of v set to step (0 = off): the nearest takes for the take in the button, into A.data.motion. */
+  async function focus(step) {
+    if (!step) { A.data.motion = null; return null; }
+    const key = focusKey(), v = key ? s.own.get(key) : null;
+    if (!v) { A.data.motion = { key, step, keys: null }; return null; } // no movement known for it: nothing narrows
+    const hits = await (await vectors()).near(METHOD, v, { limit: MOST }); // every likeness: the step says where the fade ends, it leaves nothing out
+    A.data.motion = { key, step, keys: new Map([[key, 1], ...hits.map((h) => [h.key, h.score])]) };
+    return A.data.motion;
+  }
+
+  return {
+    fill, focus, focusKey,
+    get state() { return { vectors: s.done.size, left: s.budget, failed: s.failed.size }; },
+  };
+}
+
+/**
+ * The entries of Similar by the Weite of v (similar-flow.js): all of them, the nearest movement first, each with near ×
+ * how alike it moves (0 at the step's likeness and below: the faintest); nothing changes while no vector is known for
+ * the take in the button. entries: [{ chain, near? }] · motion: A.data.motion
+ */
+export function withinMotion(entries, motion) {
+  if (!motion?.keys) return entries;
+  const floor = FLOOR[motion.step] ?? FLOOR[3];
+  const scoreOf = (e) => Math.max(0, ...[...(e.chain?.defs?.values() ?? [])].filter((d) => d.kind === 'v' && !d.echo && d.id).map((d) => motion.keys.get(idKey(d.id)) ?? 0));
+  return entries.map((e) => ({ e, k: scoreOf(e) })).sort((a, b) => b.k - a.k).map(({ e, k }) => {
+    const moved = Math.max(0, Math.min(1, (k - floor) / (1 - floor))); // the step's likeness and below = 0
+    e.near = (e.near ?? 1) * moved;
+    return e;
+  });
+}

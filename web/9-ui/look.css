@@ -31,7 +31,7 @@ body.ready #take, body.ready #now, body.ready #row, body.ready #window, body.rea
 #replay { background: #000; } /* a take of the line: its small picture as poster, black at most – never the WebView's grey placeholder (20.11.) */
 .focus-edge { fill: none; stroke: var(--line); stroke-width: 1; pointer-events: none; }
 #window video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity .4s ease, transform .5s ease; }
-#window #live { transform: scaleX(-1); }
+/* #live is not mirrored (29.11., user): while taking I see myself as someone sitting opposite sees me – as the take is kept and played; front and back camera alike, tap-to-focus hits where it is tapped */
 #window.off video { opacity: 0; transform: scale(.35); } /* visual off: the picture fades out into the middle */
 video::-webkit-media-controls { display: none !important; }
 
@@ -117,6 +117,10 @@ video::-webkit-media-controls { display: none !important; }
 .tile { border-radius: 14px; overflow: hidden; background: var(--sc); border: 2px solid var(--sc-stroke); animation: appear .3s ease-out both; }
 .tile img, .single img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tile.picked { border-color: var(--hold); border-width: 3px; }
+#similar .tile, #similar .bundle { transition: opacity .6s ease; } /* how alike: the tile fades slowly, never jumps (29.11., user: „von direkt langsam abfaden“) */
+#similar > .plane { inset: 0; pointer-events: none; } /* all takes on a larger plane, cut at the cloud's edge (29.11.) */
+#similar .plane > * { position: absolute; pointer-events: all; } /* as #similar > *: the tiles keep their place on the page */
+#similar .bundle.far { border-style: dashed; } /* takes of a far sharing point not here yet: no pictures until it is opened */
 #similar .tile { border: 0; border-radius: 0; } /* in the window's form (21.11.): a clip path, the edge an SVG; chips kept inside the rounder corners */
 #similar .tile .tags { left: calc(4px + var(--r, 0) * 14%); right: calc(4px + var(--r, 0) * 14%); bottom: calc(4px + var(--r, 0) * 8%); justify-content: center; }
 .tile-edge { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } .tile-edge path { fill: none; stroke: var(--sc-stroke); stroke-width: 4; } .tile.picked .tile-edge path { stroke: var(--hold); stroke-width: 6; }
@@ -233,10 +237,21 @@ video::-webkit-media-controls { display: none !important; }
 #similar > .area.none { border-radius: 14px; border-style: dashed; background: var(--paper); font-size: 10.5px; white-space: nowrap; }
 #similar > .area-part { display: flex; align-items: center; justify-content: center; border-radius: 50%; box-sizing: border-box; background: var(--nest-paper); border: 1.5px solid var(--nest-b); color: var(--ink); font: 600 8.5px Inter, system-ui, sans-serif; overflow: hidden; white-space: nowrap; animation: appear .3s ease-out both; }
 .area.down, .area-part.down, .node.down { filter: brightness(.88); }
-/* what she may see of my files (28.11., share-views.js): a small number at her bubble's lower right */
-.sw .sees { position: absolute; right: -4px; bottom: -4px; min-width: 16px; height: 16px; padding: 0 3px; box-sizing: border-box; border-radius: 8px; background: var(--paper); border: 1.5px solid var(--video); font: 600 9.5px/13px Inter, system-ui, sans-serif; font-style: normal; color: var(--ink); text-align: center; }
+/* connections (29.11., connections.js): the ring of small signs round a bubble – where to swipe to reach her that way */
+#sharing-html .way { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(0,0,0,.08); display: flex; align-items: center; justify-content: center; pointer-events: none; }
+#sharing-html .way svg { width: 10px; height: 10px; fill: var(--fg); opacity: .72; display: block; }
+/* she named where she receives in this group (29.11., group-points.js): a tap goes straight there – a dotted inner ring */
+.sw.receives { box-shadow: inset 0 0 0 2px var(--paper), inset 0 0 0 3.5px var(--mint-b); }
+/* what she may see of my files (28.11., share-views.js): a small number inside her bubble, under her name (29.11.: the ring of connections lies outside) */
+.sw .sees { position: absolute; left: 50%; transform: translateX(-50%); bottom: 1.5px; font: 600 8.5px/10px Inter, system-ui, sans-serif; font-style: normal; color: var(--ink); opacity: .75; pointer-events: none; }
 /* three or four respects (28.11.): a graph by nearness – nodes as large as they hold takes, a line to the nearest */
 #similar > .graph-lines { position: absolute; pointer-events: none; overflow: visible; } .graph-lines line { stroke: var(--nest-b); stroke-linecap: round; }
+/* the graph in space (28.11.): three kinds of line, the axes, the switches */
+.graph-lines line.terms { stroke: var(--nest-b); } .graph-lines line.model { stroke: var(--mint-b); stroke-dasharray: 4 3; } .graph-lines line.links { stroke: var(--video); }
+.graph-lines line.axis3 { stroke: var(--ink); opacity: .22; stroke-width: 1; stroke-dasharray: 2 4; }
+#similar > .axis3-name { position: absolute; width: 18px; height: 18px; font: 600 11px/18px Inter, system-ui, sans-serif; text-align: center; color: var(--ink); opacity: .6; pointer-events: none; }
+#similar > .line-kind { position: absolute; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--ink); opacity: .45; font: 600 11px/1 Inter, system-ui, sans-serif; display: flex; align-items: center; justify-content: center; background: var(--paper); color: var(--ink); }
+#similar > .line-kind.on { opacity: 1; } #similar > .line-kind.on.terms { border-color: var(--nest-b); } #similar > .line-kind.on.model { border-color: var(--mint-b); } #similar > .line-kind.on.links { border-color: var(--video); }
 #similar > .node { display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%; box-sizing: border-box; background: var(--nest-paper); border: 2px solid var(--nest-b); color: var(--ink); overflow: hidden; animation: appear .3s ease-out both; }
 .node b { font: 600 10px/1.1 Inter, system-ui, sans-serif; max-width: 88%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .node i { font: 600 10px/1.2 Inter, system-ui, sans-serif; font-style: normal; opacity: .75; }
 .tile .sign { position: absolute; top: 3px; left: 5px; font: 700 13px Inter, system-ui, sans-serif; font-style: normal; color: var(--ink); background: var(--paper); border-radius: 8px; padding: 0 5px; z-index: 1; } /* a chain in the cloud: ? search · # choice · — series · _ template (21.11.) */
@@ -356,3 +371,11 @@ video::-webkit-media-controls { display: none !important; }
 #similar > svg.dstrands { left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .dstrands .hit { fill: none; stroke: transparent; stroke-width: 30; pointer-events: stroke; cursor: pointer; }
 .strand.none { stroke: var(--mut); stroke-width: 2; opacity: .3; stroke-dasharray: 3 6; }
+
+/* a hand in the picture as a finger in the air (28.11., channels.js): a ring where it points, filling while it rests, full while down */
+.air { position: fixed; left: calc(-1 * var(--r, 14px)); top: calc(-1 * var(--r, 14px)); width: calc(2 * var(--r, 14px)); height: calc(2 * var(--r, 14px)); border-radius: 50%; pointer-events: none; z-index: 50;
+  border: 2px solid var(--sc-stroke); background: color-mix(in srgb, var(--sc-stroke) calc(var(--rest, 0) * 70%), transparent); transition: transform 90ms linear; }
+.air.held { border-color: var(--rc-stroke); background: color-mix(in srgb, var(--rc-stroke) 70%, transparent); }
+.air.gone { display: none; }
+#similar .near { outline: 2px solid var(--sc-stroke); outline-offset: 2px; } /* the bubble size the hand shows (28.11.): outlined … */
+#similar .ahead { z-index: 5; transform: scale(1.08); transition: transform .15s ease-out; } /* … and pushed forward */

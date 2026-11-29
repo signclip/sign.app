@@ -13,7 +13,7 @@
 
 import { askGateway } from '../2-storage/gateway-ask.js';
 import { gatewayParts } from '../2-storage/spec.js';
-import { makeGrant } from './grant.js';
+import { makeGrant, chainOf } from './grant.js';
 
 export const GB = 2 ** 30;
 /** "60 GB" → bytes; "none" → null (no room of its own). */
@@ -21,8 +21,18 @@ export const bytesOf = (quota) => (quota === 'none' || quota == null ? null : Ma
 /** An account's root in the object storage: its first folder. */
 export const rootOf = (user) => `${String(user).replace(/\/+$/, '')}/`;
 
-/** The moon's own grant over the whole bucket. signer: { device, person, deviceKey } · keys: the device's { device, access }. */
-export const wholeGrant = (signer, keys) => makeGrant({ signer, device: { label: signer.person?.label ?? '', id: signer.device, key: keys.device.public }, access: keys.access.public, prefix: '', rights: 'rw' });
+/**
+ * The moon's own grant over the whole bucket (29.11., user: g and m): it gives grants (g) and manages (m: room, rest,
+ * a device quiet, what an account holds) – it reads and writes nothing with it. signer: { device, person, deviceKey } ·
+ * keys: the device's { device, access }.
+ */
+export const wholeGrant = (signer, keys) => makeGrant({ signer, device: { label: signer.person?.label ?? '', id: signer.device, key: keys.device.public }, access: keys.access.public, prefix: '', rights: 'gm' });
+/** The moon's grant for its tide in a bucket: moon/ (hello/ join/ within/ quiet/), read and write. */
+export const tideGrant = (signer, keys, prefix = 'moon/') => makeGrant({ signer, device: { label: signer.person?.label ?? '', id: signer.device, key: keys.device.public }, access: keys.access.public, prefix, rights: 'rw' });
+/** A grant for someone's device, given through the moon's whole grant (g): the chain [whole, this] as one text. */
+export async function givenGrant({ whole, signer, device, access, prefix, rights = 'rw', now = Date.now() }) {
+  return JSON.stringify([...chainOf(whole), await makeGrant({ signer, device, access, prefix, rights, now })]);
+}
 
 /** One ask with the moon's grant. where: { gateway (https://gateway.<domain>), access: async () => key, grant, fetch } */
 export const askThere = ({ gateway, access, grant, fetch = globalThis.fetch.bind(globalThis) }, op, a, b = null, c = null) => {

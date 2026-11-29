@@ -98,7 +98,7 @@ export class SealedBeside extends SealedStore {
 
 /**
  * The keys as a device keeps them (keychain, under sealed-store keyId): one key = its 52 chars (as the hello back
- * brings it); several, one after the other = a JSON list [{ key, at }]; view keys someone gave this device (28.11.:
+ * brings it); several, one after the other = a JSON list [{ key, at }]; views someone gave this device (28.11.:
  * she reads what that person shows her, nothing else) = { "view": true, "keys": [{ key, at }] }.
  * → [{ key, at }] or null when it is neither.
  */
@@ -110,7 +110,7 @@ export function keysOfText(text) {
     return Array.isArray(list) && list.length && list.every((k) => /^[0-9A-Z]{52}$/.test(k?.key) && Number.isFinite(k.at)) ? list : null;
   } catch { return null; }
 }
-/** Are these view keys (she reads only what is named for her)? */
+/** Are these views (she reads only what is named for her)? */
 export const isView = (text) => { try { return JSON.parse(text)?.view === true; } catch { return false; } };
 /** [{ key (52 chars), at }] → the text the keychain keeps; view: keys given to this device to read a view. */
 export const textOfKeys = (keys, { view = false } = {}) => (view ? JSON.stringify({ view: true, keys: keys.map((k) => ({ key: k.key, at: k.at })) })

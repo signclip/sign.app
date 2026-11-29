@@ -15,9 +15,9 @@
 const ZERO = Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 });
 let probe = null, last = ZERO;
 
-/** The free edges in CSS px: { top, right, bottom, left }. */
-export function insets(doc = globalThis.document) {
-  if (!doc?.createElement || !doc.body) return ZERO;
+/** The free edges in CSS px: { top, right, bottom, left }. native: the APK keeps its own margins (all 0 here). */
+export function insets(doc = globalThis.document, { native = Boolean(globalThis.Capacitor?.isNativePlatform?.()) } = {}) {
+  if (native || !doc?.createElement || !doc.body) return ZERO;
   if (!probe) {
     probe = doc.createElement('div');
     probe.setAttribute('aria-hidden', 'true');

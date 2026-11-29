@@ -31,6 +31,7 @@
 
 import { alwaysFor, giveAlways, takeGiven, givenWaiting } from '../8-join/give.js';
 import { SealedDrop, acceptDrop } from '../8-join/sealed-drop.js';
+import { dropInto } from '../8-join/group-points.js';
 import { readGrant, chainOf, whenOf } from '../8-join/grant.js';
 import { shareTake } from '../4-save/share-take.js';
 import { GatewayStore, gatewayParts } from '../2-storage/gateway-store.js';
@@ -60,7 +61,7 @@ export async function ownFolder(entries, keychain) {
  * strands held for this one share · sides(label): the group's stores { read: [], drop, full } · card(id): her hello
  * as read in the open group { label, id, key, pickup, access } · kept / keep: small things on this device.
  */
-export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, card, kept, keep, onTaken = () => {}, see = async () => null, now = () => Date.now(), fetch = undefined }) {
+export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, card, kept, keep, onTaken = () => {}, see = async () => null, pointsFor = async () => [], openDrop = async () => null, now = () => Date.now(), fetch = undefined }) {
   const st = { waiting: [] };
   const given = () => { const g = kept('sign.given'); return g && typeof g === 'object' && !Array.isArray(g) ? g : {}; };
   const taken = () => { const l = kept('sign.taken'); return Array.isArray(l) ? l : []; };
@@ -73,6 +74,19 @@ export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, 
   async function tap(label, id) {
     const c = card(id), tide = tideOf(label), chainPath = await lastChain();
     if (!chainPath) return 'nothing';
+    const points = c ? await pointsFor(label, c.person?.id ?? c.id).catch(() => []) : []; // where she receives in this group (29.11., group-points.js): straight there
+    if (points.length) {
+      const k = await keys(), at = now();
+      let sent = 0;
+      for (const p of points) {
+        const drop = await dropInto(p, { open: openDrop, from: sender(k), now: at }).catch(() => null);
+        if (!drop) continue;
+        const r = await shareTake({ own, chainPath, device: ctx.device, person: ctx.person, now: at, once: once(), deviceKey: k.device,
+          targets: [{ entry: { label: p.label, path: p.drop.path, id: p.for.id, always: KINDS }, description: { kinds: KINDS }, store: drop }] });
+        if (r.shared.length) { await drop.send(); sent++; }
+      }
+      return sent ? 'sent' : 'no';
+    }
     if (!c?.pickup || !tide) return 'no';
     const k = await keys(), at = now(), drop = new SealedDrop({ tide, to: [{ id: c.id, pickup: c.pickup }], from: sender(k), now: at });
     const r = await shareTake({ own, chainPath, device: ctx.device, person: ctx.person, now: at, once: once(), deviceKey: k.device,
