@@ -7,19 +7,20 @@
 //            sharing points is found by the person's name (list.js findList), passwords by their sharing point (q_).
 //            start: 'direct' (straight to the take, as it was left: always ready, Similar … restored) · 'choose' (the
 //            persons as tiles at start, tap = in). Checking a name sign or password gestures needs recognition (S5/S6).
-// Depends:   browser localStorage; 1-model/ids (newPerson)
+// Depends:   the browser's key store (pocket.js browserStore); 1-model/ids (newPerson)
 // Test:      tests/ui.test.mjs (with a fake storage)
 // Limits:    ≤ 12 persons per device · switching reloads the app (≈ 1 s) · a removed person's files stay where they
 //            are (device, sharing points); only its keys on this device go.
 
 import { newPerson } from '../1-model/ids.js';
+import { browserStore } from './pocket.js';
 
 export const PERSONAL = new Set(['sign.person', 'sign.name', 'sign.settings', 'sign.onboard', 'sign.sticky', 'sign.nameSign', 'sign.removeLater',
   'sign.upkeep', 'sign.confirmed', 'sign.atlasAt', 'sign.apps', 'sign.photo', 'sign.passwords',
   'sign.lines', 'sign.series', 'sign.words']); // 16.11.: the line, the series and the drawn password words of the new surface
 const REG = 'sign.persons', CUR = 'sign.current', BASE = 'sign.base', MAX = 12;
 
-/** The storage seen by the app for the current person. raw: a Storage (localStorage) → a Storage-like object. */
+/** The storage seen by the app for the current person. raw: a Storage (the browser's key store) → a Storage-like object. */
 export function personStorage(raw) {
   const reg = () => { try { return JSON.parse(raw.getItem(REG) || '[]'); } catch { return []; } };
   const cur = () => raw.getItem(CUR);
@@ -86,9 +87,9 @@ export function personal(key, g = globalThis) {
   return p?.keyOf && p.current() ? p.keyOf(key, p.current()) : p && p.current() && p.current() !== p.persons()[0]?.id ? `${key}@${p.current()}` : key;
 }
 
-/** In the browser: every localStorage use goes through the current person (installed once, before the app reads it). */
+/** In the browser: every use of the key store (pocket) goes through the current person (installed once, before the app reads it). */
 export function installPersons(g = globalThis) {
-  const ls = g.localStorage;
+  const ls = browserStore(g);
   if (!ls || g.signPersons) return g.signPersons ?? null;
   const proto = Object.getPrototypeOf(ls), og = { getItem: proto.getItem, setItem: proto.setItem, removeItem: proto.removeItem };
   const raw = { getItem: (k) => og.getItem.call(ls, k), setItem: (k, v) => og.setItem.call(ls, k, v), removeItem: (k) => og.removeItem.call(ls, k) };

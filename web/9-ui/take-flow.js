@@ -5,7 +5,7 @@
 //            camera picture). Without a camera (a desktop, a page in a frame) a take still works with the strands that
 //            are there: context alone is a take too. Keep = the take onto the line at once (27.11., fix), then saveTake
 //            behind it (originals first, chain last): a series is one line in the chain (add-line.js), the next take lays on it.
-//            Onboarding: the first take is the name sign (localStorage sign.nameSign), the next three the password
+//            Onboarding: the first take is the name sign (pocket sign.nameSign), the next three the password
 //            gestures (sign.passwords); after the third the hello goes to the project's tide (engine.joinProject).
 //            The camera after being away (26.11., user: the picture stood still when coming back to the take): the
 //            phone takes the camera from an app in the background, the stream then ends or simply stops giving
@@ -346,7 +346,7 @@ export function takeFlow(A) {
     try {
       const saved = await saveTake({ device: A.device, person: A.person, store: A.store, now: Date.now(), lengthMs: e.ms ?? 0, context: text,
         onto: from.path, ontoStore: store, keep: (e.kinds ?? ['v', 'a']).filter((k) => k !== 'x'), deviceKey: await sealKey() });
-      A.reindex();
+      await Promise.resolve(A.reindex()).catch(() => null); // the new chain is in the index before Similar looks again: the take shows as it is now
       return saved.chain.path;
     } catch (err) { console.warn('element words', err); return null; }
   }
@@ -468,5 +468,5 @@ export function takeFlow(A) {
   /** The chain of the line in force (↑ on the button shares it). */
   const lastChain = async () => A.data.shareChain ?? (await chosenChain()) ?? t.lineChain; // what was just made to share (a search, an answer, a template), else a chosen line (20.11.)
 
-  return { get busy() { return Boolean(busy); }, here: () => here.now?.() ?? null, saveLine, lineWith, retext, addStrand, takeStrand, shareTake, shareElement, showLine, saveTemplate, setCamera: (stream, facing) => { t.camera = stream; if (facing) t.facing = facing; }, openCamera, liveAgain, start, pause, resume, keep, keepAndPlay, anew, photo, wordsOnElement, lastChain, get camera() { return t.camera; } };
+  return { get busy() { return Boolean(busy); }, here: () => here.now?.() ?? null, herePoint: () => here.point?.() ?? null, hereAgain: () => here.refresh?.(), saveLine, lineWith, retext, addStrand, takeStrand, shareTake, shareElement, showLine, saveTemplate, setCamera: (stream, facing) => { t.camera = stream; if (facing) t.facing = facing; }, openCamera, liveAgain, start, pause, resume, keep, keepAndPlay, anew, photo, wordsOnElement, lastChain, get camera() { return t.camera; } };
 }

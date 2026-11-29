@@ -65,7 +65,8 @@ export const seenOn = (plane, box, pan) => plane.spots.filter((p) => p.x + pan.x
 
 export const LEVELS = ['closed', 'many', 'single', 'full'];
 export const MANY = 40;
-import { inArea } from './spot-map.js';
+import { inArea, NO_SPOT } from './spot-map.js';
+import { parentCell } from './similar-range.js';
 
 export const FILTERS = ['v', 'x', 'a', 'date', 'initial', 'sharing', 'spot']; // who = sharing (27.11.): persons are sharing points
 export const ORDERED = ['date', 'initial', 'who', 'spot']; // each view has its arrow (22.11., user: sorting direction everywhere)
@@ -114,9 +115,34 @@ export function passes(entry, f) {
   // person, or lying at a chosen sharing point, or made by one of its persons (a group tapped = all of it, abstract);
   // an older choice by name alone counts the same
   const by = [...(v.sharing ?? []), ...(f.on.name ? v.name ?? [] : [])];
-  if ((f.on.sharing || f.on.name) && by.length && !by.some((x) => x === entry.person || (entry.sharing ?? []).includes(x) || (v.members?.[x] ?? []).includes(entry.person))) return false;
-  if (f.on.spot && v.spot?.length && !v.spot.some((x) => inArea(entry.spot, x))) return false; // a region chosen on the map holds its cells (22.11.)
+  // a group that holds other sharing points (29.11., user: „in den groups sind mehrere sharing points“): chosen = what lies at any of them too (v.inside, spot-map.js nestOf)
+  if ((f.on.sharing || f.on.name) && by.length && !by.some((x) => x === entry.person || (entry.sharing ?? []).includes(x) || (v.members?.[x] ?? []).includes(entry.person) || (v.inside?.[x] ?? []).some((y) => (entry.sharing ?? []).includes(y)))) return false;
+  // a spot chosen cuts nothing off (29.11., user: „abgefadet bei Ort“): every take stays, what lies in a chosen area first, the others after it by how far they lie from the nearest chosen one, fading (spotNear)
   return true;
+}
+
+const KM = 6371, rad = (d) => (d * Math.PI) / 180;
+const kmBetween = (a, b) => { const dla = rad(b[0] - a[0]), dlo = rad(b[1] - a[1]), h = Math.sin(dla / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dlo / 2) ** 2; return 2 * KM * Math.asin(Math.min(1, Math.sqrt(h))); };
+/**
+ * How near each take lies to the spots chosen (29.11., user: „bei mehreren gewählten zuerst aus allen gewählten und
+ * dann gleichmäßig von allen weiter weg“): 1 = in one of the chosen areas ('none' chosen: a take that carries no
+ * spot) · else 0.8 … 0 by its distance to the nearest chosen area, the farthest take = 0 · a take without a spot = 0.
+ * middleOf(o_) → [lat, lon] | null (5-take/where.js middleNow); without it (h3 not loaded) the steps of H3 count: the
+ * finest resolution at which the take and a chosen area share their cell. → Map(key → 0…1)
+ */
+export function spotNear(entries, chosen, middleOf = () => null) {
+  const areas = (chosen ?? []).filter((x) => x !== NO_SPOT), none = (chosen ?? []).includes(NO_SPOT), out = new Map(), far = [];
+  const mids = areas.map(middleOf);
+  for (const e of entries) {
+    if (!e.spot) { out.set(e.key, none ? 1 : 0); continue; }
+    if (areas.some((x) => inArea(e.spot, x))) { out.set(e.key, 1); continue; }
+    const m = middleOf(e.spot), km = m && mids.some(Boolean) ? Math.min(...mids.filter(Boolean).map((c) => kmBetween(m, c))) : null;
+    const steps = km == null ? Math.max(-1, ...areas.map((x) => { for (let res = 5; res >= 0; res--) { const pa = parentCell(e.spot, res); if (pa && pa === parentCell(x, res)) return res; } return -1; })) : null; // 4 … −1
+    far.push({ e, km, steps });
+  }
+  const most = Math.max(1e-6, ...far.map((x) => x.km ?? 0));
+  for (const x of far) out.set(x.e.key, x.km != null ? 0.8 * (1 - x.km / most) : areas.length ? 0.8 * ((x.steps + 1) / 6) : 0);
+  return out;
 }
 
 /** Px at k = 1: the row of the four respects at the top (quick), the gap at the other edges (side) and how much of its edge each open rail takes. */
@@ -215,4 +241,21 @@ export function stackOrder(lines, f, entryOf) {
   if (f?.open === 'initial') { const dir = f.order?.initial === 'za' ? -1 : 1; kept.sort((a, b) => dir * first(a).localeCompare(first(b), 'de') || when(b) - when(a)); }
   else { const dir = f?.order?.date === 'old' ? -1 : 1; kept.sort((a, b) => dir * (when(b) - when(a)) || b.n - a.n); }
   return kept.map((r) => r.n);
+}
+
+/**
+ * A take changed by the person it is from (29.11., user: „wenn von mir, braucht es keinen zusätzlichen Take, sondern
+ * ist das Ergänzung“): Similar shows it once, as it is now. The version below stays in the store (nothing is
+ * overwritten) and in the lines that name it. Someone else's chain on top of it hides nothing: hers stays hers, mine
+ * is mine. isVersion(chain): whether a chain on top counts (similar-flow.js: a take, not what a model heard in it).
+ * Cost: the chains that point to this one (the index's weave), ≤ a handful per take. → true = a later version exists
+ */
+export function changedSince(chain, tables, isVersion = () => true) {
+  if (!chain) return false;
+  const who = chain.head?.['@'] ?? '';
+  for (const k of tables.weave.get(chain.key) ?? []) {
+    const up = tables.chains.get(k);
+    if (up && up.below === chain.key && (up.head?.['@'] ?? '') === who && isVersion(up)) return true;
+  }
+  return false;
 }

@@ -86,10 +86,12 @@ const isSign = (p) => p.endsWith('.sign');
  * under: [prefix] = read only these folders (default: all).
  * → { files: [{ path, size, text? }], skipped: [{ path, error }], read: number of .sign opened one by one }
  */
+const BESIDE = 'connections/';
+
 export async function readThroughParts(store, { write = false, cache = null, under = null } = {}) {
   // under: only these folders (prefixes) are listed, e.g. the folders of this month — what a large sharing point asks often (self.js)
   const all = under ? (await Promise.all(under.map((prefix) => store.list(prefix)))).flat() : await store.list();
-  const listed = all.filter((f) => !f.path.startsWith(PARTS));
+  const listed = all.filter((f) => !f.path.startsWith(PARTS) && !f.path.startsWith(BESIDE)); // connections/ (29.11.): my contacts on the device – no part of any index
   const own = new Map((await store.list(PARTS).catch(() => [])).map((f) => [f.path, f]));
   const keptHere = cache?.all ? new Map((await cache.store.list(cache.prefix).catch(() => [])).map((f) => [f.path, f.size ?? 0])) : null;
   const byFolder = new Map();

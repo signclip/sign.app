@@ -56,6 +56,7 @@ export function normalize(input = {}) {
     shape: formOf(input.shape ?? d.shape),
     restartMs: Number.isFinite(input.restartMs) ? timeOf(input.restartMs) : null,
     stillEndMs: ((t) => (t > 0 ? Math.max(1000, t) : 0))(timeOf(input.stillEndMs, d.stillEndMs)), // 0 = off, else at least 1 s (26.11.)
+    showHere: typeof input.showHere === 'boolean' ? input.showHere : true, // this device's own position as a dot on its own map (29.11.); off = no dot (a take keeps its cell o_ as before)
   };
 }
 

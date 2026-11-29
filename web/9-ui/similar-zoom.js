@@ -64,7 +64,7 @@ export const bundled = (g) => Boolean(g && LADDERS[g.by] && g.level < LADDERS[g.
  * All takes (29.11., user: „alle verfügbaren Takes, gegebenenfalls geclustert oder scrollbar, zoombar“): more than
  * `many` and nothing arranges (no group, no cell opened) = bundled by date at the finest step that gives ≤ many bubbles
  * (day → month → year; more years than many: the last bubble holds the rest). extra: (step) → Map(key → takes not among
- * the entries: a far sharing point's, far.js). A bundle opened from here is a zoom like any other (openBundle).
+ * the entries: a far sharing point's, ask-far.js). A bundle opened from here is a zoom like any other (openBundle).
  * → filters, with group { by: 'date', level, auto: true } when bundled here
  */
 export function autoGroup(f, entries, { many = MANY, extra = null } = {}) {
@@ -142,11 +142,38 @@ export const inCell = (e, cell, f = null) => !cell || cell.parts.every((p) => (p
 /** Between the keys of a graph's node: one key per respect. */
 export const JOIN = '\u001f';
 
-/** A bundle opened (tapped or spread): only what is in it, one step finer. → filters */
-export function openBundle(f, key) {
+/**
+ * A bundle opened (tapped or spread): only what is in it, one step finer. A step at which all of it would lie in one
+ * bundle again is passed over (29.11., user: „ein Monat mit nur einem Tag“ – the month opens straight to its takes).
+ * entries: what the cloud holds (without them: one step, as before). → filters
+ */
+export function openBundle(f, key, entries = null) {
   const g = f.group, ladder = LADDERS[g?.by];
   if (!ladder || g.level >= ladder.length) return f;
-  return { ...f, value: { ...f.value, bundle: { by: g.by, step: ladder[g.level], key } }, group: { ...g, level: g.level + 1 } };
+  let bundle = { by: g.by, step: ladder[g.level], key }, level = g.level + 1;
+  const inside = entries && g.by !== 'template' ? entries.filter((e) => bundleKey(e, bundle.by, bundle.step, f) === key) : null;
+  while (inside?.length && level < ladder.length) {
+    const keys = new Set(inside.map((e) => bundleKey(e, g.by, ladder[level], f)));
+    if (keys.size !== 1) break;
+    bundle = { by: g.by, step: ladder[level], key: [...keys][0] }; level++;
+  }
+  return { ...f, value: { ...f.value, bundle }, group: { ...g, level } };
+}
+
+/**
+ * After a zoom in a zone (29.11.): a step at which the whole cloud would be one bundle says nothing – finer goes on to
+ * the next step that tells them apart (one year only: straight to its months), coarser goes on down and closes below
+ * the coarsest; newly bundled = the coarsest step that tells them apart. before: the filters before the zoom. → filters
+ */
+export function passSingle(f, before, entries) {
+  const g = f.group, ladder = LADDERS[g?.by];
+  if (!ladder || !entries?.length || g.by === 'template' || f.cross || f.value?.cell || f.value?.bundle) return f;
+  const was = before?.group?.by === g.by ? before.group.level : null, finer = was == null || g.level > was; // newly bundled (squeezed from one by one): the coarsest step that tells them apart
+  const one = (level) => level < ladder.length && new Set(entries.map((e) => bundleKey(e, g.by, ladder[level], f))).size === 1;
+  let level = g.level;
+  if (finer) while (one(level)) level++;
+  else { while (level >= 0 && one(level)) level--; if (level < 0) return closeZone(f, g.by); }
+  return level === g.level ? f : { ...f, group: { ...g, level } };
 }
 
 const two = (n) => String(n).padStart(2, '0');
@@ -282,6 +309,21 @@ export function shortLabel(key, lang = 'de') {
 export function spanBetween(a, b) {
   const x = periodRange(a), y = periodRange(b);
   return x && y ? [Math.min(x[0], y[0]), Math.max(x[1], y[1])] : null;
+}
+
+/**
+ * The chosen period pushed along the date's rail (29.11., user: „durch Datum scrollen auf der Metadatenauswahl-Leiste,
+ * die wir bereits haben, nicht separat“): the finger came down on the value `from` inside what is chosen and is on
+ * `to` now – the whole period moves by as many years, months or days as lie between them and stays as long as it was.
+ * span: [from, to] ms · from, to: keys of the same step ('2026' · '2026.11' · '2026.11.29') · → [from, to] ms, or null
+ */
+export function movedSpan(span, from, to) {
+  const a = String(from).split('.').map(Number), b = String(to).split('.').map(Number), unit = a.length;
+  if (!span || unit !== b.length || unit > 3 || [...a, ...b].some((x) => !Number.isFinite(x))) return null;
+  const delta = unit === 1 ? b[0] - a[0] : unit === 2 ? (b[0] - a[0]) * 12 + b[1] - a[1] : Math.round((Date.UTC(b[0], b[1] - 1, b[2]) - Date.UTC(a[0], a[1] - 1, a[2])) / 864e5);
+  if (!delta) return span;
+  const add = (ms) => { const d = new Date(ms); return (unit === 1 ? new Date(d.getFullYear() + delta, d.getMonth(), d.getDate(), d.getHours()) : unit === 2 ? new Date(d.getFullYear(), d.getMonth() + delta, d.getDate(), d.getHours()) : new Date(d.getFullYear(), d.getMonth(), d.getDate() + delta, d.getHours())).getTime(); };
+  return [add(span[0]), add(span[1] + 1) - 1]; // the end: the first moment after it moved, less one
 }
 
 /**

@@ -8,6 +8,7 @@
 //            in the app. Where no tile lies (outside the area made so far), the world's outline (view/earth.js, 1°).
 //            Town names in the app's language (de, else en); none lies on a hexagon (avoid).
 // In / out:  tilesFor(view) → keys · baseOf(view, { get }) → Promise(base) · baseSvg(base, at, { scale, box }) → SVG text
+//            townsOf() → Promise(every town of the tiles) · townNamed(towns, word) → town or null (29.11.: a spot by its name)
 // Depends:   view/earth.js (RINGS, the world at 1°)
 // Test:      tests/ui.test.mjs (tiles of a view, merging, what shows at which nearness, names apart)
 // Limits:    5° tiles of 2–25 KB (12 tiles = Germany and neighbours, 168 KB); a sketch true to ≈ 0.5 km · towns ≤ one per
@@ -50,6 +51,31 @@ export function merge(list) {
 
 let listed = null; // Promise(Set of keys): basemap/tiles.json, read once – no tile is asked for that is not there
 const fetchList = () => fetch(new URL('../basemap/tiles.json', import.meta.url)).then((r) => (r.ok ? r.json() : null), () => null).then((j) => new Set(j?.tiles ?? []), () => new Set());
+
+/** The middle of what the base map covers (its listed tiles), for a map with no take on it. → [lat, lon] or null */
+export async function middleOf({ list = null } = {}) {
+  const have = [...(await (list ? list() : (listed ??= fetchList())))].map((k) => k.split('_').map(Number)).filter((t) => t.length === 2 && t.every(Number.isFinite));
+  if (!have.length) return null;
+  const lats = have.map((t) => t[0]), lons = have.map((t) => t[1]);
+  return [(Math.min(...lats) + Math.max(...lats) + TILE) / 2, (Math.min(...lons) + Math.max(...lons) + TILE) / 2];
+}
+
+let everyTown = null; // Promise([{ lat, lon, rank, name }]): the towns of every listed tile, read once
+const fold = (x) => String(x ?? '').normalize('NFD').replace(/\p{M}/gu, '').replace(/ß/g, 'ss').toLocaleLowerCase('de').trim();
+/**
+ * Every town the base map knows (29.11., user: „nach Ortsbezeichnungen suchen“ · „Instagram-Export … meist Ortsnamen“):
+ * for finding a spot by its name without asking any server. Reads every listed tile once (today 12 tiles = 168 KB,
+ * 276 towns: Germany and its neighbours – what is not among them is no town here). → Promise([{ lat, lon, rank, name }]), the biggest first
+ */
+export function townsOf({ get = fetchTile, list = null } = {}) {
+  const read = async () => merge(await Promise.all([...(await (list ? list() : (listed ??= fetchList())))].map((k) => (list ? get(k) : (tiles.has(k) ? tiles.get(k) : tiles.set(k, get(k)).get(k)))))).town;
+  return list ? read() : (everyTown ??= read().catch(() => []));
+}
+/** A written name → the town called so (in any language the map names it in; capitals and accents aside) – the biggest of that name; else null. */
+export function townNamed(towns, word) {
+  const k = fold(word);
+  return k.length < 2 ? null : (towns ?? []).find((t) => Object.values(t.name ?? {}).some((n) => fold(n) === k)) ?? null;
+}
 
 /** The base map for a view: its tiles, read once each. get(key) → Promise(tile | null), list() → Promise(Set) for tests. */
 export async function baseOf(view, { get = fetchTile, list = null } = {}) {

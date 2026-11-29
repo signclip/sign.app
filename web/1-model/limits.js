@@ -56,7 +56,7 @@ export const LIMITS = Object.freeze({
   'index.parts': one(32 * MiB, 8 * MiB, 256 * MiB, B, '3-index/parts.js', 'parts of the index kept per store before all are read once more'),
   'index.proven': one(64e6, 8e6, 512e6, CHARS, '3-index/index.js', 'texts whose seal was checked and is remembered'),
   // a large sharing point asked from far (29.11.)
-  'index.word-part': one(512 * KiB, 64 * KiB, 8 * MiB, B, '3-index/word-parts.js', 'a word part of words larger than this is cut by one more letter'),
+  'index.shard': one(512 * KiB, 64 * KiB, 8 * MiB, B, '3-index/shards.js', 'a shard of words larger than this is cut by one more letter'),
   // how a take is recorded (28.11., user: „gerne maximale Bitrate, die auf dem Gerät verfügbar ist“)
   'take.bitrate': one(15_000_000, 1_000_000, 50_000_000, 'bit/s', '5-take/settings.js', 'the bitrate of the picture asked of the device; it gives at most what its encoder can (1080 × 1080 at 60 fps: ≈ 15 Mbit/s looks the same as more) – 15 Mbit/s ≈ 7.5 MB per 4 s take, 2.5 ≈ 1.25 MB'),
   // commands by voice and by hand, told apart from the take's words and signs (28.11.)

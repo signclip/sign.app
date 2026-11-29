@@ -23,7 +23,7 @@
 // Limits:    one swarm open at a time · ≤ 50 hellos and ≤ 500 touches read per look · a look = 2–3 listings per side ·
 //            my spot is the cell of the last fix (≤ 6 h old, where.js); a rule that names a cell and no fix = no touch.
 
-import { makeTouch, checkTouch, swarmOf, countOf, mayTouch, inRule, needOf, touchesIn, publishTouches, dropTouch, windowLeft, FOLDER } from '../8-join/swarm.js';
+import { makeTouch, checkTouch, swarmOf, countOf, mayTouch, inRule, needOf, touchesIn, publishTouches, dropTouch, windowLeft, FOLDER, windowOf } from '../8-join/swarm.js';
 import { sealedHello } from '../8-join/group.js';
 import { readHello } from '../8-join/join.js';
 import { createWhere } from '../5-take/where.js';
@@ -106,6 +106,7 @@ export function swarmPart(ctx, { here = createWhere(), clock = () => Date.now() 
   const meNow = async () => { const keys = await deviceKeys(); return { person: ctx.person, device: { id: ctx.device, key: keys.device.public, label: ctx.person.label }, deviceKey: keys.device }; };
 
   const counts = new Map(); // group label → { within, waiting, at }: the number on its tile
+  const wheres = new Map(); // group label → { label, id, rule: { where, window }, touches: [{ at, where, giver, taken }] }: as last read, for the map
   const cards = new Map(); // device id → her hello as last read { label, id, key, pickup, access }: what sharing to her alone needs (share-give.js)
   /** One look at a group: its rule and its swarm, through every side this device has. */
   async function read(label, mine = []) {
@@ -117,6 +118,14 @@ export function swarmPart(ctx, { here = createWhere(), clock = () => Date.now() 
     const rule = description?.join ?? null;
     const swarm = swarmOf({ startpoints: startpointsOf(description), touches, hellos, rule, group: label });
     counts.set(label, { ...countOf(swarm), at: clock() });
+    // where and when (29.11., user: „auf der Karte someones und sharing points … im swarm vor Ort dabei gewesen“ · „in den
+    // groups sind mehrere sharing points an spezifischen Orten … swarm direkt über Startpoint, oder vor Ort connection“):
+    // what the map draws – the group's own device (so a group that took it in is known to hold it), the rule's spot and
+    // window, and of every touch its time, its cell (none = taken in from afar by a Startpoint) and the two who met:
+    // name, person (from her hello, else the device) and device (spot-map.js swarmMarks, nestOf)
+    const one = (d) => ({ label: d?.person && typeof d.person === 'string' ? d.person : d?.label ?? '', id: cards.get(d?.id)?.person?.id ?? d?.id ?? null, device: d?.id ?? null });
+    wheres.set(label, { label, id: description?.id ?? null, starts: startpointsOf(description).map((x) => x.id), rule: rule ? { where: String(rule.where ?? '').startsWith('o_') ? rule.where : null, window: windowOf(rule) } : null,
+      touches: touches.filter(Boolean).map((t) => ({ at: t.at, where: t.where ? (String(t.where).startsWith('o_') ? t.where : `o_${t.where}`) : null, giver: one(t.giver), taken: one(t.taken) })) });
     return { swarm, rule };
   }
 
@@ -209,5 +218,5 @@ export function swarmPart(ctx, { here = createWhere(), clock = () => Date.now() 
 
   /** What swarm-view.js draws, or null while no swarm is open (before the first reading: only the group's name). */
   const view = () => (st.n == null ? null : { ...(st.model ?? { label: st.label, swarm: swarmOf({}), me: ctx.device, can: false, left: null }), busy: st.busy, shake: st.shake, ...(ctx.marksOf?.(st.label) ?? {}) });
-  return { isGroup, open, close, tap, hold, view, count, lookAll, opened: () => st.n != null, sides, card: (id) => cards.get(id) ?? null, cards: () => [...cards.values()], group: () => (st.n != null ? st.label : null), shake };
+  return { isGroup, open, close, tap, hold, view, count, lookAll, wheres: () => [...wheres.values()], opened: () => st.n != null, sides, card: (id) => cards.get(id) ?? null, cards: () => [...cards.values()], group: () => (st.n != null ? st.label : null), shake };
 }

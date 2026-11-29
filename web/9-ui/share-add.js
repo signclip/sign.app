@@ -42,6 +42,7 @@ export async function makeSharingPoint(ctx, id) {
 import { folders, canPick } from './folders.js';
 import { copy } from './system-share.js';
 import { bringInvitation } from './share-group.js';
+import { pocket } from './pocket.js';
 
 export async function clipboard() { // at most 1 s: a clipboard that asks and never answers must not swallow the tap
   const cap = globalThis.Capacitor?.Plugins?.Clipboard;
@@ -173,7 +174,7 @@ export async function loginAt(ctx, server, id = newSource()) {
   try {
     const { login, poll } = await startLogin(server);
     step = '2 wait';
-    try { localStorage.setItem(PENDING, JSON.stringify({ poll, id, at: Date.now() })); } catch { /* private mode */ } // Android may close the app while the browser is open
+    pocket.set(PENDING, { poll, id, at: Date.now() }); // Android may close the app while the browser is open
     say(t('menu.wait'));
     await openPage(login); // the native app: the system browser (window.open does nothing in its web view)
     const got = await waitLogin(poll);
@@ -191,7 +192,7 @@ function loginFailed({ say, t }, err, step = '') { // the browser is blocked (CO
 /** Back in the app after the browser (or the app was restarted meanwhile): a login still open goes on (≤ 20 min). */
 export async function resumeLogin(ctx) {
   let p = null;
-  try { p = JSON.parse(localStorage.getItem(PENDING) || 'null'); } catch { /* private mode */ }
+  p = pocket.json(PENDING, null);
   if (!p || Date.now() - p.at > 20 * 60 * 1000) return null;
   let step = '2 wait (again)';
   try { const got = await waitLogin(p.poll); step = '3 folders'; return await finishLogin(ctx, got, p.id); } catch (err) { return loginFailed(ctx, err, step); }
@@ -204,7 +205,7 @@ export async function resumeLogin(ctx) {
  */
 async function finishLogin(ctx, got, id) {
   const { s, keychain, say, t, edit } = ctx;
-  try { localStorage.removeItem(PENDING); } catch { /* private mode */ }
+  pocket.remove(PENDING);
   globalThis.Capacitor?.Plugins?.Browser?.close?.().catch?.(() => {}); // logged in: back to the app by itself
   await keychain.set(id, got.appPassword);
   got = { ...got, user: await userId({ server: got.server, user: got.user, password: got.appPassword }) }; // the id, not the typed login (16.11.): the WebDAV path needs it

@@ -31,13 +31,13 @@
 //            still overlap after that shrink, never below 22 px; the lines are ≤ 2 per node · 
 //            ≤ 40 bubbles (MANY); a grid cell ≥ 26 px: phone upright ≈ 10 rows × 12 columns, the last row and column
 //            hold the rest ("…"); an area's bubble 24–52 px, ≤ 4 small bubbles round it (the 4th holds the rest);
-//            ≤ 60 areas (spot-map.js); takes without a spot lie in one bubble "∅" at the map's lower left corner;
+//            ≤ 60 areas (spot-map.js); takes without a spot lie in one dashed bubble at the map's upper left corner;
 //            a screen has two directions: three and four respects are nearness, not axes.
 
 import { LADDERS, bundleKey, bundlesOf, bundled, backwards, railsOpen, JOIN } from './similar-zoom.js';
 import { linesOf, KINDS as LINE_KINDS } from './graph-lines.js';
 import { axesOf, space, project, axisEnd, rotate, fitOf, DEPTH } from './graph-space.js';
-import { mapView } from './spot-map.js';
+import { mapView, NO_SPOT } from './spot-map.js';
 import { MANY, cloudParts } from './similar-view.js';
 
 export const UPRIGHT_FIRST = ['initial', 'who', 'spot', 'date']; // of two respects the earlier one lies upright
@@ -170,11 +170,14 @@ const lists = new Map(); // the shapes that hold takes, one list per set of ids:
 export function areasOnMap(entries, f, spotG, otherG, shapes, box, { k = 1 } = {}) {
   const step = stepOf(spotG), by = new Map();
   for (const e of entries) { const key = bundleKey(e, 'spot', step, f); if (!by.has(key)) by.set(key, []); by.get(key).push(e); }
-  const held = (shapes ?? []).filter((s) => by.has(s.id)), id = held.map((s) => s.id).join();
+  // a period chosen (29.11., user: „Zeitverlauf sichtbar, indem ich durch Zeit scrolle“ – on the date's rail): the map stays where it is –
+  // every area that holds takes at any time is drawn, a bubble lies only where takes of this time are
+  const still = Boolean(f?.on?.date && f.value?.date);
+  const held = (shapes ?? []).filter((s) => still || by.has(s.id)), id = held.map((s) => s.id).join();
   if (lists.get('last')?.id !== id || lists.get('last').from !== shapes) lists.set('last', { id, from: shapes, list: held });
-  const drawn = lists.get('last').list, most = Math.max(1, ...drawn.map((s) => by.get(s.id).length));
+  const drawn = lists.get('last').list, most = Math.max(1, ...drawn.map((s) => by.get(s.id)?.length ?? 0));
   const room = (otherG ? 46 : 28) * k, pad = 12 * k, min = 17 * k, view = mapView(drawn, { x: 0, y: 0, w: box.w, h: box.h }, pad, min, room);
-  const areas = view.hexes.map((h) => {
+  const areas = view.hexes.filter((h) => by.has(h.id)).map((h) => {
     const list = by.get(h.id) ?? [], s = k * (24 + 28 * Math.sqrt(list.length / most));
     const keys = otherG ? capped(keysIn(list, otherG, f), PARTS) : [], top = Math.max(1, ...keys.map((x) => x.n));
     const parts = keys.map((x, i) => {
@@ -184,7 +187,7 @@ export function areasOnMap(entries, f, spotG, otherG, shapes, box, { k = 1 } = {
     return { id: h.id, x: h.x, y: h.y, s, n: list.length, entries: list, part: { by: 'spot', step, key: h.id }, parts };
   });
   const lost = by.get('–') ?? [];
-  const none = lost.length ? { id: '–', x: 22 * k, y: box.h - 22 * k, s: 30 * k, n: lost.length, entries: lost, part: { by: 'spot', step, key: '–' } } : null;
+  const none = lost.length ? { id: '–', x: 22 * k, y: 22 * k, s: 30 * k, n: lost.length, entries: lost, part: { by: 'spot', step, key: '–' } } : null; // top left, a dashed bubble with their number, no sign (29.11., user: „ohne dieses Symbol, verwende freien Bereich links oder oben“)
   return { areas, none, shapes: drawn, min, pad, room };
 }
 
@@ -352,26 +355,26 @@ export function layoutOf(box, f, k = 1, shapes = null) {
 export function arrange(entries, f, box, { k = 1, shapes = null, near = null, turn = null, linksOf = null, vecOf = null, extra = null } = {}) { // graph: in space (#173); bundles: a far sharing point counted in (extra, 29.11.)
   const a = arrangementOf(f);
   if (a.kind === 'tiles') return a;
-  if (a.kind === 'map' && shapes?.length) return { ...a, map: areasOnMap(entries, f, a.spot, a.other, shapes, box, { k }) };
+  if (a.kind === 'map' && shapes?.length && shapes[0].id !== NO_SPOT) return { ...a, map: areasOnMap(entries, f, a.spot, a.other, shapes, box, { k }) }; // NO_SPOT: no take carries a spot, only the land is shown
   if (a.kind === 'graph') return { ...a, ...graphInSpace(entries, f, a.by, { ...box, y: box.y + 32 * k, h: Math.max(60 * k, box.h - 32 * k) }, { k, turn: turn ?? TURN, linksOf, vecOf }) }; // the row of switches stays free
   if (a.kind === 'grid') {
     const rowLabel = ROW_LABEL[stepOf(a.rows)] ?? 30, fits = gridFits(box, k, rowLabel), grid = gridOf(entries, f, a.rows, a.cols, { maxRows: fits.rows, maxCols: fits.cols });
     return { ...a, grid, at: gridSpots(grid, box, { k, rowLabel }) };
   }
-  const groups = withFar(bundlesOf(entries, f, { near }) ?? [], f, extra);
+  const groups = withAskFar(bundlesOf(entries, f, { near }) ?? [], f, extra);
   return { ...a, kind: 'bundles', by: f.group.by, groups, spots: bubbleSpots(groups.map((g) => g.n ?? g.entries.length), box, { k }) };
 }
 
 /**
- * Date bundles with a far sharing point's takes counted in (29.11., far.js counts): each bundle's n = its takes here +
+ * Date bundles with a far sharing point's takes counted in (29.11., ask-far.js counts): each bundle's n = its takes here +
  * those not here yet; a time with far takes only is a bundle of its own (no pictures until it is opened). extra:
  * (step) → Map(key → n) | null. → groups in the date's order
  */
-export function withFar(groups, f, extra) {
+export function withAskFar(groups, f, extra) {
   const step = f?.group?.by === 'date' ? LADDERS.date[f.group.level] : null, ex = step ? extra?.(step) : null;
   if (!ex?.size) return groups;
   const out = groups.map((g) => ({ ...g, n: g.entries.length + (ex.get(g.key) ?? 0) }));
-  for (const [key, n] of ex) if (!out.some((g) => g.key === key)) out.push({ key, label: key, entries: [], n, far: true });
+  for (const [key, n] of ex) if (!out.some((g) => g.key === key)) out.push({ key, label: key, entries: [], n, askFar: true });
   const down = backwards(f, 'date');
   return out.sort((a, b) => (a.key === '–') - (b.key === '–') || (down ? -1 : 1) * a.key.localeCompare(b.key, 'de', { numeric: true }));
 }

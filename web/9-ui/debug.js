@@ -4,9 +4,11 @@
 //            hold the line under the circles in the sharing menu = the log as a file into the share row.
 //            Passwords, tokens, accounts, file names and contents never go in: only method, host, the kind of path
 //            (redact), status, the error's text.
-// Depends:   browser fetch, localStorage
+// Depends:   browser fetch, pocket.js (kept on this device)
 // Test:      tests/ui.test.mjs (redact)
 // Limits:    the last 120 requests, ≤ 40 KB · kept on this device until replaced.
+
+import { pocket } from './pocket.js';
 
 const KEY = 'sign.debug', MAX = 120;
 
@@ -34,9 +36,9 @@ export function redact(url) {
   } catch { return String(url).split(/[?#]/)[0].slice(0, 200); } // the app's own files (relative): nothing of anyone in them
 }
 
-const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } };
+const read = () => pocket.json(KEY, []);
 export function note(entry) {
-  try { localStorage.setItem(KEY, JSON.stringify([...read(), { t: new Date().toISOString().slice(11, 19), ...entry }].slice(-MAX))); } catch { /* full or private */ }
+  pocket.set(KEY, [...read(), { t: new Date().toISOString().slice(11, 19), ...entry }].slice(-MAX)); // full or private: not noted
 }
 
 /** Every fetch from now on is logged (installed after dav-fetch.js, so WebDAV verbs are seen too). */

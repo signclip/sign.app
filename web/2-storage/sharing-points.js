@@ -59,7 +59,7 @@ async function openOne(entry, spec, { keychain, own, folders, fetch, access, wak
     const { read, write } = await store.inner.rights().catch(() => ({ read: true, write: false }));
     if (write) ({ store } = connect({ ...spec, write: true, drop: !read }, { secret, fetch }));
   }
-  // two stores (29.11., project.json "wake"): the wake of every take (its first picture, the first seconds of each file, its context) also on a fast store – local storage, an SSD
+  // two stores (29.11., project.json "wake"): the wake of every take (its first picture, the first seconds of each file, its context) also on a fast store – LocalStorage, an SSD
   // bucket, a server beside a NAS (tiered.js); outside the seal, so the fast store holds sealed bytes only
   const fastAt = wakeFor(entry, wake);
   if (fastAt) {

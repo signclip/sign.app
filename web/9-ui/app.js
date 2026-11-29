@@ -12,7 +12,7 @@
 
 import './persons-boot.js';
 import { translator } from '../0-i18n/t.js';
-import { LocalStore, lasting } from '../2-storage/local.js';
+import { LocalStorage, lasting } from '../2-storage/local-storage.js';
 import { buildIndex, Index } from '../3-index/index.js';
 import { followIndex } from '../3-index/follow.js';
 import { cachePrefix } from '../3-index/parts.js';
@@ -46,7 +46,7 @@ import { channelsOf } from './channels.js';
 import { insets, within, noPageZoom } from './safe.js';
 import { intakeOf } from './intake.js';
 import { similarFlow } from './similar-flow.js';
-import { farOf } from './far.js';
+import { askFarOf } from './ask-far.js';
 import { passFlow } from './pass-flow.js';
 import { mediaOf } from './media.js';
 import { playerOf } from './player.js';
@@ -63,20 +63,21 @@ import { hintSvg } from './hint.js';
 import { installDavFetch } from '../2-storage/dav-fetch.js';
 import { adjustAll, limitsNow } from '../1-model/limits.js';
 import { keptLimits, keepLimit } from './limits-kept.js';
+import { pocket } from './pocket.js';
 
 installDavFetch(); // native app: PROPFIND, MKCOL, MOVE through the app's own plugin (17.11.: lost in the rewrite, so the tide never answered in the APK)
 installDebug();
 const $ = (sel) => document.querySelector(sel);
-const kept = (key, make) => { try { if (localStorage.getItem(key) == null) localStorage.setItem(key, make()); return localStorage.getItem(key); } catch { return make(); } };
-const keep = (key, value) => { try { localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value)); } catch { /* private mode */ } };
-const read = (key, d) => { try { const v = localStorage.getItem(key); return v == null ? d : JSON.parse(v); } catch { return d; } };
+const kept = (key, make) => { const had = pocket.get(key); if (had != null) return had; const made = make(); pocket.set(key, made); return made; };
+const keep = (key, value) => pocket.set(key, value);
+const read = (key, d) => pocket.json(key, d);
 
 export async function start({ locales, lang = navigator.language.slice(0, 2) }) {
   const t = translator(locales, lang);
   const settings = normalize(read('sign.settings', {}));
-  const person = { id: kept('sign.person', newPerson), label: localStorage.getItem('sign.name') || '' };
+  const person = { id: kept('sign.person', newPerson), label: pocket.get('sign.name') || '' };
   const device = kept('sign.device', newSource);
-  const store = new LocalStore(await navigator.storage.getDirectory());
+  const store = new LocalStorage(await navigator.storage.getDirectory());
   store.lasting = await lasting();
   const A = { t, settings, person, device, store, sources: [{ name: 'own', store, write: true }], index: null, engine: null,
     st: initial(), data: { thumbs: {}, buttonPic: null, entries: [], typing: '', hint: null, sharing: null, drag: null } };
@@ -86,10 +87,10 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // no build after every take. A.reindex() after own writes only waits for those; A.reindex({ all: true }) reads every
   // sharing point again (start, every SYNC_MS, new sharing points, something written elsewhere), one build at a time.
   const asked = new Map(); // small pictures asked for (A.thumbOf below)
-  A.far = farOf(A); // a sharing point too large to read whole is asked word by word (29.11., far.js)
+  A.askFar = askFarOf(A); // a sharing point too large to read whole is asked word by word (29.11., ask-far.js)
   const follower = followIndex({
     first: new Index(), // empty until the first build is in: the start does not wait for it
-    build: async () => { indexedAt = Date.now(); const { near } = await A.far.split(A.sources); return A.far.again(await buildIndex(near, { keys: ownKeys, cache: A.merged?.store ?? store })); },
+    build: async () => { indexedAt = Date.now(); const { near } = await A.askFar.split(A.sources); return A.askFar.again(await buildIndex(near, { keys: ownKeys, cache: A.merged?.store ?? store })); },
     onIndex: (index, { all }) => {
       A.index = index;
       A.similar?.refresh();
@@ -148,10 +149,10 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   let st = { ...A.st, form: settings.shape, strands: { v: settings.auto.includes('v'), a: settings.auto.includes('a'), x: settings.auto.includes('x') } };
   const lines = read('sign.lines', null);
   if (lines?.length) st = { ...st, lines, at: lines.at(-1).takes.length };
-  st = { ...st, context: localStorage.getItem('sign.series') ?? '', sticky: localStorage.getItem('sign.sticky') ?? '' };
+  st = { ...st, context: pocket.get('sign.series') ?? '', sticky: pocket.get('sign.sticky') ?? '' };
   const words = read('sign.words', null) ?? drawWords(PASSWORD_PARTS.length - 1);
   keep('sign.words', words);
-  const nameSign = Boolean(localStorage.getItem('sign.nameSign')), gestures = read('sign.passwords', []).length;
+  const nameSign = Boolean(pocket.get('sign.nameSign')), gestures = read('sign.passwords', []).length;
   st = { ...st, onboard: { ...st.onboard, on: settings.onboarding && (!nameSign || gestures < PASSWORD_PARTS.length), name: person.label, nameSign, gestures, words } };
   if (st.onboard.on) st = { ...st, context: onboardingSeries({ ...st.onboard, own: '' }) };
   A.st = st;
@@ -199,7 +200,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     if (A.st.context !== before.context && !A.st.onboard.on) keep('sign.series', A.st.context);
     if (A.st.similar !== before.similar || A.st.filters !== before.filters || A.st.context !== before.context || A.st.strands !== before.strands) A.similar?.refresh(); // strands on/off = what counts as similar (21.11.)
     if ((A.st.similar === 'full') !== (before.similar === 'full')) glideFull(A.st.similar === 'full' ? 1 : 0); // the button slides down, the arcs to the screen's edges (21.11.)
-    if (A.st.similar === 'closed' && before.similar !== 'closed') { A.similar?.close(); A.far?.closed(); A.data.ranging = false; A.data.kindCloud = null; }
+    if (A.st.similar === 'closed' && before.similar !== 'closed') { A.similar?.close(); A.askFar?.closed(); A.data.ranging = false; A.data.kindCloud = null; }
     if (!A.st.share && before.share) { A.data.shareChain = null; A.data.suggest = null; } // what was made to share is shared (or not): the next ↑ shares the line again
     if ((A.st.at !== before.at || (A.st.rec !== before.rec && isLive(A.st))) && A.st.wide < 0.02 && !A.similar?.comparing) A.showAt?.(); // the take running pauses while an earlier one plays: that one plays on
     if (A.st.dstrands !== before.dstrands || A.st.pick !== before.pick || A.st.similar !== before.similar) A.similar?.sound?.(); // the single view's sound (20.11.)
@@ -208,7 +209,9 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.shake = (role) => { const el = document.querySelector(`[data-role="${role}"]`); el?.classList.add('shake'); setTimeout(() => el?.classList.remove('shake'), 400); navigator.vibrate?.([40, 40, 40]); };
   A.say = (text) => { A.data.note = text; A.paint(); setTimeout(() => { if (A.data.note === text) { A.data.note = ''; A.paint(); } }, 2600); };
   A.keepSettings = () => keep('sign.settings', settings);
+  const hereNow = () => ({ on: settings.showHere !== false, point: settings.showHere !== false ? A.take?.herePoint?.() ?? null : null }); // this device's own position on its map (29.11.)
   A.lang = lang;
+  A.t = t; // the texts of the line below, for parts that say something (29.11.)
   A.take = takeFlow(A);
   A.intake = intakeOf(A); A.intake.listen(); // files dropped onto the app or shared to it become Takes (27.11.)
   A.heard = heardOf(A); // words from the sound by Whisper (26.11.): the audio arc dragged onto the context arc
@@ -275,9 +278,9 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     onTide: (state) => { A.data.tide = state; A.paint(); },
     onRole: () => { if (A.st.onboard.on) { A.dispatch({ type: 'onboard', patch: { on: false } }); A.dispatch({ type: 'context', text: '' }); keep('sign.series', ''); } }, // Moon, Atlas, Groups: their login is their account, no steps
     index: () => A.index,
-    nameSign: async () => { const p = localStorage.getItem('sign.nameSign'); return p ? store.read(p).catch(() => null) : null; },
+    nameSign: async () => { const p = pocket.get('sign.nameSign'); return p ? store.read(p).catch(() => null) : null; },
     helloTakes: async ({ tide = false } = {}) => {
-      const name = localStorage.getItem('sign.nameSign'), list = read('sign.passwords', []);
+      const name = pocket.get('sign.nameSign'), list = read('sign.passwords', []);
       return [...(name ? [{ from: store, visual: name, part: 'name sign', words: ['hello'] }] : []),
         ...(tide ? list.slice(0, PASSWORD_PARTS.length).map((visual, i) => ({ from: store, visual, part: PASSWORD_PARTS[i], words: [words[i] ?? A.st.onboard.own ?? ''].filter(Boolean) })) : [])];
     },
@@ -407,7 +410,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const nTemplates = A.data.kindCounts?.template ?? 0; // the templates' bubble at the end of the row (21.11.): spread or tap = their cloud
     const rowAll = rowText + (!earlier && !ob && !st.typing && nTemplates ? `<span class="kind-bubble" data-role="kinds:template"><em>_</em><b>${nTemplates}</b></span>` : '');
     if (rowEl.dataset.html !== rowAll) { rowEl.innerHTML = rowAll; rowEl.dataset.html = rowAll; }
-    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), linksOf: graphLinks, picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null, me: A.person?.label ?? '', cloud: A.data.cloud ?? null, pan: A.data.pan ?? null });
+    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), linksOf: graphLinks, picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', cloud: A.data.cloud ?? null, pan: A.data.pan ?? null });
     const cloud = $('#similar'), cloudOpen = st.similar !== 'closed';
     if (cloudOpen !== Boolean(A.data.cloudOpen)) { // Similar appears and goes moving (26.11., user): it comes in while the take glides down, fades while it glides back
       A.data.cloudOpen = cloudOpen;
@@ -428,7 +431,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
       if (one && r?.width) one.animate([{ transform: `translate(${opening.x - r.x}px, ${opening.y - r.y}px) scale(${opening.width / r.width}, ${opening.height / r.height})`, opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
     }
     A.data.lastLevel = st.similar;
-    const over = overHtml(st, { w: innerWidth, h: innerHeight }, { ...(A.data.similarLists ?? {}), spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, me: A.person?.label ?? '', lang, k: L.k }); // a respect over everything (26.11.)
+    const over = overHtml(st, { w: innerWidth, h: innerHeight }, { ...(A.data.similarLists ?? {}), spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, me: A.person?.label ?? '', lang, k: L.k, here: hereNow() }); // a respect over everything (26.11.)
     if ($('#over').dataset.text !== over) { morph($('#over'), over); $('#over').dataset.text = over; }
     const cg = $('#carry'), c = A.data.carry; // what is carried follows the finger
     cg.hidden = !c;

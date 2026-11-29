@@ -1,12 +1,12 @@
 // sync-write.js — write a file of the device where the browser has no createWritable (Safari before iOS 26, 28.11.).
 //
-// Purpose:   local.js writes every take with FileSystemFileHandle.createWritable(). Safari on iPhone and iPad has it
+// Purpose:   local-storage.js writes every take with FileSystemFileHandle.createWritable(). Safari on iPhone and iPad has it
 //            only since iOS 26 (September 2025); from iOS 15.2 to 18 it writes the browser's private file system only
 //            through createSyncAccessHandle(), and that only inside a worker. Without this file an iPhone on iOS 18
 //            would take, show "saved" and keep nothing. Two halves, one file, so both are read together:
 //              syncWrite / syncOpen   what the worker does, over any directory handle (tests give one in memory):
 //                                     folders made, the file made, every byte written where it belongs, flushed, closed;
-//                                     a write that breaks removes the file (local.js promises: nothing half is kept)
+//                                     a write that breaks removes the file (local-storage.js promises: nothing half is kept)
 //              workerWriter           what the page holds: the same two calls as messages to that worker
 //                                     (sync-write-worker.js), one answer per message, in order
 // Depends:   a directory handle whose files have createSyncAccessHandle (OPFS in a worker: Safari ≥ 15.2, Chrome ≥ 102)
@@ -26,7 +26,7 @@ async function folderOf(root, path) {
 
 /**
  * Open path for writing from its start (the worker's half). → { piece(bytes), close() → size, abort() }.
- * The file is made empty first: what was there before is not kept (local.js has checked that nothing was there).
+ * The file is made empty first: what was there before is not kept (local-storage.js has checked that nothing was there).
  */
 export async function syncOpen(root, path) {
   const { dir, name } = await folderOf(root, path);
@@ -58,7 +58,7 @@ export async function syncWrite(root, path, bytes) {
 /**
  * The page's half: write through a worker. makeWorker() → an object with postMessage and onmessage (a Worker of
  * sync-write-worker.js; tests give one that runs syncWrite in the same thread). → { write(path, bytes), writeFrom(path,
- * pieces, { piece }) } – the same as LocalStore's own, so local.js can hand over without knowing which it is.
+ * pieces, { piece }) } – the same as LocalStorage's own, so local-storage.js can hand over without knowing which it is.
  */
 export function workerWriter(makeWorker) {
   let worker = null, n = 0;

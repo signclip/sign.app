@@ -8,11 +8,11 @@
 //            not Safari, not Chrome on Android) · IndexedDB keeps the handle (no secret in it).
 //            native app: EXTEND(S4, folders): Android folder access (SAF) / iOS document picker,
 //            same three functions.
-// Test:      needs a browser; the store behind it is LocalStore (tests/share.test.mjs).
+// Test:      needs a browser; the store behind it is LocalStorage (tests/share.test.mjs).
 // Limits:    the browser asks once per session for permission (a tap on the tile); one handle per
 //            sharing point; a check whether it is there costs one directory read (~1 ms).
 
-import { LocalStore } from '../2-storage/local.js';
+import { LocalStorage } from '../2-storage/local-storage.js';
 
 const DB = 'sign-folders', STORE = 'handles';
 
@@ -53,7 +53,7 @@ export const folders = {
     if (state !== 'granted' && ask) state = await handle.requestPermission({ mode: 'readwrite' });
     if (state !== 'granted') return null;
     try { for await (const _ of handle.keys()) break; } catch { return null; } // unplugged disk
-    return new LocalStore(handle);
+    return new LocalStorage(handle);
   },
   async remove(id) { await run('readwrite', (s) => s.delete(id)); },
 };

@@ -4,7 +4,8 @@
 //            30 min old is fine) and keeps the cell; now() gives it to the next take (or null: no permission, no fix,
 //            older than 6 h). Called when a take starts, so the take never waits for it.
 //            centre(o_) → { lat, lon } for the earth on the emergency sheet.
-//            Only the cell leaves the phone, never the position: 250 km² ≈ a circle of 9 km radius.
+//            Only the cell leaves the phone, never the position: 250 km² ≈ a circle of 9 km radius. The position
+//            itself stays in memory (point()), for the dot on this device's own map, and is gone with the page.
 // Depends:   h3-js 4.5.0 (IMPORTS.md), loaded on first use from jsDelivr and kept by the browser cache, not in the repo
 // Test:      tests/model.test.mjs (with a fake position and a fake h3)
 // Limits:    h3-js ≈ 550 kB once · a fix takes 0.1–8 s (timeout 8 s) · the browser asks once for permission; denied →
@@ -18,7 +19,7 @@ const h3 = async (load) => (lib ??= await (load ?? ((url) => import(/* @vite-ign
 
 /** geo: navigator.geolocation (or a fake) · load: how to load h3 (tests) · clock: ms. */
 export function createWhere({ geo = globalThis.navigator?.geolocation, load = null, clock = () => Date.now() } = {}) {
-  let cell = null, at = 0, busy = null;
+  let cell = null, at = 0, busy = null, point = null; // point: where exactly, in memory only – for the dot on this device's own map (29.11.), never written anywhere
   const position = () => new Promise((done) => {
     if (!geo) return done(null);
     geo.getCurrentPosition(done, () => done(null), { enableHighAccuracy: false, maximumAge: 30 * 60_000, timeout: 8000 });
@@ -28,14 +29,28 @@ export function createWhere({ geo = globalThis.navigator?.geolocation, load = nu
       const p = await position();
       if (p) {
         const h = await h3(load).catch(() => null);
-        if (h) { cell = h.latLngToCell(p.coords.latitude, p.coords.longitude, RES); at = clock(); }
+        if (h) { cell = h.latLngToCell(p.coords.latitude, p.coords.longitude, RES); at = clock(); point = { lat: p.coords.latitude, lon: p.coords.longitude }; }
       }
       busy = null;
       return cell;
     })();
     return busy;
   }
-  return { refresh, now: () => (cell && clock() - at < FRESH ? cell : null) };
+  return { refresh, now: () => (cell && clock() - at < FRESH ? cell : null), point: () => (point && clock() - at < FRESH ? point : null) };
+}
+
+/** The area a written spot lies in (29.11., 1-model/spot-text.js): lat, lon → 'o_…' at a resolution (5 = the cell of a take, ≈ 250 km²; 4 = its surroundings, ≈ 1,770 km²; 3 = the region). */
+export async function cellAt(lat, lon, res = RES, { load = null } = {}) {
+  return `o_${(await h3(load)).latLngToCell(lat, lon, res)}`;
+}
+
+/** The middle of a cell at once – [lat, lon], or null while h3 is not loaded yet (it is, as soon as a map was drawn or a take made). For how far a take lies from a chosen area (29.11.). */
+const middles = new Map();
+export function middleNow(o) {
+  if (!o || !lib?.cellToLatLng) return null;
+  const id = String(o).replace(/^o_/, '');
+  if (!middles.has(id)) { try { middles.set(id, lib.cellToLatLng(id)); } catch { middles.set(id, null); } }
+  return middles.get(id);
 }
 
 /** The outline of a cell, for the map of Similar's spots (22.11.): 'o_…' → [[lat, lon], …]. */

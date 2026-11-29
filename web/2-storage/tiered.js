@@ -14,7 +14,7 @@
 //              rented server, bucket beside      the server's SSD fast, the bucket slow
 //              rented storage server, colocation NVMe or SSD fast, HDD slow
 //              home NAS                          a server's SSD fast, the NAS slow (its upload is the limit)
-//              no server at all                  local storage fast (this device's, wake/), anything slow
+//              no server at all                  LocalStorage fast (this device's, wake/), anything slow
 //            The slow store is the truth: list, remove and move go there; the fast one only holds copies (wake/<path>),
 //            made when a file is written and on the first read of a beginning that is not there; a broken fast store
 //            never loses a file, the slow one answers. Sealed sharing points: what lies on the fast store is the same
@@ -30,13 +30,13 @@
 import { limit } from '../1-model/limits.js';
 
 const WAKE = 'wake/';
-/** The fast store is this device's local storage (SCHEMA §2, user 29.11.): project.json "wake": [{ "at": "local storage" }]. */
-export const LOCAL = 'local storage';
+/** The fast store is this device's LocalStorage (SCHEMA §2, user 29.11.): project.json "wake": [{ "at": "LocalStorage" }]. */
+export const LOCAL = 'LocalStorage';
 const bytesOf = (b) => (typeof b === 'string' ? new TextEncoder().encode(b) : b instanceof Uint8Array ? b : new Uint8Array(b));
 
 /**
  * The fast store's where for a sharing point (project.json "wake": [{ "for": "<start of the slow where>", "at":
- * "<where of the fast store>" | "local storage" }]): the first whose "for" begins the entry's path. → "local storage" | a where | null
+ * "<where of the fast store>" | "LocalStorage" }]): the first whose "for" begins the entry's path. → "LocalStorage" | a where | null
  */
 export function wakeFor(entry, wake = []) {
   const path = String(entry?.path ?? '');
@@ -45,7 +45,7 @@ export function wakeFor(entry, wake = []) {
   return hit ? String(hit.at) : null;
 }
 
-/** A store seen from inside one of its folders (local storage as the fast store: wake/<sharing point>/ in it). */
+/** A store seen from inside one of its folders (LocalStorage as the fast store: wake/<sharing point>/ in it). */
 export function under(store, prefix) {
   const p = prefix.endsWith('/') ? prefix : `${prefix}/`;
   return {

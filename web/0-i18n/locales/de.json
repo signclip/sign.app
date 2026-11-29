@@ -79,6 +79,10 @@
   "points.added": "{label}: dort empfängt {who} jetzt für {group}",
   "points.came": "{n} angekommen",
   "connections.added": "{who}: {n} connection dazu",
-  "connections.none": "Nichts Passendes kopiert: Nummer, Mail oder Profil-Link",
-  "connections.contacts": "{n} Kontakte herein"
+  "connections.none": "Nichts Passendes: Datum, Nummer, Mail oder Profil-Link",
+  "connections.contacts": "{n} Kontakte herein",
+  "api.came": "{n} Zeilen eines anderen Systems herein, {on} davon auf der Karte",
+  "connections.born": "{who}: Geburtstag {date}",
+  "connections.out": "{n} Kontakte → {name}",
+  "spot.w3w": "/// kann hier nicht nachgeschlagen werden – Koordinaten oder Karten-Link gehen"
 }

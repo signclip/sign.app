@@ -16,7 +16,8 @@
 import { cloudSpots, cloudParts, fadeOf, planeSpots, panWithin, seenOn } from './similar-view.js';
 import { LADDERS, railValues, periodLabel, inSpan, shortLabel, railsOpen } from './similar-zoom.js';
 import { arrange, layoutOf } from './similar-arrange.js';
-import { spotMapSvg, quickHtml } from './paint-over.js';
+import { spotMapSvg, quickHtml, hereSign, noSpotHex, noSpotCount, NO_SPOT_STRIP, shapesNow, nowIn } from './paint-over.js';
+import { NO_SPOT } from './spot-map.js';
 import { outline, curve, pathOf } from './form.js';
 import { ARCS, GAP } from './layout.js';
 
@@ -44,7 +45,7 @@ export function tileForm(s, L) {
 const fitFont = (word, w) => Math.max(9.5, Math.min(11.5, w / (0.66 * Math.max(1, word.length)))).toFixed(1);
 const wordsOf = (list) => (list ?? []).flatMap((w) => String(w).split(/\s+/)).filter((w, i, ws) => w && ws.indexOf(w) === i);
 
-export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindCloud = null, searches = 0, asks = 0, spotMap = null, spotBase = null, spots = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, cloud = null, pan = null } = {}) {
+export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindCloud = null, searches = 0, asks = 0, spotMap = null, spotBase = null, spots = [], here = null, marks = [], opened = null, all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, cloud = null, pan = null } = {}) {
   if (st.similar === 'closed' || !L.similarBox) return '';
   const box = L.similarBox, f = cloud?.of === st.filters ? cloud.eff : st.filters, extra = cloud?.of === st.filters ? cloud.extra : null, /* all takes (29.11.): bundled by date when more than fit (similar-zoom.js autoGroup) */ out = [], k = L.k, single = st.similar === 'single' && L.singleBox;
   const lay = single ? { parts: cloudParts(box, [], k), rails: [] } : layoutOf(box, f, k, spotMap), rails = lay.rails; // several rails at once (28.11.); the map that fills the cloud is not drawn a second time as a band
@@ -58,13 +59,15 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
     out.push(singleStrands(L, st.dstrands ?? {}, { v: Boolean(e?.at || e?.thumb || e?.pieces), x: Boolean(e?.words?.length || e?.heard?.length), a: Boolean(e?.sound) }));
   } else {
     // how the cloud is arranged (28.11., similar-arrange.js): as found · by one respect (bubbles as large as they hold takes) · by two (a grid) · on the map
+    const tileAt = (e, i, x, y, s) => { const t = tileForm(s, L); return `<div class="tile${s < 60 * k ? ' small' : ''}${e.key === st.pick ? ' picked' : ''}${e.kind ? ` chain-${e.kind}` : ''}" data-key="tile:${esc(e.key)}" data-role="tile:${i}" style="left:${px(x - t.w / 2)};top:${px(y - t.h / 2)};width:${px(t.w)};height:${px(t.h)};clip-path:path('${t.d}');--r:${(L.round ?? 1).toFixed(2)};opacity:${fadeOf(e.near).toFixed(2)}">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}${e.kind ? `<em class="sign">${KIND_SIGN[e.kind] ?? ''}</em>` : ''}<div class="tags">${wordsOf(e.words).slice(0, s < 60 * k ? 1 : 4).map((w) => `<span class="chip tag" data-role="tword:${i}" style="font-size:${fitFont(w, s < 60 * k ? t.w - 4 : t.w * (1 - 0.28 * (L.round ?? 0)) - 18)}px">${esc(w)}</span>`).join('')}${(e.words?.length ? [] : e.heard ?? []).slice(0, 3).map((w) => `<span class="chip tag heard">${esc(w)}</span>`).join('')}</div><svg class="tile-edge" viewBox="0 0 ${t.w.toFixed(1)} ${t.h.toFixed(1)}"><path d="${t.d}"/></svg></div>`; }; // a take's tile in the window's form (21.11.): its aspect and its corners
     const arr = arranged ?? arrange(entries, f, inner, { k, shapes: spotMap, near, turn: st.turn3 ?? null, linksOf, extra }), step = f.group ? LADDERS[f.group.by]?.[f.group.level] : null;
     const title = (g) => (f.group?.by === 'date' ? periodLabel(g.key, lang, { year: step !== 'day' }) + (step === 'day' ? ` ${periodLabel(g.key.slice(0, 7), lang)}` : '') : g.label);
     const named = (part, key, prev = null) => (key === '…' || key === '–' ? key : part.by === 'date' ? shortLabel(key, lang) + (part.step === 'month' && prev?.slice(0, 4) !== key.slice(0, 4) ? ` ’${key.slice(2, 4)}` : '') : part.by === 'spot' ? '◎' : key === 'own' ? me || '●' : key); // own = my own takes: my name
     if (arr.kind === 'bundles') for (const sp of arr.spots) { // bundled (21.11.): a pastel bubble, up to four pictures, how many – its size says how many too (28.11., user)
       const g = arr.groups[sp.i], small = sp.s < 60 * k, pics = small ? [] : g.entries.filter((e) => e.thumb).slice(0, 4), q = Math.max(8, (sp.s - 30) / 2); // 2 × 2 under the name
+      if (g.entries.length === 1 && (g.n ?? 1) === 1 && !g.askFar && entries.includes(g.entries[0])) { out.push(tileAt(g.entries[0], entries.indexOf(g.entries[0]), sp.x, sp.y, sp.s)); continue; } // a bundle of one (29.11., user: „Clusterung … komisch“): the take itself where the bubble lay – its picture and words, tapped as any take
       const near = g.entries.reduce((m, e) => (e.near == null ? m : Math.max(m ?? 0, e.near)), null); // the nearest in it decides how strongly it shows (29.11.)
-      out.push(`<div class="bundle${small ? ' small' : ''}${g.far ? ' far' : ''}" data-key="bundle:${esc(g.key)}" data-role="bundle:${sp.i}" style="left:${px(sp.x - sp.s / 2)};top:${px(sp.y - sp.s / 2)};width:${px(sp.s)};height:${px(sp.s)};opacity:${fadeOf(near).toFixed(2)}"><b>${esc(title(g))}</b>${pics.map((e) => `<img src="${esc(e.thumb)}" alt="" style="width:${px(q)};height:${px(q)}">`).join('')}<i>${g.n ?? g.entries.length}</i></div>`);
+      out.push(`<div class="bundle${small ? ' small' : ''}${g.askFar ? ' ask-far' : ''}" data-key="bundle:${esc(g.key)}" data-role="bundle:${sp.i}" style="left:${px(sp.x - sp.s / 2)};top:${px(sp.y - sp.s / 2)};width:${px(sp.s)};height:${px(sp.s)};opacity:${fadeOf(near).toFixed(2)}"><b>${esc(title(g))}</b>${pics.map((e) => `<img src="${esc(e.thumb)}" alt="" style="width:${px(q)};height:${px(q)}">`).join('')}<i>${g.n ?? g.entries.length}</i></div>`);
     }
     else if (arr.kind === 'grid') { // two respects (28.11.): rows upright, columns across, in every cell a bubble as large as it holds takes
       const G = arr.at;
@@ -88,9 +91,9 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
     }
     else if (arr.kind === 'map') { // the spot arranges (28.11.): the map fills the cloud, every area a bubble where it lies; a second respect as small bubbles round it
       const M = arr.map;
-      out.push(`<div class="cloud-map" data-key="cloud-map" data-role="cloud-map" style="left:${px(inner.x)};top:${px(inner.y)};width:${px(inner.w)};height:${px(inner.h)}">${spotMapSvg(M.shapes, spotBase, { w: inner.w, h: inner.h }, { k, chosen: f.value.spot ?? [], id: 'cloud-map', lang, pad: M.pad, min: M.min, room: M.room, numbers: false })}</div>`);
+      out.push(`<div class="cloud-map" data-key="cloud-map" data-role="cloud-map" style="left:${px(inner.x)};top:${px(inner.y)};width:${px(inner.w)};height:${px(inner.h)}">${spotMapSvg(M.shapes, spotBase, { w: inner.w, h: inner.h }, { k, chosen: f.value.spot ?? [], id: 'cloud-map', lang, pad: M.pad, min: M.min, room: M.room, numbers: false, marks, opened, beside: 31 * k })}</div>`); // the groups' bubbles here too (29.11.): further out, the areas' own bubbles are up to 52 px
       [...M.areas, ...(M.none ? [M.none] : [])].forEach((a, i) => {
-        out.push(`<div class="area${a.id === '–' ? ' none' : ''}" data-key="area:${esc(a.id)}" data-role="area:${i}" style="left:${px(inner.x + a.x - a.s / 2)};top:${px(inner.y + a.y - a.s / 2)};width:${px(a.s)};height:${px(a.s)}">${a.id === '–' ? '∅ ' : ''}${a.n}</div>`);
+        out.push(`<div class="area${a.id === '–' ? ' none' : ''}" data-key="area:${esc(a.id)}" data-role="area:${i}" style="left:${px(inner.x + a.x - a.s / 2)};top:${px(inner.y + a.y - a.s / 2)};width:${px(a.s)};height:${px(a.s)}">${a.n}</div>`);
         (a.parts ?? []).forEach((p, j) => out.push(`<div class="area-part" data-key="part:${esc(a.id)}:${esc(p.key)}" data-role="part:${i}:${j}" style="left:${px(inner.x + p.x - p.s / 2)};top:${px(inner.y + p.y - p.s / 2)};width:${px(p.s)};height:${px(p.s)}">${esc(named(p.part, p.key).slice(0, p.part.by === 'date' ? 6 : 2))}</div>`));
       });
     }
@@ -102,8 +105,7 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
       const spots = P ? seenOn(P, inner, at).map((p) => ({ ...p, x: p.x + at.x, y: p.y + at.y })) : few;
       if (P) out.push(`<div class="plane" data-key="plane" style="clip-path:polygon(${px(inner.x)} ${px(inner.y)},${px(inner.x + inner.w)} ${px(inner.y)},${px(inner.x + inner.w)} ${px(inner.y + inner.h)},${px(inner.x)} ${px(inner.y + inner.h)})">`);
       for (const sp of spots) {
-      const e = entries[sp.i], t = tileForm(sp.s, L); // the window's form (21.11.): its aspect and its corners
-      out.push(`<div class="tile${e.key === st.pick ? ' picked' : ''}${e.kind ? ` chain-${e.kind}` : ''}" data-key="tile:${esc(e.key)}" data-role="tile:${sp.i}" style="left:${px(sp.x - t.w / 2)};top:${px(sp.y - t.h / 2)};width:${px(t.w)};height:${px(t.h)};clip-path:path('${t.d}');--r:${(L.round ?? 1).toFixed(2)};opacity:${fadeOf(e.near).toFixed(2)}">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}${e.kind ? `<em class="sign">${KIND_SIGN[e.kind] ?? ''}</em>` : ''}<div class="tags">${wordsOf(e.words).slice(0, 4).map((w) => `<span class="chip tag" data-role="tword:${sp.i}" style="font-size:${fitFont(w, t.w * (1 - 0.28 * (L.round ?? 0)) - 18)}px">${esc(w)}</span>`).join('')}${(e.words?.length ? [] : e.heard ?? []).slice(0, 3).map((w) => `<span class="chip tag heard">${esc(w)}</span>`).join('')}</div><svg class="tile-edge" viewBox="0 0 ${t.w.toFixed(1)} ${t.h.toFixed(1)}"><path d="${t.d}"/></svg></div>`);
+      out.push(tileAt(entries[sp.i], sp.i, sp.x, sp.y, sp.s));
       }
       if (P) out.push('</div>');
     }
@@ -130,7 +132,7 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
   else if (kindCloud) out.push(`<span class="chip pick on search-on" data-role="kinds-off" style="position:absolute;left:${px(corner.x)};top:${px(corner.y)}">${KIND_SIGN[kindCloud] ?? ''} · ${entries.length}</span>`); // a kind's own cloud; pulled down = the takes again
   else if (searches) out.push(`<span class="kind-bubble in-similar" data-role="kinds:search" style="position:absolute;left:${px(corner.x)};top:${px(corner.y)}"><em>?</em><b>${searches}</b></span>`); // the saved similar: a bubble at the top, spread or tap = their cloud
   if (asks && !search && !kindCloud) out.push(`<span class="kind-bubble in-similar ask" data-role="kinds:ask" style="position:absolute;left:${px(corner.x + (searches ? 56 : 0) * k)};top:${px(corner.y)}"><em>↗</em><b>${asks}</b></span>`); // requests to pass on my takes: their own cloud, ↑ / ↓ on the button decides (21.11.)
-  for (const z of rails) if (parts.rails[z]) out.push(railHtml(z, parts.rails[z], f, all ?? entries, { k, lang, reach, spotMap, spotBase, spots })); // every open rail at its own edge
+  for (const z of rails) if (parts.rails[z]) out.push(railHtml(z, parts.rails[z], f, all ?? entries, { k, lang, reach, spotMap, spotBase, spots, here, marks, opened })); // every open rail at its own edge
   return out.join('');
 }
 
@@ -140,7 +142,7 @@ const ALPHABET = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
  * The rail of the open respect (26.11.). Upright bars: letters (left) and the calendar (right), the arrow on top;
  * lying: the spot's map (top), the arrow at the left end. What is chosen is filled. who has none (28.11.).
  */
-function railHtml(z, r, f, all, { k, lang, reach, spotMap, spotBase, spots }) {
+function railHtml(z, r, f, all, { k, lang, reach, spotMap, spotBase, spots, here = null, marks = [], opened = null }) {
   const box = `left:${px(r.x)};top:${px(r.y)};width:${px(r.w)};height:${px(r.h)}`, turned = z === 'date' ? f.order.date === 'old' : (f.order[z] ?? 'az') === 'za';
   const upright = z === 'initial' || z === 'date';
   const order = `<em class="rail-order" data-role="order:${z}">${upright ? (turned ? ARROW.up : ARROW.down) : (turned ? ARROW.left : ARROW.right)}</em>`;
@@ -171,11 +173,11 @@ function railHtml(z, r, f, all, { k, lang, reach, spotMap, spotBase, spots }) {
     return `<div class="rail upright span slim" data-key="rail:date" data-role="rail:date" style="${box}">${order}<div class="rail-list">${values.map(row).join('')}</div></div>`;
   }
   if (z === 'spot') {
-    const on = f.value.spot ?? [], area = { w: r.w - 34 * k, h: r.h };
+    const on = f.value.spot ?? [], strip = noSpotCount(all) ? NO_SPOT_STRIP * k : 0, area = { w: r.w - strip, h: r.h }, none = spotMap?.length === 1 && spotMap[0].id === NO_SPOT; // the map fills its rail (29.11.), less a strip on the left when takes carry no spot: their hexagon lies there; the arrow is a small sign in the corner
     const map = spotMap?.length
-      ? spotMapSvg(spotMap, spotBase, area, { k, chosen: on, id: 'rail-map', lang }) // the base map under the hexagons (26.11., basemap.js)
+      ? spotMapSvg(shapesNow(spotMap, all, f), spotBase, area, { k, chosen: on, id: 'rail-map', lang, me: here?.point ?? null, marks, opened }) // the base map under the hexagons (26.11., basemap.js); this device's own position as a dot (29.11.)
       : `<div class="rail-list">${spots.slice(0, 16).map((x) => `<span class="chip pick${on.includes(x.id) ? ' on' : ''}" data-role="value:spot:${esc(x.id)}">${esc(x.label)}</span>`).join('') || '<span class="none">∅</span>'}</div>`; // no map (h3 not loaded, offline): the cells as a strip
-    return `<div class="rail lying map" data-key="rail:spot" data-role="rail:spot" style="${box}">${order}${map}</div>`;
+    return `<div class="rail lying map" data-key="rail:spot" data-role="rail:spot" style="${box}"><div class="map-land" style="left:${px(strip)}">${map}</div>${none ? '' : order}${hereSign(here)}${noSpotHex(all, on, k, nowIn(all, f))}</div>`; // no take with a spot: the land, no order to turn · a period, letters or who chosen: the areas count what the cloud holds now (29.11., paint-over.js shapesNow)
   }
   return ''; // who has no rail (28.11., user): it is the view of the button, opened from its sign in the row (sharing-engine.js, meaning 'choose')
 }

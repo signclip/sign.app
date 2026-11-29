@@ -46,6 +46,7 @@ import { newSource } from '../1-model/ids.js';
 import { deviceKeys, joins, accessKey } from './device-keys.js';
 import { copy } from './system-share.js';
 import { signerLook, touchOnWelcome } from './share-swarm.js';
+import { pocket } from './pocket.js';
 
 const dec = new TextDecoder();
 
@@ -308,12 +309,12 @@ export async function groupUpkeep(store) {
  */
 const uOfHello = (helloPath) => readName(helloPath.slice(helloPath.lastIndexOf('/') + 1))?.u ?? helloPath;
 export const choices = {
-  read() { try { return JSON.parse(globalThis.localStorage?.getItem('sign.into') || '{}'); } catch { return {}; } },
+  read() { return pocket.json('sign.into', {}) ?? {}; },
   get(helloPath) { const v = this.read()[uOfHello(helloPath)]; return v === undefined ? undefined : v || null; },
   set(helloPath, into) {
     if (into === undefined) return;
     const all = Object.entries({ ...this.read(), [uOfHello(helloPath)]: into ?? '' }).slice(-500);
-    try { globalThis.localStorage?.setItem('sign.into', JSON.stringify(Object.fromEntries(all))); } catch { /* private mode */ }
+    pocket.set('sign.into', Object.fromEntries(all));
   },
 };
 
@@ -674,7 +675,7 @@ export async function withdrawHello(ctx, who, { own, takeFiles, askRemove }) {
   if (!mine?.helloPath || mine.state === 'within') return false; // nothing waiting at the tide (in within/ she is an account: the moon decides)
   const keyOf = (k) => globalThis.signPersons?.keyOf?.(k, who.id) ?? k;
   let visuals = [];
-  try { visuals = [localStorage.getItem(keyOf('sign.nameSign')), ...JSON.parse(localStorage.getItem(keyOf('sign.passwords')) || '[]')].filter(Boolean); } catch { /* none */ }
+  try { visuals = [pocket.get(keyOf('sign.nameSign')), ...pocket.json(keyOf('sign.passwords'), [])].filter(Boolean); } catch { /* none */ }
   const us = new Set([readName(mine.helloPath.slice(mine.helloPath.lastIndexOf('/') + 1))?.u]);
   for (const v of visuals) for (const p of await takeFiles(own, v).catch(() => [v])) us.add(readName(p.slice(p.lastIndexOf('/') + 1))?.u);
   const strands = [...us].filter(Boolean).map((u, i) => ({ name: `chain.${i + 1}`, id: { q: ctx.device, n: who.id, u } }));

@@ -17,6 +17,7 @@
 import { menuLayout, joinLook, bridge, TILE_ARCS } from './sharing-view.js';
 import { arcPath, polar } from './layout.js';
 import { swarmView } from './swarm-view.js';
+import { PEOPLE } from './share-contacts.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const f1 = (n) => Number(n).toFixed(1);
@@ -43,7 +44,8 @@ export function sharingView(snap, size, { drag = null } = {}) {
   const tiles = snap.swarm ? [] // a group's swarm lies where the tiles were (26.11., swarm-view.js)
     : snap.browse ? snap.browse.map((b, i) => ({ ...b, role: `browse:${i}`, choice: true }))
     : [...real.map((t) => ({ ...t, role: `sp:${t.n}` })), ...(snap.incoming ?? []).map((x, i) => ({ ...x, role: `incoming:${i}`, waitsForMe: true })),
-      ...(snap.acceptThere ? [{ label: snap.acceptThere.label, role: 'accept-there', waitsForMe: true }] : [])];
+      ...(snap.acceptThere ? [{ label: snap.acceptThere.label, role: 'accept-there', waitsForMe: true }] : []),
+      ...(snap.contacts != null ? [{ label: '', role: 'contacts', contacts: snap.contacts }] : [])]; // my contacts (29.11., share-contacts.js): after the sharing points; 0 = faint, a tap chooses a .vcf
   const self = snap.self ?? { id: 'me', label: snap.own };
   const accounts = [{ ...self, current: true, roleKey: `person:${self.id}` }, ...(snap.persons ?? []).map((p) => ({ ...p, roleKey: `person:${p.id}` })),
     ...(snap.accounts ?? []).map((a, i) => ({ ...a, roleKey: `account:${i}` })).filter((a) => a.role && !a.current)]; // Moon, Atlas, Groups: square; my own login is my person (20.11.: not a second time beside it)
@@ -73,6 +75,7 @@ export function sharingView(snap, size, { drag = null } = {}) {
   for (const t of L.tiles) {
     const c = { x: t.x + t.s / 2, y: t.y + t.s / 2 }, r = t.s / 2 + 5;
     const box = `style="left:${f1(t.x)}px;top:${f1(t.y)}px;width:${f1(t.s)}px;height:${f1(t.s)}px"`;
+    if (t.contacts != null) { html.push(`<div class="tile contacts${t.contacts ? '' : ' faint'}${mark(t.role)}" data-role="contacts" ${box}><svg viewBox="0 0 24 24"><path d="${PEOPLE}"/></svg>${t.contacts ? `<em>${Number(t.contacts)}</em>` : ''}</div>`); continue; }
     if (t.choice) { html.push(`<div class="tile choice${t.found ? ' breathe found' : ''}${t.faint ? ' faint' : ''}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label, 22))}</span>${t.sub ? `<small>${esc(cut(t.sub, 16))}</small>` : ''}</div>`); continue; }
     if (t.waitsForMe) { html.push(`<div class="tile waits breathe${t.given ? ` given ${t.given}` : ''}${snap.sending === t.role ? ' sending' : ''}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label))}</span>${t.given === 'take' ? '<i class="comes"></i>' : ''}</div>`); continue; } // given (28.11.): left for this device at a group's tide – a grant (her folder, always) or a take (a dot: one take, now)
     const mine = tide.look === 'joined' && /\/Sign\/?$/.test(t.path ?? '') ? ' mine' : '';

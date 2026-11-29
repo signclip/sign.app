@@ -29,6 +29,7 @@ import { descriptionNow } from './share-swarm.js';
 import { deviceKeys } from './device-keys.js';
 import { readHello } from '../8-join/join.js';
 import { ReadOnlyStore } from '../2-storage/connect.js';
+import { pocket } from './pocket.js';
 
 export const GIVEN_GROUPS = 30, GIVEN_MS = 5 * 60_000; // groups looked through for views given to the moon; how often
 
@@ -47,7 +48,7 @@ export function accountPart(ctx, { words, onLookAll, project }) {
    */
   async function atlasCount(login, { now = false } = {}) {
     let last = 0;
-    try { last = Number(localStorage.getItem('sign.atlasAt') || 0); } catch { /* private mode */ }
+    last = Number(pocket.get('sign.atlasAt') || 0);
     if (!now && Date.now() - last < EVERY_MS) return; // → on index: count now (15.11.)
     const root = (folder = '') => new WebDavStore({ base: webdavUrl(login.server, login.user, folder), user: login.user, password: login.password, name: 'atlas' });
     const shares = (await sharedWithMe(login)).filter((x) => x.folder !== 'summary').map((x) => ({ ...x, store: root(x.folder) }));
@@ -56,7 +57,7 @@ export function accountPart(ctx, { words, onLookAll, project }) {
     try { await store.remove?.(SUMMARY); } catch { /* first time */ }
     await store.write(SUMMARY, new TextEncoder().encode(await summarize(shares)));
     for (const x of await sharesOf(login, 'summary').catch(() => [])) await unshare(login, x.id).catch(() => {}); // it stays at atlas (28.11.)
-    try { localStorage.setItem('sign.atlasAt', String(Date.now())); } catch { /* private mode */ }
+    pocket.set('sign.atlasAt', String(Date.now()));
   }
   /**
    * Groups (15.11.): group folders live in their own account, so a group outlives the account of any one person. ← on
@@ -93,7 +94,7 @@ export function accountPart(ctx, { words, onLookAll, project }) {
     } catch { s.index = null; return say(t('notReachable')); }
     return draw();
   }
-  const countedAt = () => { try { const at = Number(localStorage.getItem('sign.atlasAt') || 0); return at ? shown(at).slice(5, 16) : '–'; } catch { return '–'; } };
+  const countedAt = () => { const at = Number(pocket.get('sign.atlasAt') || 0); return at ? shown(at).slice(5, 16) : '–'; };
   const indexTiles = () => [{ label: `← ${countedAt()}`, go: () => { s.index = null; draw(); } }, ...s.index.filter((x) => words().every((w) => (x.c.label ?? x.user).toLowerCase().includes(w.toLowerCase()))).map((x) => ({ label: `@${x.c.label ?? x.user} · ${statsOf(x.c)}` }))];
   /** → on the moon tile: the accounts with their space as tiles; ↓ rests, ↑ wakes, two fingers apart / together = more / less space, the first tile = back (14.11.). */
   async function showAccounts() {

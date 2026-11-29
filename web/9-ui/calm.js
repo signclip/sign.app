@@ -6,7 +6,8 @@
 // Purpose:   two times on the button (28.11., user's words): "Start von selbst" (left) = a countdown, then a take
 //            starts by itself; "Ende ohne Bewegung" (right) = so many seconds without motion in the picture, then the take
 //            is kept – out to the left onto the line, the button ready; with the start by itself set, its countdown
-//            follows: a series without hands. A tap pauses; paused, ← (↑ →) keeps and the countdown begins; a tap goes
+//            follows: a series without hands. A tap on the button while it counts down = stopped (29.11.): it waits,
+//            ring dashed, until a tap on the button, ← on it or the times set anew. A tap pauses; paused, ← (↑ →) keeps and the countdown begins; a tap goes
 //            on and the end without motion counts again. Against takes nobody meant: one that started by itself and saw
 //            no motion is dropped and the next start waits for motion or a touch; typing or a touch begins the countdown
 //            anew. After the app opens it may start at once (27.11., user: remembered). A stop on the way (27.11.): when
@@ -37,10 +38,24 @@ export function calmOf(A) {
   const video = document.querySelector('#live');
   let free = performance.now(), still = free, armed = A.settings.restartMs != null, moved = false, auto = false, starting = false, was = 'idle', wasIdle = false;
   let held = false, wasWaiting = false; // a stop on the way: only a touch goes on · what the ring showed last
+  let stopped = false, counting = false; // stopped by a tap on the button (29.11.) · the countdown is on the button right now
   let watched = null, unwatch = null, setting = null;
 
   /** A touch now: the countdown begins anew, a start by itself may come again, the take is not still and not dropped. */
-  function poke() { free = still = performance.now(); armed = true; held = false; if (A.st.rec !== 'idle') moved = true; } // a finger on it: somebody is there, it is never dropped
+  function poke() { free = still = performance.now(); if (stopped) return; armed = true; held = false; if (A.st.rec !== 'idle') moved = true; } // a finger on it: somebody is there, it is never dropped · stopped by a tap: only go() lets it count again
+  /**
+   * The countdown stopped by a tap on the button (29.11., user: „durch Tippen diesen Vorgang abbrechen können, dann
+   * wartet es, bis ich neu nach links ziehe oder tippe“): nothing starts by itself, the ring dashed, whatever moves or is
+   * touched elsewhere – until go(): a tap on the button, ← on it, or the times set anew. → true if it stopped one
+   */
+  function stop() {
+    if (A.settings.restartMs == null || !counting) return false;
+    stopped = true; held = true; armed = false; counting = false;
+    navigator.vibrate?.([10, 40, 10]); show(null); A.paint();
+    return true;
+  }
+  /** It counts again from now. → true if it had been stopped */
+  function go() { if (!stopped) return false; stopped = false; navigator.vibrate?.(8); poke(); A.paint(); return true; }
   /** ← left a nesting (take-flow.js): the next start waits for a touch. */
   function hold() { if (A.settings.restartMs == null) return; held = true; armed = false; navigator.vibrate?.([10, 40, 10, 40, 10]); } // felt: three short
 
@@ -79,7 +94,9 @@ export function calmOf(A) {
     sense(on(s));
     const waits = held || !armed; // the start by itself waits for a touch (or motion): its ring dashed (28.11.)
     if (waits !== wasWaiting) { wasWaiting = waits; A.paint(); }
+    counting = false;
     if (!on(s)) return show(null);
+    if (stopped && s.restartMs == null) stopped = false; // the start by itself was switched off: nothing left to wait for
     const recording = st.rec === 'recording';
     // nothing new while a start or a drop is on its way (27.11.: it was asked again every 100 ms until the state changed)
     const step = A.take.busy ? null : calmStep(s, { idle, freeMs: now - free, armed, recording, stillMs: now - still, moved, auto });
@@ -88,8 +105,9 @@ export function calmOf(A) {
     if (step === 'keep') return run(() => A.take.keep('inner', { auto: true })); // the end without motion (28.11., user): kept, out to the left, ready – the countdown begins when set; a stop on the way only here
     if (step === 'drop') { armed = false; return run(A.take.anew); }
     // stillness shows only after half the time set (26.11., user: not at once); then the pill opens as wide as set, half run
+    counting = Boolean(idle && armed && s.restartMs > 0);
     return show(recording && near && s.stillEndMs && now - still > Math.max(STILL_SEEN_MS, s.stillEndMs / 2) ? { kind: 'stop', t0: still, ms: s.stillEndMs }
-      : idle && armed && s.restartMs > 0 ? { kind: 'start', t0: free, ms: s.restartMs } : null);
+      : counting ? { kind: 'start', t0: free, ms: s.restartMs } : null);
   }
 
   /**
@@ -145,7 +163,7 @@ export function calmOf(A) {
     if (ev.phase === 'end') {
       Object.assign(A.settings, normalize({ ...s, ...times }));
       A.keepSettings();
-      setting = null; poke(); close();
+      setting = null; stopped = false; poke(); close(); // the times set anew: it counts again
     }
     A.paint();
     return true;
@@ -158,5 +176,5 @@ export function calmOf(A) {
   }
 
   setInterval(tick, EVERY_MS);
-  return { poke, hold, pinch, get setting() { return Boolean(setting); }, get waiting() { return held || !armed; } };
+  return { poke, hold, stop, go, pinch, get setting() { return Boolean(setting); }, get waiting() { return held || !armed; }, get stopped() { return stopped; }, get counting() { return counting; } };
 }

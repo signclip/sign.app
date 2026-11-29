@@ -15,12 +15,14 @@
 
 import { idKey } from '../1-model/ids.js';
 import { similar } from '../7-similar/filter.js';
-import { passes, ordered, byPerson, EARLIER_MAX, cloudSpots, planeSpots, panWithin, seenOn } from './similar-view.js';
+import { passes, ordered, byPerson, EARLIER_MAX, cloudSpots, planeSpots, panWithin, seenOn, spotNear, changedSince } from './similar-view.js';
+import { middleNow } from '../5-take/where.js';
 import { layoutOf } from './similar-arrange.js';
 import { inBundle, inCell, sortedBy, railsOpen, bundled, autoGroup, bundlesOf } from './similar-zoom.js';
-import { areasOf, aroundOf } from './spot-map.js';
-import { baseOf } from './basemap.js';
-import { wideOpen, wordWeights, applyRange } from './similar-range.js';
+import { areasOf, aroundOf, NO_SPOT, swarmMarks, nestOf, MAP_RES } from './spot-map.js';
+import { baseOf, middleOf, townsOf, townNamed } from './basemap.js';
+import { spotsIn, spotOf } from '../1-model/spot-text.js';
+import { wideOpen, wordWeights, applyRange, parentCell } from './similar-range.js';
 import { withinMotion } from './motion.js';
 import { nowWords, seriesRow } from './chips.js';
 import { saveSimilar, readSimilar } from '../4-save/save-similar.js';
@@ -180,14 +182,28 @@ export function similarFlow(A) {
   /** Results now, as view entries (pictures and chips fill in later). */
   function compute() {
     const f = A.st.filters;
-    if (s.look) { choices(s.look); const shown = s.look.filter((e) => passes(e, f) && inBundle(e, f.value.bundle, f)); return f.group ? sortedBy(shown, f, { near: A.take?.here?.() }) : ordered(shown, f); }
+    if (s.look) { choices(s.look); const shown = s.look.filter((e) => passes(e, f) && inBundle(e, f.value.bundle, f)); for (const e of shown) e.near = null; return bySpots(shown, f); }
     const range = { ...wideOpen(), ...f.range }; // how far it looks in each respect (21.11., similar-range.js)
     // the earlier ones of a strand (27.11., user: zoomed open on the context, the picture, the sound = what came before,
     // by date, chosen by the rails): one's own takes with that strand, newest first – only what is being typed narrows them
     const back = f.earlier ?? null;
-    const written = back ? String(A.data.typing ?? '').split(/\s+/).filter(Boolean) : s.search ? s.search.words : A.st.strands.x ? words() : []; // the take's context strand on = its words count (21.11., user); a search chain opened: its words
+    const wrote = back ? String(A.data.typing ?? '').split(/\s+/).filter(Boolean) : s.search ? s.search.words : A.st.strands.x ? words() : []; // the take's context strand on = its words count (21.11., user); a search chain opened: its words
+    let at = spotsIn(wrote); // a spot written as text (29.11., user: coordinates, a map link, geo:, ///): no word to look for – it chooses where, as a tap on the map does
+    if (!at.spots.length && !back && !s.search && A.st.strands.x) { // bare words are takes of their own: "50.94, 6.96" written with a blank lies in the first two to four of the series
+      const lead = String(A.st.context ?? '').trim().split(/\s+/);
+      for (const n of [4, 3, 2]) { const p = lead.length >= n ? spotOf(lead.slice(0, n).join(' ')) : null; if (p) { at = { rest: wrote.filter((w) => !lead.slice(0, n).includes(w)), spots: [p] }; break; } }
+    }
+    // a town's name written while a map is shown (29.11., user: „nach Ortsbezeichnungen suchen“ · „Instagram-Export … meist
+    // Ortsnamen“): its surroundings are chosen, as written coordinates are, and it is no word to look for – with no map
+    // shown the word stays a word (a take may be called so). The towns: those of the base map in the app (basemap.js townsOf)
+    if (towns && !back && !s.search && mapShown(f)) {
+      const named = at.rest.map((w) => [w, townNamed(towns, w)]);
+      if (named.some(([, t]) => t)) at = { rest: named.filter(([, t]) => !t).map(([w]) => w), spots: [...at.spots, ...named.filter(([, t]) => t).map(([, t]) => ({ lat: t.lat, lon: t.lon }))] };
+    }
+    const written = at.rest;
+    writtenSpots(at.spots);
     const typing = Boolean(A.st.typing); // the last word is still being typed: its beginning counts (28.11., Textsuche ①)
-    if (A.st.similar !== 'closed') A.far?.ask(written, { typing }); // large sharing points are asked for these words from far (29.11., far.js)
+    if (A.st.similar !== 'closed') A.askFar?.ask(written, { typing }); // large sharing points are asked for these words from far (29.11., ask-far.js)
     s.written = written;
     // every word with how near it is to what was written (29.11., user: „von direkt langsam abfaden“): the tile fades by it
     const weights = written.length ? wordWeights(written, range.x, A.index.tables.context, { typing, lang: A.lang ?? 'de' }) : null;
@@ -205,6 +221,7 @@ export function similarFlow(A) {
     });
     const seen = new Set(), one = list.filter((e) => { const k = e.chain?.key ?? e.key; if (seen.has(k)) return false; seen.add(k); return true; }); // a take once, however many of its strands matched
     const own = (c) => !c || [...c.defs.values()].some((d) => ['v', 'a', 'x', 'l'].includes(d.kind)); // a line (only references to takes) is no result of its own (17.11.: every take showed twice)
+    const now = (e) => !changedSince(e.chain, A.index.tables, (c) => own(c) && !isEcho(c)); // a take changed by the person it is from: once, as it is now (29.11., similar-view.js)
     const earlier = A.st.at < (A.st.lines.at(-1)?.takes.length ?? 0) ? A.st.lines.at(-1).takes[A.st.at] : null;
     const focus = { t: earlier?.t ?? Date.now(), cell: A.take?.here?.() ?? null, person: A.person?.label ?? '' }; // round the take in the button, else now
     const reach = { own: ['own'], write: (A.sources ?? []).filter((x) => x.write && x.name !== 'own').map((x) => x.name) };
@@ -212,7 +229,7 @@ export function similarFlow(A) {
     const mine = (e) => (e.sharing ?? []).includes('own');
     const want = !back && range.v > 0 && A.motion ? `${range.v} ${A.motion.focusKey()}` : null; // the Weite of the picture: the nearest movements of the take in the button (motion.js, 28.11.)
     if (want !== s.motionAsked) { s.motionAsked = want; (want ? A.motion.focus(range.v) : Promise.resolve(A.data.motion = null)).then(() => refresh(), () => {}); }
-    const found = (back ? one.filter((e) => own(e.chain) && mine(e) && strandOf(e, back)) : withinMotion(applyRange(one.filter((e) => own(e.chain)), range, focus, reach), range.v > 0 ? A.data.motion : null)).map((e) => { const k = kindOf(e.chain); if (k) e.kind = k; return e; });
+    const found = (back ? one.filter((e) => own(e.chain) && now(e) && mine(e) && strandOf(e, back)) : withinMotion(applyRange(one.filter((e) => own(e.chain) && now(e)), range, focus, reach), range.v > 0 ? A.data.motion : null)).map((e) => { const k = kindOf(e.chain); if (k) e.kind = k; return e; });
     const beside = chainsBeside(found, ws);
     // 21.11. (user): the cloud holds takes only; templates, series and saved similar lie as a bubble where they are used
     // (the row, the line, the top of Similar) – spread on it = their own cloud, to choose from
@@ -223,7 +240,23 @@ export function similarFlow(A) {
     const takes = only ? kinds[only] ?? [] : found.filter((e) => !e.kind);
     choices(takes);
     const shown = takes.filter((e) => passes(e, f) && inBundle(e, f.value.bundle, f) && inCell(e, f.value.cell, f)); // cell: a cell of the arranged cloud opened (28.11.)
-    return f.group ? sortedBy(shown, f, { near: A.take?.here?.() }) : ordered(shown, f); // zoomed in a zone: sorted by it (21.11.); Ort: near → far from here (26.11.)
+    return bySpots(shown, f);
+  }
+  /**
+   * The order of what is shown. Spots chosen (29.11., user: „abgefadet bei Ort; bei mehreren gewählten zuerst aus
+   * allen gewählten und dann gleichmäßig von allen weiter weg“): nothing is cut off – what lies in a chosen area
+   * comes first, then the others by how far they lie from the nearest chosen one, each fading with it (on top of how
+   * alike its words are); the map's arrow turned = the farthest first. The cloud sorted by another respect keeps that
+   * order and still fades. No spot chosen: as before – zoomed in a zone = sorted by it, Ort near → far from here.
+   */
+  function bySpots(shown, f) {
+    const chosen = f.on.spot ? f.value.spot ?? [] : [];
+    if (!chosen.length) return f.group ? sortedBy(shown, f, { near: A.take?.here?.() }) : ordered(shown, f); // zoomed in a zone: sorted by it (21.11.); Ort: near → far from here (26.11.)
+    const near = spotNear(shown, chosen, middleNow);
+    for (const e of shown) e.near = (e.near ?? 1) * (near.get(e.key) ?? 0);
+    if (f.group && f.group.by !== 'spot') return sortedBy(shown, f, { near: A.take?.here?.() });
+    const dir = f.order?.spot === 'za' ? 1 : -1;
+    return shown.map((e, i) => [e, i]).sort((a, b) => dir * ((near.get(a[0].key) ?? 0) - (near.get(b[0].key) ?? 0)) || a[1] - b[1]).map(([e]) => e);
   }
 
   /**
@@ -235,28 +268,90 @@ export function similarFlow(A) {
     const stores = (A.sources ?? []).map((x) => x.name);
     A.data.similarLists = { ...(A.data.similarLists ?? {}), names: uniq(all.map((e) => e.person)), sharing: uniq([...stores, ...all.flatMap((e) => e.sharing ?? [])]), spots: uniq(all.map((e) => e.spot)) };
     A.data.similarLists.all = all; // what the rails list: every result before a choice narrows them (26.11.)
+    marksNow();
     const members = {}; // who appears in which sharing point – a sharing point's persons in the who strip (26.11.; rings 21.11.)
     for (const e of all) for (const sp of e.sharing ?? []) if (e.person) (members[sp] ??= new Set()).add(e.person);
     A.data.similarLists.reach = (A.sources ?? []).map((x) => ({ name: x.name, write: Boolean(x.write), own: x.name === 'own', persons: [...(members[x.name] ?? [])].slice(0, 6) }));
     mapOf(all.map((e) => e.spot));
   }
 
+  /**
+   * Spots written as text (29.11., 1-model/spot-text.js) choose where: each becomes the area round it (H3 resolution 4,
+   * ≈ 1,770 km² ≈ 42 km across – the cell of a take, ≈ 250 km², would miss what lies just over its edge), chosen like
+   * a tap on the map; the spot's rail opens so it is seen. Taken out of the text again = no longer chosen. Three
+   * words (///) cannot be looked up here: said once in the line below, nothing chosen.
+   */
+  let spotsKey = '', spotsOf = [];
+  let towns = null; // the base map's towns, once a map was shown
+  const mapShown = (f) => railsOpen(f).includes('spot') || f.full === 'spot' || [f.group, f.cross, ...(f.more ?? [])].some((g) => g?.by === 'spot');
+  function writtenSpots(list) {
+    const key = JSON.stringify(list);
+    if (key === spotsKey) return;
+    spotsKey = key;
+    if (list.some((p) => p.w3w)) A.say?.(A.t?.('spot.w3w') ?? '///');
+    const points = list.filter((p) => p.lat != null);
+    import('../5-take/where.js').then(({ cellAt }) => Promise.all(points.map((p) => cellAt(p.lat, p.lon, 4)))).then((cells) => {
+      if (key !== spotsKey) return;
+      const f = A.st.filters, kept = (f.value.spot ?? []).filter((id) => !spotsOf.includes(id)), now = [...new Set([...kept, ...cells])];
+      const same = now.length === (f.value.spot ?? []).length && now.every((id) => (f.value.spot ?? []).includes(id));
+      spotsOf = cells;
+      if (same) return;
+      A.dispatch({ type: 'filters', filters: { ...f, value: { ...f.value, spot: now }, on: { ...f.on, spot: now.length > 0 }, ...(cells.length ? { open: 'spot', opened: [...railsOpen(f).filter((z) => z !== 'spot'), 'spot'] } : {}) } });
+    }).catch(() => {});
+  }
+
   /** The spots as a map (22.11.): when Ort is open, the areas at its zoom step, their outlines from h3 (loaded once). */
   let mapKey = '';
+  /**
+   * The groups' bubbles for the map (29.11., user: „auf der Karte someones und sharing points“): what the engine last
+   * read of every group (sharing-engine.js whereAll) as marks for the time chosen and what is chosen at wer; each with
+   * the middle of its cell (null until the library is loaded: not drawn). Kept beside the lists the painters get.
+   */
+  function marksNow() {
+    const f = A.st.filters, wheres = A.engine?.whereAll?.() ?? [];
+    const marks = wheres.length ? swarmMarks(wheres, { span: f.on.date ? f.value.date : null, chosen: f.on.sharing ? f.value.sharing ?? [] : [] }).map((m) => ({ ...m, at: middleNow(m.cell) })).filter((m) => m.at) : [];
+    // the bubble that is open (gestures-take.js onMapWho): still there in this time? its someone still among them? her connections for the ring
+    const was = A.data.mapWho ?? null, i = was ? marks.findIndex((m) => m.label === was.label && m.cell === was.cell) : -1;
+    const one = i >= 0 && was.someone ? marks[i].who.findIndex((p) => (p.id ?? p.label) === was.someone) : -1;
+    if (was && i < 0) A.data.mapWho = null;
+    const opened = i < 0 ? null : { i, j: one >= 0 ? one : null, kinds: one >= 0 ? [...new Set((A.engine?.waysFor?.(marks[i].who[one]) ?? []).map((x) => x.kind))] : [] };
+    A.data.similarLists = { ...(A.data.similarLists ?? {}), marks, opened, nest: wheres.length ? Object.fromEntries(nestOf(wheres)) : {} };
+  }
+  /** One look at the groups for the map: at most every minute while a map is shown (the engine reads ≤ 6 groups, each at most every 5 min). */
+  let lookedWhere = 0;
+  function lookWhere() {
+    if (!A.engine?.lookWhere || Date.now() - lookedWhere < 60_000) return;
+    lookedWhere = Date.now();
+    const before = JSON.stringify(A.engine.whereAll?.() ?? []);
+    Promise.resolve(A.engine.lookWhere()).then(() => { if (JSON.stringify(A.engine.whereAll?.() ?? []) !== before) { mapKey = ''; refresh(); } }, () => {});
+  }
   function mapOf(spots) {
     const f = A.st.filters;
     const by = [f.group, f.cross, ...(f.more ?? [])].find((g) => g?.by === 'spot' && bundled(g)) ?? null; // the spot arranges the cloud (28.11.): the map fills it, at that step
     if (!by && !railsOpen(f).includes('spot')) return;
-    const areas = areasOf(spots, by ? by.level : f.group?.by === 'spot' ? f.group.level : 2), key = areas.map((a) => a.id + a.n).join();
+    const level = by ? by.level : f.group?.by === 'spot' ? f.group.level : 2, taken = areasOf(spots, level);
+    lookWhere();
+    if (!towns) townsOf().then((t) => { towns = t; }, () => {}); // for a town written by its name (compute)
+    // where groups took someone in, at any time (29.11.): their areas belong to the map too, so it need not move when a group's bubble appears with the time
+    const met = [...new Set(swarmMarks(A.engine?.whereAll?.() ?? []).map((m) => parentCell(m.cell, MAP_RES[Math.max(0, Math.min(2, level))])).filter(Boolean).map((id) => `o_${id}`))].filter((id) => !taken.some((a) => a.id === id)).slice(0, 24);
+    const areas = [...taken, ...met.map((id) => ({ id, n: 0 })), ...(f.value.spot ?? []).filter((id) => /^o_[0-9a-f]{15,16}$/i.test(id) && !taken.some((a) => a.id === id) && !met.includes(id)).map((id) => ({ id, n: 0 }))]; // a chosen area without takes (a spot written as text, 29.11.): its outline on the map all the same
+    const here = areas.length ? null : A.take?.here?.() ?? null;
+    const key = areas.length ? areas.map((a) => a.id + a.n).join() : `none:${here ?? ''}`;
     if (key === mapKey) return;
     mapKey = key;
-    import('../5-take/where.js').then(async ({ outlineOf }) => {
+    import('../5-take/where.js').then(async ({ outlineOf, centre }) => {
       const shapes = [];
       for (const a of areas) { const poly = await outlineOf(a.id).catch(() => null); if (poly) shapes.push({ ...a, poly }); }
+      if (!areas.length) { // no take carries a spot (29.11., user: in the APK the map stayed empty): the land all the same – round where this device is, else the middle of the base map – with no hexagon on it
+        const c = here ? await centre(here).then((x) => [x.lat, x.lon], () => null) : await middleOf().catch(() => null);
+        if (c) { const d = here ? 0.6 : 1; shapes.push({ id: NO_SPOT, n: 0, poly: [[c[0] - d, c[1] - d], [c[0] - d, c[1] + d], [c[0] + d, c[1] + d], [c[0] + d, c[1] - d]] }); }
+      }
       if (mapKey !== key) return;
       A.data.spotMap = shapes;
+      marksNow(); // the library is there now: the groups' bubbles know their middles
       A.paint();
-      const base = await baseOf(aroundOf(shapes)).catch(() => null); // the land under them, from the tiles in the app (26.11.)
+      const mid = shapes[0]?.id === NO_SPOT ? shapes[0].poly : null; // no take with a spot: the tiles 9° up and down, 12° left and right of the middle (≤ 30) – the rail is far wider than high
+      const base = await baseOf(mid ? { lon0: mid[0][1] - 12, lon1: mid[2][1] + 12, lat0: mid[0][0] - 9, lat1: mid[2][0] + 9 } : aroundOf(shapes)).catch(() => null); // the land under them, from the tiles in the app (26.11.)
       if (mapKey === key && base) { A.data.spotBase = base; A.paint(); }
     }).catch(() => { A.data.spotMap = null; });
   }
@@ -301,10 +396,10 @@ export function similarFlow(A) {
     await Promise.all(Array.from({ length: AT_ONCE }, next));
   }
 
-  /** The far takes per date key, only when nothing narrows but time and who (far.js counts): (step) → Map | null. */
-  function farCounts(f) {
-    if (!A.far?.names.length || s.written?.length || f.earlier) return null;
-    return (step) => A.far.counts(step, f);
+  /** The far takes per date key, only when nothing narrows but time and who (ask-far.js counts): (step) → Map | null. */
+  function askFarCounts(f) {
+    if (!A.askFar?.names.length || s.written?.length || f.earlier) return null;
+    return (step) => A.askFar.counts(step, f);
   }
   /** Which bundle, cell and grouping the cloud shows: another one = the plane starts unmoved. */
   const planeKey = (f) => JSON.stringify([f.value?.bundle ?? null, f.value?.cell?.parts ?? null, f.group ?? null, s.written ?? []]);
@@ -326,8 +421,8 @@ export function similarFlow(A) {
     const pan = panWithin(A.data.pan, P.range), shown = seenOn(P, P.box, pan);
     fill(shown.map((p) => s.entries[p.i]).filter(Boolean));
     const b = A.st.filters.value?.bundle, edge = shown.some((p) => p.i >= s.entries.length - 6); // the last few in sight: more from far
-    if (b && edge && A.far?.more(b.key)) A.far.open(b.key);
-    else if (!b && edge && A.far?.moreWords?.()) A.far.further(); // words written: the next takes of a far sharing point, in turn (29.11.)
+    if (b && edge && A.askFar?.more(b.key)) A.askFar.open(b.key);
+    else if (!b && edge && A.askFar?.moreWords?.()) A.askFar.further(); // words written: the next takes of a far sharing point, in turn (29.11.)
   }
 
   /** Refresh after the take or the filters changed. */
@@ -337,7 +432,7 @@ export function similarFlow(A) {
     s.all = all;
     // all takes (29.11., user: „alle verfügbaren Takes, gegebenenfalls geclustert oder scrollbar, zoombar“): bundled by date
     // when more than fit (a far sharing point's takes counted in), else one by one – more than the box holds lie on a plane that moves
-    const extra = s.look ? null : farCounts(f), eff = s.look ? f : autoGroup(f, all, { extra });
+    const extra = s.look ? null : askFarCounts(f), eff = s.look ? f : autoGroup(f, all, { extra });
     A.data.cloud = { of: f, eff, extra }; // what paint-similar.js draws and gestures-take.js opens
     s.entries = all;
     A.data.entries = s.entries;

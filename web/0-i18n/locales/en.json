@@ -79,6 +79,10 @@
   "points.added": "{label}: {who} now receives there for {group}",
   "points.came": "{n} arrived",
   "connections.added": "{who}: {n} connection added",
-  "connections.none": "Nothing fitting copied: a number, a mail address or a profile link",
-  "connections.contacts": "{n} contacts in"
+  "connections.none": "Nothing fitting: a date, a number, a mail address or a profile link",
+  "connections.contacts": "{n} contacts in",
+  "api.came": "{n} rows from another system in, {on} of them on the map",
+  "connections.born": "{who}: birthday {date}",
+  "connections.out": "{n} contacts → {name}",
+  "spot.w3w": "/// cannot be looked up here – coordinates or a map link work"
 }

@@ -30,13 +30,19 @@ export function intakeOf(A) {
   async function take(files) {
     if (!A.store || !A.person) { A.say?.('noch nicht bereit'); return 0; }
     const deviceKey = (await deviceKeys().catch(() => null))?.device ?? null;
-    let came = 0;
+    let came = 0, people = 0;
     const refused = [];
     for (const f of files) {
       const file = { name: f.name ?? 'file', type: f.type ?? '', size: f.size ?? 0 };
       try {
         if (/\.vcf$/i.test(file.name) || /^text\/(x-)?vcard|^text\/directory/i.test(file.type)) { // a contacts app's export (29.11.): no Take – my description of each someone (connections.js)
-          if (A.engine?.importContacts(await f.text()) ?? 0) came += 1; else refused.push(file.name);
+          const n = (await A.engine?.importContacts(await f.text(), { name: file.name })) ?? 0; // the name: a card in no group belongs to the group called like the file
+          if (n) people += n; else refused.push(file.name);
+          continue;
+        }
+        if (/\.(csv|tsv|json)$/i.test(file.name)) { // a table of another system (29.11., via-api.js): no Take – arrivals at a project's sharing points on the map
+          const r = (await A.engine?.importApi?.(await f.text(), { name: file.name })) ?? { came: 0 };
+          if (r.came) people += r.came; else refused.push(file.name);
           continue;
         }
         if (sortFile(file).refused) { refused.push(file.name); continue; } // sorted before reading: a refused file is never loaded
@@ -49,8 +55,8 @@ export function intakeOf(A) {
       } catch (err) { console.warn('intake', err); refused.push(file.name); }
     }
     if (came) A.reindex?.();
-    A.say?.([came ? `${came} herein` : '', refused.length ? `nicht: ${refused.slice(0, 2).join(', ')}${refused.length > 2 ? ' …' : ''}` : ''].filter(Boolean).join(' · '));
-    return came;
+    A.say?.([came ? `${came} herein` : '', people ? `${people} Kontakte herein` : '', refused.length ? `nicht: ${refused.slice(0, 2).join(', ')}${refused.length > 2 ? ' …' : ''}` : ''].filter(Boolean).join(' · '));
+    return came + people;
   }
 
   /** Files shared to the installed web app wait in a cache (sw.js): take them in, then clear. */

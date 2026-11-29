@@ -1,13 +1,13 @@
-// far.js — sharing points too large to read whole are asked from far, word by word and time by time (29.11., 3-index/word-parts.js).
+// ask-far.js — sharing points too large to read whole are asked from far, word by word and time by time (29.11., 3-index/shards.js).
 //
-// Purpose:   a build reads every sharing point whole (buildIndex through its parts). One whose word parts say its parts
+// Purpose:   a build reads every sharing point whole (buildIndex through its parts). One whose shards say its parts
 //            are more than limit('index.parts') (32 MiB ≈ 19,000 takes) is left out of the build: Similar asks it for
 //            the words written instead, 0.25 s after the last letter, and what comes is added to the index (seals
 //            checked, keys.json first); Similar is drawn again only when something new came. A new build (every few
 //            minutes) starts from an empty index: what came from far is put into it again (again()).
 //            Without words every take counts (29.11., user: „alle verfügbaren Takes, gegebenenfalls geclustert oder
 //            scrollbar, zoombar“): the cloud is bundled by date (similar-zoom.js autoGroup) and a far sharing point's
-//            takes are in its bundles as numbers (counts, from its word-parts.json – nothing else read); a date bundle
+//            takes are in its bundles as numbers (counts, from its shards.json – nothing else read); a date bundle
 //            opened reads that time's takes, PAGE at a time (open); the plane moved to its far edge reads the next.
 //              split(sources)        → { near, far }   near = read whole: the own store always, every small one
 //              again(index)          → index           with everything that came from far
@@ -16,23 +16,23 @@
 //              counts(step, f)       → Map(date key → takes not here yet) | null   year · month · day
 //              open(key, { count })  → takes added     a year, month or day ('2026', '2026.11', '2026.11.03'); count:
 //                                                      only how many per day (a month opened into days)
-// In / out:  farOf(A, { every, most, far, ask, time, times }) – A: { sources, index, lang, similar }
-// Depends:   3-index/word-parts.js (isFar, askFar, askTime, timesOf), 3-index/index.js (addFiles, learnKeys)
+// In / out:  askFarOf(A, { every, most, far, ask, time, times }) – A: { sources, index, lang, similar }
+// Depends:   3-index/shards.js (isFar, askFar, askTime, timesOf), 3-index/index.js (addFiles, learnKeys)
 // Test:      tests/ui.test.mjs ("far")
-// Limits:    split: one small read per sharing point and 5 min (its word-parts.json; none there = read whole as before) ·
+// Limits:    split: one small read per sharing point and 5 min (its shards.json; none there = read whole as before) ·
 //            ask: `most` = 24 takes per similar, further() the next 24 when the plane reaches its far edge (every take of a
 //            word comes, in turn) · open: PAGE = 39 takes ≈ 100 small
 //            reads, 6 at once · counts honour a chosen time span and who; with letters or a spot chosen a far
 //            sharing point counts nothing (its takes are not here to look at) · what came is kept while the app runs
 //            (≈ 2 KB per take: 10,000 takes ≈ 20 MB).
 
-import { isFar, askFar, askTime, timesOf, whenOf } from '../3-index/word-parts.js';
+import { isFar, askFar, askTime, timesOf, whenOf } from '../3-index/shards.js';
 import { addFiles, learnKeys } from '../3-index/index.js';
 
 export const PAGE = 39;
 const STEPS = { year: 4, month: 7, day: 10 }; // a date key's length at each step
 
-export function farOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask: askOf = askFar, time: timeOf = askTime, times: timesOfStore = timesOf } = {}) {
+export function askFarOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask: askOf = askFar, time: timeOf = askTime, times: timesOfStore = timesOf } = {}) {
   const far = new Map(); // name → source asked from far
   const came = new Map(); // name → { files: Map(path → file), keys: [texts] }
   const times = new Map(); // name → [{ when, n }] its takes by time (both layers, the larger count of a time)
@@ -63,7 +63,7 @@ export function farOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask: as
       const near = [], before = [...far.keys()].join();
       far.clear();
       for (const s of sources) {
-        if (s.name === 'own') { near.push(s); continue; } // the local storage of this device: always whole (follow.js follows it)
+        if (s.name === 'own') { near.push(s); continue; } // the LocalStorage of this device: always whole (follow.js follows it)
         let large = false;
         try { large = await isFarOf(s.store); } catch { /* not reachable now: read as before */ }
         if (!large) { near.push(s); continue; }
@@ -93,6 +93,9 @@ export function farOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask: as
       clearTimeout(timer);
       timer = setTimeout(() => { api.now(ws, { typing }).catch(() => {}); }, every);
     },
+
+    /** Similar was closed (app.js, 29.11.: the call was there, the method was not – every closing threw before the screen was painted): what waits to be asked is dropped, the same words are asked anew when it opens again. */
+    closed() { clearTimeout(timer); timer = null; last = ''; },
 
     /** Ask now (ask() waits `every` ms first). → files added to the index */
     async now(words, { typing = false, skip = 0 } = {}) {
@@ -138,7 +141,7 @@ export function farOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask: as
 
     /**
      * A date bundle opened (or the plane moved to its far edge): the next PAGE of its far takes. count: only how many per day
-     * (a month opened into days: its time word part read, no take). → takes added
+     * (a month opened into days: its time shard read, no take). → takes added
      */
     async open(key, { count = false } = {}) {
       let added = 0;

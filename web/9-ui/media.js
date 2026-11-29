@@ -13,7 +13,7 @@
 // Depends:   1-model (ids, filename, file), 9-ui/frame.js, 9-ui/debug.js
 // Test:      needs a browser (pictures); the index it reads is tested in tests/index.test.mjs.
 //            26.11. (user: the app hung, waiting before a take plays): a file of this device is no longer read to be
-//            played – the browser plays it from the disk (store.blob, local.js), so an own take starts at once however
+//            played – the browser plays it from the disk (store.blob, local-storage.js), so an own take starts at once however
 //            long it is (before: read whole, ≈ 2 MB per second of video, and copied once more). A wake that has to be
 //            drawn from a video far away asks for the video's beginning only (WAKE_FIRST through readPiece, pieces.js: the first picture lies there)
 //            instead of the whole file; only if that gives no picture the whole file is read as before – and not at

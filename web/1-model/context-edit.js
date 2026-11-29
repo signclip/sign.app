@@ -214,6 +214,33 @@ export function takeOut(text, at) {
 }
 
 /**
+ * One word pulled down out of a take (29.11., user: „context aus Take entfernen durch nach unten ziehen“ – on the word
+ * where it lies in the take window): the first take in reading order that has the word loses it. A take left without a
+ * word goes (the bracket around stays, open, as with takeOut); a word in front of a bracket that goes frees what the
+ * bracket held. → text, or null (no such word)
+ *   wordOut('Birne Kuchen Tee', 'Kuchen') → 'Birne Tee' · wordOut('(Apfel rot) (Haus)', 'rot') → '(Apfel) (Haus)'
+ *   wordOut('((Obst)((Banane) (Apfel)))', 'Banane') → '((Obst)((Apfel)))' · wordOut('((Obst)((Apfel)))', 'Obst') → '((Apfel))'
+ */
+export function wordOut(text, word) {
+  let nodes;
+  try { nodes = parse(text ?? ''); } catch { return null; }
+  const words = (n) => n.text.split(/\s+/).filter(Boolean);
+  const less = (n) => { const ws = words(n); ws.splice(ws.indexOf(word), 1); n.text = ws.join(' '); return ws.length; };
+  const from = (list) => {
+    for (let j = 0; j < list.length; j++) {
+      const n = list[j];
+      if (n.t === 'text' || n.t === 'value') { if (!words(n).includes(word)) continue; if (!less(n)) list.splice(j, 1); return true; }
+      if (n.t === 'group') { if (from(n.items)) return true; continue; }
+      if (n.t !== 'prefix') continue;
+      if (n.head?.t === 'value' && words(n.head).includes(word)) { if (!less(n.head)) list.splice(j, 1, ...asGroup(n)); return true; } // the word in front went: what it held stands free
+      if (from(asGroup(n))) return true;
+    }
+    return false;
+  };
+  return from(nodes) ? write(nodes).trim() : null;
+}
+
+/**
  * The bracket left open and empty in front (26.11., stepOn: the last element went, the prefixes stay): its path in the
  * row, so writing goes on inside it – a new nesting begins only after ")" or a tap elsewhere. → path, or null
  *   openAt('((Obst)()) (Kaffee)') → [0] · openAt('((A)((B)()))') → [0, 0] · openAt('(Hallo)') → null

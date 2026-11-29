@@ -73,14 +73,18 @@ export function takeLayout(size, similar = 'closed', form = { round: 1, aspect: 
   const wide = isWide({ w, h });
   const S = Math.min(room.w, room.h); // the 1:1 window: no form is larger, one side may be narrower (20.11.)
   const top = 1.8 * ring + 6 + stack, below = 76 * k + 12, side = (w - room.w) / 2; // the button above the window (and the stacked lines), the row under it, the line's ends
-  let cx = w / 2, cy = top + S / 2 + Math.max(0, (room.h - S) / 2), scale = 1, similarBox = null, singleBox = null, single = null;
+  let cx = w / 2, cy = top + S / 2 + Math.max(0, (room.h - S) / 2), scale = 1, similarBox = null, singleBox = null, single = null, manyBase = h;
   if (similar === 'many' || similar === 'single') {
     // 21.11. (user): the take keeps the size it has alone, at the very bottom with its row; Similar gets the rest, at
     // least 23.6 % (similarShare). Double: both windows the same size, as large as both fit.
     const n = exponent(form.round ?? 1);
     if (similar === 'many') {
-      const share = similarShare((wide ? 2 * rx0 + 2 * side : top + 2 * ry0 + below) / (wide ? w : h));
-      scale = Math.min(1, wide ? ((1 - share) * w - 2 * side) / (2 * rx0) : ((1 - share) * h - 6 - below) / (1.8 * ring + 2 * ry0));
+      // the keyboard is up under the open cloud (29.11., user: the results lay on the take window): the take and the
+      // cloud share what is left above it as they share the whole screen – the cloud keeps its 23.6 %, the take gets
+      // smaller; hv = the height that ends where the typing row sits on the keyboard
+      const hv = keyboard && !wide ? h - Math.max(0, keyboard - 16 * k - 12) : h;
+      const share = similarShare((wide ? 2 * rx0 + 2 * side : top + 2 * ry0 + below) / (wide ? w : hv));
+      scale = Math.min(1, wide ? ((1 - share) * w - 2 * side) / (2 * rx0) : ((1 - share) * hv - 6 - below) / (1.8 * ring + 2 * ry0));
       const under = !wide ? size.stack ?? null : null; // the stacked lines under the open cloud (27.11., user: chosen by its rails): the take gets smaller, ≥ 60 %
       if (under?.rows) {
         const per = STACK.row * k, alone = scale, fits = (r) => ((1 - share) * h - 6 - below - r * per) / (1.8 * ring + 2 * ry0) >= STACK.keep * alone;
@@ -89,8 +93,9 @@ export function takeLayout(size, similar = 'closed', form = { round: 1, aspect: 
         stackRows = r; stack = r * per * Math.max(0, Math.min(1, under.t ?? 1));
         scale = Math.min(1, ((1 - share) * h - 6 - below - stack) / (1.8 * ring + 2 * ry0));
       }
-      if (wide) { cx = share * w + ((1 - share) * w) / 2; similarBox = { x: 12 * k, y: 10 * k, w: share * w - 24 * k, h: h - 20 * k }; }
-      else similarBox = { x: 8 * k, y: 10 * k, w: w - 16 * k, h: share * h - 18 * k };
+      if (wide) { cx = share * w + ((1 - share) * w) / 2; similarBox = { x: 12 * k, y: 10 * k, w: share * w - 24 * k, h: h - keyboard - 20 * k }; } // beside the take: down to the keyboard
+      else similarBox = { x: 8 * k, y: 10 * k, w: w - 16 * k, h: share * hv - 18 * k };
+      if (hv < h) { manyBase = hv; }
     } else if (wide) { // side by side at the same height: the single left, the take right
       const gap = 16 * k;
       scale = Math.min(1, (w - 26 * k - gap - 2 * side) / (4 * rx0), (h - 10 * k - HEAD * k - below) / (2 * ry0)); // 26 px left: the single's own arcs
@@ -104,7 +109,7 @@ export function takeLayout(size, similar = 'closed', form = { round: 1, aspect: 
       single = { cx: w / 2, cy: 10 * k + HEAD * k + ry0 * scale, rx: rx0 * scale, ry: ry0 * scale, n };
       similarBox = { x: 8 * k, y: 10 * k, w: w - 16 * k, h: HEAD * k + 2 * ry0 * scale };
     }
-    cy = h - below - ry0 * scale; // the window's lower edge where it is alone at the most (the row under it)
+    cy = manyBase - below - ry0 * scale; // the window's lower edge where it is alone at the most (the row under it)
     if (single) singleBox = { x: single.cx - single.rx, y: single.cy - single.ry, w: 2 * single.rx, h: 2 * single.ry };
   }
   if (keyboard && scale === 1) { // the keyboard is up (17.11.): the whole take stays in what is left, smaller if it must

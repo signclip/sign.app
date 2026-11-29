@@ -16,6 +16,7 @@
 import { parentCell } from './similar-range.js';
 
 export const MAP_RES = [3, 4, 5];
+export const NO_SPOT = 'none'; // the id of the shape that only says where the map looks, when no take carries a spot (29.11.)
 
 /** The areas at a level (0 coarse … 2 cell) with how many takes lie in each. */
 export function areasOf(spots, level = 2) {
@@ -25,6 +26,113 @@ export function areasOf(spots, level = 2) {
     if (id) n.set(id, (n.get(id) ?? 0) + 1);
   }
   return [...n].slice(0, 60).map(([id, count]) => ({ id: `o_${id}`, n: count }));
+}
+
+/**
+ * The map's areas counted anew for a part of the takes (29.11., user: „Zeitverlauf sichtbar, indem ich durch Zeit
+ * scrolle“ · „via Metadatenauswahl die Ansicht eingegrenzt“): the same areas where they lie, each with how many of
+ * these takes it holds – 0 = only its outline, so the map stays where it is while the time moves.
+ * shapes: [{ id, n, poly }] · entries: [{ spot }] · → shapes with n · cost: one pass, ≤ 3 steps of H3 per take
+ */
+export function countedIn(shapes, entries) {
+  const resOf = (id) => { const hex = String(id).replace(/^o_/, ''); return /^[0-9a-f]{15,16}$/i.test(hex) ? Number((BigInt(`0x${hex}`) >> 52n) & 15n) : -1; };
+  const res = [...new Set(shapes.map((s) => resOf(s.id)).filter((r) => r >= 0))], n = new Map();
+  for (const e of entries ?? []) {
+    if (!e.spot) continue;
+    for (const r of res) { const id = parentCell(e.spot, r); if (id) n.set(id, (n.get(id) ?? 0) + 1); }
+  }
+  return shapes.map((s) => (s.id === NO_SPOT ? s : { ...s, n: n.get(String(s.id).replace(/^o_/, '').toLowerCase()) ?? 0 }));
+}
+
+/**
+ * Which groups a group holds (29.11., user: „in den groups sind ja dann mehrere sharing points, die an spezifischen
+ * Orten liegen“; Beyond · wer: group in group): a group that took the device of another group's sharing point in
+ * holds that group – and what that one holds, however deep; a ring ends where it began. A sharing point that came
+ * from another system names its project (`in`, via-api.js): the project holds it, also when the project is no group here.
+ * wheres: [{ label, id (the group's own device), in, touches: [{ taken: { device } }] }] · → Map label → [labels inside]
+ */
+export function nestOf(wheres) {
+  const list = wheres ?? [], byDevice = new Map(list.filter((g) => g.id).map((g) => [g.id, g.label])), direct = new Map();
+  const add = (outer, inner) => { if (!outer || !inner || outer === inner) return; if (!direct.has(outer)) direct.set(outer, new Set()); direct.get(outer).add(inner); };
+  for (const g of list) {
+    if (!direct.has(g.label)) direct.set(g.label, new Set());
+    for (const t of g.touches ?? []) add(g.label, byDevice.get(t.taken?.device));
+    if (g.in) add(g.in, g.label);
+  }
+  const out = new Map();
+  for (const label of direct.keys()) {
+    const seen = new Set([label]), todo = [...direct.get(label)];
+    while (todo.length) { const x = todo.shift(); if (seen.has(x)) continue; seen.add(x); todo.push(...(direct.get(x) ?? [])); }
+    seen.delete(label);
+    out.set(label, [...seen]);
+  }
+  return out;
+}
+
+/**
+ * How someone came in (29.11., user: „swarm direkt über Startpoint, via API zugeordnet, oder vor Ort connection“ · „wie
+ * jemand dazu kam, differenziert aufzeigen“), the first that holds:
+ *   startpoint  she is a Startpoint of that sharing point (a signer of its description)
+ *   site        taken in on the spot – the touch carries the cell (a touch she gave on the spot counts the same)
+ *   direct      taken in from afar by a Startpoint (a touch without a cell, its giver a Startpoint)
+ *   relay       taken in from afar by someone within who is no Startpoint
+ *   api         came from another system, without a hello (via-api.js)
+ */
+export const HOW = ['startpoint', 'site', 'direct', 'relay', 'api'];
+
+/**
+ * Groups and their swarms on the map (29.11., user: „auf der Karte someones und sharing points … in groups vorangemeldet
+ * oder im swarm vor Ort dabei gewesen“ · „mit wem, die an den verschiedenen Orten dann dem sharing point dazukommen“),
+ * from what a group holds already: its join rule names where and when it takes in, every touch carries the time and –
+ * given on the spot – the cell of the device that took someone in; a sharing point from another system brings its
+ * arrivals (via-api.js asWheres).
+ * wheres: [{ label, id, starts: [device ids of its Startpoints], api, in, rule: { where, window } | null, touches: [{ at,
+ * where, giver, taken }], arrivals: [{ at, to, where, n, who, source }] }] · span: [from, to] ms, null = every time ·
+ * chosen: what is chosen at wer
+ * → [{ label, cell, n, who: [{ label, id, how, by }], ways: { how: count }, edges: [{ from, to, how }], extra, api, rule,
+ *   on }] – one per sharing point and cell. who: the someones there in that time, each once, by HOW (by = who took her
+ *   in); a sharing point of another group taken in is no someone (nestOf). Someone taken in from afar is expected at
+ *   the sharing point's own spot while its window meets the span. extra: how many came by another system without a
+ *   name (e.g. admissions). n = who + extra. edges: who took whom in, between the keys (id or name) of who. The fullest
+ *   first, ≤ max.
+ */
+export function swarmMarks(wheres, { span = null, chosen = [], max = 24 } = {}) {
+  const list = wheres ?? [], points = new Set(list.map((g) => g.id).filter(Boolean)), inside = nestOf(list), out = [];
+  const meets = (a, b) => !span || (a <= span[1] && (b ?? a) >= span[0]);
+  for (const g of list) {
+    const at = new Map(), starts = new Set(g.starts ?? []);
+    const cellOf = (cell) => { if (!at.has(cell)) at.set(cell, { who: new Map(), edges: [], extra: 0, api: null }); return at.get(cell); };
+    const put = (cell, p, how, by = null) => {
+      if (!p?.label || points.has(p.device)) return null;
+      if (starts.has(p.device)) how = 'startpoint';
+      const c = cellOf(cell), k = p.id ?? p.label, was = c.who.get(k);
+      if (!was || HOW.indexOf(how) < HOW.indexOf(was.how)) c.who.set(k, { label: p.label, id: p.id ?? null, how, by: how === 'startpoint' ? null : by ?? was?.by ?? null });
+      return k;
+    };
+    const w = g.rule?.window, home = g.rule?.where ?? null, open = Boolean(home) && (!span || !w || (w[0] <= span[1] && w[1] >= span[0]));
+    for (const t of g.touches ?? []) {
+      const cell = t.where ?? (open && (!span || t.at <= span[1]) ? home : null);
+      if (!cell || (t.where && !meets(t.at))) continue;
+      const how = t.where ? 'site' : starts.has(t.giver?.device) ? 'direct' : 'relay';
+      const a = put(cell, t.giver, t.where ? 'site' : 'relay'), b = put(cell, t.taken, how, t.giver?.label ?? null);
+      if (a && b) cellOf(cell).edges.push({ from: a, to: b, how });
+    }
+    for (const r of g.arrivals ?? []) {
+      if (!r.where || !meets(r.at, r.to)) continue;
+      const c = cellOf(r.where);
+      c.api = r.source ?? c.api ?? 'API';
+      for (const name of r.who ?? []) put(r.where, { label: name, id: null }, 'api', r.source ?? null);
+      if (!(r.who ?? []).length) c.extra += r.n ?? 0;
+    }
+    if (open) cellOf(home);
+    const on = chosen.includes(g.label) || [...inside].some(([outer, inner]) => inner.includes(g.label) && chosen.includes(outer));
+    for (const [cell, c] of at) {
+      const who = [...c.who.values()].sort((a, b) => HOW.indexOf(a.how) - HOW.indexOf(b.how) || a.label.localeCompare(b.label, 'de'));
+      const ways = {}; for (const p of who) ways[p.how] = (ways[p.how] ?? 0) + 1;
+      out.push({ label: g.label, cell, n: who.length + c.extra, who, ways, edges: c.edges, extra: c.extra, api: c.api, rule: home === cell, on });
+    }
+  }
+  return out.sort((a, b) => b.n - a.n || a.label.localeCompare(b.label, 'de')).slice(0, max);
 }
 
 /** Does a spot lie in a chosen area (the same cell or a finer one inside it)? */

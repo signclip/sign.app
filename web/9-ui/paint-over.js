@@ -11,14 +11,17 @@
 //            Tapping chooses exactly as on the rail (the same data-roles). Back to the rail: squeeze (the map: below its
 //            coarsest step), Android back, or a tap on the respect's sign at its edge.
 // In / out:  overHtml(st, size, data) → HTML · spotMapSvg(shapes, base, box, opts) → SVG text (rail and full view)
+//            shapesNow(shapes, all, f) → the areas counted for what the cloud holds now (29.11.)
 // Depends:   spot-map.js, basemap.js, similar-zoom.js
 // Test:      tests/ui.test.mjs
 // Limits:    the calendar shows ≤ 24 months (older ones by turning its order) · the map: ≤ 60 areas, towns ≤ one per
 //            9,000 px².
 
-import { mapView } from './spot-map.js';
+import { mapView, NO_SPOT, countedIn } from './spot-map.js';
 import { baseSvg } from './basemap.js';
 import { railValues, periodLabel, inSpan, railsOpen } from './similar-zoom.js';
+import { ring } from './connections.js';
+import { passes } from './similar-view.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const px = (n) => `${Number(n).toFixed(1)}px`;
@@ -52,21 +55,93 @@ const memo = new Map(); // id → { key, svg }: the rail's map and the full one 
  * The map: base map and hexagons in one projection (spot-map.js mapView), cut to the box. shapes: [{ id, n, poly }] ·
  * base: basemap.js baseOf · chosen: ids · → SVG text (coordinates inside the box, its own clip)
  */
-export function spotMapSvg(shapes, base, box, { k = 1, chosen = [], id = 'map', lang = 'de', pad = 12 * k, keep = [], min = 17 * k, room = 0, numbers = true } = {}) { // min, numbers (28.11.): the cloud's own map keeps room for a bubble on every area, the bubble carries the number
-  const key = [shapes, base, box.w, box.h, k, chosen.join(), id, lang, pad, min, room, numbers].map((x) => (typeof x === 'object' ? identity(x) : x)).join('|');
+export function spotMapSvg(shapes, base, box, { k = 1, chosen = [], id = 'map', lang = 'de', pad = 12 * k, keep = [], min = 17 * k, room = 0, numbers = true, me = null, marks = [], opened = null, beside = 17 * k } = {}) { // marks (29.11.): groups and their swarms where they took someone in (spot-map.js swarmMarks, each with at: [lat, lon]) · opened: { i, j, kinds } the bubble whose someones show, and of one of them the ring of her connections · beside: how far a bubble stands from the middle of a hexagon of takes // me (29.11.): { lat, lon } of this device = a dot // min, numbers (28.11.): the cloud's own map keeps room for a bubble on every area, the bubble carries the number
+  const key = [shapes, base, box.w, box.h, k, chosen.join(), id, lang, pad, min, room, numbers, me ? `${me.lat.toFixed(4)},${me.lon.toFixed(4)}` : '', (marks ?? []).map((m) => `${m.label}@${m.cell}:${m.n}${m.on ? '+' : ''}`).join(), opened ? `${opened.i}/${opened.j ?? ''}/${(opened.kinds ?? []).join('')}` : '', beside].map((x) => (typeof x === 'object' ? identity(x) : x)).join('|');
   if (memo.get(id)?.key === key) return memo.get(id).svg;
   const inner = { x: 0, y: 0, w: box.w, h: box.h }, v = mapView(shapes, inner, pad, min, room);
-  const avoid = [...v.hexes.map((h) => [h.x - 20 * k, h.y - 20 * k, h.x + 20 * k, h.y + 20 * k]), ...keep]; // no town name on a hexagon or on what lies on the map (keep)
-  const hexes = v.hexes.map((h) => `<g data-role="value:spot:${esc(h.id)}"><path class="spot-hex${chosen.includes(h.id) ? ' on' : ''}" d="${h.d}"/>${numbers ? `<text x="${f1(h.x)}" y="${f1(h.y + 4 * k)}">${h.n}</text>` : ''}</g>`).join('');
+  const who = whoMarks(marks, v, box, k, beside);
+  const avoid = [...v.hexes.map((h) => [h.x - 20 * k, h.y - 20 * k, h.x + 20 * k, h.y + 20 * k]), ...who.map((m) => [m.x - 13 * k, m.y - 13 * k, m.x + 13 * k, m.y + 13 * k]), ...keep]; // no town name on a hexagon, on a group's bubble or on what lies on the map (keep)
+  const dot = me && v.at ? v.at([me.lat, me.lon]) : null, seen = dot && dot[0] >= 0 && dot[0] <= box.w && dot[1] >= 0 && dot[1] <= box.h; // this device's own position (29.11., user: „eigene GPS sichtbar“): only on its own screen
+  const onNumber = seen && numbers && v.hexes.some((h) => h.n && h.id !== NO_SPOT && Math.hypot(h.x - dot[0], h.y - dot[1]) < 13 * k); // the dot would lie on an area's number: a ring round it instead, the number stays readable
+  const hexes = v.hexes.filter((h) => h.id !== NO_SPOT).map((h) => `<g data-role="value:spot:${esc(h.id)}"><path class="spot-hex${chosen.includes(h.id) ? ' on' : ''}${h.n ? '' : ' none'}" d="${h.d}"/>${numbers && h.n ? `<text x="${f1(h.x)}" y="${f1(h.y + 4 * k)}">${h.n}</text>` : ''}</g>`).join('')
+    + (seen ? (onNumber ? `<circle class="spot-me-ring" cx="${f1(dot[0])}" cy="${f1(dot[1])}" r="${f1(11 * k)}"/>` : `<circle class="spot-me-halo" cx="${f1(dot[0])}" cy="${f1(dot[1])}" r="${f1(9 * k)}"/><circle class="spot-me" cx="${f1(dot[0])}" cy="${f1(dot[1])}" r="${f1(4.5 * k)}"/>`) : '')
+    + who.map((m) => `<g class="spot-who${m.on ? ' on' : ''}${m.n ? '' : ' rule'}${m.api && !Object.keys(m.ways ?? {}).some((h) => h !== 'api') ? ' api' : ''}" data-role="swarm:${m.i}">${m.api && !Object.keys(m.ways ?? {}).some((h) => h !== 'api') ? `<rect x="${f1(m.x - 11 * k)}" y="${f1(m.y - 11 * k)}" width="${f1(22 * k)}" height="${f1(22 * k)}" rx="${f1(5 * k)}"/>` : `<circle cx="${f1(m.x)}" cy="${f1(m.y)}" r="${f1(11 * k)}"/>`}<text x="${f1(m.x)}" y="${f1(m.y + 3 * k)}">${esc(m.label.slice(0, 2))}</text>${m.n ? `<text class="n" x="${f1(m.x + 10 * k)}" y="${f1(m.y - 7 * k)}">${m.n}</text>` : ''}</g>`).join('')
+    + someonesSvg(who.find((m) => opened && m.i === opened.i), opened, box, k, lang);
   const svg = `<svg class="spot-map" viewBox="0 0 ${f1(box.w)} ${f1(box.h)}" style="width:${px(box.w)};height:${px(box.h)}"><clipPath id="${id}-clip"><rect width="${f1(box.w)}" height="${f1(box.h)}" rx="${f1(10 * k)}"/></clipPath><g clip-path="url(#${id}-clip)">${baseSvg(base, v.at, { scale: v.scale, box: inner, k, lang, avoid })}${hexes}</g></svg>`;
   memo.set(id, { key, svg });
   return svg;
+}
+/**
+ * Where the groups' bubbles lie on the map (29.11.): each at its cell – at the upper right of the hexagon drawn there, several at one spot stand side by side (21 px apart, at the map's edge to the left).
+ * A cell outside what the map shows: not drawn.
+ * marks: [{ label, cell, at: [lat, lon], n, on }] · v: the map's view · → [{ ...mark, i, x, y }], ≤ 12
+ */
+function whoMarks(marks, v, box, k, beside = 17 * k) {
+  if (!marks?.length || !v.at) return [];
+  const out = [], taken = [];
+  for (const [i, m] of marks.entries()) {
+    if (!m.at || out.length >= 12) continue;
+    let [x, y] = v.at(m.at);
+    const hex = v.hexes.find((h) => h.id !== NO_SPOT && Math.hypot(h.x - x, h.y - y) < 22 * k); // with or without takes in this time: the bubble stays where it stands while the time moves
+    const away = hex ? Math.atan2(-beside * 0.88, beside) : null; // from the hexagon to the bubble: its someones spread on that side
+    if (hex) { x = hex.x + beside; y = hex.y - beside * 0.88; }
+    y = Math.max(12 * k, Math.min(box.h - 12 * k, y));
+    const inside = (px) => px >= 12 * k && px <= box.w - 12 * k, free = (px) => !taken.some((p) => Math.hypot(p[0] - px, p[1] - y) < 20 * k);
+    const x0 = x, step = [0, 1, -1, 2, -2, 3, -3].find((i) => inside(x0 + i * 21 * k) && free(x0 + i * 21 * k)); // beside one another: to the right, at the map's edge to the left
+    if (step === undefined || Math.abs(v.at(m.at)[1] - y) > 40 * k) continue; // no room, or its cell lies outside what the map shows
+    x = x0 + step * 21 * k;
+    taken.push([x, y]);
+    out.push({ ...m, i, x, y, away }); // i: which of the marks given it is (the role names it)
+  }
+  return out;
+}
+/**
+ * The someones of the bubble that is open (29.11., user: „someones sichtbar … und direkt connection möglich“ · „Round
+ * Connection: die Symbole, die um einen someone entstehen“ · „wie jemand dazu kam, differenziert aufzeigen“): round the
+ * group's bubble ≤ 8 small ones (two letters each; the 8th says how many more), each drawn by how she came in
+ * (spot-map.js HOW): startpoint = a double ring · site = solid · direct (from afar by a Startpoint) = dashed · relay (from
+ * afar by someone within) = dotted · api (from another system) = a rounded square. Who took whom in: a line between the
+ * two (solid on site, dashed from afar); whoever was taken in by someone not shown hangs on the group's bubble. A bubble
+ * beside a hexagon spreads them over 200° on the side away from it. Under them a line says how many came which way,
+ * with the same marks. One of them tapped: the ring of her connections round her, each kind in its fixed direction
+ * (connections.js ring) – a tap on a sign or a swipe from her towards it opens that app at her.
+ * m: the open mark with x, y, who, ways, edges, extra · opened: { i, j, kinds } · → SVG text
+ */
+export const SOMEONES = 8;
+const WAY_WORD = { de: { startpoint: 'Startpoint', site: 'vor Ort', direct: 'über Startpoint', relay: 'über jemanden', api: 'API' }, en: { startpoint: 'Startpoint', site: 'on site', direct: 'by a Startpoint', relay: 'by someone', api: 'API' } };
+const mark = (how, x, y, r, k) => (how === 'api' ? `<rect x="${f1(x - r)}" y="${f1(y - r)}" width="${f1(2 * r)}" height="${f1(2 * r)}" rx="${f1(r * 0.45)}"/>` : `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/>${how === 'startpoint' ? `<circle class="inner" cx="${f1(x)}" cy="${f1(y)}" r="${f1(r - 2.6 * k)}"/>` : ''}`);
+function someonesSvg(m, opened, box, k, lang = 'de') {
+  if (!m) return '';
+  const words = WAY_WORD[lang] ?? WAY_WORD.en, ways = Object.entries(m.ways ?? {}).filter(([, n]) => n);
+  const legend = () => { // how many came which way: a line under the map, the same marks
+    const parts = [...ways, ...(m.extra ? [['api', m.extra]] : [])].reduce((acc, [h, n]) => { const was = acc.find((x) => x[0] === h); if (was) was[1] += n; else acc.push([h, n]); return acc; }, []);
+    if (!parts.length) return '';
+    let x = 10 * k; const y = box.h - 10 * k;
+    return `<g class="spot-ways">${parts.map(([h, n]) => { const label = `${n} ${words[h]}${h === 'api' && m.api ? ` · ${m.api}` : ''}`, g = `<g class="spot-one ${h}">${mark(h, x + 5 * k, y - 3 * k, 4.5 * k, k)}</g><text x="${f1(x + 13 * k)}" y="${f1(y)}">${esc(label)}</text>`; x += (16 + label.length * 5.2) * k; return g; }).join('')}</g>`;
+  };
+  if (!m.who?.length) return legend();
+  const n = Math.min(m.who.length, SOMEONES), side = m.away != null && n > 1, R = (n <= 4 ? 27 : side ? 40 : 34) * k, more = m.who.length - n; // beside a hexagon: over 200° on the side away from it (its number and the area's bubble stay free), 40 px out so that 8 fit
+  const inX = (x) => Math.max(10 * k, Math.min(box.w - 10 * k, x)), inY = (y) => Math.max(10 * k, Math.min(box.h - 10 * k, y));
+  const arc = (200 * Math.PI) / 180;
+  const at = Array.from({ length: n }, (_, j) => { const a = side ? m.away - arc / 2 + (j * arc) / (n - 1) : (m.away ?? -Math.PI / 2) + (m.away != null ? 0 : (j * 2 * Math.PI) / n + (n === 2 ? Math.PI / 2 : 0)), r = R + (opened?.j === j ? 16 * k : 0); return [inX(m.x + r * Math.cos(a)), inY(m.y + r * Math.sin(a))]; }); // the one whose ring shows stands 16 px further out: her ring keeps clear of the group's bubble
+  const keyOf = (p) => p.id ?? p.label, seat = new Map(m.who.slice(0, n).map((p, j) => [keyOf(p), at[j]]));
+  const fed = new Set();
+  const lines = (m.edges ?? []).map((e) => { const a = seat.get(e.from), b = seat.get(e.to); if (!a || !b) return ''; fed.add(e.to); return `<line class="took ${e.how}" x1="${f1(a[0])}" y1="${f1(a[1])}" x2="${f1(b[0])}" y2="${f1(b[1])}"/>`; }).join('');
+  let out = `<g class="spot-took">${at.map(([x, y], j) => (fed.has(keyOf(m.who[j])) ? '' : `<line class="took ${m.who[j].how}" x1="${f1(m.x)}" y1="${f1(m.y)}" x2="${f1(x)}" y2="${f1(y)}"/>`)).join('')}${lines}</g>`; // who was taken in by someone shown hangs on her, the others on the group
+  out += at.map(([x, y], j) => { const p = m.who[j], rest = more > 0 && j === n - 1;
+    return `<g class="spot-one ${rest ? 'more' : p.how}${opened?.j === j ? ' on' : ''}" data-role="${rest ? `swarm:${m.i}` : `someone:${m.i}:${j}`}">${mark(rest ? 'site' : p.how, x, y, 9 * k, k)}<text x="${f1(x)}" y="${f1(y + 3 * k)}">${rest ? `+${more + 1}` : esc(p.label.slice(0, 2))}</text></g>`; }).join('');
+  const j = opened?.j;
+  if (j != null && at[j] && opened.kinds?.length) {
+    const [x, y] = at[j];
+    out += ring(opened.kinds, 9 * k, 11 * k).map((w) => `<g class="spot-way" data-role="way:${w.kind}" transform="translate(${f1(x + w.x)} ${f1(y + w.y)})"><circle r="${f1(8.5 * k)}"/><path transform="translate(${f1(-5.5 * k)} ${f1(-5.5 * k)}) scale(${(0.46 * k).toFixed(3)})" d="${w.path}"/></g>`).join('');
+  }
+  return out + legend();
 }
 const ids = new WeakMap(); let next = 1;
 const identity = (o) => { if (!o) return '0'; if (!ids.has(o)) ids.set(o, next++); return ids.get(o); };
 
 /** HTML of the respect shown over everything, or ''. data: { all, reach, spotMap, spotBase, me, lang, k } */
-export function overHtml(st, size, { all = [], reach = [], spotMap = null, spotBase = null, spots = [], me = '', lang = 'de', k = 1 } = {}) {
+export function overHtml(st, size, { all = [], reach = [], spotMap = null, spotBase = null, spots = [], me = '', lang = 'de', k = 1, here = null, marks = [], opened = null } = {}) {
   const f = st.filters, z = f.full;
   if (!z || z === 'who' || !railsOpen(f).includes(z) || (st.similar !== 'many' && st.similar !== 'full')) return ''; // who: never here (28.11.) – its sign opens the view of the button
   // the row stays at the top (27.11.): another respect tapped = that one over everything, its own = back to its rail.
@@ -74,14 +149,54 @@ export function overHtml(st, size, { all = [], reach = [], spotMap = null, spotB
   const box = overBox(size, k), top = (QUICK_H + 6) * k, below = { x: box.x, y: box.y + top, w: box.w, h: box.h - top };
   const row = quickHtml(f, { x: 8 * k, y: 6 * k, w: box.w - 16 * k, h: (QUICK_H - 6) * k }, { open: z });
   const under = (html) => `<div class="over-body" style="top:${px(top)};height:${px(below.h)}">${html}</div>`;
-  const body = z === 'spot' ? spotOver(f, box, { spotMap, spotBase, k, lang, top }) : under(z === 'date' ? dateOver(f, below, { all, lang, k }) : lettersOver(f, below, { all, k }));
+  const body = z === 'spot' ? spotOver(f, box, { spotMap, spotBase, k, lang, top, here, all, marks, opened }) : under(z === 'date' ? dateOver(f, below, { all, lang, k }) : lettersOver(f, below, { all, k }));
   return `<div class="over-panel ${z}" data-key="over:${z}" data-role="over" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${body}${row}</div>`;
 }
 
-function spotOver(f, box, { spotMap, spotBase, k, lang, top = 40 * k }) {
+function spotOver(f, box, { spotMap, spotBase, k, lang, top = 40 * k, here = null, all = [], marks = [], opened = null }) {
   if (!spotMap?.length) return '<div class="over-empty">◎</div>';
   // the row at the top: no name under it; 12 % margin round the takes' areas, for what lies around them
-  return spotMapSvg(spotMap, spotBase, box, { k, chosen: f.value.spot ?? [], id: 'over-map', lang, pad: Math.max(12 * k, 0.12 * Math.min(box.w, box.h)), keep: [[0, 0, box.w, top]] });
+  return spotMapSvg(shapesNow(spotMap, all, f), spotBase, box, { k, chosen: f.value.spot ?? [], id: 'over-map', lang, pad: Math.max(12 * k, 0.12 * Math.min(box.w, box.h)), keep: [[0, 0, box.w, top]], me: here?.point ?? null, marks, opened }) + hereSign(here) + noSpotHex(all, f.value.spot ?? [], k, nowIn(all, f));
+}
+
+/** What the cloud holds now of all results: the period, the letters and who chosen (a spot cuts nothing off). */
+export function nowIn(all, f) {
+  const any = (f.on.date && f.value.date) || (f.on.initial && f.value.initial?.length) || ((f.on.sharing || f.on.name) && ((f.value.sharing?.length ?? 0) + (f.value.name?.length ?? 0)));
+  return any ? (all ?? []).filter((e) => passes(e, f)) : all ?? [];
+}
+const counted = { shapes: null, all: null, f: null, sig: '', out: null };
+/**
+ * The map's areas as the cloud holds them now (29.11., user: „Zeitverlauf sichtbar, indem ich durch Zeit scrolle“ – on
+ * the date's rail, „nicht separat“ · „via Metadatenauswahl die Ansicht eingegrenzt“): a period, letters or who chosen = every area counts only those
+ * takes; an area without any keeps its outline. Nothing chosen = the shapes as they are. The same counts give the
+ * same array, so the drawn map is kept (spotMapSvg's memo). Cost: one pass over all results per change.
+ */
+export function shapesNow(shapes, all, f) {
+  if (!shapes?.length || !all?.length) return shapes;
+  if (counted.shapes === shapes && counted.all === all && counted.f === f) return counted.out;
+  const now = nowIn(all, f), out = now === all ? shapes : countedIn(shapes, now), sig = now === all ? '' : out.map((x) => x.n).join();
+  const same = counted.shapes === shapes && counted.sig === sig && counted.out;
+  Object.assign(counted, { shapes, all, f, sig, out: same || out });
+  return counted.out;
+}
+
+// Material icon "my_location" (Apache 2.0)
+const HERE = 'M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3c-.46-4.17-3.77-7.48-7.94-7.94V1h-2v2.06C6.83 3.52 3.52 6.83 3.06 11H1v2h2.06c.46 4.17 3.77 7.48 7.94 7.94V23h2v-2.06c4.17-.46 7.48-3.77 7.94-7.94H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z';
+/** The sign in the map's corner (29.11., user: „eigene GPS sichtbar, an- und ausschaltbar“): filled = this device's own position is a dot on the map; tapped = off, no dot. here: { on, point } */
+export const hereSign = (here) => (here ? `<em class="rail-here${here.on ? ' on' : ''}" data-role="here"><svg viewBox="0 0 24 24"><path d="${HERE}"/></svg></em>` : '');
+
+/**
+ * The takes that carry no spot (29.11., user: „ohne dieses Symbol, verwende freien Bereich links oder oben“): a hexagon
+ * like the others, dashed, with their number – not on the land but in a strip kept free beside it (the rail: left ·
+ * over everything: top left, under the row). Chosen and drawn over like any hexagon. all: every result · chosen: f.value.spot
+ */
+export const noSpotCount = (all) => (all ?? []).filter((e) => !e.spot).length;
+export const NO_SPOT_STRIP = 46; // px at k = 1: the strip the rail keeps free for it
+export function noSpotHex(all, chosen = [], k = 1, now = all) { // now (29.11.): what the cloud holds of them at this time – the hexagon stays where it is, its number follows
+  if (!noSpotCount(all)) return '';
+  const n = noSpotCount(now);
+  const r = 17, c = 20, pts = [-90, -30, 30, 90, 150, 210].map((a) => `${(c + r * Math.cos((a * Math.PI) / 180)).toFixed(1)},${(c + r * Math.sin((a * Math.PI) / 180)).toFixed(1)}`).join(' ');
+  return `<span class="map-nospot${chosen.includes(NO_SPOT) ? ' on' : ''}" data-role="value:spot:${NO_SPOT}" style="width:${px(40 * k)};height:${px(40 * k)}"><svg viewBox="0 0 40 40"><polygon points="${pts}"/>${n ? `<text x="20" y="24.5">${n}</text>` : ''}</svg></span>`;
 }
 
 /** The calendar: months with takes, newest first (or turned), a week a row, a dot per day as big as its takes. */

@@ -57,8 +57,9 @@ import { askRemove } from '../8-join/remove-request.js';
 import { folders, canPick } from './folders.js';
 import { givePart, ownFolder } from './share-give.js';
 import { sealPart } from './share-seal.js';
-import { read as readConnection, put as putConnection, putContacts, forPerson, linkOf, groupLink, towards, KEPT as CONNECTIONS } from './connections.js';
-import { readCards } from '../1-model/vcard.js';
+import { forPerson, linkOf, groupLink, towards, bornText } from './connections.js';
+import { apiPart } from './share-api.js';
+import { contactsPart } from './share-contacts.js';
 import { addPoint, pointsIn, takeKnown } from '../8-join/group-points.js';
 import { knownDevices } from '../8-join/sealed-drop.js';
 import { viewsPart, personOf } from './share-views.js';
@@ -73,14 +74,15 @@ import { WebDavStore } from '../2-storage/webdav.js';
 import { confirmMoon } from './confirm-moon.js';
 import { webdavUrl } from '../2-storage/nextcloud.js';
 import { newSource } from '../1-model/ids.js';
+import { pocket } from './pocket.js';
 
 
 
 const dec = new TextDecoder();
 
 /** Small things this device remembers about its own runs (never shared). */
-function kept(key) { try { return JSON.parse(localStorage.getItem(key) ?? '{}'); } catch { return {}; } }
-function keep(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ } }
+function kept(key) { return pocket.json(key, {}) ?? {}; }
+function keep(key, value) { pocket.set(key, JSON.stringify(value)); }
 
 async function clipboardText() {
   try {
@@ -361,6 +363,9 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   // the moon's tide and what Moon, Atlas, Groups do: their own files (15.11., share-tide.js, share-accounts.js)
   const { refreshTide, lookPile, pileList, moonStore, signerVerdict } = tidePart(ctx, { panel, onLookAll });
   const swarm = swarmPart(ctx); // a group's tile spread open (26.11.): who is in, who waits, a tap takes in
+  const viaApi = apiPart(ctx, { own, person }); // records of other systems as arrivals at a project's sharing points (29.11., share-api.js)
+  const mine = contactsPart(ctx, { own, person, words, clipboard, say, t }); // my contacts (29.11., share-contacts.js): in LocalStorage, their groups where the tiles are
+  mine.loaded();
   // a group without a chain (28.11., share-give.js): a tap on a person = this take now, a hold = always; what waits for me at the tides
   // what each may see of my files (28.11., share-views.js): hold on her = always – her own view in my sealed folder
   let views = null, seenNow = new Map(); // person id → { label, files, always }
@@ -458,13 +463,13 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   const seesByDevice = () => { const m = new Map(); for (const c of swarm.cards()) { const p = seenNow.get(c.person?.id ?? c.id); if (p) m.set(c.id, p.files); } return m; };
   // connections (29.11., connections.js): the ways to reach a someone outside Sign – a ring round her bubble, a swipe that way opens the app
   const someoneOf = (id) => { const c = swarm.card(id); return c ? { id: c.person?.id ?? c.id, label: c.person?.label ?? c.label ?? '' } : null; };
-  const waysOf = (id) => { const p = id === 'me' ? null : someoneOf(id); return p ? forPerson(kept(CONNECTIONS), p) : []; };
-  const waysOfAll = () => { const all = kept(CONNECTIONS), seen = new Set(), out = []; for (const c of swarm.cards()) { const p = { id: c.person?.id ?? c.id, label: c.person?.label ?? c.label ?? '' }; if (seen.has(p.id)) continue; seen.add(p.id); out.push(...forPerson(all, p)); } return out; }; // from my bubble: everyone in the open group, each person once
-  const waysMarks = () => { const m = new Map(), all = kept(CONNECTIONS); for (const c of swarm.cards()) { const k = forPerson(all, { id: c.person?.id ?? c.id, label: c.person?.label ?? c.label ?? '' }).map((x) => x.kind); if (k.length) m.set(c.id, k); } const mine = [...new Set(waysOfAll().map((x) => x.kind))].filter((k) => k === 'mail' || k === 'text'); if (mine.length) m.set('me', mine); return m; };
+  const waysOf = (id) => { if (mine.opened()) return mine.waysOf(id); const p = id === 'me' ? null : someoneOf(id); return p ? forPerson(mine.all(), p) : []; };
+  const waysOfAll = () => { if (mine.opened()) return mine.waysOfAll(); const all = mine.all(), seen = new Set(), out = []; for (const c of swarm.cards()) { const p = { id: c.person?.id ?? c.id, label: c.person?.label ?? c.label ?? '' }; if (seen.has(p.id)) continue; seen.add(p.id); out.push(...forPerson(all, p)); } return out; }; // from my bubble: everyone in the open group, each person once
+  const waysMarks = () => { const m = new Map(), all = mine.all(); for (const c of swarm.cards()) { const k = forPerson(all, { id: c.person?.id ?? c.id, label: c.person?.label ?? c.label ?? '' }).map((x) => x.kind); if (k.length) m.set(c.id, k); } const mine = [...new Set(waysOfAll().map((x) => x.kind))].filter((k) => k === 'mail' || k === 'text'); if (mine.length) m.set('me', mine); return m; };
   /** A swipe from a bubble by dx, dy: the kind of connection that lies that way, or null (then the bubble is carried as before). */
-  const connectionAt = (id, dx, dy) => towards(dx, dy, id === 'me' ? (waysMarks().get('me') ?? []) : waysOf(id).map((x) => x.kind));
+  const connectionAt = (id, dx, dy) => towards(dx, dy, mine.opened() ? mine.marks(id) : id === 'me' ? (waysMarks().get('me') ?? []) : waysOf(id).map((x) => x.kind));
   /** Open it: her app at her (the newest of that kind), or from my bubble one link with everyone in the group who has that kind. */
-  function connect(id, kind) {
+  function reach(id, kind) { // not connect (29.11.): that name is 2-storage/connect.js' – since #174 this one hid it where the moon's tide is opened
     const one = id === 'me' ? null : waysOf(id).find((x) => x.kind === kind);
     const url = id === 'me' ? groupLink(kind, waysOfAll()) : one ? linkOf(one) : null;
     if (!url) { s.shake = `swarm:${id}`; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return null; }
@@ -472,22 +477,19 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     try { if (/^https?:/i.test(url)) globalThis.open(url, '_blank', 'noopener'); else globalThis.location.href = url; } catch { /* no app takes it */ }
     return null;
   }
-  /** + carried onto her bubble: what lies on the clipboard (a number, a mail address, a link to an account) becomes her connection. */
+  /** + carried onto her bubble: a date written or copied = her birthday · a number, a mail address, a link to an account on the clipboard = her connection. */
   async function addConnection(id) {
-    const who = someoneOf(id);
-    const found = who ? readConnection(await clipboard().catch(() => '')) : [];
-    if (!found.length) { s.shake = `swarm:${id}`; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return say(t('connections.none')); }
-    keep(CONNECTIONS, putConnection(kept(CONNECTIONS), who.id, found));
+    const who = mine.opened() ? { id, label: mine.all()[id]?.label ?? '' } : someoneOf(id);
+    const r = who ? await mine.addTo(who.id, { label: who.label }) : null;
+    if (!r) { s.shake = `swarm:${id}`; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return say(t('connections.none')); }
     navigator.vibrate?.(10); draw();
-    return say(t('connections.added', { who: who.label, n: new Set(found.map((x) => x.kind)).size }));
+    return say(r.born ? t('connections.born', { who: r.label || who.label, date: bornText(r.born) }) : t('connections.added', { who: r.label || who.label, n: new Set(r.found.map((x) => x.kind)).size }));
   }
-  /** A contacts app's export (.vcf, 29.11.): every card kept as my description of that someone; found again by her name. */
-  function importContacts(text) {
-    const r = putContacts(kept(CONNECTIONS), readCards(text));
-    keep(CONNECTIONS, r.all);
-    if (!panel.hidden) draw();
-    say(t('connections.contacts', { n: r.came }));
-    return r.came;
+  /** A contacts app's export (.vcf, 29.11.): every card kept as my description of that someone (share-mine.js). name: the file's name. */
+  async function importContacts(text, { name = '' } = {}) {
+    const came = await mine.take(text, { name });
+    say(t('connections.contacts', { n: came }));
+    return came;
   }
   const receivesIn = (label) => { // devices whose person named where she receives in this group (29.11.)
     const c = pointsCache.get(label); if (!c) { pointsFor(label, null).then(() => draw()).catch(() => {}); return new Set(); }
@@ -575,6 +577,13 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       const done = target === undefined ? send(p) : sendTo(target, p);
       return done.then(() => show(false), () => say(t('notReachable')));
     }
+    if (mine.opened()) { // my contacts open (29.11.): the open group as one .vcf – to any app, saved, or downloaded
+      const { file, n } = await mine.file(), files = [file];
+      say(t('connections.out', { n, name: file.name }));
+      if (target === undefined) return send({ title: file.name, files }).catch(() => null);
+      if (target.glyph === 'save') return saveFiles(files).catch(() => null);
+      return sendTo(target, { files }).catch(() => say(t('notReachable')));
+    }
     const chainPath = await lastChain();
     if (!chainPath) return say(t('notReachable'));
     const defs = [...readFile(dec.decode(await own.read(chainPath))).defs.values()].filter((d) => ['v', 'a', 'x'].includes(d.kind) && d.id);
@@ -590,7 +599,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   async function loadApps() {
     if (s.apps) return;
     let used = {};
-    try { used = JSON.parse(localStorage.getItem('sign.apps') || '{}'); } catch { /* private mode */ }
+    used = pocket.json('sign.apps', {}) ?? {};
     const [found, mine] = await Promise.all([targets('*/*'), defaults()]);
     const list = found.filter((a, i) => found.findIndex((b) => b.pkg === a.pkg) === i); // one per app
     if (!list.length) { s.apps = { list: [], x: 0 }; return; }
@@ -609,7 +618,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   /** The row as shown: printing only for a page (the emergency sheet), not for a take. */
   const rowApps = () => (s.apps?.list ?? []).filter((x) => x.glyph !== 'print' || s.pending);
   function usedApp(app) {
-    try { const used = JSON.parse(localStorage.getItem('sign.apps') || '{}'); used[app.pkg] = (used[app.pkg] ?? 0) + 1; localStorage.setItem('sign.apps', JSON.stringify(used)); } catch { /* private mode */ }
+    { const used = pocket.json('sign.apps', {}) ?? {}; used[app.pkg] = (used[app.pkg] ?? 0) + 1; pocket.set('sign.apps', used); }
   }
 
   /** Moon: the paper as a signer, certified by this device into the tide (lost phone → the code certifies the new one).
@@ -698,7 +707,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   }
 
   // ---------- the first circle (14.11.): the first time something goes to a sharing point, it shows what and how much ----------
-  const confirmedPaths = () => { try { return new Set(JSON.parse(localStorage.getItem('sign.confirmed') || '[]')); } catch { return new Set(); } };
+  const confirmedPaths = () => { try { return new Set(pocket.json('sign.confirmed', [])); } catch { return new Set(); } };
   /** What a result would send for the first time: { n, how: 'one' (this take) | 'new' (from now on) | 'all' (and everything so far) } */
   function firstTime(result) {
     const f = result?.action === 'share' ? { n: result.n, how: 'one' } : result?.once ? { n: result.once.n, how: 'all' }
@@ -720,7 +729,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     s.confirm = null;
     if (!c.kinds.length) return draw();
     const seen = confirmedPaths(); seen.add(s.entries[c.n - 1].path);
-    try { localStorage.setItem('sign.confirmed', JSON.stringify([...seen])); } catch { /* private mode */ }
+    pocket.set('sign.confirmed', [...seen]);
     const r = structuredClone({ ...c.result }); // the chosen strands go into what the gesture does
     if (r.action === 'share') return shareTo(c.n, c.kinds);
     if (r.edit?.rule) r.edit.rule.kinds = c.kinds.length === KINDS.length ? [] : c.kinds;
@@ -758,7 +767,9 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   async function tapped(role) {
     if (!role) return show(false); // a tap beside the sheet = back
     if (role === 'sheet' || role === 'row-area') return null; // the sheet itself, the row's strip
+    if (mine.opened() && (role === 'swarm' || role.startsWith('swarm:'))) return mine.tap(role); // my contacts (29.11.): a group = its people, the number = the next ones
     if (role === 'swarm' || role.startsWith('swarm:')) return swarm.tap(role); // an open swarm: a waiting bubble = my touch
+    if (role === 'contacts') return mine.open();
     const [what, a, b] = role.split(':');
     if (what === 'sp' && a === '0' && s.meaning === 'choose') { navigator.vibrate?.(5); await onChoose('own'); return draw(); } // opened from Similar: my own takes are who
     if (what === 'sp' && a === '0') { // this device (14.11.): a tap chooses a new folder or disk on it
@@ -1022,8 +1033,8 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       const id = P.add();
       if (!id) return;
       P.setRole(id, role, label);
-      localStorage.setItem('sign.name', label); localStorage.setItem('sign.onboard', '99'); // the new account: its name, no onboarding steps
-      localStorage.setItem('sign.pendingLogin', JSON.stringify({ for: id, entry: { label: e.label, path: e.path, id: e.id } }));
+      pocket.set('sign.name', label); pocket.set('sign.onboard', '99'); // the new account: its name, no onboarding steps
+      pocket.set('sign.pendingLogin', { for: id, entry: { label: e.label, path: e.path, id: e.id } });
       return location.reload();
     }
     ctx.role = role; s.note = ''; onRole(role); // a role says no hello: no onboarding steps, no note about one
@@ -1075,9 +1086,9 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   }
   /** A login waiting for this account (setRole moved it here): into my list once. */
   async function takePendingLogin() {
-    let p = null; try { p = JSON.parse(localStorage.getItem('sign.pendingLogin') || 'null'); } catch { /* none */ }
+    const p = pocket.json('sign.pendingLogin', null);
     if (!p || p.for !== globalThis.signPersons?.current()) return false;
-    localStorage.removeItem('sign.pendingLogin');
+    pocket.remove('sign.pendingLogin');
     await write({ add: p.entry });
     return true;
   }
@@ -1117,7 +1128,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       : s.hellos.length ? pilesOf({ hello: count('hello') }).slice(0, 1) : []; // a group's signer: its hellos
     s.piles = s.piles.map((p) => ({ ...p, n: s.moonN, label: p.count == null ? p.pile : `${p.pile} ${p.count}` }));
     const hellos = s.piles;
-    onDraw({ tiles: all().map((t) => (t.group ? { ...t, count: swarm.count(t.label) } : t)), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, moon: s.moonN ?? null, pulse: s.pulse ?? null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, apps: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view(), meaning: s.meaning, chosen: s.meaning === 'choose' ? [...chosen()] : [] });
+    onDraw({ tiles: all().map((t) => (t.group ? { ...t, count: swarm.count(t.label) } : t)), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, moon: s.moonN ?? null, pulse: s.pulse ?? null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, apps: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view() ?? mine.view(), contacts: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? null : mine.count(), meaning: s.meaning, chosen: s.meaning === 'choose' ? [...chosen()] : [] });
 
     s.appear = false; // only the first drawing after opening builds up
     s.fresh.clear();
@@ -1257,6 +1268,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     dragEnd: (el, moved, _r, { long = false } = {}) => {
       if (s.flash === role) s.flash = null;
       if (role?.startsWith('swarm') && moved && s.carry) { const c = s.carry; s.carry = null; return toGroup(c.card, c.via, circleOf(roleAt(el))); } // her bubble carried out of a group onto a group tile = she is invited there (28.11.)
+      if (role?.startsWith('swarm') && mine.opened()) return null; // my contacts: holding does nothing
       if (role?.startsWith('swarm')) return moved ? null : swarm.hold(role); // a Startpoint holds her bubble: everyone within takes in ↔ only Startpoints (26.11.) · someone else's bubble held = always ↔ off (28.11.)
       if (role === 'add:new' && !moved) return addNew(ctx, { person: false }); // + held: only what is on the clipboard (no new person by holding, 16.11.)
       if (role?.startsWith('person:') && moved) { globalThis.signPersons?.switchTo(role.slice(7)); return location.reload(); } // a small person dragged out = pulled big: that person (15.11.)
@@ -1322,12 +1334,13 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   function show(on, { meaning = 'share' } = {}) {
     s.meaning = on ? meaning : 'share';
     panel.hidden = !on;
-    if (!on) { s.pending = null; s.held = null; if (s.carry) { s.carry = null; s.pulse = null; } swarm.close({ silent: true }); } // closed: nothing prepared waits, nobody carried, no swarm read on
+    if (!on) { s.pending = null; s.held = null; if (s.carry) { s.carry = null; s.pulse = null; } swarm.close({ silent: true }); mine.close(); } // closed: nothing prepared waits, nobody carried, no swarm read on
     if (on) { s.appear = true; draw(); look(); loadApps().catch(() => {}); swarm.lookAll().catch(() => {}); lookGiven(); if (ctx.role === 'moon' || ctx.moon) givenCount().catch(() => {}); }
   }
   /** One step back (Android back, → in the accounts): an account → the accounts → closed. → true if it stepped */
   function back() {
     if (swarm.close()) return true; // an open swarm = the tiles again
+    if (mine.back()) return true; // my contacts: people → groups → the tiles
     if (s.index) { s.index = null; draw(); return true; }
     if (s.account) { s.account = null; draw(); return true; }
     if (s.accounts) { s.accounts = null; draw(); return true; }
@@ -1337,7 +1350,29 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   }
 
   return {
-    handlers, debugFile, draw, tapped, carry, connectionAt, connect, addConnection, importContacts, roleState: () => ({ moonN: s.moonN ?? null, atlasN: s.atlasN ?? null, groupsN: s.groupsN ?? null, piles: s.piles ?? [] }),
+    handlers, debugFile, draw, tapped, carry, connectionAt, connect: reach, addConnection, importContacts,
+    /** Where and when the groups took someone in, as last read (29.11., for the map: spot-map.js swarmMarks). */
+    whereAll: () => [...swarm.wheres(), ...viaApi.wheres()],
+    /** A file of another system (29.11., via-api.js): its rows as arrivals at a project's sharing points. → { came, placed, skipped } */
+    async importApi(text, { name = '' } = {}) {
+      const r = await viaApi.take(text, { name });
+      if (r.came) say(t('api.came', { n: r.came, on: r.placed }));
+      return r;
+    },
+    /** One look at the groups whose last one is older than 5 min (≤ 6 per call, share-swarm.js lookAll) – only once the sharing points are open here: a look before that would count nobody and stand for 5 min. → Promise */
+    lookWhere: () => (s.open?.size ? swarm.lookAll() : Promise.resolve()),
+    /** The connections of a someone by her person and name, wherever she is shown (29.11., the map): what was put to her by hand and what the one contact of her name holds. → [{ kind, value }] */
+    waysFor: (who) => (who ? forPerson(mine.all(), { id: who.id ?? null, label: who.label ?? '' }) : []),
+    /** Her app opened at her, by kind – the newest of that kind (29.11., the ring round a someone on the map). → false = she has none of that kind */
+    reachFor(who, kind) {
+      const one = (who ? forPerson(mine.all(), { id: who.id ?? null, label: who.label ?? '' }) : []).find((x) => x.kind === kind), url = one ? linkOf(one) : null;
+      if (!url) return false;
+      navigator.vibrate?.(8);
+      try { if (/^https?:/i.test(url)) globalThis.open(url, '_blank', 'noopener'); else globalThis.location.href = url; } catch { /* no app takes it */ }
+      return true;
+    },
+    /** A group's swarm from outside (29.11., held on the map): the view of wer, spread at that group. → false = no such group */
+    openSwarm(label) { const tile = all().find((x) => x.group && x.label === label); if (!tile) return false; show(true, { meaning: 'choose' }); return swarm.open(tile.n); }, roleState: () => ({ moonN: s.moonN ?? null, atlasN: s.atlasN ?? null, groupsN: s.groupsN ?? null, piles: s.piles ?? [] }),
     show,
     back,
     /**

@@ -97,6 +97,12 @@ export function windowLeft(rule, now = Date.now()) {
   return Math.max(0, Math.min(1, (to - now) / (to - from)));
 }
 
+/** The rule's window as two moments: [from, to] ms (to = the last ms inside), or null = the rule names no time. */
+export function windowOf(rule) {
+  const r = timeRange(rule?.time), from = r && msOf(r[0]), to = r && endOf(r[1]);
+  return from == null || to == null || to <= from ? null : [from, to - 1];
+}
+
 /**
  * The swarm of one group. startpoints: [{ id, key, label }] (the signers of its sharing-point.sign) · touches: checked
  * touches (checkTouch) · hellos: [{ id, key, label }] devices that said hello · rule: its join rule or null.

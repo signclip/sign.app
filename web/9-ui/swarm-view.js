@@ -127,13 +127,15 @@ const box = (b) => `left:${f1(b.x - b.r)}px;top:${f1(b.y - b.r)}px;width:${f1(2 
  * The drawing. model: { label (the group), swarm, me, can (I may take in now), left (share of the window left, 0…1, or
  * null), gives (everyone within takes in), busy (id being touched now), shake (id that could not be touched), fresh
  * (Set of ids just come in), always / from (Sets of device ids: held by me · something waits from her), chosen (Set of
- * labels, opened from Similar) } → { html, svg, layout }; roles: swarm:<device id> on every other device (waiting or
- * within), swarm:me on my own bubble within, swarm elsewhere.
+ * labels, opened from Similar), ways (Map id → connection kinds: the ring), pictures (Map id → { url } | { icon }: drawn
+ * instead of the name), sees (Map id → a number inside), lines (false: none), title (an icon path instead of the name) }
+ * → { html, svg, layout }; roles: swarm:<device id> on every other device (waiting or within), swarm:me on my own
+ * bubble within, swarm:more on the bundle of those that did not fit, swarm elsewhere.
  */
 export function swarmView(model, size, { area } = {}) {
   const L = swarmLayout(model.swarm, size, { me: model.me, ...(area ? { area } : {}) });
   const at = new Map(L.nodes.map((b) => [b.id, b])), html = [], svg = [];
-  for (const b of L.nodes) {
+  for (const b of model.lines === false ? [] : L.nodes) { // lines: false (my contacts, share-contacts.js): nobody took anyone in
     for (const id of b.from) { // a line from every device that took her in, edge to edge
       const p = at.get(id); if (!p) continue;
       const d = Math.hypot(b.x - p.x, b.y - p.y) || 1, ux = (b.x - p.x) / d, uy = (b.y - p.y) / d;
@@ -142,12 +144,13 @@ export function swarmView(model, size, { area } = {}) {
   }
   if (model.left != null && model.left > 0) svg.push(`<path class="sw-time" d="${arcPath(L.core.x, L.core.y, L.core.r, 0, Math.min(359.9, 360 * model.left))}"/>`);
   for (const p of L.pills) svg.push(`<rect class="sw-net" x="${f1(p.x)}" y="${f1(p.y)}" width="${f1(p.w)}" height="${f1(p.h)}" rx="${f1(Math.min(p.w, p.h) / 2)}"/>`);
-  html.push(`<span class="sw-name" data-role="swarm" style="left:${f1(L.area.x)}px;top:${f1(L.area.y - 4 * L.k)}px">${esc(model.label)}</span>`);
+  html.push(`<span class="sw-name" data-role="swarm" style="left:${f1(L.area.x)}px;top:${f1(L.area.y - 4 * L.k)}px">${model.title ? `<svg class="icon" viewBox="0 0 24 24"><path d="${model.title}"/></svg>` : esc(model.label)}</span>`);
+  const face = (b) => { const p = model.pictures?.get?.(b.id); return p?.url ? { cls: ' pic', style: `;background-image:url('${esc(p.url)}')`, inner: '' } : p?.icon ? { cls: ' icon', style: '', inner: `<svg viewBox="0 0 24 24"><path d="${p.icon}"/></svg>` } : { cls: '', style: '', inner: esc(short(b.label, b.r)) }; }; // a picture (29.11., her contact's) or an icon instead of the name
   const fresh = (id) => (model.fresh?.has?.(id) ? ' fresh' : ''); // just come in: it pops up once
   const mine = (b) => (b.me ? '' : `${model.always?.has?.(b.id) ? ' always' : ''}${model.from?.has?.(b.id) ? ' brings breathe' : ''}${model.chosen?.has?.(b.label) ? ' chosen' : ''}${model.receives?.has?.(b.id) ? ' receives' : ''}`); // what is between her and me (28.11.) · receives: she named where she receives in this group (29.11.)
-  for (const b of L.nodes) html.push(`<span class="sw${b.start ? ' start' : ''}${b.me ? ' me' : ''}${model.gives && !b.start ? ' gives' : ''}${mine(b)}${fresh(b.id)}${model.shake === b.id ? ' shake' : ''}" data-role="swarm:${b.me ? 'me' : esc(b.id)}" style="${box(b)}">${esc(short(b.label, b.r))}${!b.me && model.sees?.has?.(b.id) ? `<i class="sees">${Number(model.sees.get(b.id))}</i>` : ''}</span>`); // sees (28.11.): how many of my files she may see
+  for (const b of L.nodes) { const f = face(b); html.push(`<span class="sw${b.start ? ' start' : ''}${b.me ? ' me' : ''}${model.gives && !b.start ? ' gives' : ''}${mine(b)}${fresh(b.id)}${model.shake === b.id ? ' shake' : ''}${f.cls}" data-role="swarm:${b.me ? 'me' : esc(b.id)}" style="${box(b)}${f.style}">${f.inner}${!b.me && model.sees?.get?.(b.id) != null ? `<i class="sees">${Number(model.sees.get(b.id))}</i>` : ''}</span>`); } // sees (28.11.): how many of my files she may see
   for (const b of L.nodes) for (const w of ring(model.ways?.get?.(b.me ? 'me' : b.id) ?? [], b.r)) html.push(`<i class="way ${w.kind}" style="left:${f1(b.x + w.x - 8)}px;top:${f1(b.y + w.y - 8)}px"><svg viewBox="0 0 24 24"><path d="${w.path}"/></svg></i>`); // connections (29.11.): a ring of Material icons, each kind in its fixed direction
   for (const b of L.waiting) html.push(`<span class="sw waits${b.me ? ' me' : ''}${model.can && !b.me ? ' breathe' : ''}${model.busy === b.id ? ' sending' : ''}${model.shake === b.id ? ' shake' : ''}" data-role="swarm:${esc(b.id)}" style="${box(b)}">${esc(short(b.label, b.r))}</span>`);
-  for (const m of L.more) html.push(`<span class="sw more${m.kind === 'waiting' ? ' waits' : ''}" data-role="swarm" style="${box(m)}">${m.count}</span>`);
+  for (const m of L.more) html.push(`<span class="sw more${m.kind === 'waiting' ? ' waits' : ''}" data-role="${m.kind === 'within' ? 'swarm:more' : 'swarm'}" style="${box(m)}">${m.count}</span>`); // swarm:more (29.11.): in my contacts a tap = the next ones
   return { html: html.join(''), svg: svg.join(''), layout: L };
 }

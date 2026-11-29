@@ -34,19 +34,21 @@ import { joinTakes, cutTake, withContext, nestStep } from './line.js';
 import { nowWords, stepAfter } from './chips.js';
 import { slotPx, onTake, similarSide, onArc, timeline, wideButton, STACK, stackReach } from './layout.js';
 import { zoomed, tapFilter, turnOrder, setFilter, panWithin } from './similar-view.js';
-import { zoneOf, zoomZone, openBundle, bundlesOf, periodRange, spanBetween, spreadAcross, railsOpen, openRail, closeZone, openCell, LADDERS } from './similar-zoom.js';
-import { arrange, layoutOf, arrangementOf, TURN, LINES_FIRST, withFar } from './similar-arrange.js';
+import { towards } from './connections.js';
+import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, railsOpen, openRail, closeZone, openCell, LADDERS } from './similar-zoom.js';
+import { arrange, layoutOf, arrangementOf, TURN, LINES_FIRST, withAskFar } from './similar-arrange.js';
 import { dragTurn, snap as snapFace, twistOf } from './graph-space.js';
 import { watchHand, commandOf } from './graph-hand.js';
 import { loadHolistic } from '../6-compute/holistic.js';
 import { roleAt } from './touch.js';
 import { SECTORS, READY, wideOpen, stepRange } from './similar-range.js';
 import { insertGesture, fromField, contextTree, leadOf } from '../1-model/context.js';
-import { removeBefore, nestBetween, closeAt, unwrapAt, appendWord, toFront, takeOut, openAt } from '../1-model/context-edit.js';
+import { removeBefore, nestBetween, closeAt, unwrapAt, appendWord, toFront, takeOut, openAt, wordOut } from '../1-model/context-edit.js';
 import { PASSWORD_PARTS } from '../8-join/flow.js';
 import { flipPicture, focusAt, mainLens } from './camera.js';
 import { BOW } from './paint.js';
 import { inside, formBy, snap } from './form.js';
+import { pocket } from './pocket.js';
 
 const CUT = 1.15, RUN_RATE = 0.5; // past the widest by 15 % = cut · the timeline runs through at half speed
 const onLine = (r) => r === 'line' || r.startsWith('take:') || r.startsWith('old:');
@@ -64,11 +66,15 @@ export function gesturesOf(A) {
   let wide = null, facing = A.settings.facing, shaping = null; // shaping: two fingers on the picture, the form at their start (20.11.)
   let zooming = null; // the zoom in time at the start of a pinch on one side of the mark (20.11.)
 
+  let rowAt = null; // where the finger is that came from the context row
   function onEvent(ev, e) {
     if (A.st.share) return sharing(ev, e);
+    if (ev.type === 'drag' && inRow(ev.role ?? '')) rowAt = { x: ev.x, y: ev.y }; else if (ev.type === 'tap' || ev.type === 'drag-end') rowAt = null;
     if (inGraph(ev)) { const done = graphTurn(ev); if (done !== undefined) return done; } // the graph in space turned (28.11.)
+    if (/^(swarm|someone|way):/.test(ev.role ?? '')) return onMapWho(ev); // a group's bubble on the map, its someones, the ring of a someone's connections (29.11.)
     if (A.st.filters.full && railsOpen(A.st.filters).includes(A.st.filters.full) && (A.st.similar === 'many' || A.st.similar === 'full')) return over(ev); // a respect over everything (26.11.)
     if (A.data.ranging) return ranging(ev);
+    if (/^(value:spot:|rail:spot$|over$)/.test(ev.role ?? '') && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) { const drawn = drawSpots(ev); if (drawn !== undefined) return drawn; } // a finger drawn over the map's hexagons marks them (29.11.); none met = the swipe means what it meant
     if ((ev.role ?? '').startsWith('initial:') && railsOpen(A.st.filters).includes('initial') && (ev.type === 'drag' || ev.type === 'drag-end' || (ev.type === 'swipe' && ev.dir !== 'left'))) return drawLetters(ev); // drawn along the letters' rail (28.11.); to the left = pushed out
     if ((ev.role ?? '').startsWith('period:') && railsOpen(A.st.filters).includes('date') && (ev.type === 'drag' || ev.type === 'drag-end' || (ev.type === 'swipe' && ev.dir !== 'right'))) return drawSpan(ev); // a finger drawn along the date's rail (27.11.); to the right = pushed out, closed as before
     if (ev.type === 'hold' && ev.role === 'window' && (A.st.similar === 'many' || A.st.similar === 'single')) { A.data.ranging = true; navigator.vibrate?.(10); return A.paint(); } // how far Similar looks: the rings with sectors (21.11.)
@@ -107,9 +113,10 @@ export function gesturesOf(A) {
       if (r.startsWith('kind:')) { const k = r.slice(5), f = A.st.filters; return A.dispatch({ type: 'filters', filters: { ...f, on: { ...f.on, [k]: f.on[k] === false } } }); } // which chains the cloud shows
       if (r.startsWith('filter:')) return A.dispatch({ type: 'filters', filters: tapFilter(A.st.filters, r.slice(7)) });
       if (r.startsWith('bundle:')) return openBundleAt(Number(r.slice(7))); // a bundle: only it, one step finer (21.11.)
-      if (/^(cell|axis|area|part|node):/.test(r)) return openAt(r); // a cell, a row, a column, an area of the arranged cloud: only what is in it, one by one (28.11.)
+      if (/^(cell|axis|area|part|node):/.test(r)) return openPart(r); // a cell, a row, a column, an area of the arranged cloud: only what is in it, one by one (28.11.)
       if (r.startsWith('grip:')) return grip(r.slice(5));
       if (r.startsWith('period:')) return period(r.slice(7)); // a year, month or day on the calendar's rail = only that; again = all (26.11.)
+      if (r === 'here') return toggleHere(); // this device's own position on its map: on, off (29.11., user)
       if (r.startsWith('order:')) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: turnOrder(A.st.filters, r.slice(6)) }); } // the arrow: the other way round, the cloud sorts so
       if (r.startsWith('initial:')) return toggleValue('initial', r.slice(8));
       if (r.startsWith('value:')) { const [, name, id] = r.split(':'); return toggleValue(name, id); }
@@ -153,6 +160,8 @@ export function gesturesOf(A) {
       if (ev.dir === 'down' && r === 'search-off') return A.similar.closeSearch(); // pulled down = away (21.11., user: no ✕)
       if (ev.dir === 'down' && r === 'kinds-off') return A.similar.closeKind();
       if (r.startsWith('xt:') && ev.dir === 'down' && !A.st.onboard.on) return dropTake(pathOf(r)); // a take pushed down: it goes (26.11.)
+      if (r.startsWith('chip:') && ev.dir === 'down' && !A.st.onboard.on) return dropWord(r.slice(5)); // a word where it lies in the take window, pulled down: out of this take (29.11., user)
+      if (inRow(r) && ev.dir === 'up' && !A.st.onboard.on && rowAt) { const onto = takeUnder(rowAt); rowAt = null; if (onto) return wordsOnto(onto); } // let go on a tile of the cloud or on the element shown single: the written words onto that take (29.11., user)
       if (inRow(r) && ev.dir === 'up' && !ev.far && !A.st.onboard.on) return similarByDate(); // ↑ a little: Similar, the chains with these words by date (26.11.)
       if (inRow(r) && ev.dir === 'up' && live(A.st) && !A.st.onboard.on && A.st.context) { // the written series pushed up over the edge (far) = shared as a template (21.11.)
         navigator.vibrate?.(12);
@@ -201,6 +210,9 @@ export function gesturesOf(A) {
     if (st.rec === 'idle' && count(st) && st.chosenLine == null && !towardsNothing && ((ev.type === 'drag' && (across || pulled)) || ((ev.type === 'swipe' || ev.type === 'drag-end') && pulled))) return pull(ev);
     const m = buttonMeaning(st, ev);
     if (st.onboard.on && !st.onboard.name && !st.onboard.nameSign && ['start', 'photo', 'photo-share'].includes(m?.do)) { A.shake('context'); return openTyping('context'); } // first the name, then its sign (17.11.: a hello without a name went out)
+    // the start by itself (29.11., user): a tap on the button while it counts down = stopped, it waits; stopped, a tap or ← on the button = it counts again
+    if (m?.do === 'start' && ev.type === 'tap' && A.calm) { if (A.calm.stopped) { A.calm.go(); return null; } if (A.calm.counting && A.calm.stop()) return null; }
+    if (A.calm?.stopped && st.rec === 'idle' && (ev.type === 'swipe' || ev.type === 'drag-end') && (ev.dir === 'left' || (ev.dx ?? 0) < -10)) A.calm.go();
     switch (m?.do) {
       case 'start': A.similar.dropGuest(); return A.take.start();
       case 'pause': return A.take.pause();
@@ -257,7 +269,36 @@ export function gesturesOf(A) {
       if (!path) return A.shake('button');
       navigator.vibrate?.(without ? [12, 50, 12] : 20);
       A.dispatch({ type: 'context', text: '' });
-      return A.similar.refresh?.();
+      return changedTo(path);
+    });
+  }
+  /** A take changed (its new chain's path): Similar looks again; shown single, the element is the take as it is now. */
+  function changedTo(path) {
+    A.similar.refresh?.();
+    const e = (A.data.entries ?? []).find((x) => x.chain?.from?.path === path);
+    if (e && A.st.pick != null) { A.dispatch({ type: 'pick', key: e.key }); A.data.picked = e; }
+    return A.paint();
+  }
+  /**
+   * The written words pulled up out of the row and let go on a take (29.11., user: „eigene Takes: darauf ziehen, oder
+   * wenn in double view geöffnet, kann ich hochziehen“): a tile of the cloud, or the element shown single. They are
+   * added to that take's context – no further take: a new chain on top of it with the same picture and sound by
+   * reference (take-flow wordsOnElement; someone else's take: my own chain with a reference, hers stays as it is).
+   */
+  function takeUnder(pt) {
+    const role = roleAt(document.elementFromPoint(pt.x, pt.y)) ?? '';
+    if (role.startsWith('tile:') || role.startsWith('tword:')) { const e = (A.data.entries ?? [])[Number(role.split(':')[1])]; return e && !e.kind ? e : null; }
+    if (role === 'single' || role.startsWith('sword:')) return A.data.picked ?? (A.data.entries ?? []).find((x) => x.key === A.st.pick) ?? null;
+    return null;
+  }
+  function wordsOnto(e) {
+    const words = nowWords(A.st.context, '').map((w) => w.text);
+    if (!words.length) return A.shake('context');
+    return A.take.wordsOnElement(e, words, false).then((path) => {
+      if (!path) return A.shake('context');
+      navigator.vibrate?.(20);
+      A.dispatch({ type: 'context', text: '' });
+      return changedTo(path);
     });
   }
   /** Tap on an earlier take: it plays in the window (what it really is: its parts, one after another), tap again = pause. */
@@ -402,7 +443,7 @@ export function gesturesOf(A) {
   // ---------- the graph in space (28.11., user: "drehbar durch Gesten, Wischgesten, Ziehen mit mehreren Fingern"; graph-space.js) ----------
   // one finger dragged = it turns freely (half a degree per pixel) · a far swipe = the next face to the front (x·y → z·y → x·z)
   // · two fingers turned (> 15°) = round the line of sight · a line switch tapped = that kind of line on/off · a node tapped
-  // = only its takes (openAt, as before) · two fingers spread or squeezed without turning = finer, coarser (as before)
+  // = only its takes (openPart, as before) · two fingers spread or squeezed without turning = finer, coarser (as before)
   let turning = null; // { base, twist }
   const graphNow = () => (A.st.similar === 'many' || A.st.similar === 'full') && A.L?.similarBox && arrangementOf(A.st.filters).kind === 'graph';
   function inGraph(ev) {
@@ -481,7 +522,7 @@ export function gesturesOf(A) {
         if (te?.kind === 'template' && ev.scale > 1.12) return A.similar.bundleBy(te); // a template spread open: the cloud bundled by it
         if (bundle && ev.scale > 1.12) return openBundleAt(Number(bundle.slice(7)));
         const held = [a, b].find((x) => /^(cell|area|part):/.test(x ?? ''));
-        if (held && ev.scale > 1.12) return openAt(held); // spread on a cell or an area = only what is in it (28.11.)
+        if (held && ev.scale > 1.12) return openPart(held); // spread on a cell or an area = only what is in it (28.11.)
         const f = A.st.filters, rails = railsOpen(f), active = f.open && f.open !== 'template' ? f.open : null;
         const onRail = [a, b].map((x) => railOf(x ?? '')).find((z) => z && rails.includes(z));
         if (onRail && ev.scale > 1.12) { navigator.vibrate?.(10); return A.dispatch({ type: 'filters', filters: { ...f, open: onRail, opened: [...rails.filter((z) => z !== onRail), onRail], full: onRail } }); } // spread on an open rail = over everything (26.11.)
@@ -496,7 +537,7 @@ export function gesturesOf(A) {
         const back = ev.scale < 0.88 ? (f.value.cell ? f.group?.by ?? null : f.value.bundle?.by ?? null) : null;
         const zone = (edge && (rails.includes(edge) || (edge === 'who' && ev.scale < 1)) ? edge : null) ?? active ?? edge ?? back;
         if (zone === 'who' && ev.scale > 1) return null; // who only at the button (28.11., user); squeezed at the lower edge = the cloud bundled by who, as before
-        if (zone) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: zoomZone(f, zone, ev.scale) }); }
+        if (zone) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, zone, ev.scale), f, A.data.entries ?? []) }); } // a step with everything in one bundle is passed over (29.11.)
       }
       const level = zoomed(A.st.similar, ev.scale);
       if (level !== A.st.similar) { navigator.vibrate?.(8); if (level !== 'closed') location.hash = level; } // Android back = closes (hashchange in app.js)
@@ -629,6 +670,16 @@ export function gesturesOf(A) {
     setText(text);
     return editing() ? finish() : null;
   }
+  /** A word in the take window pulled down (29.11., user): out of the take now – or, an earlier take in the button, out of its own context (a new chain on top, as when it is rewritten). */
+  function dropWord(word) {
+    const take = !live(A.st) ? A.st.lines.at(-1)?.takes[A.st.at] : null, had = editing();
+    if (take && had?.id !== take.id) A.data.edit = { n: A.st.lines.length - 1, i: A.st.at, id: take.id, text: take.context ?? '', was: take.context ?? '' };
+    const text = wordOut(textNow(), word);
+    if (text == null) { if (take && !had) A.data.edit = null; return A.shake('context'); }
+    navigator.vibrate?.([8, 40, 8]);
+    setText(text);
+    return editing() ? finish() : null;
+  }
   // one's own result shown single, changed with one tap (27.11., user: as few gestures as possible, it is my own take)
   const picked = () => A.data.picked ?? (A.data.entries ?? []).find((x) => x.key === A.st.pick) ?? null;
   const isOwn = (e) => Boolean(e) && (e.sharing ?? []).includes('own');
@@ -720,7 +771,7 @@ export function gesturesOf(A) {
     if (!text) return A.paint();
     const o = A.st.onboard;
     if (o.on && !o.nameSign) {
-      try { localStorage.setItem('sign.name', text); } catch { /* private mode */ }
+      pocket.set('sign.name', text);
       A.person.label = text;
       A.dispatch({ type: 'onboard', patch: { name: text, dropped: true } });
       return A.syncOnboard();
@@ -854,12 +905,12 @@ export function gesturesOf(A) {
   }
   /** A bundle of the cloud opened: only what is in it, one step finer. */
   function openBundleAt(i) {
-    const c = cloudNow(), groups = withFar(bundlesOf(A.data.entries ?? [], c.eff, { near: A.take?.here?.() }) ?? [], c.eff, c.extra), g = groups?.[i];
+    const c = cloudNow(), groups = withAskFar(bundlesOf(A.data.entries ?? [], c.eff, { near: A.take?.here?.() }) ?? [], c.eff, c.extra), g = groups?.[i];
     if (!g) return null;
     navigator.vibrate?.(6);
-    const next = openBundle(c.eff, g.key);
-    // a far sharing point's takes of that time (29.11., far.js): a month opened into days = its days counted; opened one by one = its first page
-    if (c.extra && next.group?.by === 'date') { if (next.group.level >= LADDERS.date.length) A.far?.open(g.key); else if (g.key.length === 7) A.far?.open(g.key, { count: true }); }
+    const next = openBundle(c.eff, g.key, g.entries.length === (g.n ?? g.entries.length) ? A.data.entries ?? [] : null); // far takes not here yet: one step, they are counted first
+    // a far sharing point's takes of that time (29.11., ask-far.js): a month opened into days = its days counted; opened one by one = its first page
+    if (c.extra && next.group?.by === 'date') { if (next.group.level >= LADDERS.date.length) A.askFar?.open(g.key); else if (g.key.length === 7) A.askFar?.open(g.key, { count: true }); }
     return A.dispatch({ type: 'filters', filters: next });
   }
   /**
@@ -932,7 +983,7 @@ export function gesturesOf(A) {
     return arrange(A.data.entries ?? [], f, layoutOf(L.similarBox, f, L.k, shapes).parts.inner, { k: L.k, shapes, near: A.take?.here?.(), turn: A.st.turn3 ?? null, extra: c.extra });
   }
   /** A cell (cell:r:c), a row or column (axis:row:i), an area of the map (area:i) or a small bubble round it (part:i:j) tapped: only what is in it, one by one. */
-  function openAt(role) {
+  function openPart(role) { // not openAt (29.11.): that name is context-edit.js' – since 28.11. this one hid it, and a tap to write threw before the keyboard came
     const arr = arrangedNow(), [kind, a, b] = role.split(':');
     let parts = null;
     if (kind === 'cell' && arr.kind === 'grid') parts = [arr.grid.rows[Number(a)]?.part, arr.grid.cols[Number(b)]?.part];
@@ -964,6 +1015,59 @@ export function gesturesOf(A) {
     navigator.vibrate?.(8);
     if (meaning === 'share') return up(buttonMeaning(A.st, { type: 'swipe', dir: 'up', far: false }));
     A.engine?.show(true, { meaning: 'choose' });
+    return A.dispatch({ type: 'share', open: true });
+  }
+  /**
+   * Who on the map (29.11., user: „someones sichtbar, auswählbare swarms anklickbar, verknüpfte Similar-Takes von da, der
+   * Zeit, und direkt connection möglich“ · „Round Connection: die Symbole, die um einen someone entstehen“):
+   *   a group's bubble   tap = it is chosen at wer (its takes; a group that holds sharing points: theirs too) and its
+   *                      someones show round it · tap again = not chosen, closed · held = its swarm in the view of wer
+   *   a someone          tap = the ring of her connections round her, again = away · a swipe from her towards a sign =
+   *                      that app opens at her (connections.js towards: within 30° of its direction, from 24 px on)
+   *   a sign of the ring tap = that app opens at her
+   * Nothing here draws over the hexagons: a finger that came down on one of these does not mark areas.
+   */
+  function onMapWho(ev) {
+    const [what, a, b] = (ev.role ?? '').split(':'), marks = A.data.similarLists?.marks ?? [], open = A.data.mapWho ?? null;
+    const again = () => { A.similar.refresh?.(); return A.paint(); };
+    if (what === 'swarm') {
+      const m = marks[Number(a)];
+      if (!m) return null;
+      if (ev.type === 'hold') return m.api && !Object.keys(m.ways ?? {}).some((h) => h !== 'api') ? A.shake('button') : openSwarm(m.label);
+      if (ev.type !== 'tap') return null;
+      const isOpen = open && open.label === m.label && open.cell === m.cell, chosen = (A.st.filters.value.sharing ?? []).includes(m.label);
+      A.data.mapWho = isOpen ? null : { label: m.label, cell: m.cell, someone: null };
+      const own = !m.api || Object.keys(m.ways ?? {}).some((h) => h !== 'api'); // from another system only (via-api.js): no sharing point here to choose – it opens, its counts show
+      if (own && (isOpen ? chosen : !m.on)) toggleValue('sharing', m.label); // opened = chosen with it (unless it is chosen already, itself or through a group that holds it); closed = given back
+      navigator.vibrate?.(5);
+      return again();
+    }
+    const m = open ? marks.find((x) => x.label === open.label && x.cell === open.cell) : null;
+    if (!m) return null;
+    if (what === 'someone') {
+      const p = m.who[Number(b)], key = p ? p.id ?? p.label : null;
+      if (!p) return null;
+      if (ev.type === 'tap') { A.data.mapWho = { ...open, someone: open.someone === key ? null : key }; navigator.vibrate?.(5); return again(); }
+      if (ev.type === 'swipe') {
+        const kinds = (A.engine?.waysFor?.(p) ?? []).map((x) => x.kind), kind = towards(ev.dx ?? 0, ev.dy ?? 0, kinds);
+        if (!kind || !A.engine?.reachFor?.(p, kind)) return A.shake('button');
+        A.data.mapWho = { ...open, someone: key };
+        return again();
+      }
+      return null;
+    }
+    if (what === 'way' && ev.type === 'tap') {
+      const p = m.who.find((x) => (x.id ?? x.label) === open.someone);
+      return p && A.engine?.reachFor?.(p, a) ? null : A.shake('button');
+    }
+    return null;
+  }
+  /** A group's swarm from the map (held on its bubble): the view of wer opens at that group – who is in, who waits, and round every someone the ring of her connections. */
+  function openSwarm(label) {
+    if (!A.engine?.openSwarm?.(label)) return A.shake('button');
+    navigator.vibrate?.(10);
+    const f = A.st.filters;
+    if (f.full) A.dispatch({ type: 'filters', filters: { ...f, full: null } });
     return A.dispatch({ type: 'share', open: true });
   }
   A.chooseWho = (name) => toggleValue('sharing', name); // the engine's tap in that view (sharing-engine.js onChoose)
@@ -999,7 +1103,9 @@ export function gesturesOf(A) {
       if (z === 'spot') { const g = f.group?.by === 'spot' ? f.group.level : 2; if (ev.scale < 1 && g <= 0) return back(); navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: { ...zoomZone(f, 'spot', ev.scale), full: 'spot' } }); }
       return ev.scale < 1 ? back() : null;
     }
+    if (z === 'spot' && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) { drawSpots(ev); return null; } // a finger drawn over the hexagons marks them (29.11.), as on the rail
     if (ev.type !== 'tap') return null;
+    if (r === 'here') return toggleHere();
     if (r === 'full-off') return back();
     if (r.startsWith('grip:')) { // the row at the top (27.11.): its own respect = back to its rail, another = that one over everything
       const to = r.slice(5);
@@ -1020,20 +1126,50 @@ export function gesturesOf(A) {
     let g = setFilter(f, name, next);
     if (name === 'sharing') { // a sharing point chosen: its persons with it, so "all of it" holds what they made elsewhere too (abstract, 26.11.)
       const of = Object.fromEntries((A.data.similarLists?.reach ?? []).filter((x) => next.includes(x.name)).map((x) => [x.name, x.persons ?? []]));
-      g = { ...g, value: { ...g.value, members: of } };
+      const nest = A.data.similarLists?.nest ?? {}, inside = Object.fromEntries(next.filter((x) => nest[x]?.length).map((x) => [x, nest[x]])); // a group that holds sharing points (29.11.): what lies at them counts as its own
+      g = { ...g, value: { ...g.value, members: of, inside } };
     }
     return A.dispatch({ type: 'filters', filters: { ...g, on: { ...f.on, [name]: next.length > 0 } } }); // chosen = on (21.11.: no sign row to switch it)
   }
   /** The calendar's span: [from, to] in ms, or null = every time. */
-  /** A finger drawn along the date's rail (27.11., user: "von oben bis unten kann ich ziehen"): from where it came down to where it is = the span; it shows while it is drawn. */
+  /**
+   * A finger drawn along the date's rail (27.11., user: "von oben bis unten kann ich ziehen"): from where it came down
+   * to where it is = the span; it shows while it is drawn. The finger came down on what is chosen (29.11., user: „durch
+   * Datum scrollen auf der Metadatenauswahl-Leiste, die wir bereits haben“): the chosen period is pushed along with it,
+   * as long as it was – the map and the cloud follow while it moves (similar-zoom.js movedSpan).
+   */
+  let pushed = null; // null = no finger on the rail · false = a span is drawn · [from, to] = the period that was grabbed
   function drawSpan(ev) {
-    if (ev.type !== 'drag') return null; // lifted: what was marked stays
+    if (ev.type !== 'drag') { pushed = null; return null; } // lifted: what was marked stays
     const to = roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '';
     if (!to.startsWith('period:')) return null; // off the rail: the last one on it counts
-    const span = spanBetween(ev.role.slice(7), to.slice(7)), now = A.st.filters.on.date ? A.st.filters.value.date : null;
+    const from = ev.role.slice(7), now = A.st.filters.on.date ? A.st.filters.value.date : null;
+    if (pushed === null) { const r = periodRange(from); pushed = now && r && r[0] >= now[0] && r[1] <= now[1] ? now : false; }
+    const span = pushed ? movedSpan(pushed, from, to.slice(7)) : spanBetween(from, to.slice(7));
     if (!span || (now && now[0] === span[0] && now[1] === span[1])) return null;
     navigator.vibrate?.(3);
     return setSpan(span);
+  }
+  function toggleHere() { A.settings.showHere = A.settings.showHere === false; A.keepSettings(); navigator.vibrate?.(6); if (A.settings.showHere) Promise.resolve(A.take?.hereAgain?.()).then(() => { A.similar?.refresh(); A.paint(); }, () => {}); return A.paint(); }
+  /**
+   * A finger drawn over the map (29.11., user: „wählen durch drüber wischen statt tippen – wo ich entlang wische,
+   * werden automatisch die Sechsecke markiert oder wieder demarkiert“): the first hexagon it meets decides – it was not
+   * chosen: every one on the way is chosen; it was: every one on the way is let go. Each hexagon once per stroke. A
+   * tap still turns one. → undefined when the stroke met none (then it is an ordinary swipe: the rail pushed out)
+   */
+  let spotStroke = null; // { to, done: Set }
+  function drawSpots(ev) {
+    if (ev.type !== 'drag') { const had = spotStroke; spotStroke = null; return had?.done.size ? null : undefined; } // lifted: what was marked stays
+    const at = roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '';
+    const met = [...(!spotStroke && (ev.role ?? '').startsWith('value:spot:') ? [ev.role] : []), ...(at.startsWith('value:spot:') ? [at] : [])].map((r) => r.slice(11)); // the hexagon the finger came down on counts, even when it has left it already
+    if (!met.length) return spotStroke ? null : undefined;
+    const f = A.st.filters, now = f.value.spot ?? [];
+    spotStroke ??= { to: !now.includes(met[0]), done: new Set() };
+    let next = now;
+    for (const id of met) { if (spotStroke.done.has(id)) continue; spotStroke.done.add(id); if (next.includes(id) !== spotStroke.to) next = spotStroke.to ? [...next, id] : next.filter((x) => x !== id); }
+    if (next === now) return null;
+    navigator.vibrate?.(4);
+    return A.dispatch({ type: 'filters', filters: { ...setFilter(f, 'spot', next), on: { ...f.on, spot: next.length > 0 } } });
   }
   /** A finger drawn along the letters' rail (28.11., as on the date's): from where it came down to where it is = those letters. */
   function drawLetters(ev) {
@@ -1122,6 +1258,7 @@ export function gesturesOf(A) {
     return null;
   }
   async function saveLast() {
+    if (A.data.snap?.swarm?.contacts) return A.engine.tapped('out:system'); // my contacts open (29.11.): the open group as .vcf
     const take = takeNow();
     const chain = take && [...(A.index?.tables.chains.values() ?? [])].find((c) => c.from?.path === take.id);
     const at = chain && A.media.visualOf(chain);

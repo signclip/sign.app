@@ -1,5 +1,9 @@
-// local.js — the device as a sharing point: same contract, files in the browser's private
-//            storage (OPFS) or a folder the native app gives (both offer a directory handle).
+// local-storage.js — LocalStorage: storage on this device or plugged into it, as a sharing point: same contract,
+//            files in the browser's private storage (OPFS), a folder the native app gives, or a picked folder on a
+//            disk or USB stick (9-ui/folders.js) – all three offer a directory handle.
+//            Term (28.11., user): LocalStorage, in docs and code. The browser's small key store of the same name
+//            (window's lower-case one, ≈ 5 MiB per address, strings only) is a different thing and is named in one
+//            file only: 9-ui/pocket.js (terms.test checks).
 //
 // Purpose:   local first (decision 07.11.): Takes, context and index work without an account;
 //            after login the files are copied to the cloud, checked by hash.
@@ -33,7 +37,7 @@ export async function lasting(storage = globalThis.navigator?.storage) {
   try { return (await storage.persisted?.()) || (await storage.persist()); } catch { return false; }
 }
 
-export class LocalStore {
+export class LocalStorage {
   /**
    * root: a directory handle, e.g. await navigator.storage.getDirectory(). writer: where a file handle has no
    * createWritable (Safari before iOS 26) – { write, writeFrom } over the same root (sync-write.js workerWriter);
