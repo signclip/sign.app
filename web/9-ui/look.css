@@ -103,7 +103,7 @@ video::-webkit-media-controls { display: none !important; }
 #row:not(.typing) { padding: 0 12px; } #row:not(.typing) .gap.tail { width: 0; }
 #row:not(.typing) > :first-child { margin-left: auto; } #row:not(.typing) > :last-child { margin-right: auto; }
 #row .take[data-role], #row .bubble { cursor: text; }
-#say { left: 0; top: 0; opacity: 0; width: 1px; height: 1px; font-size: 16px; border: 0; padding: 0; pointer-events: none; } /* in sight (no scrolling to it), 16 px (iOS does not zoom) */
+#say { left: 0; top: 0; opacity: 0; width: 1px; height: 1px; font-size: 16px; border: 0; padding: 0; pointer-events: none; -webkit-user-select: text; user-select: text; touch-action: manipulation; } /* in sight (no scrolling to it), 16 px (iOS does not zoom); selectable, else iOS gives it no keyboard (30.11.) */
 #note { left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom)); text-align: center; color: var(--mut); font-size: 13px; pointer-events: none; }
 @keyframes breathe { 50% { opacity: .5; } }
 

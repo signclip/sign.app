@@ -31,7 +31,7 @@
 
 import { buttonMeaning, live, count } from './take-state.js';
 import { joinTakes, cutTake, withContext, nestStep } from './line.js';
-import { nowWords, stepAfter } from './chips.js';
+import { nowWords, stepAfter, nowAt } from './chips.js';
 import { slotPx, onTake, similarSide, onArc, timeline, wideButton, STACK, stackReach } from './layout.js';
 import { zoomed, tapFilter, turnOrder, setFilter, panWithin } from './similar-view.js';
 import { towards } from './connections.js';
@@ -43,7 +43,7 @@ import { loadHolistic } from '../6-compute/holistic.js';
 import { roleAt } from './touch.js';
 import { SECTORS, READY, wideOpen, stepRange } from './similar-range.js';
 import { insertGesture, fromField, contextTree, leadOf } from '../1-model/context.js';
-import { removeBefore, nestBetween, closeAt, unwrapAt, appendWord, toFront, takeOut, openAt, wordOut } from '../1-model/context-edit.js';
+import { removeBefore, nestBetween, closeAt, unwrapAt, appendWord, toFront, takeOut, openAt } from '../1-model/context-edit.js';
 import { PASSWORD_PARTS } from '../8-join/flow.js';
 import { flipPicture, focusAt, mainLens } from './camera.js';
 import { BOW } from './paint.js';
@@ -160,7 +160,6 @@ export function gesturesOf(A) {
       if (ev.dir === 'down' && r === 'search-off') return A.similar.closeSearch(); // pulled down = away (21.11., user: no ✕)
       if (ev.dir === 'down' && r === 'kinds-off') return A.similar.closeKind();
       if (r.startsWith('xt:') && ev.dir === 'down' && !A.st.onboard.on) return dropTake(pathOf(r)); // a take pushed down: it goes (26.11.)
-      if (r.startsWith('chip:') && ev.dir === 'down' && !A.st.onboard.on) return dropWord(r.slice(5)); // a word where it lies in the take window, pulled down: out of this take (29.11., user)
       if (inRow(r) && ev.dir === 'up' && !A.st.onboard.on && rowAt) { const onto = takeUnder(rowAt); rowAt = null; if (onto) return wordsOnto(onto); } // let go on a tile of the cloud or on the element shown single: the written words onto that take (29.11., user)
       if (inRow(r) && ev.dir === 'up' && !ev.far && !A.st.onboard.on) return similarByDate(); // ↑ a little: Similar, the chains with these words by date (26.11.)
       if (inRow(r) && ev.dir === 'up' && live(A.st) && !A.st.onboard.on && A.st.context) { // the written series pushed up over the edge (far) = shared as a template (21.11.)
@@ -671,15 +670,6 @@ export function gesturesOf(A) {
     return editing() ? finish() : null;
   }
   /** A word in the take window pulled down (29.11., user): out of the take now – or, an earlier take in the button, out of its own context (a new chain on top, as when it is rewritten). */
-  function dropWord(word) {
-    const take = !live(A.st) ? A.st.lines.at(-1)?.takes[A.st.at] : null, had = editing();
-    if (take && had?.id !== take.id) A.data.edit = { n: A.st.lines.length - 1, i: A.st.at, id: take.id, text: take.context ?? '', was: take.context ?? '' };
-    const text = wordOut(textNow(), word);
-    if (text == null) { if (take && !had) A.data.edit = null; return A.shake('context'); }
-    navigator.vibrate?.([8, 40, 8]);
-    setText(text);
-    return editing() ? finish() : null;
-  }
   // one's own result shown single, changed with one tap (27.11., user: as few gestures as possible, it is my own take)
   const picked = () => A.data.picked ?? (A.data.entries ?? []).find((x) => x.key === A.st.pick) ?? null;
   const isOwn = (e) => Boolean(e) && (e.sharing ?? []).includes('own');
@@ -720,6 +710,7 @@ export function gesturesOf(A) {
   /** Where a tap in the row writes: a gap, a take (behind it), a bubble (into it, as its last), the row itself (the end). */
   function caretOf(role) {
     if (role.startsWith('xt:')) return { how: 'after', at: pathOf(role) }; // a take tapped while writing: the caret behind it
+    if (role.startsWith('chip:')) { const at = nowAt(textNow()); return at ? { how: 'after', at } : null; } // a word in the window (30.11., user): written into there, the caret behind the take now
     if (role.startsWith('gap:')) { const [, how, path] = role.split(':'); return how === 'end' ? null : { how, at: path ? path.split('.').map(Number) : [] }; }
     if (role.startsWith('bubble:')) { const p = role.slice(7); return p ? { how: 'in', at: p.split('.').map(Number) } : null; }
     return null;
@@ -741,6 +732,7 @@ export function gesturesOf(A) {
     A.dispatch({ type: 'typing', on: true });
     say.value = ZW; A.data.typing = ''; // the mark lets an empty field still feel Backspace (Android keyboards send no key there)
     if (document.activeElement !== say) say.focus({ preventScroll: true });
+    if (document.activeElement !== say) say.dataset.want = '1'; // iOS (30.11.): no keyboard from pointerup – app.js tries again at touchend and click
     say.setSelectionRange?.(1, 1);
     if (o.on) A.syncOnboard();
   }

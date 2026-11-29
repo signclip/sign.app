@@ -506,6 +506,14 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     A.data.typing = now; A.similar.refresh(); A.paint();
   });
   say.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); say.blur(); } }); // Enter = done: the keyboard goes, blur commits
+  // iOS Safari (30.11., user: "die Tastatur erscheint im Browser nicht direkt"): the keyboard only comes from a focus inside the
+  // touch's own end or its click; openTyping marks the wish when its focus did not take, this keeps it.
+  const wanted = () => { if (say.dataset.want && document.activeElement !== say) { say.focus({ preventScroll: true }); say.setSelectionRange?.(say.value.length, say.value.length); } if (document.activeElement === say) delete say.dataset.want; };
+  for (const t of ['touchend', 'click']) document.addEventListener(t, wanted, true);
+  say.addEventListener('blur', () => delete say.dataset.want);
+  // no zoom of the whole view in the browser (30.11., user: on iOS everything moved): Safari ignores user-scalable=no for pinches
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 || (e.scale ?? 1) !== 1) e.preventDefault(); }, { passive: false });
   say.addEventListener('blur', () => { g.commit(); A.dispatch({ type: 'typing', on: false }); g.finish(); });
   const keyboardNow = () => { const px = measure(); if (px !== A.st.keyboard) A.dispatch({ type: 'keyboard', px }); else A.paint(); };
   globalThis.visualViewport?.addEventListener('resize', keyboardNow);

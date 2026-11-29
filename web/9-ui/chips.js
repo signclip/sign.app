@@ -89,6 +89,15 @@ export function nowWords(text, sticky = '') {
   return out.map((w) => ({ text: w, tone: 'now' }));
 }
 
+/** Where the take now lies in the written text (30.11., user: the words in the window are written into, as the row): the path
+ * of its element in contextTree(text), for a caret right behind it – or null without a take. */
+export function nowAt(text) {
+  let found = null;
+  const visit = (node) => { if (found) return; if (node.take && node.i === 0) found = node.at; else node.children?.forEach(visit); };
+  seriesRow(text ?? '').forEach(visit);
+  return found;
+}
+
 /** The context stored with the next take: sticky in front of the first element (context.js withSticky). */
 export const contextForTake = (text, sticky = '') => withSticky(sticky, nextOfSeries(text ?? ''));
 
