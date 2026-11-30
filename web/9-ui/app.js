@@ -411,7 +411,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const nTemplates = A.data.kindCounts?.template ?? 0; // the templates' bubble at the end of the row (21.11.): spread or tap = their cloud
     const rowAll = rowText + (!earlier && !ob && !st.typing && nTemplates ? `<span class="kind-bubble" data-role="kinds:template"><em>_</em><b>${nTemplates}</b></span>` : '');
     if (rowEl.dataset.html !== rowAll) { rowEl.innerHTML = rowAll; rowEl.dataset.html = rowAll; }
-    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), linksOf: graphLinks, picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', cloud: A.data.cloud ?? null, pan: A.data.pan ?? null });
+    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), looks: A.data.looks ?? {}, linksOf: graphLinks, picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', cloud: A.data.cloud ?? null, pan: A.data.pan ?? null });
     const cloud = $('#similar'), cloudOpen = st.similar !== 'closed';
     if (cloudOpen !== Boolean(A.data.cloudOpen)) { // Similar appears and goes moving (26.11., user): it comes in while the take glides down, fades while it glides back
       A.data.cloudOpen = cloudOpen;
@@ -425,14 +425,14 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const how = cloud.dataset.text !== sim && !cloud.classList.contains('leaving') && !matchMedia?.('(prefers-reduced-motion: reduce)').matches ? turnOf(A.data.arranged ?? null, arranged) : null;
     const ghosts = how ? leaving(cloud) : null;
     if (!cloud.classList.contains('leaving') && cloud.dataset.text !== sim) { morph(cloud, sim); cloud.dataset.text = sim; A.data.arranged = arranged; }
-    if (how) turn(cloud, ghosts, how, layoutOf(L.similarBox, st.filters, L.k, A.data.spotMap ?? null).parts.inner); // only what differs is changed (morph.js, 26.11.): a tile that stays keeps its element, nothing trembles
+    if (how) turn(cloud, ghosts, how, layoutOf(L.similarBox, st.filters, L.k, A.data.spotMap ?? null, L.bottom).parts.inner); // only what differs is changed (morph.js, 26.11.): a tile that stays keeps its element, nothing trembles
     if (opening && !matchMedia?.('(prefers-reduced-motion: reduce)').matches) { // the result opens out of its tile into the single view (27.11., user): 0.32 s, eased
       const one = cloud.querySelector('.single'), r = one?.getBoundingClientRect();
       one?.style.setProperty('transform-origin', '0 0');
       if (one && r?.width) one.animate([{ transform: `translate(${opening.x - r.x}px, ${opening.y - r.y}px) scale(${opening.width / r.width}, ${opening.height / r.height})`, opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
     }
     A.data.lastLevel = st.similar;
-    const over = overHtml(st, { w: innerWidth, h: innerHeight }, { ...(A.data.similarLists ?? {}), spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, me: A.person?.label ?? '', lang, k: L.k, here: hereNow() }); // a respect over everything (26.11.)
+    const over = overHtml(st, { w: innerWidth, h: innerHeight }, { ...(A.data.similarLists ?? {}), spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, me: A.person?.label ?? '', lang, k: L.k, here: hereNow(), looks: A.data.looks ?? {}, space: A.st.space ?? null }); // a respect over everything (26.11.)
     if ($('#over').dataset.text !== over) { morph($('#over'), over); $('#over').dataset.text = over; }
     const cg = $('#carry'), c = A.data.carry; // what is carried follows the finger
     cg.hidden = !c;

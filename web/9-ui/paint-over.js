@@ -19,7 +19,8 @@
 
 import { mapView, NO_SPOT, countedIn } from './spot-map.js';
 import { baseSvg } from './basemap.js';
-import { railValues, periodLabel, inSpan, railsOpen } from './similar-zoom.js';
+import { railValues, periodLabel, inSpan, railsOpen, periodRange } from './similar-zoom.js';
+import { parentCell } from './similar-range.js';
 import { ring } from './connections.js';
 import { passes } from './similar-view.js';
 
@@ -43,22 +44,22 @@ export function quickHtml(f, box, { open = null, opened = null } = {}) {
   const v = f.value, chosen = { initial: (v.initial ?? []).length > 0, date: Boolean(f.on.date && v.date), spot: (v.spot ?? []).length > 0, who: (v.sharing ?? []).length + (v.name ?? []).length > 0 };
   const rails = opened ?? (open ? [open] : []); // several rails at once (28.11.): each of them dark
   const cls = (z) => `q${chosen[z] || f.group?.by === z || f.cross?.by === z || f.more?.some((m) => m.by === z) ? ' on' : ''}${rails.includes(z) ? ' open' : ''}`;
-  const one = (z) => `<span class="${cls(z)}" data-key="grip:${z}" data-role="grip:${z}"><i>${SIGN[z]}</i></span>`;
+  const one = (z) => `<span class="${cls(z)}" data-key="grip:${z}" data-role="grip:${z}"><i>${SIGN[z]}</i></span>`; // the sign stays; its rail (and its arrow) begins right under it (30.11.)
   return `<div class="quick" data-key="quick" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${one('initial')}<span class="q-mid">${one('spot')}</span>${one('date')}</div>`;
 }
 
 /** The box a respect fills over everything: the screen less 10 px round (k = 1). */
 export const overBox = ({ w, h }, k = 1) => ({ x: 10 * k, y: 10 * k, w: w - 20 * k, h: h - 20 * k });
 
-const memo = new Map(); // id → { key, svg }: the rail's map and the full one each keep their last
+const memo = new Map(); // id → { key, svg, v }: the rail's map and the full one each keep their last (v: where its areas lie, for the columns of time)
 /**
  * The map: base map and hexagons in one projection (spot-map.js mapView), cut to the box. shapes: [{ id, n, poly }] ·
  * base: basemap.js baseOf · chosen: ids · → SVG text (coordinates inside the box, its own clip)
  */
-export function spotMapSvg(shapes, base, box, { k = 1, chosen = [], id = 'map', lang = 'de', pad = 12 * k, keep = [], min = 17 * k, room = 0, numbers = true, me = null, marks = [], opened = null, beside = 17 * k } = {}) { // marks (29.11.): groups and their swarms where they took someone in (spot-map.js swarmMarks, each with at: [lat, lon]) · opened: { i, j, kinds } the bubble whose someones show, and of one of them the ring of her connections · beside: how far a bubble stands from the middle of a hexagon of takes // me (29.11.): { lat, lon } of this device = a dot // min, numbers (28.11.): the cloud's own map keeps room for a bubble on every area, the bubble carries the number
-  const key = [shapes, base, box.w, box.h, k, chosen.join(), id, lang, pad, min, room, numbers, me ? `${me.lat.toFixed(4)},${me.lon.toFixed(4)}` : '', (marks ?? []).map((m) => `${m.label}@${m.cell}:${m.n}${m.on ? '+' : ''}`).join(), opened ? `${opened.i}/${opened.j ?? ''}/${(opened.kinds ?? []).join('')}` : '', beside].map((x) => (typeof x === 'object' ? identity(x) : x)).join('|');
+export function spotMapSvg(shapes, base, box, { k = 1, chosen = [], id = 'map', lang = 'de', pad = 12 * k, keep = [], min = 17 * k, room = 0, numbers = true, me = null, marks = [], opened = null, beside = 17 * k, look = null, clear = [] } = {}) { // marks (29.11.): groups and their swarms where they took someone in (spot-map.js swarmMarks, each with at: [lat, lon]) · opened: { i, j, kinds } the bubble whose someones show, and of one of them the ring of her connections · beside: how far a bubble stands from the middle of a hexagon of takes // me (29.11.): { lat, lon } of this device = a dot // min, numbers (28.11.): the cloud's own map keeps room for a bubble on every area, the bubble carries the number
+  const key = [shapes, base, box.w, box.h, k, chosen.join(), id, lang, pad, min, room, numbers, me ? `${me.lat.toFixed(4)},${me.lon.toFixed(4)}` : '', (marks ?? []).map((m) => `${m.label}@${m.cell}:${m.n}${m.on ? '+' : ''}`).join(), opened ? `${opened.i}/${opened.j ?? ''}/${(opened.kinds ?? []).join('')}` : '', beside, look ? `${look.zoom}/${look.dx}/${look.dy}` : '', clear.map((o) => `${o.x},${o.y},${o.r}`).join()].map((x) => (typeof x === 'object' ? identity(x) : x)).join('|');
   if (memo.get(id)?.key === key) return memo.get(id).svg;
-  const inner = { x: 0, y: 0, w: box.w, h: box.h }, v = mapView(shapes, inner, pad, min, room);
+  const inner = { x: 0, y: 0, w: box.w, h: box.h }, v = mapView(shapes, inner, pad, min, room, look, clear);
   const who = whoMarks(marks, v, box, k, beside);
   const avoid = [...v.hexes.map((h) => [h.x - 20 * k, h.y - 20 * k, h.x + 20 * k, h.y + 20 * k]), ...who.map((m) => [m.x - 13 * k, m.y - 13 * k, m.x + 13 * k, m.y + 13 * k]), ...keep]; // no town name on a hexagon, on a group's bubble or on what lies on the map (keep)
   const dot = me && v.at ? v.at([me.lat, me.lon]) : null, seen = dot && dot[0] >= 0 && dot[0] <= box.w && dot[1] >= 0 && dot[1] <= box.h; // this device's own position (29.11., user: „eigene GPS sichtbar“): only on its own screen
@@ -67,20 +68,20 @@ export function spotMapSvg(shapes, base, box, { k = 1, chosen = [], id = 'map', 
     + (seen ? (onNumber ? `<circle class="spot-me-ring" cx="${f1(dot[0])}" cy="${f1(dot[1])}" r="${f1(11 * k)}"/>` : `<circle class="spot-me-halo" cx="${f1(dot[0])}" cy="${f1(dot[1])}" r="${f1(9 * k)}"/><circle class="spot-me" cx="${f1(dot[0])}" cy="${f1(dot[1])}" r="${f1(4.5 * k)}"/>`) : '')
     + who.map((m) => `<g class="spot-who${m.on ? ' on' : ''}${m.n ? '' : ' rule'}${m.api && !Object.keys(m.ways ?? {}).some((h) => h !== 'api') ? ' api' : ''}" data-role="swarm:${m.i}">${m.api && !Object.keys(m.ways ?? {}).some((h) => h !== 'api') ? `<rect x="${f1(m.x - 11 * k)}" y="${f1(m.y - 11 * k)}" width="${f1(22 * k)}" height="${f1(22 * k)}" rx="${f1(5 * k)}"/>` : `<circle cx="${f1(m.x)}" cy="${f1(m.y)}" r="${f1(11 * k)}"/>`}<text x="${f1(m.x)}" y="${f1(m.y + 3 * k)}">${esc(m.label.slice(0, 2))}</text>${m.n ? `<text class="n" x="${f1(m.x + 10 * k)}" y="${f1(m.y - 7 * k)}">${m.n}</text>` : ''}</g>`).join('')
     + someonesSvg(who.find((m) => opened && m.i === opened.i), opened, box, k, lang);
-  const svg = `<svg class="spot-map" viewBox="0 0 ${f1(box.w)} ${f1(box.h)}" style="width:${px(box.w)};height:${px(box.h)}"><clipPath id="${id}-clip"><rect width="${f1(box.w)}" height="${f1(box.h)}" rx="${f1(10 * k)}"/></clipPath><g clip-path="url(#${id}-clip)">${baseSvg(base, v.at, { scale: v.scale, box: inner, k, lang, avoid })}${hexes}</g></svg>`;
-  memo.set(id, { key, svg });
+  const svg = `<svg class="spot-map" data-map="${esc(id)}" viewBox="0 0 ${f1(box.w)} ${f1(box.h)}" style="width:${px(box.w)};height:${px(box.h)}"><clipPath id="${id}-clip"><rect width="${f1(box.w)}" height="${f1(box.h)}" rx="${f1(10 * k)}"/></clipPath><g clip-path="url(#${id}-clip)">${baseSvg(base, v.at, { scale: v.scale, box: inner, k, lang, avoid })}${hexes}</g></svg>`;
+  memo.set(id, { key, svg, v });
   return svg;
 }
 /**
  * Where the groups' bubbles lie on the map (29.11.): each at its cell – at the upper right of the hexagon drawn there, several at one spot stand side by side (21 px apart, at the map's edge to the left).
  * A cell outside what the map shows: not drawn.
- * marks: [{ label, cell, at: [lat, lon], n, on }] · v: the map's view · → [{ ...mark, i, x, y }], ≤ 12
+ * marks: [{ label, cell, at: [lat, lon], n, on }] · v: the map's view · → [{ ...mark, i, x, y }], all in sight
  */
 function whoMarks(marks, v, box, k, beside = 17 * k) {
   if (!marks?.length || !v.at) return [];
   const out = [], taken = [];
   for (const [i, m] of marks.entries()) {
-    if (!m.at || out.length >= 12) continue;
+    if (!m.at) continue; // every one drawn (30.11., user: „keine Limitierungen“)
     let [x, y] = v.at(m.at);
     const hex = v.hexes.find((h) => h.id !== NO_SPOT && Math.hypot(h.x - x, h.y - y) < 22 * k); // with or without takes in this time: the bubble stays where it stands while the time moves
     const away = hex ? Math.atan2(-beside * 0.88, beside) : null; // from the hexagon to the bubble: its someones spread on that side
@@ -137,11 +138,66 @@ function someonesSvg(m, opened, box, k, lang = 'de') {
   }
   return out + legend();
 }
+
+/**
+ * The map in space, time above it (30.11., user: „drehen lassen in 3D und Datum obendrüber · wie bei viel Kartenbewegung
+ * und großen groups, vielen takes“): the map lies tilted (tilt°, 0 = flat … 75), turned round its middle (turn°); over
+ * every area a column of discs, one per step of the calendar that holds takes there – days while the takes span ≤ 32
+ * days, else months, else years – the oldest at the bottom, the newest at the top (≤ 240 px); a disc as large as it holds
+ * takes (√), dark when it lies in the chosen period. A line with the dates stands at the map's upper left corner.
+ * Cost (many takes, large groups): one pass over the takes (each counted once in its area and step), every disc drawn
+ * (no cap, 30.11., user: „keine Limitierungen“ – ≤ areas × 32); turning and tilting change only one CSS transform –
+ * nothing is computed again while the fingers move; the browser draws it on the graphics chip.
+ * map: the SVG · v: where its areas lie (spotMapSvg's memo) · space: { on, tilt, turn } · → HTML
+ */
+export const SPACE = Object.freeze({ tilt: 58, high: 240, steps: 32 }); // every disc drawn (30.11., user: „keine Limitierungen einsetzen“)
+function stepsOf(entries) {
+  let lo = Infinity, hi = -Infinity;
+  for (const e of entries) if (e.t > 0) { if (e.t < lo) lo = e.t; if (e.t > hi) hi = e.t; }
+  if (!(hi >= lo)) return null;
+  const a = new Date(lo), b = new Date(hi), days = Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 864e5) + 1;
+  const months = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() + 1;
+  const step = days <= SPACE.steps ? 'day' : months <= SPACE.steps ? 'month' : 'year';
+  const keyOf = (t) => { const d = new Date(t), two = (n) => String(n).padStart(2, '0'); return step === 'day' ? `${d.getFullYear()}.${two(d.getMonth() + 1)}.${two(d.getDate())}` : step === 'month' ? `${d.getFullYear()}.${two(d.getMonth() + 1)}` : `${d.getFullYear()}`; };
+  const keys = [];
+  if (step === 'day') for (let i = 0; i < days; i++) keys.push(keyOf(new Date(a.getFullYear(), a.getMonth(), a.getDate() + i).getTime()));
+  else if (step === 'month') for (let i = 0; i < months; i++) keys.push(keyOf(new Date(a.getFullYear(), a.getMonth() + i, 1).getTime()));
+  else for (let y = Math.max(a.getFullYear(), b.getFullYear() - SPACE.steps + 1); y <= b.getFullYear(); y++) keys.push(String(y));
+  return { step, keys, keyOf };
+}
+export function spaceHtml(map, v, all, f, box, space, { k = 1, lang = 'de' } = {}) {
+  const tilt = space.tilt ?? SPACE.tilt, turn = space.turn ?? 0, wrap = (inner) => `<div class="map-space" style="width:${px(box.w)};height:${px(box.h)}"><div class="map-plane" data-key="map-plane" style="transform:rotateX(${tilt}deg) rotateZ(${turn}deg)">${inner}</div></div>`;
+  const S = stepsOf(all ?? []), hexes = (v?.hexes ?? []).filter((h) => h.id !== NO_SPOT);
+  if (!S || !hexes.length) return wrap(map);
+  const span = f.on.date ? f.value.date : null, idx = new Map(S.keys.map((key, i) => [key, i])), high = SPACE.high * k;
+  const resOf = (id) => { const hex = String(id).replace(/^o_/, ''); return /^[0-9a-f]{15,16}$/i.test(hex) ? Number((BigInt(`0x${hex}`) >> 52n) & 15n) : -1; };
+  const res = resOf(hexes[0].id), at = new Map(hexes.map((h) => [String(h.id).replace(/^o_/, '').toLowerCase(), h])), count = new Map();
+  for (const e of all ?? []) {
+    if (!e.spot || !(e.t > 0)) continue;
+    const cell = parentCell(e.spot, res), h = cell && at.get(cell), i = idx.get(S.keyOf(e.t));
+    if (!h || i == null) continue;
+    const key = `${h.id}|${i}`; count.set(key, (count.get(key) ?? 0) + 1);
+  }
+  const most = Math.max(1, ...count.values()), n = Math.max(1, S.keys.length - 1);
+  const discs = [...count].sort((a, b) => b[1] - a[1]).map(([key, c]) => {
+    const [id, i] = key.split('|'), h = hexes.find((x) => x.id === id), z = (Number(i) / n) * high, r = (3 + 7 * Math.sqrt(c / most)) * k;
+    const [a, b] = periodRange(S.keys[i]) ?? [0, 0], on = !span || (a <= span[1] && b >= span[0]);
+    return `<i class="disc${on ? ' on' : ''}" style="left:${px(h.x - r)};top:${px(h.y - r)};width:${px(2 * r)};height:${px(2 * r)};transform:translateZ(${px(z)})"></i>`;
+  }).join('');
+  const stems = hexes.filter((h) => [...count.keys()].some((x) => x.startsWith(`${h.id}|`))).map((h) => `<i class="stem" style="left:${px(h.x - 0.5)};top:${px(h.y)};height:${px(high)}"></i>`).join('');
+  const said = (key) => (S.step === 'day' ? `${periodLabel(key, lang)} ${periodLabel(key.slice(0, 7), lang)}` : S.step === 'month' ? periodLabel(key, lang, { year: true }) : key);
+  const ticks = [0, Math.round(n / 2), n].filter((x, j, all3) => all3.indexOf(x) === j).map((i) => `<b class="tick" style="transform:translateZ(${px((i / n) * high)}) rotateX(-90deg)">${esc(said(S.keys[i]))}</b>`).join('');
+  return wrap(`${map}<div class="map-time" style="left:${px(14 * k)};top:${px(14 * k)}"><i class="axis" style="height:${px(high)}"></i>${ticks}</div>${stems}${discs}`);
+}
+/** What a map shows now, in degrees (30.11., for its land after the fingers moved it): { lon0, lon1, lat0, lat1 } or null. */
+export const shownView = (id) => memo.get(id)?.v?.view ?? null;
+/** The sign that tilts the map into space and back (30.11.): top right on the map. */
+export function spaceSign(space, k = 1) { return `<span class="map-3d-sign${space?.on ? ' on' : ''}" data-role="map:3d">3D</span>`; }
 const ids = new WeakMap(); let next = 1;
 const identity = (o) => { if (!o) return '0'; if (!ids.has(o)) ids.set(o, next++); return ids.get(o); };
 
 /** HTML of the respect shown over everything, or ''. data: { all, reach, spotMap, spotBase, me, lang, k } */
-export function overHtml(st, size, { all = [], reach = [], spotMap = null, spotBase = null, spots = [], me = '', lang = 'de', k = 1, here = null, marks = [], opened = null } = {}) {
+export function overHtml(st, size, { all = [], reach = [], spotMap = null, spotBase = null, spots = [], me = '', lang = 'de', k = 1, here = null, marks = [], opened = null, looks = {}, space = null } = {}) {
   const f = st.filters, z = f.full;
   if (!z || z === 'who' || !railsOpen(f).includes(z) || (st.similar !== 'many' && st.similar !== 'full')) return ''; // who: never here (28.11.) – its sign opens the view of the button
   // the row stays at the top (27.11.): another respect tapped = that one over everything, its own = back to its rail.
@@ -149,14 +205,15 @@ export function overHtml(st, size, { all = [], reach = [], spotMap = null, spotB
   const box = overBox(size, k), top = (QUICK_H + 6) * k, below = { x: box.x, y: box.y + top, w: box.w, h: box.h - top };
   const row = quickHtml(f, { x: 8 * k, y: 6 * k, w: box.w - 16 * k, h: (QUICK_H - 6) * k }, { open: z });
   const under = (html) => `<div class="over-body" style="top:${px(top)};height:${px(below.h)}">${html}</div>`;
-  const body = z === 'spot' ? spotOver(f, box, { spotMap, spotBase, k, lang, top, here, all, marks, opened }) : under(z === 'date' ? dateOver(f, below, { all, lang, k }) : lettersOver(f, below, { all, k }));
+  const body = z === 'spot' ? spotOver(f, box, { spotMap, spotBase, k, lang, top, here, all, marks, opened, look: looks['over-map'] ?? null, space }) : under(z === 'date' ? dateOver(f, below, { all, lang, k }) : lettersOver(f, below, { all, k }));
   return `<div class="over-panel ${z}" data-key="over:${z}" data-role="over" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${body}${row}</div>`;
 }
 
-function spotOver(f, box, { spotMap, spotBase, k, lang, top = 40 * k, here = null, all = [], marks = [], opened = null }) {
+function spotOver(f, box, { spotMap, spotBase, k, lang, top = 40 * k, here = null, all = [], marks = [], opened = null, look = null, space = null }) {
   if (!spotMap?.length) return '<div class="over-empty">◎</div>';
   // the row at the top: no name under it; 12 % margin round the takes' areas, for what lies around them
-  return spotMapSvg(shapesNow(spotMap, all, f), spotBase, box, { k, chosen: f.value.spot ?? [], id: 'over-map', lang, pad: Math.max(12 * k, 0.12 * Math.min(box.w, box.h)), keep: [[0, 0, box.w, top]], me: here?.point ?? null, marks, opened }) + hereSign(here) + noSpotHex(all, f.value.spot ?? [], k, nowIn(all, f));
+  const shapes = shapesNow(spotMap, all, f), map = spotMapSvg(shapes, spotBase, box, { k, chosen: f.value.spot ?? [], id: 'over-map', lang, pad: Math.max(12 * k, 0.12 * Math.min(box.w, box.h)), keep: [[0, 0, box.w, top]], me: here?.point ?? null, marks, opened, look });
+  return (space?.on ? spaceHtml(map, memo.get('over-map')?.v, all, f, box, space, { k, lang }) : map) + spaceSign(space, k) + hereSign(here) + noSpotHex(all, f.value.spot ?? [], k, nowIn(all, f));
 }
 
 /** What the cloud holds now of all results: the period, the letters and who chosen (a spot cuts nothing off). */

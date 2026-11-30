@@ -57,7 +57,12 @@ export function similarShare(t) {
  * → { k, cx, cy, rx, ry, R (= ry), n, button: { x, y, r }, lineOff, nowOff, queueY, lift, scale, media,
  *     similarBox, singleBox, single (the result's form in the single view) }
  */
+/** The take's layout, and where the screen ends for what reaches down to it (30.11., user: „die Leisten bis ganz nach unten, gesamte Bildschirmlänge“): bottom = the screen's lower edge less the keyboard and 8 px. */
 export function takeLayout(size, similar = 'closed', form = { round: 1, aspect: 1 }, picture = 1, full = similar === 'full' ? 1 : 0) {
+  const L = takeLayoutOf(size, similar, form, picture, full);
+  return { ...L, bottom: (size.h ?? 0) - (size.keyboard ?? 0) - 8 * (L.k ?? 1) };
+}
+function takeLayoutOf(size, similar = 'closed', form = { round: 1, aspect: 1 }, picture = 1, full = similar === 'full' ? 1 : 0) {
   if (full > 0) return fullOf(size, similar === 'full' ? 'many' : similar, form, picture, Math.min(1, full));
   const { w, h, keyboard = 0 } = size;
   const k = Math.min(Math.max(w, h) / 760, Math.min(w, h) / 390);

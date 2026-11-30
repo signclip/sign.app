@@ -27,6 +27,7 @@ import { toMono, resample } from '../5-take/resample.js';
 import { addEcho } from '../4-save/add-echo.js';
 import { readFile } from '../1-model/file.js';
 import { allowed } from './ahead.js';
+import { step as logStep } from './debug.js';
 import { apart } from '../5-take/voice.js';
 
 export const FLOW = 'a>x';
@@ -39,13 +40,13 @@ export function heardOf(A, { load = loadWhisper } = {}) {
   /** The model, loaded once. → engine or null (could not load: offline, saving data, no worker) */
   function ensure() {
     if (s.engine) return Promise.resolve(s.engine);
-    if (!allowed()) { s.status = 'failed'; A.paint(); return Promise.resolve(null); } // 250 MB: not while the phone saves data
+    if (!allowed()) { s.status = 'failed'; s.why = 'saving data'; logStep('whisper', 'not loaded', 'the phone saves data (Datensparmodus)'); A.say?.('Whisper: Datensparmodus an – Modell wird nicht geladen'); A.paint(); return Promise.resolve(null); } // 250 MB: not while the phone saves data
     s.loading ??= (async () => {
-      s.status = 'loading'; s.progress = 0; A.paint();
+      s.status = 'loading'; s.progress = 0; A.paint(); const began = Date.now(); logStep('whisper', `load ${navigator.gpu ? 'webgpu?' : 'wasm'}`);
       try {
         const e = await load({ language: A.lang ?? null, onProgress: (f, bytes) => { s.progress = f; s.bytes = bytes; A.paint(); } });
-        s.engine = e; s.label = e.label; s.status = 'ready';
-      } catch (err) { console.warn('whisper', err); s.status = 'failed'; }
+        s.engine = e; s.label = e.label; s.status = 'ready'; logStep('whisper', `ready ${e.label}`, null, Date.now() - began);
+      } catch (err) { console.warn('whisper', err); s.status = 'failed'; s.why = String(err?.message ?? err); logStep('whisper', 'load', err, Date.now() - began); A.say?.(`Whisper: ${s.why.slice(0, 80)}`); }
       s.loading = null; A.paint();
       return s.engine;
     })();

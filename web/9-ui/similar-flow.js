@@ -21,6 +21,7 @@ import { layoutOf } from './similar-arrange.js';
 import { inBundle, inCell, sortedBy, railsOpen, bundled, autoGroup, bundlesOf } from './similar-zoom.js';
 import { areasOf, aroundOf, NO_SPOT, swarmMarks, nestOf, MAP_RES } from './spot-map.js';
 import { baseOf, middleOf, townsOf, townNamed } from './basemap.js';
+import { step as logStep } from './debug.js';
 import { spotsIn, spotOf } from '../1-model/spot-text.js';
 import { wideOpen, wordWeights, applyRange, parentCell } from './similar-range.js';
 import { withinMotion } from './motion.js';
@@ -310,6 +311,15 @@ export function similarFlow(A) {
    * read of every group (sharing-engine.js whereAll) as marks for the time chosen and what is chosen at wer; each with
    * the middle of its cell (null until the library is loaded: not drawn). Kept beside the lists the painters get.
    */
+  /** The land under a map moved by the fingers (30.11.): the tiles of what it shows now and of what lay round the takes, together. */
+  function landFor(id) {
+    import('./paint-over.js').then(({ shownView }) => {
+      const v = shownView(id), a = aroundOf(A.data.spotMap ?? []);
+      if (!v) return;
+      const view = a ? { lon0: Math.min(v.lon0, a.lon0), lon1: Math.max(v.lon1, a.lon1), lat0: Math.min(v.lat0, a.lat0), lat1: Math.max(v.lat1, a.lat1) } : v;
+      baseOf(view).then((base) => { if (base) { A.data.spotBase = base; A.paint(); } }, () => {});
+    }, () => {});
+  }
   function marksNow() {
     const f = A.st.filters, wheres = A.engine?.whereAll?.() ?? [];
     const marks = wheres.length ? swarmMarks(wheres, { span: f.on.date ? f.value.date : null, chosen: f.on.sharing ? f.value.sharing ?? [] : [] }).map((m) => ({ ...m, at: middleNow(m.cell) })).filter((m) => m.at) : [];
@@ -336,16 +346,18 @@ export function similarFlow(A) {
     lookWhere();
     if (!towns) townsOf().then((t) => { towns = t; }, () => {}); // for a town written by its name (compute)
     // where groups took someone in, at any time (29.11.): their areas belong to the map too, so it need not move when a group's bubble appears with the time
-    const met = [...new Set(swarmMarks(A.engine?.whereAll?.() ?? []).map((m) => parentCell(m.cell, MAP_RES[Math.max(0, Math.min(2, level))])).filter(Boolean).map((id) => `o_${id}`))].filter((id) => !taken.some((a) => a.id === id)).slice(0, 24);
+    const met = [...new Set(swarmMarks(A.engine?.whereAll?.() ?? []).map((m) => parentCell(m.cell, MAP_RES[Math.max(0, Math.min(2, level))])).filter(Boolean).map((id) => `o_${id}`))].filter((id) => !taken.some((a) => a.id === id));
     const areas = [...taken, ...met.map((id) => ({ id, n: 0 })), ...(f.value.spot ?? []).filter((id) => /^o_[0-9a-f]{15,16}$/i.test(id) && !taken.some((a) => a.id === id) && !met.includes(id)).map((id) => ({ id, n: 0 }))]; // a chosen area without takes (a spot written as text, 29.11.): its outline on the map all the same
     const here = areas.length ? null : A.take?.here?.() ?? null;
     const key = areas.length ? areas.map((a) => a.id + a.n).join() : `none:${here ?? ''}`;
     if (key === mapKey) return;
     mapKey = key;
     import('../5-take/where.js').then(async ({ outlineOf, centre }) => {
-      const shapes = [];
-      for (const a of areas) { const poly = await outlineOf(a.id).catch(() => null); if (poly) shapes.push({ ...a, poly }); }
-      if (!areas.length) { // no take carries a spot (29.11., user: in the APK the map stayed empty): the land all the same – round where this device is, else the middle of the base map – with no hexagon on it
+      const shapes = [], began = Date.now();
+      let lost = null;
+      for (const a of areas) { const poly = await outlineOf(a.id).catch((err) => { lost ??= err; return null; }); if (poly) shapes.push({ ...a, poly }); }
+      logStep('map', `areas ${areas.length} drawn ${shapes.length}`, areas.length && !shapes.length ? lost ?? 'no outline' : null, Date.now() - began); // 30.11.: in the APK the map stayed empty – the log says where it stopped
+      if (!shapes.length) { // no take carries a spot (29.11., user: in the APK the map stayed empty): the land all the same – round where this device is, else the middle of the base map – with no hexagon on it
         const c = here ? await centre(here).then((x) => [x.lat, x.lon], () => null) : await middleOf().catch(() => null);
         if (c) { const d = here ? 0.6 : 1; shapes.push({ id: NO_SPOT, n: 0, poly: [[c[0] - d, c[1] - d], [c[0] - d, c[1] + d], [c[0] + d, c[1] + d], [c[0] + d, c[1] - d]] }); }
       }
@@ -354,9 +366,10 @@ export function similarFlow(A) {
       marksNow(); // the library is there now: the groups' bubbles know their middles
       A.paint();
       const mid = shapes[0]?.id === NO_SPOT ? shapes[0].poly : null; // no take with a spot: the tiles 9° up and down, 12° left and right of the middle (≤ 30) – the rail is far wider than high
-      const base = await baseOf(mid ? { lon0: mid[0][1] - 12, lon1: mid[2][1] + 12, lat0: mid[0][0] - 9, lat1: mid[2][0] + 9 } : aroundOf(shapes)).catch(() => null); // the land under them, from the tiles in the app (26.11.)
+      const base = await baseOf(mid ? { lon0: mid[0][1] - 12, lon1: mid[2][1] + 12, lat0: mid[0][0] - 9, lat1: mid[2][0] + 9 } : aroundOf(shapes)).catch((err) => { logStep('map', 'land', err); return null; }); // the land under them, from the tiles in the app (26.11.)
+      logStep('map', `land ${base ? `${base.land?.length ?? 0} shapes, ${base.town?.length ?? 0} towns` : 'none'}`, base ? null : 'no tiles');
       if (mapKey === key && base) { A.data.spotBase = base; A.paint(); }
-    }).catch(() => { A.data.spotMap = null; });
+    }).catch((err) => { logStep('map', 'where.js', err); A.data.spotMap = null; });
   }
 
   /**
@@ -413,7 +426,7 @@ export function similarFlow(A) {
   function plane() {
     const L = A.L, c = A.data.cloud, f = c?.of === A.st.filters ? c.eff : A.st.filters, n = s.entries.length;
     if (!L?.similarBox || !n || bundled(f.group) || A.st.similar === 'single' || A.st.similar === 'closed') return null;
-    const box = layoutOf(L.similarBox, f, L.k, A.data.spotMap ?? null).parts.inner, opts = { beside: L.wide && !L.full, k: L.k };
+    const box = layoutOf(L.similarBox, f, L.k, A.data.spotMap ?? null, L.bottom).parts.inner, opts = { beside: L.wide && !L.full, k: L.k };
     if (cloudSpots(n, box, opts).length >= n) return null;
     return { ...planeSpots(n, box, opts), box };
   }
@@ -650,5 +663,5 @@ export function similarFlow(A) {
   }
 
   const close = () => { if (s.carried) return; s.look = null; s.playing = null; s.cmp = null; A.data.picked = null; stopBelow(); tell(); }; // someone lies in the window: her pile stays until she is decided
-  return { refresh, plane, seen, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareCloud, shareElement, saveSearch: (...a) => shareCloud(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, get comparing() { return Boolean(s.cmp); } };
+  return { landFor, refresh, plane, seen, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareCloud, shareElement, saveSearch: (...a) => shareCloud(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, get comparing() { return Boolean(s.cmp); } };
 }
