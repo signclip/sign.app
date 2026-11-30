@@ -388,7 +388,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         awareListening = Task { [weak self] in
             do {
                 let listener = try NetworkListener(for: .wifiAware(.connecting(to: service, from: .allPairedDevices)), using: .parameters { TCP() })
-                try await listener.run { connection in
+                try await listener.run { [weak self] connection in
                     await self?.serveAware(connection)
                 }
             } catch {
