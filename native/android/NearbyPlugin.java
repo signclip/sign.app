@@ -10,6 +10,12 @@
 //               registered and looked for (DNS-SD, as Bonjour does), tag and name in its TXT record. connect({ id })
 //               opens a TCP socket to her port – bound to the Wi-Fi network, because a Wi-Fi without internet is not
 //               the phone's default – and says who asks in a first frame (kind 2: tag, name); then the same frames.
+//   Paired (Wi-Fi Aware 4.0, Android 14+ on hardware that can pair – the way to an iPhone with iOS 26, which talks
+//               to nobody unpaired): pair({}) subscribes to the service _sign._tcp. An iPhone showing its pairing sheet
+//               is found, asked to show its PIN (bootstrapping), the PIN is typed into a dialog here, the two pair
+//               (PASN). Then a secured data path, a TCP socket to her port, and both say who they are in a first
+//               frame (kind 2). Paired once, she is found again by herself: "found" with via "aware".
+//               COMPILED ONLY: no phone has run this; reports in Apple's forum say pairing with Android often fails.
 //   Bluetooth LE: advertise the same tag (service data under SERVICE_UUID) and scan for it – finds Sign devices also
 //               where Wi-Fi Aware is missing (older or cheaper chips, iPhones before iOS 26): event "found" with
 //               via "ble" and its signal. Bluetooth carries no data here: found by BLE only = connect through a
@@ -18,7 +24,7 @@
 //               to this one reads it. While the app is in front, reader mode switches on and off with a random beat
 //               (≈ 450 / 550 ms), so of two phones held together one reads while the other answers; a link read =
 //               event "touched". When this phone's tag was read, "read" (so the touch counts as yes on both sides).
-// start({ tag, label, card }) · stop() · connect({ id }) · send({ id, text | b64 }) · close({ id }) · state()
+// start({ tag, label, card }) · stop() · connect({ id }) · send({ id, text | b64 }) · close({ id }) · state() · pair()
 // events: found { id, tag, label, via: aware | lan | ble, rssi } · lost { id } · open { id, tag, asked, via } · message { id, text | b64 } ·
 //         closed { id } · touched { url } · read {} · problem { what }
 // Permissions: "nearby devices" (Android 12+: Bluetooth scan/advertise/connect; Android 13+: nearby Wi-Fi devices) –
@@ -50,6 +56,10 @@ import android.net.NetworkRequest;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.net.wifi.aware.AttachCallback;
+import android.net.wifi.aware.AwarePairingConfig;
+import android.net.wifi.aware.Characteristics;
+import android.net.wifi.aware.ServiceDiscoveryInfo;
+import android.net.wifi.aware.WifiAwareDataPathSecurityConfig;
 import android.net.wifi.aware.DiscoverySessionCallback;
 import android.net.wifi.aware.PeerHandle;
 import android.net.wifi.aware.PublishConfig;
@@ -127,6 +137,8 @@ public class NearbyPlugin extends Plugin {
         boolean asked;
         InetAddress host; // same Wi-Fi: where her service listens
         int port;
+        String alias; // paired (Wi-Fi Aware 4.0): the name her pairing is kept under
+        boolean joining;
     }
 
     @PluginMethod
@@ -160,6 +172,7 @@ public class NearbyPlugin extends Plugin {
         r.put("lan", startLan());
         r.put("ble", startBle());
         r.put("nfc", startNfc());
+        r.put("pair", canPair());
         call.resolve(r);
     }
 
@@ -171,8 +184,9 @@ public class NearbyPlugin extends Plugin {
         peers.clear();
         if (pub != null) pub.close();
         if (sub != null) sub.close();
+        if (pairSub != null) pairSub.close();
         if (aware != null) aware.close();
-        pub = null; sub = null; aware = null;
+        pub = null; sub = null; pairSub = null; aware = null; pairing = 0;
         call.resolve();
     }
 
@@ -208,11 +222,143 @@ public class NearbyPlugin extends Plugin {
                         @Override public void onServiceDiscovered(PeerHandle peer, byte[] info, java.util.List<byte[]> filter) { discovered(peer, info); }
                         @Override public void onServiceLost(PeerHandle peer, int reason) { lost(peer); }
                     }, main);
+                    if (canPair() && !kept().getAll().isEmpty()) subscribePaired(); // someone was paired before: she is looked for by herself
                 }
                 @Override public void onAttachFailed() { emit("problem", new JSObject().put("what", "aware")); }
             }, main);
             return true;
         } catch (SecurityException e) { return false; }
+    }
+
+    // ---------- paired (Wi-Fi Aware 4.0): the way to an iPhone. Compiled only – see the head of this file ----------
+    static final String PAIR_SERVICE = "_sign._tcp";
+    static final long PAIR_MS = 120_000; // after pair(): how long someone unpaired who is found is asked for her PIN
+    private SubscribeDiscoverySession pairSub;
+    private long pairing; // until when
+    private final java.util.Set<PeerHandle> asking = java.util.Collections.newSetFromMap(new ConcurrentHashMap<PeerHandle, Boolean>());
+
+    /** alias of a paired device → her tag, learnt at the first connection. */
+    private android.content.SharedPreferences kept() { return getContext().getSharedPreferences("sign.nearby.paired", Context.MODE_PRIVATE); }
+
+    private boolean canPair() {
+        if (Build.VERSION.SDK_INT < 34 || !getContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE)) return false;
+        try {
+            WifiAwareManager m = (WifiAwareManager) getContext().getSystemService(Context.WIFI_AWARE_SERVICE);
+            Characteristics c = m == null ? null : m.getCharacteristics();
+            return c != null && c.isAwarePairingSupported();
+        } catch (Exception e) { return false; }
+    }
+
+    /** The tap on someone found by Bluetooth only: for PAIR_MS, whoever shows a pairing sheet nearby is asked for her PIN. */
+    @PluginMethod
+    public void pair(PluginCall call) {
+        if (!running || aware == null || !canPair()) { call.reject("not supported"); return; }
+        pairing = System.currentTimeMillis() + PAIR_MS;
+        main.post(() -> { if (pairSub != null) { pairSub.close(); pairSub = null; } subscribePaired(); }); // anew: who is there already is discovered again
+        call.resolve();
+    }
+
+    @android.annotation.TargetApi(34)
+    private void subscribePaired() {
+        if (aware == null || pairSub != null) return;
+        try {
+            AwarePairingConfig how = new AwarePairingConfig.Builder().setPairingSetupEnabled(true).setPairingVerificationEnabled(true).setPairingCacheEnabled(true)
+                .setBootstrappingMethods(AwarePairingConfig.PAIRING_BOOTSTRAPPING_PIN_CODE_KEYPAD).build();
+            aware.subscribe(new SubscribeConfig.Builder().setServiceName(PAIR_SERVICE).setPairingConfig(how).build(), new DiscoverySessionCallback() {
+                @Override public void onSubscribeStarted(SubscribeDiscoverySession s) { pairSub = s; }
+                @Override public void onServiceDiscovered(ServiceDiscoveryInfo info) { pairedFound(info.getPeerHandle(), info.getPairedAlias()); }
+                @Override public void onBootstrappingSucceeded(PeerHandle peer, int method) { askPin(peer); } // her phone shows the PIN now
+                @Override public void onBootstrappingFailed(PeerHandle peer) { asking.remove(peer); emit("problem", new JSObject().put("what", "pair-bootstrap")); }
+                @Override public void onPairingSetupSucceeded(PeerHandle peer, String alias) { asking.remove(peer); connectPaired(peer, alias); }
+                @Override public void onPairingSetupFailed(PeerHandle peer) { asking.remove(peer); emit("problem", new JSObject().put("what", "pair-setup")); }
+                @Override public void onPairingVerificationSucceed(PeerHandle peer, String alias) { pairedFound(peer, alias); }
+                @Override public void onPairingVerificationFailed(PeerHandle peer) { emit("problem", new JSObject().put("what", "pair-verify")); }
+                @Override public void onServiceLost(PeerHandle peer, int reason) { lost(peer); }
+            }, main);
+        } catch (Exception e) { emit("problem", new JSObject().put("what", "pair-subscribe")); }
+    }
+
+    /** Someone publishing _sign._tcp. Paired before and her tag known = found; unpaired while pair() runs = asked for her PIN. */
+    @android.annotation.TargetApi(34)
+    private void pairedFound(PeerHandle peer, String alias) {
+        if (alias != null) {
+            String t = kept().getString(alias, "");
+            if (t.isEmpty()) { if (System.currentTimeMillis() < pairing) connectPaired(peer, alias); return; } // paired, never connected: now, to learn who she is
+            Peer p = pairedPeer(t, alias, peer);
+            emit("found", new JSObject().put("id", p.id).put("tag", t).put("label", p.label == null ? "" : p.label).put("via", "aware"));
+            return;
+        }
+        if (System.currentTimeMillis() >= pairing || pairSub == null || !asking.add(peer)) return;
+        try { pairSub.initiateBootstrappingRequest(peer, AwarePairingConfig.PAIRING_BOOTSTRAPPING_PIN_CODE_KEYPAD); }
+        catch (Exception e) { asking.remove(peer); emit("problem", new JSObject().put("what", "pair-bootstrap")); }
+    }
+
+    private Peer pairedPeer(String t, String alias, PeerHandle handle) {
+        String id = "awp:" + t;
+        Peer p = peers.get(id);
+        if (p == null) { p = new Peer(); p.id = id; p.tag = t; peers.put(id, p); }
+        p.viaSub = handle; p.alias = alias;
+        return p;
+    }
+
+    /** Her phone shows a PIN: typed here, then the two pair. */
+    @android.annotation.TargetApi(34)
+    private void askPin(PeerHandle peer) {
+        android.app.Activity a = getActivity();
+        if (a == null || pairSub == null) { asking.remove(peer); return; }
+        a.runOnUiThread(() -> {
+            final android.widget.EditText field = new android.widget.EditText(a);
+            field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            new android.app.AlertDialog.Builder(a).setTitle("PIN").setView(field)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    String pin = field.getText().toString().trim(), alias = "sign-" + Long.toString(System.nanoTime(), 36);
+                    try { pairSub.initiatePairingRequest(peer, alias, Characteristics.WIFI_AWARE_CIPHER_SUITE_NCS_PK_PASN_128, pin); }
+                    catch (Exception e) { asking.remove(peer); emit("problem", new JSObject().put("what", "pair-setup")); }
+                })
+                .setNegativeButton(android.R.string.cancel, (d, w) -> asking.remove(peer))
+                .setOnCancelListener((d) -> asking.remove(peer)).show();
+        });
+    }
+
+    /** A secured data path to someone paired, then a socket; both say who they are first (her tag is not known before). */
+    @android.annotation.TargetApi(34)
+    private void connectPaired(PeerHandle peer, String alias) {
+        if (pairSub == null) return;
+        String t = kept().getString(alias, "");
+        Peer p = t.isEmpty() ? new Peer() : pairedPeer(t, alias, peer);
+        if (t.isEmpty()) { p.id = "awp:" + alias; p.viaSub = peer; p.alias = alias; }
+        if (p.socket != null || p.callback != null) return;
+        WifiAwareNetworkSpecifier.Builder spec = new WifiAwareNetworkSpecifier.Builder(pairSub, peer);
+        try { spec.setDataPathSecurityConfig(new WifiAwareDataPathSecurityConfig.Builder(Characteristics.WIFI_AWARE_CIPHER_SUITE_NCS_PK_PASN_128).build()); }
+        catch (Exception e) { /* this phone wants no security named for someone paired: the pairing's own key is taken */ }
+        request(p, spec.build(), false);
+    }
+
+    /** The socket to someone paired stands: my frame of who I am, hers back – then she is a peer like any other. */
+    private void openedPaired(Peer p, Socket s) throws Exception {
+        synchronized (p) { if (p.socket != null || p.joining) { s.close(); return; } p.joining = true; } // the network says more than once that it stands: one socket
+        try { helloPaired(p, s); } finally { p.joining = false; }
+    }
+
+    private void helloPaired(Peer p, Socket s) throws Exception {
+        s.setSoTimeout(8000);
+        byte[] who = (tag + "\n" + label).getBytes(StandardCharsets.UTF_8);
+        DataOutputStream o = new DataOutputStream(s.getOutputStream());
+        o.writeInt(who.length); o.writeByte(2); o.write(who); o.flush();
+        DataInputStream in = new DataInputStream(s.getInputStream());
+        int n = in.readInt(), kind = in.readByte();
+        if (n <= 0 || n > 400 || kind != 2) { s.close(); throw new java.io.IOException("no hello"); }
+        byte[] b = new byte[n];
+        in.readFully(b);
+        s.setSoTimeout(0);
+        String[] parts = new String(b, StandardCharsets.UTF_8).split("\n", 2);
+        String her = parts[0].trim();
+        if (!her.matches("[0-9a-f]{16}") || her.equals(tag)) { s.close(); throw new java.io.IOException("no tag"); }
+        if (p.alias != null) kept().edit().putString(p.alias, her).apply();
+        p.id = "awp:" + her; p.tag = her; p.label = parts.length > 1 ? parts[1] : "";
+        peers.put(p.id, p);
+        emit("found", new JSObject().put("id", p.id).put("tag", her).put("label", p.label).put("via", "aware"));
+        opened(p, s, false);
     }
 
     private void discovered(PeerHandle handle, byte[] info) {
@@ -246,6 +392,10 @@ public class NearbyPlugin extends Plugin {
     public void connect(PluginCall call) {
         Peer p = peers.get(call.getString("id", ""));
         if (p != null && p.id.startsWith("lan:")) { connectLan(p, call); return; }
+        if (p != null && p.id.startsWith("awp:")) { // paired: the secured data path
+            if (p.socket == null && p.viaSub != null && p.alias != null && Build.VERSION.SDK_INT >= 34) { final Peer q = p; main.post(() -> connectPaired(q.viaSub, q.alias)); }
+            call.resolve(); return;
+        }
         if (p == null || p.viaSub == null || sub == null || Build.VERSION.SDK_INT < 29) { call.reject("not reachable"); return; }
         if (p.socket != null) { call.resolve(); return; }
         sub.sendMessage(p.viaSub, msgId++, ("c " + tag).getBytes(StandardCharsets.UTF_8)); // "connect to me": she listens
@@ -282,7 +432,7 @@ public class NearbyPlugin extends Plugin {
                 Inet6Address addr = info.getPeerIpv6Addr();
                 int port = info.getPort();
                 if (addr == null || port <= 0) return;
-                io.execute(() -> { try { opened(p, network.getSocketFactory().createSocket(addr, port), false); } catch (Exception e) { emit("problem", new JSObject().put("what", "socket")); } });
+                io.execute(() -> { try { Socket s = network.getSocketFactory().createSocket(addr, port); if (p.alias != null) openedPaired(p, s); else opened(p, s, false); } catch (Exception e) { emit("problem", new JSObject().put("what", "socket")); } });
             }
             @Override public void onLost(Network network) { closePeer(p, true); }
             @Override public void onUnavailable() { emit("problem", new JSObject().put("what", "unavailable")); }
