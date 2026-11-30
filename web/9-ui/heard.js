@@ -16,13 +16,14 @@
 //            silent), nor what Whisper writes from its training credits (INVENTED).
 // In / out:  heardOf(A, { load }) → { on, toggle, state, begin(tap), cut(), finish(session, audio, out), listen(channels, rate), listenFor(stream, ms) (a word that turns the graph) }
 //            Commands (28.11.): a command said during the take (channels.js, A.data.said) is taken out of its words.
-// Depends:   5-take (whisper, whisper-engine, resample), 4-save/add-echo, 1-model/file
+// Depends:   5-take (whisper, whisper-native → whisper-engine, resample), 4-save/add-echo, 1-model/file
+//            In the APK Whisper runs natively (whisper.cpp, 30.11.), in the browser as before (whisper-native.js loadSpeech).
 // Test:      tests/ui.test.mjs (with a fake engine: live pieces, the tail on keep, the echo on top)
 // Limits:    model ≈ 250 MB once, not loaded while the phone saves data · a piece of 8 s takes ≈ 1–3 s on a phone
 //            (WebGPU faster) · word times ±0.1–0.3 s · one take is read at a time, takes kept meanwhile wait in turn.
 
 import { pieces, placeWords, joinWords, contextOf, readPiece } from '../5-take/whisper.js';
-import { loadWhisper } from '../5-take/whisper-engine.js';
+import { loadSpeech } from '../5-take/whisper-native.js';
 import { toMono, resample } from '../5-take/resample.js';
 import { addEcho } from '../4-save/add-echo.js';
 import { readFile } from '../1-model/file.js';
@@ -33,7 +34,7 @@ import { apart } from '../5-take/voice.js';
 export const FLOW = 'a>x';
 const RATE = 16000, PIECE_MS = 8000, STEP_MS = 7000, LIVE_SHOWN = 4;
 
-export function heardOf(A, { load = loadWhisper } = {}) {
+export function heardOf(A, { load = (o) => loadSpeech(o, { onNative: (why) => logStep('whisper', 'native not taken', why) }) } = {}) {
   const s = { status: 'off', progress: 0, bytes: 0, engine: null, label: '', loading: null, queue: Promise.resolve() };
   const on = () => (A.settings.flows ?? []).includes(FLOW);
 
@@ -42,7 +43,7 @@ export function heardOf(A, { load = loadWhisper } = {}) {
     if (s.engine) return Promise.resolve(s.engine);
     if (!allowed()) { s.status = 'failed'; s.why = 'saving data'; logStep('whisper', 'not loaded', 'the phone saves data (Datensparmodus)'); A.say?.('Whisper: Datensparmodus an – Modell wird nicht geladen'); A.paint(); return Promise.resolve(null); } // 250 MB: not while the phone saves data
     s.loading ??= (async () => {
-      s.status = 'loading'; s.progress = 0; A.paint(); const began = Date.now(); logStep('whisper', `load ${navigator.gpu ? 'webgpu?' : 'wasm'}`);
+      s.status = 'loading'; s.progress = 0; A.paint(); const began = Date.now(); logStep('whisper', `load ${globalThis.Capacitor?.isNativePlatform?.() ? 'native?' : navigator.gpu ? 'webgpu?' : 'wasm'}`);
       try {
         const e = await load({ language: A.lang ?? null, onProgress: (f, bytes) => { s.progress = f; s.bytes = bytes; A.paint(); } });
         s.engine = e; s.label = e.label; s.status = 'ready'; logStep('whisper', `ready ${e.label}`, null, Date.now() - began);
@@ -69,7 +70,8 @@ export function heardOf(A, { load = loadWhisper } = {}) {
   async function read(channels, rate, fromMs) {
     const samples = resample(toMono(channels), rate, RATE), out = [];
     for (const p of pieces(samples.length, RATE, { pieceMs: PIECE_MS, overlapMs: PIECE_MS - STEP_MS })) {
-      const words = await readPiece(s.engine, samples.subarray(p.from, p.to), RATE);
+      const began = Date.now(), words = await readPiece(s.engine, samples.subarray(p.from, p.to), RATE);
+      if ((s.timed = (s.timed ?? 0) + 1) <= 3) logStep('whisper', `piece ${((p.to - p.from) / RATE).toFixed(1)} s → ${words.length} words`, null, Date.now() - began); // the first three: fast enough for live? (30.11.)
       out.push(...placeWords(words, p.from + Math.round((fromMs * RATE) / 1000), RATE));
     }
     return out;

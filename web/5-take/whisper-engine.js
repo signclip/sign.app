@@ -3,7 +3,7 @@
 // Purpose:   the PWA runs Whisper with transformers.js (13.11.: connection audio → context). The model runs
 //            in its own worker (whisper-worker.js), so the screen never waits; this file only talks to it
 //            and turns the library's output into our words. whisper.cpp in the native app = one more engine
-//            with the same transcribe(), nothing else changes (EXTEND(S10, native whisper)).
+//            with the same transcribe(), nothing else changes – built 30.11.: whisper-native.js (the APK, whisper.cpp).
 //              model     Xenova/whisper-small, q8 (decision 07.11.: Whisper small everywhere), from Hugging Face
 //                        once, then from the browser's cache; its commit goes into ~( ) as the hash
 //              language  the person's app language (de), or null = Whisper finds it
