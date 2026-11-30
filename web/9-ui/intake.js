@@ -4,6 +4,9 @@
 //            app (manifest share_target → sw.js keeps the files → picked up here at the start), becomes a Take in the
 //            own sharing point, goes on by the rules like every Take (engine.afterTake) and is found in Similar.
 //            One short line says what came in and what was refused. No button, no menu: the window is the target.
+//            30.11.: a .zip is opened (only what names people, notes and .vcf inside); an Instagram export's lists and
+//            Logseq pages that are someones or groups become my contacts (1-model/people-import.js); a Logseq page stays a
+//            note too.
 // Depends:   browser; 5-take/intake.js, device-keys.js
 // Test:      the logic in tests/intake.test.mjs; drop and share on a device.
 // Limits:    files one after the other · a video's length is read from the file by the browser (≤ 3 s wait, else 0) ·
@@ -11,6 +14,8 @@
 //            apps — there the way is the native app · a dropped folder is not walked: folders come in by Plus.
 
 import { takeFromFile, sortFile } from '../5-take/intake.js';
+import { entriesOf, bytesOf } from '../1-model/zip.js';
+import { logseqPeople, instagramPeople, isPeopleFile, propertiesOf, pageKind } from '../1-model/people-import.js';
 import { deviceKeys } from './device-keys.js';
 
 export const SHARED = 'sign-shared'; // the cache where sw.js lays shared files down
@@ -27,12 +32,37 @@ function lengthOf(blob) {
 
 export function intakeOf(A) {
   /** files: File[] or Blob-likes with a name → how many became Takes */
-  async function take(files) {
+  async function take(given) {
     if (!A.store || !A.person) { A.say?.('noch nicht bereit'); return 0; }
     const deviceKey = (await deviceKeys().catch(() => null))?.device ?? null;
     let came = 0, people = 0;
     const refused = [];
+    // a .zip (30.11.: an Instagram export, a Logseq graph): what is inside that names people or is a note or a contacts file
+    const files = [];
+    for (const f of given) {
+      if (!/\.zip$/i.test(f.name ?? '') && f.type !== 'application/zip') { files.push(f); continue; }
+      try {
+        for (const e of await entriesOf(f)) {
+          if (!(isPeopleFile(e.name) || /\.(vcf|md|markdown)$/i.test(e.name)) || /(^|\/)(\.|__MACOSX|logseq\/bak|logseq\/\.recycle)/.test(e.name)) continue;
+          const bytes = await bytesOf(f, e);
+          files.push(Object.assign(new Blob([bytes]), { name: e.name, type: /\.vcf$/i.test(e.name) ? 'text/vcard' : /\.json$/i.test(e.name) ? 'application/json' : 'text/markdown' }));
+        }
+      } catch (err) { console.warn('zip', err); refused.push(f.name); }
+    }
+    // people (30.11., people-import.js): an Instagram export's lists together, Logseq pages that are someones or groups together – as cards for my contacts
+    const insta = [], pages = [];
     for (const f of files) {
+      const kind = isPeopleFile(f.name ?? '');
+      if (kind === 'instagram') insta.push({ name: f.name, text: await f.text() });
+      else if (kind === 'logseq') { const text = await f.text(); f.page = text; if (pageKind(f.name, propertiesOf(text))) pages.push({ name: f.name, text }); }
+    }
+    for (const [list, read, label] of [[insta, instagramPeople, 'Instagram'], [pages, logseqPeople, 'Logseq']]) {
+      if (!list.length) continue;
+      const r = read(list);
+      if (r.people) people += (await A.engine?.importContacts(r.text, { name: label })) ?? 0;
+    }
+    for (const f of files) {
+      if (isPeopleFile(f.name ?? '') === 'instagram') continue; // a list of accounts: no Take
       const file = { name: f.name ?? 'file', type: f.type ?? '', size: f.size ?? 0 };
       try {
         if (/\.vcf$/i.test(file.name) || /^text\/(x-)?vcard|^text\/directory/i.test(file.type)) { // a contacts app's export (29.11.): no Take – my description of each someone (connections.js)

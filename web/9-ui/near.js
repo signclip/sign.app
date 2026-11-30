@@ -1,0 +1,143 @@
+// near.js — devices with Sign next to each other, without the internet: found by themselves, held together = connected
+//           (30.11., user: „Verbindung ganz ohne Netz“, „per NFC wie bei Apple Kontakte … seamless, nicht einzeln
+//           etwas aktivieren“, „Bluetooth discovery sinnvoll?“, „Setze alle vollständig um“).
+//
+// Purpose:   Only in the app (sign.app: Capacitor plugin "Nearby"); in the browser nothing starts. Runs while the app is
+//            in front, nothing to switch on (asked once for the permission). The ways, the best one that is there carries:
+//              lan        the same Wi-Fi or one phone's hotspot, no internet needed: found by DNS-SD (Bonjour), a
+//                         TCP socket – Android, iPhone, mixed. Picture and sound: WebRTC, agreed through the pipe.
+//              p2p        two iPhones with no network at all: Apple's own link between its devices (AWDL), through
+//                         the same Bonjour – no pairing sheet. No picture and sound (see near-media.js).
+//              aware      two Androids with no network at all: Wi-Fi Aware (Android 8+) opens a socket straight
+//                         between them. Picture and sound: packed pieces through the pipe (near-media.js).
+//              ble        Bluetooth LE only finds (Android and iPhone see each other) – it carries nothing; her bubble
+//                         says so when tapped.
+//            Found = her name as a faint bubble at the left edge (direct.js nearby). Tap = the socket; the pipe
+//            (1-model/near-wire.js) seals it end to end, then she is asked (her bubble rings) – yes = connected as
+//            over WebRTC: words, takes, lines, grants.
+//              touch      two Androids back to back (NFC, ≈ 4 cm): one reads the other's card (#near= link, often
+//                         both) – she is kept as a contact and both connect without asking: who read a card proves
+//                         it in the pipe's first frame (its once), so no one else nearby can take the touch.
+//                         The smaller tag connects at once, the other only if nothing came after TIE_MS (both
+//                         connecting at once would close each other's socket). An iPhone reads an Android's card
+//                         too (it opens the link: the web app keeps the contact); an iPhone itself cannot be read
+//                         (Apple lets no app act as a tag).
+//            A device that is connected by WebRTC already is not connected twice.
+// In / out:  nearPart(A, { plugin, keys, base, direct }) → { start, stop, pause, connect, fromLink, found }
+// Depends:   Capacitor plugin Nearby (sign.app native/android/NearbyPlugin.java, native/ios/nearby); 1-model/near-wire.js;
+//            direct.js (nearby, attach); device-keys.js (the device key signs the hi)
+// Test:      the pipe and the card: tests/near.test.mjs · this file: two pages in Chromium with a plugin made up
+//            (see the PR) · on phones: not yet
+// Limits:    Wi-Fi Aware: Android 8+ with the hardware (most since 2019), the socket needs Android 10 · reach
+//            ≈ 30–50 m, ≈ 100–250 Mbit/s on the air; through the bridge to the native part ≈ 5–10 MB/s (base64) ·
+//            Android ↔ iPhone needs a shared Wi-Fi or hotspot (Wi-Fi Aware between the two would need Apple's pairing
+//            sheet and Android's pairing: not built) · a card read counts as yes for TOUCH_MS = 30 s · in the
+//            background nothing is found; an open connection is not closed by the app (how long the system keeps it: to be seen on a phone).
+
+import { tagOf, cardLink, fromCard, Pipe } from '../1-model/near-wire.js';
+import { sign } from '../1-model/crypto.js';
+
+export const TOUCH_MS = 30_000, TIE_MS = 1500, CARRY = ['lan', 'p2p', 'aware'];
+const b64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+const word = () => [...globalThis.crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(36).padStart(2, '0')).join('');
+const vcard = (c, link) => ['BEGIN:VCARD', 'VERSION:3.0', `FN:${String(c.person?.label || c.label || '?').replace(/[\r\n;]/g, ' ')}`, `URL:${link}`, `NOTE:Sign · ${c.device}`, 'END:VCARD', ''].join('\r\n');
+/** The way that carries, of those she was found by: 'lan' before 'p2p' before 'aware'; none = Bluetooth only. */
+export const wayOf = (ways) => CARRY.find((w) => ways.has(w)) ?? null;
+
+export function nearPart(A, { plugin = () => globalThis.Capacitor?.Plugins?.Nearby ?? null, keys, base = '', direct = () => A.direct, now = () => Date.now() } = {}) {
+  const found = new Map(), pipes = new Map(), touched = new Map(); // found: tag → { label, ways: via → plugin id } · pipes: plugin id → Pipe · touched: tag → { card, at }
+  let me = null, myTag = '', once = '', on = false, handles = [];
+  const say = (t) => A.say?.(t);
+  const shown = () => direct()?.nearby([...found.entries()].map(([tag, f]) => ({ tag, label: f.label, via: wayOf(f.ways) ?? 'ble' })));
+  const pipeTo = (tag) => [...pipes.values()].find((p) => p.herTag === tag && p.readyState !== 'closed') ?? null;
+  const read = (tag) => { const t = touched.get(tag); return t && now() - t.at < TOUCH_MS ? t : null; };
+
+  async function card() {
+    const k = await keys();
+    myTag = await tagOf(A.device); once = word();
+    me = { tag: myTag, device: A.device, key: k.device.public, pickup: k.pickup.public, label: A.person?.label ?? '', person: { id: A.person?.id ?? null, label: A.person?.label ?? '' } };
+    return cardLink(base || location.href, { ...me, once }); // once only on the card to touch: who read it can prove it
+  }
+  const keep = async (c) => { const { once: _, ...plain } = c; try { return (await A.engine?.importContacts?.(vcard(c, await cardLink(base || location.href, plain)), { name: '' })) ?? 0; } catch { return 0; } };
+
+  /** A socket stands (either side): the hi each way, then she is asked – or it is yes at once when a card was read. */
+  function opened({ id, tag, asked, via }) {
+    const N = plugin();
+    if (!N || pipes.has(id)) return;
+    const pipe = new Pipe({ me, myTag, herTag: tag, asked, once, touch: read(tag)?.card.once ?? '', sign: async (t) => sign((await keys()).device.privateKey, t), send: (bytes) => N.send({ id, b64: b64(bytes) }) });
+    pipes.set(id, pipe);
+    pipe.onhi = () => {
+      const mine = read(tag), readHer = Boolean(mine && mine.card.key === pipe.card.key); // the card I read names this key
+      if (pipe.touched && !readHer) keep(pipe.card); // she read my card, I did not read hers: her card came with the hi
+      direct()?.attach(pipe, { asked, auto: pipe.touched || readHer, how: via ?? String(id).split(':')[0] });
+    };
+    pipe.addEventListener('close', () => { if (pipes.get(id) === pipe) pipes.delete(id); N.close({ id }).catch(() => {}); });
+    pipe.start().catch(() => pipe.close());
+  }
+
+  /** After a card was read: connect when a way carries and nothing stands – the smaller tag at once, the other after TIE_MS. */
+  function reach(tag) {
+    const go = () => { if (on && read(tag) && !pipeTo(tag) && wayOf(found.get(tag)?.ways ?? new Map())) connect(tag); };
+    if (myTag < tag) go(); else setTimeout(go, TIE_MS);
+  }
+
+  /** Her card came by touch (or a #near= link): kept as a contact; in the app, connected when she is in reach. */
+  async function fromLink(text) {
+    const c = await fromCard(text);
+    if (!c || c.device === A.device) return null;
+    touched.set(c.tag, { card: c, at: now() });
+    navigator.vibrate?.(15);
+    await keep(c);
+    if (plugin() && on) reach(c.tag);
+    else say(`${c.person?.label || c.label || '?'}: als Kontakt behalten`);
+    return c;
+  }
+
+  /** Tap on a bubble found nearby: the socket over the best way that carries. */
+  async function connect(tag) {
+    const N = plugin(), f = found.get(tag), way = f ? wayOf(f.ways) : null;
+    if (!N || !f) return null;
+    if (!way) { say(`${f.label || '?'}: nur über Bluetooth gefunden – für eine Verbindung dasselbe WLAN oder einen Hotspot`); return null; }
+    return N.connect({ id: f.ways.get(way) }).catch((err) => say(`${f.label || '?'}: ${err?.message ?? 'nicht erreichbar'}`));
+  }
+
+  async function start() {
+    const N = plugin();
+    if (!N || on) return false;
+    on = true;
+    const link = await card();
+    handles = await Promise.all([
+      N.addListener('found', (e) => {
+        if (!e?.tag || e.tag === myTag) return;
+        const f = found.get(e.tag) ?? { label: '', ways: new Map() };
+        for (const [via, id] of f.ways) if (id === e.id && via !== e.via) f.ways.delete(via); // the same socket address, now another way (an iPhone: its own link ↔ the shared Wi-Fi)
+        f.ways.set(e.via, e.id); if (e.label) f.label = e.label;
+        found.set(e.tag, f); shown();
+        if (CARRY.includes(e.via) && read(e.tag)) reach(e.tag);
+      }),
+      N.addListener('lost', (e) => { for (const [tag, f] of found) { for (const [via, id] of f.ways) if (id === e.id) f.ways.delete(via); if (!f.ways.size) found.delete(tag); } shown(); }),
+      N.addListener('open', (e) => opened(e)),
+      N.addListener('message', (e) => pipes.get(e.id)?.receive(unb64(e.b64 ?? ''))),
+      N.addListener('closed', (e) => { const p = pipes.get(e.id); pipes.delete(e.id); p?.ended(); }),
+      N.addListener('touched', (e) => fromLink(e.url)),
+      N.addListener('read', () => navigator.vibrate?.(15)),
+      N.addListener('problem', (e) => console.warn('nearby', e?.what)),
+    ]);
+    await N.start({ tag: myTag, label: me.label, card: link }).catch((err) => { on = false; console.warn('nearby', err); });
+    return on;
+  }
+  async function stop() {
+    const N = plugin();
+    on = false;
+    for (const h of handles) h?.remove?.();
+    handles = [];
+    for (const p of pipes.values()) p.ended();
+    pipes.clear(); found.clear(); shown();
+    await N?.stop?.().catch(() => {});
+  }
+  /** The app goes to the back: finding stops; while someone is connected everything stays as it is. */
+  const pause = () => (pipes.size ? null : stop());
+
+  return { start, stop, pause, connect, fromLink, shown, found: () => [...found.entries()].map(([tag, f]) => ({ tag, label: f.label, ways: [...f.ways.keys()] })) };
+}

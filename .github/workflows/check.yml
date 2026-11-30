@@ -22,6 +22,7 @@ jobs:
         run: sh native/libs.sh web/lib
       - run: npx cap add android && npx cap sync android
       - run: sh native/android/harden.sh
+      - run: sh native/android/nearby.sh
       - run: |
           d=android/app/src/main/java/org/signclip/signapp
           cp native/android/*.java "$d"/

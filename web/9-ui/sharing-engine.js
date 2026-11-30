@@ -106,7 +106,7 @@ async function clipboardText() {
 const HELD_UP = { hello: 'join', join: 'within', quiet: 'within' };
 const HELD_DOWN = { hello: 'quiet', join: 'hello' };
 
-export async function mountSharing({ panel, chosen = () => [], onChoose = () => {}, onInside = () => {}, onDraw = () => {}, own, keychain, person, device, t, lastChain, selection = () => KINDS, once = () => null, onSources = () => {}, nameSign = async () => null, helloTakes = async () => [], project = null, onHello = () => {}, onTide = () => {}, onRole = () => {}, onOwnHold = () => {}, onLook = () => {}, onLookAll = () => {}, words = () => [], index = () => null }) {
+export async function mountSharing({ panel, chosen = () => [], onChoose = () => {}, onInside = () => {}, onDraw = () => {}, own, keychain, person, device, t, lastChain, selection = () => KINDS, once = () => null, onSources = () => {}, nameSign = async () => null, helloTakes = async () => [], project = null, onHello = () => {}, onTide = () => {}, onRole = () => {}, onOwnHold = () => {}, onLook = () => {}, onLookAll = () => {}, words = () => [], context = () => '', index = () => null, direct = () => null }) {
   const s = {
     entries: [], // the sharing points of the list in force
     rules: [], // its rules (list.js rulesOf)
@@ -128,6 +128,20 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     running: false,
   };
   /** The network log as a file (held on the note line): to find a failure. */
+  /**
+   * The log out of the phone (30.11., user: „wie finde ich die debug.txt?“ – nothing called it any more): held long on the
+   * empty sheet of the sharing menu = copied as text (paste it into a chat), and offered as sign-debug.txt to share where
+   * the phone can (the web app: the share sheet or a download; the APK: the clipboard).
+   */
+  async function exportLog() {
+    navigator.vibrate?.([15, 40, 15]);
+    const file = await debugFile().catch(() => null);
+    if (!file) return say(t('debug.none'));
+    let shared = false;
+    try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'sign-debug.txt' }); shared = true; } } catch { /* closed or not possible */ }
+    if (!shared && !globalThis.Capacitor?.isNativePlatform?.()) { try { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = 'sign-debug.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); shared = true; } catch { /* no download */ } }
+    return say(t('debug.copied'));
+  }
   async function debugFile() { const { logFile } = await import('./debug.js'); const file = logFile(globalThis.SIGN_VERSION ?? ''); await copy(await file.text()).catch(() => null); return file; }
 
 
@@ -364,7 +378,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   const { refreshTide, lookPile, pileList, moonStore, signerVerdict } = tidePart(ctx, { panel, onLookAll });
   const swarm = swarmPart(ctx); // a group's tile spread open (26.11.): who is in, who waits, a tap takes in
   const viaApi = apiPart(ctx, { own, person }); // records of other systems as arrivals at a project's sharing points (29.11., share-api.js)
-  const mine = contactsPart(ctx, { own, person, words, clipboard, say, t }); // my contacts (29.11., share-contacts.js): in LocalStorage, their groups where the tiles are
+  const mine = contactsPart(ctx, { own, person, words, row: context, clipboard, say, t }); // my contacts (29.11., share-contacts.js): in LocalStorage, their groups where the tiles are
   mine.loaded();
   // a group without a chain (28.11., share-give.js): a tap on a person = this take now, a hold = always; what waits for me at the tides
   // what each may see of my files (28.11., share-views.js): hold on her = always – her own view in my sealed folder
@@ -479,6 +493,12 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   }
   /** + carried onto her bubble: a date written or copied = her birthday · a number, a mail address, a link to an account on the clipboard = her connection. */
   async function addConnection(id) {
+    if (id === 'me' && mine.opened()) { // + onto my bubble in my contacts (30.11.): the written row as someones, a group in brackets
+      const n = await mine.create().catch(() => 0);
+      if (!n) { s.shake = 'swarm:me'; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return say(t('connections.none')); }
+      navigator.vibrate?.([10, 40, 10]); draw();
+      return say(t('connections.contacts', { n }));
+    }
     const who = mine.opened() ? { id, label: mine.all()[id]?.label ?? '' } : someoneOf(id);
     const r = who ? await mine.addTo(who.id, { label: who.label }) : null;
     if (!r) { s.shake = `swarm:${id}`; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return say(t('connections.none')); }
@@ -500,6 +520,15 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   ctx.afterSwarmLook = () => { lookGiven(); };
   ctx.onPerson = async (how, label, b) => { // a bubble within an open group, not my own
     if (how === 'tap' && s.meaning === 'choose') { navigator.vibrate?.(5); await onChoose(b.label); return draw(); } // opened from Similar: she is who
+    const d = direct();
+    if (d?.has(b.id)) { // connected directly (30.11.): at once through the connection, nothing waits at a tide
+      if (how === 'hold') { const chain = await give.chainFor(label, b.id).catch(() => null); if (!chain || !d.sendGrant(b.id, chain, label)) { swarm.shake(b.id); return say(t('give.no', { label: b.label })); } navigator.vibrate?.([15, 40, 15]); return say(t('give.always', { label: b.label })); }
+      const chainPath = await lastChain();
+      if (!chainPath) { swarm.shake(b.id); return say(t('give.nothing', { label: b.label })); }
+      const n = await d.sendChain(b.id, chainPath);
+      navigator.vibrate?.(15);
+      return say(n ? `${t('share')} → ${b.label}` : t('notReachable'));
+    }
     try {
       const r = how === 'hold' ? await give.hold(label, b.id) : await give.tap(label, b.id);
       if (r === 'no' || r === 'nothing') { swarm.shake(b.id); return say(t(`give.${r}`)); }
@@ -511,6 +540,26 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       return say(t('notReachable'));
     }
   };
+  /**
+   * Direct (30.11., 9-ui/direct.js): double tap on her bubble in an open group = call her · on my bubble = call everyone
+   * within · on a contact (no shared group) = a link to send her through any app. What is given to someone connected
+   * (tap: the take or line in the button · hold: my folder) goes through the connection.
+   */
+  const directTideOf = (label) => { const side = swarm.sides(label); return { group: label, read: side.read, write: side.full ?? side.drop, card: (id) => swarm.card(id) }; };
+  function directOn(id) {
+    const d = direct();
+    if (!d) return null;
+    if (mine.opened()) { const c = mine.all()[id]; if (!c) return null; navigator.vibrate?.(10); return d.invite(c.label); }
+    const v = swarm.view();
+    if (!v) return null;
+    const where = directTideOf(v.label), within = [...(v.swarm?.within?.values() ?? [])].filter((b) => b.id !== v.me);
+    const call = (b) => { const card = swarm.card(b.id) ?? b; return card?.pickup ? d.call({ ...card, label: card.label ?? b.label }, where) : (swarm.shake(b.id), null); };
+    if (id === 'me' || id === v.me) { navigator.vibrate?.([10, 40, 10]); show(false); return Promise.all(within.map(call)); }
+    const her = v.swarm?.within?.get(id);
+    if (!her) return null;
+    navigator.vibrate?.(10); show(false);
+    return call(her);
+  }
   /** Someone onto a group tile (28.11.): the group's invitation, sealed for her at the tide of a group we share. */
   async function toGroup(card, via, onto) {
     const target = onto ? ctx.tileOf(onto) : null, role = `sp:${onto}`;
@@ -1154,6 +1203,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     slideEnd: () => { if (!s.apps?.drag) return null; s.apps.x = (s.apps.x ?? 0) + s.apps.drag; s.apps.drag = 0; return draw(); },
     tap: () => tapped(role), // waits 300 ms: it may become a double-tap
     doubleTap: () => { // 14.11.: on a sharing point = encrypted ↔ readable (the line from this device turns double / single)
+      if (role?.startsWith('swarm:')) return directOn(role.slice(6)); // a bubble double-tapped (30.11.): a direct connection – her, everyone in the group (my bubble), or a contact by link
       if (role?.startsWith('hello:')) return lookPile(s.piles?.[Number(role.split(':')[1])]?.pile);
       if (role?.startsWith('person:') || role === 'sp:0') { // how a person starts: direct → records at once → chooses
         const P = globalThis.signPersons, id = role === 'sp:0' ? P?.current() : role.slice(7), now = P?.persons().find((x) => x.id === id)?.start ?? 'direct';
@@ -1255,7 +1305,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       };
       requestAnimationFrame(step);
     },
-    holdLong: () => { if (role?.startsWith('swarm:')) navigator.vibrate?.(15); if (circleOf(role) != null) { navigator.vibrate?.(15); s.flash = role; draw(); } }, // held on: now carried = everything so far too (15.11.)
+    holdLong: () => { if (role === 'sheet') return exportLog(); if (role?.startsWith('swarm:')) navigator.vibrate?.(15); if (circleOf(role) != null) { navigator.vibrate?.(15); s.flash = role; draw(); } }, // held on: now carried = everything so far too (15.11.)
     holdMove: () => null, // the line that follows the finger is drawn by paint-sharing.js
 
 
@@ -1361,6 +1411,10 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     },
     /** One look at the groups whose last one is older than 5 min (≤ 6 per call, share-swarm.js lookAll) – only once the sharing points are open here: a look before that would count nobody and stand for 5 min. → Promise */
     lookWhere: () => (s.open?.size ? swarm.lookAll() : Promise.resolve()),
+    /** Where calls for this device can lie (30.11., 9-ui/direct.js): every group I have opened, its read sides and where I may write. */
+    directTides: () => (s.open?.size ? all().filter((x) => x.group).map((x) => directTideOf(x.label)).filter((p) => p.read.length) : []),
+    /** A grant that came straight through a direct connection: her folder as a tile of mine (share-give.js keepGrant). */
+    keepGrant: (x) => give.keepGrant(x),
     /** The connections of a someone by her person and name, wherever she is shown (29.11., the map): what was put to her by hand and what the one contact of her name holds. → [{ kind, value }] */
     waysFor: (who) => (who ? forPerson(mine.all(), { id: who.id ?? null, label: who.label ?? '' }) : []),
     /** Her app opened at her, by kind – the newest of that kind (29.11., the ring round a someone on the map). → false = she has none of that kind */

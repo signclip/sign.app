@@ -12,11 +12,15 @@
 //              own         the row pulses: type one's own word, then take it, then ←
 //              share       a pale point swipes ↑ on the button: the sharing menu opens, the hello bubble pulses
 //              hello       tap the hello bubble (it carries name sign and password gestures to the tide)
-// Depends:   8-join/flow.js (PASSWORD_PARTS)
+//            The row (30.11., user: „(Name (Passwortgebärde 1 2 frei))“, pastel yellow; colours by now · next · some
+//            time, „wie später auch“): onboardingRow shows the name with the password gestures nested behind it.
+// Depends:   8-join/flow.js (PASSWORD_PARTS), 1-model/context.js (fromField), chips.js (seriesRow)
 // Test:      tests/ui.test.mjs
 // Limits:    3 password gestures (flow.js); two of them are preset words drawn for this hello (offers).
 
 import { PASSWORD_PARTS } from '../8-join/flow.js';
+import { fromField } from '../1-model/context.js';
+import { seriesRow } from './chips.js';
 
 export const STEPS = ['drop-name', 'type-name', 'name-sign', 'next', 'gesture', 'own', 'share', 'hello', 'done'];
 
@@ -50,6 +54,27 @@ export function onboardingSeries({ name = '', dropped = false, nameSign = false,
   for (let i = nameSign ? gestures : 0; i < preset.length; i++) if (name || nameSign) parts.push(`(${preset[i]})`);
   if ((name || nameSign) && gestures < PASSWORD_PARTS.length && own) parts.push(`(${own})`);
   return parts.filter(Boolean).join(' ');
+}
+
+/**
+ * The row while onboarding, as it is shown (30.11., user): the name, and nested behind it – a bubble, pastel yellow –
+ * the password gestures still to come: the two drawn words and, once it is being typed, one's own. What is taken is
+ * unchanged (onboardingSeries: one take per word); this is only how the row looks. Colours as later: the take now full,
+ * the next lighter, the ones after lighter still; the name, once its sign is taken, as what holds for all (sticky).
+ * o: the onboarding state · live: what is being typed now ('' = nothing) · slot: 'name' | 'own' | null → row (chips.js)
+ */
+export function onboardingRow(o, live = '', slot = null) {
+  const name = slot === 'name' && live ? live : o.name, own = slot === 'own' && live ? live : o.own ?? '';
+  if (!name && !o.nameSign) return [];
+  const rest = [...(o.words ?? []).slice(0, PASSWORD_PARTS.length - 1).slice(o.nameSign ? o.gestures : 0), ...(o.gestures < PASSWORD_PARTS.length && own ? [own] : [])];
+  const row = seriesRow(fromField(rest.length ? `${name || 'Name'} (${rest.join(' ')})` : name || 'Name'));
+  const TONE = ['now', 'next', 'later'], first = o.nameSign ? 0 : 1; // before the name sign the name itself is the take now
+  const walk = (node) => {
+    if (node.bubble) return { ...node, head: node.head.map((w) => ({ ...w, tone: o.nameSign ? 'sticky' : 'now' })), children: node.children.map(walk) };
+    const i = (node.i ?? 0) + (rest.length ? first : 0), tone = rest.length ? TONE[Math.min(i, 2)] : o.nameSign ? 'sticky' : 'now';
+    return { ...node, i: rest.length ? i : node.i, tone, words: node.words.map((w) => ({ ...w, tone })) }; // i: which take it is, counted with the name sign – the take now lies in the window, not in the row
+  };
+  return row.map(walk);
 }
 
 /** The green spot typed into while onboarding: the name (while there is no name sign) or one's own password word. */

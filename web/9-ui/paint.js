@@ -265,7 +265,12 @@ export function stackSvg(st, L, data = {}) {
   if (!rows.length) return '';
   const row = STACK.row * L.k, top = L.button.y + row / 2, bottom = L.button.y + L.stack + row / 2, W = data.w ?? 2 * L.cx;
   const form = (t) => ({ cx: t.x, cy: t.y, rx: t.r * Math.min(1, L.aspect), ry: t.r * Math.min(1, 1 / L.aspect), n: L.n });
-  const defs = [`<clipPath id="stack-room"><rect x="0" y="${f1(top)}" width="${f1(W)}" height="${f1(Math.max(0, bottom - top))}"/></clipPath>`], out = [];
+  // the room: under the open line, down to the window's middle, and outside the window (30.11., user: „mehrere lines
+  // aufgezoomt und das Take-Fenster rund, dann werden an den inneren Bögen die Takes weiter vorne abgeschnitten, als wenn
+  // ein graues Rechteck davorliegt“) – before, a straight edge at the lowest row cut them off; now they reach the window's
+  // edge, along its form, 4 px away from it
+  const low = Math.max(bottom, L.cy), room = `M0 ${f1(top)}H${f1(W)}V${f1(low)}H0Z ${outline(L, 4 * L.k)}`;
+  const defs = [`<clipPath id="stack-room"><path clip-rule="evenodd" d="${room}"/></clipPath>`], out = [];
   for (const r of rows) {
     out.push(`<path class="line" d="${r.d}"/><path class="hit" data-role="fan:${r.n}" d="${r.d}"/>`);
     for (const t of r.takes) {
@@ -302,7 +307,12 @@ export function rowHtml(row, { caret = null, typing = '', offers = [], owned = [
   const same = (a, b) => (a ?? []).length === (b ?? []).length && (a ?? []).every((x, i) => x === b[i]);
   const here = (at, how) => on && caret && caret.how === how && same(caret.at, at);
   // 22.11. (user): a "(" just typed opens a pastel bubble at once, from there to the end of its level, until ")"
-  const level = open ? (open.how === 'after' ? open.at.slice(0, -1) : open.at) : null, from = open ? (open.how === 'after' ? open.at.at(-1) + 1 : 0) : 0;
+  const level = open ? (open.how === 'after' ? open.at.slice(0, -1) : open.at) : null;
+  let from = open ? (open.how === 'after' ? open.at.at(-1) + 1 : 0) : 0, pre = 0;
+  if (open?.how === 'after') { // the word right before "(" is its prefix: inside the pastel at once, the caret behind it (30.11.)
+    const nodes = level.reduce((ns, j) => ns?.[j]?.children ?? null, row), before = nodes?.[from - 1];
+    if (before?.take && before.words?.length === 1 && before.nest == null) { from -= 1; pre = 1; }
+  }
   const atOpen = Boolean(open && on && caret && caret.how === open.how && same(caret.at, open.at));
   // the word being typed: before the caret, already in the colour of the take it goes into (22.11., user)
   const takes = [];
@@ -330,7 +340,7 @@ export function rowHtml(row, { caret = null, typing = '', offers = [], owned = [
   const list = (nodes, path) => {
     const items = nodes.map((c) => node(c) + (c.at && !hidden(c) ? gap(c.at) : ''));
     if (!open || !same(path, level)) return items.join('');
-    return `${items.slice(0, from).join('')}<span class="bubble opening">${atOpen ? caretHtml() : ''}${items.slice(from).join('')}</span>`;
+    return `${items.slice(0, from).join('')}<span class="bubble opening">${items.slice(from, from + pre).join('')}${atOpen ? caretHtml() : ''}${items.slice(from + pre).join('')}</span>`;
   };
   const node = (n) => {
     if (hidden(n)) return '';
@@ -341,8 +351,10 @@ export function rowHtml(row, { caret = null, typing = '', offers = [], owned = [
     const tail = here(n.at, 'in') ? caretHtml() : '';
     const head = (n.head ?? []).map(chip).join('');
     if (n.sticky) return `<span class="bubble d0 sticky" data-role="bubble:">${head}${list(n.children, n.at)}${tail}</span>`;
-    // the bubble begins and ends at its brackets: the word in front stands before it (Begriff1 (Begriff2 Begriff3), 22.11.)
-    return `<span class="head"${edge(n.nest)}>${head}</span><span class="bubble d${Math.min(3, n.depth)}"${edge(n.nest)} data-role="bubble:${(n.at ?? []).join('.')}">${gap(n.at, 'first')}${list(n.children, n.at)}${tail}</span>`;
+    // 30.11. (user: „Hintergrund Pastell um Präfix inkl. ggf. innen liegender Schachtelungen“; before, 22.11.: the word in
+    // front stood before the bubble): the pastel bubble holds the prefix and everything its bracket holds, nestings inside
+    // it each a bubble of their own inside, with their prefix; the next nesting at the same level is a bubble beside it
+    return `<span class="bubble d${Math.min(3, n.depth)}"${edge(n.nest)} data-role="bubble:${(n.at ?? []).join('.')}"><span class="head">${head}</span>${gap(n.at, 'first')}${list(n.children, n.at)}${tail}</span>`;
   };
   const top = list(row, []);
   const atEnd = on && !caret;

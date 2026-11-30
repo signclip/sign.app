@@ -1,7 +1,8 @@
 // gateway-store.js — a sharing point in an object storage, reached through the gateway (21.11., user).
 //
 // Purpose:   the same five calls as every store (list, read, write never over, remove, move). Each call is a wish
-//            signed with this device's access key (Ed25519, non-extractable, 9-ui/device-keys.js): the gateway checks
+//            signed with this device's access key (P-256 since 22.11., non-extractable, 9-ui/device-keys.js; an Ed25519 key
+//            made before is still checked – the length of the key says which): the gateway checks
 //            it and answers with a link for exactly one object; the bytes go straight to and from the object storage.
 //            No password travels, none is kept: the entry holds only the gateway's address and the prefix.
 //              path of the entry:  https://<gateway>/s3/<prefix>     e.g. https://gw.example.org/s3/n_7QK…/

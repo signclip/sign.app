@@ -173,21 +173,8 @@ export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, 
     const k = await keys(), pickupKey = k.pickup.privateKey;
     if (x.kind === 'grant') {
       const g = await takeGiven({ store, notePath: x.path, device: ctx.device, pickupKey });
-      const base = gatewayParts(pathOf(x.group))?.base;
-      if (!base) throw new Error('this group lies in no object storage');
-      const path = `${base}/s3/${g.grant.prefix}#read`, there = ctx.s.entries.find((e) => e.path === path);
-      const id = there?.id ?? newSource();
-      await ctx.keychain.set(id, JSON.stringify(g.chain)); // with my keys, never in my sharing point
-      if (!there) {
-        const names = new Set(ctx.s.entries.map((e) => e.label));
-        let label = g.from.person.label || 'Sign';
-        for (let n = 2; names.has(label); n++) label = `${g.from.person.label} ${n}`; // two tiles of one name would read as a group (share-menu.js groups)
-        await ctx.edit({ add: { label, path, id }, marks: ['show'] });
-      }
-      const known = card(x.from.device.id); // who she is: so her tile can be dragged onto a group of mine later
-      keep('sign.cards', Object.fromEntries(Object.entries({ ...cards(), [there?.label ?? ctx.s.entries.find((e) => e.id === id)?.label ?? x.label]: { group: x.group, card: known ?? { id: x.from.device.id, label: x.label } } }).slice(-CARDS)));
+      await keepGrant({ group: x.group, chain: g.chain, grant: g.grant, from: g.from, label: x.label });
       done(x.path);
-      onTaken();
       return { kind: 'grant', label: x.label, until: whenOf({ all: g.chain.map(readGrant) })[1] || null };
     }
     if (x.kind === 'tide') { // a group for me: it comes in as if pasted, and my hello goes out
@@ -203,6 +190,42 @@ export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, 
     return { kind: 'take', label: x.label, until: null };
   }
 
+
+  /**
+   * A grant for me (a chain ending in a grant for my access key): her folder becomes a tile of mine, read only, its chain
+   * with my keys. From her tide (take) or straight through a direct connection (30.11., 9-ui/direct.js). → the tile's label
+   */
+  async function keepGrant({ group, chain, grant = null, from, label = '' }) {
+    const list = typeof chain === 'string' ? JSON.parse(chain) : chain, g = grant ?? readGrant(list.at(-1));
+    const base = gatewayParts(pathOf(group))?.base ?? gatewayParts(ctx.s.entries.find((e) => gatewayParts(e.path ?? ''))?.path ?? '')?.base;
+    if (!base) throw new Error('this group lies in no object storage');
+    const path = `${base}/s3/${g.prefix}#read`, there = ctx.s.entries.find((e) => e.path === path);
+    const id = there?.id ?? newSource();
+    await ctx.keychain.set(id, JSON.stringify(list)); // with my keys, never in my sharing point
+    let name = there?.label;
+    if (!there) {
+      const names = new Set(ctx.s.entries.map((e) => e.label));
+      name = from?.person?.label || 'Sign';
+      for (let n = 2; names.has(name); n++) name = `${from?.person?.label} ${n}`; // two tiles of one name would read as a group (share-menu.js groups)
+      await ctx.edit({ add: { label: name, path, id }, marks: ['show'] });
+    }
+    const known = card(from?.device?.id); // who she is: so her tile can be dragged onto a group of mine later
+    keep('sign.cards', Object.fromEntries(Object.entries({ ...cards(), [name]: { group, card: known ?? { id: from?.device?.id, label: label || from?.person?.label } } }).slice(-CARDS)));
+    onTaken();
+    return name;
+  }
+
+  /** My grant for my own folder to her device, as a chain – to hand over directly (30.11.); remembered like hold's. → chain | null */
+  async function chainFor(label, id) {
+    const c = card(id), mine = await ownFolder(ctx.s.entries, ctx.keychain);
+    if (!mine || !c?.access) return null;
+    const k = await keys(), at = now();
+    const chain = await alwaysFor({ mine: mine.chain, signer: { device: ctx.device, person: ctx.person, deviceKey: k.device }, to: { access: c.access, device: { label: c.label, id: c.id, key: c.key } }, now: at });
+    keep('sign.given', Object.fromEntries(Object.entries({ ...given(), [id]: { grant: readGrant(chain.at(-1)).id, label: c.label, group: label, at } }).sort((x, y) => x[1].at - y[1].at).slice(-GIVEN)));
+    await see(c, true).catch(() => null);
+    return chain;
+  }
+
   /** ↓ on a tile that waits: not now. */
   function quiet(i) {
     const x = st.waiting[i];
@@ -211,7 +234,7 @@ export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, 
   }
 
   return {
-    tap, hold, look, take, quiet, invite, invitationOf, cardOfTile,
+    tap, hold, look, take, quiet, invite, invitationOf, cardOfTile, keepGrant, chainFor,
     waiting: () => st.waiting,
     /** For the open group: the devices I hold (always) and the devices something waits from. */
     marks: (label) => ({ always: new Set(Object.keys(given())), from: new Set(st.waiting.filter((x) => x.group === label).map((x) => x.from.device.id)) }),
