@@ -14,7 +14,7 @@
 //            bubble; ≤ 16 spots in the strip that stands in for the map.
 
 import { cloudSpots, cloudParts, fadeOf, planeSpots, panWithin, seenOn } from './similar-view.js';
-import { LADDERS, railValues, periodLabel, inSpan, shortLabel, railsOpen } from './similar-zoom.js';
+import { LADDERS, railValues, periodLabel, inSpan, shortLabel, railsOpen, periodRange } from './similar-zoom.js';
 import { arrange, layoutOf } from './similar-arrange.js';
 import { spotMapSvg, quickHtml, hereSign, noSpotHex, noSpotCount, NO_SPOT_STRIP, shapesNow, nowIn } from './paint-over.js';
 import { NO_SPOT } from './spot-map.js';
@@ -45,10 +45,10 @@ export function tileForm(s, L) {
 const fitFont = (word, w) => Math.max(9.5, Math.min(11.5, w / (0.66 * Math.max(1, word.length)))).toFixed(1);
 const wordsOf = (list) => (list ?? []).flatMap((w) => String(w).split(/\s+/)).filter((w, i, ws) => w && ws.indexOf(w) === i);
 
-export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindCloud = null, searches = 0, asks = 0, spotMap = null, spotBase = null, spots = [], here = null, marks = [], opened = null, all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, cloud = null, pan = null } = {}) {
+export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindCloud = null, searches = 0, asks = 0, spotMap = null, spotBase = null, spots = [], here = null, marks = [], opened = null, looks = {}, all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, cloud = null, pan = null } = {}) {
   if (st.similar === 'closed' || !L.similarBox) return '';
   const box = L.similarBox, f = cloud?.of === st.filters ? cloud.eff : st.filters, extra = cloud?.of === st.filters ? cloud.extra : null, /* all takes (29.11.): bundled by date when more than fit (similar-zoom.js autoGroup) */ out = [], k = L.k, single = st.similar === 'single' && L.singleBox;
-  const lay = single ? { parts: cloudParts(box, [], k), rails: [] } : layoutOf(box, f, k, spotMap), rails = lay.rails; // several rails at once (28.11.); the map that fills the cloud is not drawn a second time as a band
+  const lay = single ? { parts: cloudParts(box, [], k), rails: [] } : layoutOf(box, f, k, spotMap, L.bottom), rails = lay.rails; // several rails at once (28.11.); the map that fills the cloud is not drawn a second time as a band
   const open = single ? null : railsOpen(f).at(-1) ?? null, parts = lay.parts, inner = parts.inner; // the last one opened is the active one
   if (single) {
     const d = L.singleBox, e = (picked?.key === st.pick ? picked : null) ?? entries.find((x) => x.key === st.pick); // picked: still there when typing filters it out
@@ -132,7 +132,7 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
   else if (kindCloud) out.push(`<span class="chip pick on search-on" data-role="kinds-off" style="position:absolute;left:${px(corner.x)};top:${px(corner.y)}">${KIND_SIGN[kindCloud] ?? ''} · ${entries.length}</span>`); // a kind's own cloud; pulled down = the takes again
   else if (searches) out.push(`<span class="kind-bubble in-similar" data-role="kinds:search" style="position:absolute;left:${px(corner.x)};top:${px(corner.y)}"><em>?</em><b>${searches}</b></span>`); // the saved similar: a bubble at the top, spread or tap = their cloud
   if (asks && !search && !kindCloud) out.push(`<span class="kind-bubble in-similar ask" data-role="kinds:ask" style="position:absolute;left:${px(corner.x + (searches ? 56 : 0) * k)};top:${px(corner.y)}"><em>↗</em><b>${asks}</b></span>`); // requests to pass on my takes: their own cloud, ↑ / ↓ on the button decides (21.11.)
-  for (const z of rails) if (parts.rails[z]) out.push(railHtml(z, parts.rails[z], f, all ?? entries, { k, lang, reach, spotMap, spotBase, spots, here, marks, opened })); // every open rail at its own edge
+  for (const z of rails) if (parts.rails[z]) out.push(railHtml(z, parts.rails[z], f, all ?? entries, { k, lang, reach, spotMap, spotBase, spots, here, marks, opened, look: looks['rail-map'] ?? null })); // every open rail at its own edge
   return out.join('');
 }
 
@@ -142,10 +142,10 @@ const ALPHABET = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
  * The rail of the open respect (26.11.). Upright bars: letters (left) and the calendar (right), the arrow on top;
  * lying: the spot's map (top), the arrow at the left end. What is chosen is filled. who has none (28.11.).
  */
-function railHtml(z, r, f, all, { k, lang, reach, spotMap, spotBase, spots, here = null, marks = [], opened = null }) {
+function railHtml(z, r, f, all, { k, lang, reach, spotMap, spotBase, spots, here = null, marks = [], opened = null, look = null }) {
   const box = `left:${px(r.x)};top:${px(r.y)};width:${px(r.w)};height:${px(r.h)}`, turned = z === 'date' ? f.order.date === 'old' : (f.order[z] ?? 'az') === 'za';
   const upright = z === 'initial' || z === 'date';
-  const order = `<em class="rail-order" data-role="order:${z}">${upright ? (turned ? ARROW.up : ARROW.down) : (turned ? ARROW.left : ARROW.right)}</em>`;
+  const order = `<em class="rail-order" data-role="order:${z}"${r.mid != null ? ` style="left:${px(r.mid - r.x - 12 * k)}"` : ''}>${upright ? (turned ? ARROW.up : ARROW.down) : (turned ? ARROW.left : ARROW.right)}</em>`; // the map's arrow right under ◎ (30.11.), as the letters' and the date's under their signs
   if (z === 'initial') {
     // all of A to Z, one under the other, fitted – no scrolling (28.11., user); a letter without takes pale, it cannot
     // be chosen; Ä, #, … where they have takes. Rows lower than 11 px: every second (third …) letter written, the others
@@ -161,21 +161,26 @@ function railHtml(z, r, f, all, { k, lang, reach, spotMap, spotBase, spots, here
     return `<div class="rail upright span letters${rowH < 14 * k ? ' tight' : ''}" data-key="rail:initial" data-role="rail:initial" style="${box}">${order}<div class="rail-list">${keys.map(row).join('')}</div></div>`;
   }
   if (z === 'date') {
-    // a narrow bar without numbers (28.11., user: "schmale Leiste"; no first and last date at its ends either, only
-    // those of what is marked): what is marked filled, with the number of its first and last day on the bar. A row is the whole width (a finger needs it), the bar in it 12 px; a month begins
-    // after a thin line. Drawn along = from … to (27.11.), tapped = that one.
+    // a narrow bar without numbers (28.11., user: "schmale Leiste"; only the first and last day of what is marked are
+    // written on it), from the first take to the last over the whole length (30.11., user: „Datum von bis gesamte
+    // Leistenlänge normieren“): a day, a month or a year lies where it lies in time and is as long as it lasts (at least
+    // 3 px, so a finger finds it); between them the bar stays empty where no take was made; a month begins at a thin
+    // line. Drawn along = from … to (27.11.), what is marked grabbed and drawn = it moves (29.11.), tapped = that one.
     const { values } = railValues(all, f, 'date'), span = f.on.date ? f.value.date : null;
-    const days = values.filter((v) => !v.head), marked = days.filter((v) => inSpan(v.key, span)).map((v) => v.key);
-    const ends = new Set([marked[0], marked[marked.length - 1]].filter(Boolean));
-    const row = (v) => (v.head
-      ? '<span class="month"></span>'
-      : `<span class="${inSpan(v.key, span) ? 'on' : ''}${ends.has(v.key) ? ' end' : ''}" data-role="period:${esc(v.key)}"><i></i>${ends.has(v.key) ? `<b>${esc(shortLabel(v.key, lang))}</b>` : ''}</span>`);
-    return `<div class="rail upright span slim" data-key="rail:date" data-role="rail:date" style="${box}">${order}<div class="rail-list">${values.map(row).join('')}</div></div>`;
+    const keys = values.filter((v) => !v.head), at = keys.map((v) => [v, periodRange(v.key)]).filter(([, r]) => r);
+    const marked = keys.filter((v) => inSpan(v.key, span)).map((v) => v.key), ends = new Set([marked[0], marked[marked.length - 1]].filter(Boolean));
+    const t0 = Math.min(...at.map(([, r]) => r[0])), t1 = Math.max(...at.map(([, r]) => r[1])), len = Math.max(1, r.h - 40 * k), turnedT = at.length > 1 && at[0][1][0] > at.at(-1)[1][0]; // the same direction as the rail lists them (its arrow): newest at the top, or oldest
+    const y = (t) => { const f0 = (t - t0) / Math.max(1, t1 - t0); return (turnedT ? 1 - f0 : f0) * len; };
+    const rows = at.map(([v, [a, b]]) => { const ya = y(a), yb = y(b), top = Math.min(ya, yb), h = Math.max(3 * k, Math.abs(yb - ya));
+      return `<span class="${inSpan(v.key, span) ? 'on' : ''}${ends.has(v.key) ? ' end' : ''}" data-role="period:${esc(v.key)}" style="top:${px(top - (h > Math.abs(yb - ya) ? (h - Math.abs(yb - ya)) / 2 : 0))};height:${px(h)}"><i></i>${ends.has(v.key) ? `<b>${esc(shortLabel(v.key, lang))}</b>` : ''}</span>`; }).join('');
+    const months = []; // a thin line where a month begins, when the bar shows days
+    if (keys[0]?.key.split('.').length === 3 && Number.isFinite(t0)) for (let d = new Date(new Date(t0).getFullYear(), new Date(t0).getMonth() + 1, 1); d.getTime() < t1 && months.length < 40; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push(`<em class="month-at" style="top:${px(y(d.getTime()))}"></em>`);
+    return `<div class="rail upright span slim" data-key="rail:date" data-role="rail:date" style="${box}">${order}<div class="rail-list scaled">${months.join('')}${rows}</div></div>`;
   }
   if (z === 'spot') {
     const on = f.value.spot ?? [], strip = noSpotCount(all) ? NO_SPOT_STRIP * k : 0, area = { w: r.w - strip, h: r.h }, none = spotMap?.length === 1 && spotMap[0].id === NO_SPOT; // the map fills its rail (29.11.), less a strip on the left when takes carry no spot: their hexagon lies there; the arrow is a small sign in the corner
     const map = spotMap?.length
-      ? spotMapSvg(shapesNow(spotMap, all, f), spotBase, area, { k, chosen: on, id: 'rail-map', lang, me: here?.point ?? null, marks, opened }) // the base map under the hexagons (26.11., basemap.js); this device's own position as a dot (29.11.)
+      ? spotMapSvg(shapesNow(spotMap, all, f), spotBase, area, { k, chosen: on, id: 'rail-map', lang, me: here?.point ?? null, marks, opened, look, clear: r.mid != null ? [{ x: r.mid - r.x - strip, y: 15 * k, r: 15 * k }] : [] }) // the base map under the hexagons (26.11., basemap.js); this device's own position as a dot (29.11.)
       : `<div class="rail-list">${spots.slice(0, 16).map((x) => `<span class="chip pick${on.includes(x.id) ? ' on' : ''}" data-role="value:spot:${esc(x.id)}">${esc(x.label)}</span>`).join('') || '<span class="none">∅</span>'}</div>`; // no map (h3 not loaded, offline): the cells as a strip
     return `<div class="rail lying map" data-key="rail:spot" data-role="rail:spot" style="${box}"><div class="map-land" style="left:${px(strip)}">${map}</div>${none ? '' : order}${hereSign(here)}${noSpotHex(all, on, k, nowIn(all, f))}</div>`; // no take with a spot: the land, no order to turn · a period, letters or who chosen: the areas count what the cloud holds now (29.11., paint-over.js shapesNow)
   }

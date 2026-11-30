@@ -282,13 +282,13 @@ export function stackSvg(st, L, data = {}) {
  * at its bottom shows where in the take it is said (len = the take's ms), and it lights up while the take plays there
  * (atMs). → HTML
  */
-export function nowHtml(words, L, offers = [], { len = 0, atMs = null } = {}) {
-  const widths = words.map((w) => chipWidth(w.text, L.k * 0.95));
+export function nowHtml(words, L, offers = [], { len = 0, atMs = null, owned = [] } = {}) {
+  const widths = words.map((w) => (w.wait ? Math.round(56 * L.k) : chipWidth(w.text, L.k * 0.95))); // a waiting chip (onboarding): room for the caret
   return words.map((w, i) => {
     const s = nowChipSpot(L, widths, i), timed = w.from != null && len > 0;
     const said = timed && atMs != null && atMs >= w.from && atMs <= w.to;
     const bar = timed ? `<i class="when" style="left:${((100 * w.from) / len).toFixed(1)}%;width:${Math.max(4, (100 * (w.to - w.from)) / len).toFixed(1)}%"></i>` : '';
-    return `<span class="chip ${w.tone} in${offers.includes(w.text) ? ' offer' : ''}${timed ? ' timed' : ''}${said ? ' said' : ''}${w.heard ? ' heard' : ''}" data-role="chip:${esc(w.text)}" style="left:${f1(s.x)}px;top:${f1(s.y)}px;width:${widths[i]}px;height:${f1(26 * L.k)}px;font-size:${f1(13 * L.k)}px;transform:translate(-50%,-50%) rotate(${f1(s.rot)}deg)">${esc(w.text)}${bar}</span>`;
+    return `<span class="chip ${w.tone} in${offers.includes(w.text) || w.wait ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${w.wait ? ' wait' : ''}${timed ? ' timed' : ''}${said ? ' said' : ''}${w.heard ? ' heard' : ''}" data-role="chip:${esc(w.text)}" style="left:${f1(s.x)}px;top:${f1(s.y)}px;width:${widths[i]}px;height:${f1(26 * L.k)}px;font-size:${f1(13 * L.k)}px;transform:translate(-50%,-50%) rotate(${f1(s.rot)}deg)">${esc(w.text)}${bar}</span>`;
   }).join('');
 }
 
@@ -298,7 +298,7 @@ export function nowHtml(words, L, offers = [], { len = 0, atMs = null } = {}) {
  * puts the caret there; what is typed shows at the caret. caret: { at: path | null, how: 'after' | 'in' | 'first' } | null
  * (null = at the end). open: where a "(" was typed (21.11.), shown until its ")". → HTML
  */
-export function rowHtml(row, { caret = null, typing = '', offers = [], all = false, waiting = false, on = false, open, join = false, known = null } = {}) {
+export function rowHtml(row, { caret = null, typing = '', offers = [], owned = [], all = false, waiting = false, on = false, open, join = false, known = null } = {}) {
   const same = (a, b) => (a ?? []).length === (b ?? []).length && (a ?? []).every((x, i) => x === b[i]);
   const here = (at, how) => on && caret && caret.how === how && same(caret.at, at);
   // 22.11. (user): a "(" just typed opens a pastel bubble at once, from there to the end of its level, until ")"
@@ -324,7 +324,7 @@ export function rowHtml(row, { caret = null, typing = '', offers = [], all = fal
     return `${mine && typing ? typed : ''}<i class="gap${mine ? ' caret' : ''}" data-role="gap:${how}:${(at ?? []).join('.')}"></i>`;
   };
   const hidden = (n) => !all && (n.take ? n.i === 0 : n.children.every(hidden)); // the take now shows inside the window; the row: what comes
-  const chip = (w) => `<span class="chip ${w.tone}${offers.includes(w.text) ? ' offer' : ''}${known && !known(w.text) ? ' new' : ''}">${esc(w.text)}</span>`; // new = no take with it yet (27.11.)
+  const chip = (w) => `<span class="chip ${w.tone}${offers.includes(w.text) ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${known && !known(w.text) ? ' new' : ''}">${esc(w.text)}</span>`; // new = no take with it yet (27.11.)
   const edge = (c) => (c == null ? '' : ` style="--nc:${c}"`); // the edge says which main nesting, darker inside (20.11., 27.11.)
   /** A level's elements, each with its gap behind; the open bracket wraps the rest of its level. */
   const list = (nodes, path) => {

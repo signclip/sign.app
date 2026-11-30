@@ -61,8 +61,9 @@ export class Index {
     const key = idKey(file.head.id);
     if (file.kind === 'x') {
       const lead = [...new Set(file.rows.flatMap((row) => leadOf(row.text)))]; // sticky words: a series (15.11.)
-      this.tables.strands.set(key, { key, kind: 'x', head: file.head, from, lead });
-      for (const row of file.rows) for (const w of flatWords(row.text)) add(this.tables.context, norm(w), key);
+      const words = [...new Set(file.rows.flatMap((row) => flatWords(row.text)))]; // as written: a tile shows them at once, without reading the file again (30.11.)
+      this.tables.strands.set(key, { key, kind: 'x', head: file.head, from, lead, words });
+      for (const w of words) add(this.tables.context, norm(w), key);
       return key;
     }
     if (file.kind !== 'chain') return null;

@@ -341,9 +341,9 @@ export function graphInSpace(entries, f, respects, box, { k = 1, turn = TURN, li
  * map fills the cloud itself and the spot's own band is not drawn a second time. shapes: the map's areas, when loaded.
  * → { parts (similar-view.js cloudParts), rails (those drawn) }
  */
-export function layoutOf(box, f, k = 1, shapes = null) {
+export function layoutOf(box, f, k = 1, shapes = null, bottom = null) { // bottom (30.11.): where the screen ends – the letters' and the date's rails reach down to it
   const fills = arrangementOf(f).kind === 'map' && Boolean(shapes?.length), rails = railsOpen(f).filter((z) => !(fills && z === 'spot'));
-  return { parts: cloudParts(box, rails, k), rails };
+  return { parts: cloudParts(box, rails, k, bottom), rails };
 }
 
 /**

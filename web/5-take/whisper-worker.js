@@ -19,6 +19,7 @@ async function commitOf(model) {
 self.onmessage = async ({ data }) => {
   try {
     if (data.load) {
+      self.postMessage({ progress: { file: 'library', loaded: 0, total: 0 } }); // started: the watchdog in whisper-engine.js waits
       const { pipeline, env } = await import(data.load.library);
       env.backends.onnx.wasm.wasmPaths = new URL('./', data.load.library).href; // the runtime next to the library, never from another server (27.11.)
       if (data.load.models) Object.assign(env, { localModelPath: data.load.models, allowLocalModels: true, allowRemoteModels: false }); // the models from an own folder, nothing from Hugging Face

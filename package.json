@@ -6,16 +6,17 @@
     "android": "cap add android && cap sync android"
   },
   "devDependencies": {
+    "@capacitor/android": "^7.0.0",
     "@capacitor/cli": "^7.0.0",
     "@capacitor/core": "^7.0.0",
-    "@capacitor/android": "^7.0.0"
+    "@capacitor/ios": "^7.6.11"
   },
   "dependencies": {
+    "@capacitor/app": "^7.0.0",
     "@capacitor/browser": "^7.0.0",
     "@capacitor/clipboard": "^7.0.0",
-    "@capacitor/share": "^7.0.0",
     "@capacitor/filesystem": "^7.0.0",
-    "@capacitor/app": "^7.0.0",
-    "@capacitor/keyboard": "^7.0.0"
+    "@capacitor/keyboard": "^7.0.0",
+    "@capacitor/share": "^7.0.0"
   }
 }

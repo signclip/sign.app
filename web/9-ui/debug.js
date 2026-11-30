@@ -58,11 +58,20 @@ export function installDebug(g = globalThis) {
   };
   f.logged = true; f.dav = base.dav;
   g.fetch = f;
+  // what failed in the app itself (30.11., user: „die Karte wird in der APK noch nicht geladen · audio zu Text funktioniert
+  // noch nicht“): an error nobody caught, with the file it came from and its line – never the values it held
+  const at = (file, line) => `${String(file ?? '').split('/').pop() || '?'}:${line ?? '?'}`;
+  g.addEventListener?.('error', (e) => note({ method: 'error', where: at(e.filename, e.lineno), error: String(e.message ?? e.error ?? '?').slice(0, 300), ms: 0 }));
+  g.addEventListener?.('unhandledrejection', (e) => { const r = e.reason; note({ method: 'error', where: at(String(r?.stack ?? '').match(/\/([\w.-]+\.m?js):(\d+)/)?.[1], String(r?.stack ?? '').match(/\.m?js:(\d+)/)?.[1]), error: String(r?.message ?? r ?? '?').slice(0, 300), ms: 0 }); });
 }
+
+/** A step of the app worth knowing on a phone (30.11.): what – 'map', 'whisper' –, how far, and an error if one came. */
+export function step(what, how, error = null, ms = 0) { note({ method: what, where: String(how).slice(0, 120), ...(error ? { error: String(error?.message ?? error).slice(0, 300) } : { status: 'ok' }), ms }); }
 
 /** The log as a text file (one line per request), with the app version and the device's view of the network. */
 export function logFile(version = '') {
   const lines = read().map((e) => `${e.t} ${e.method} ${e.where} ${e.status ?? `ERROR ${e.error}`} ${e.ms}ms${e.hidden ? ' (in background)' : ''}${e.online === false ? ' (offline)' : ''}`);
-  const head = `Sign ${version} · ${navigator.userAgent}\nonline: ${navigator.onLine}\n\n`;
+  const native = globalThis.Capacitor?.isNativePlatform?.() ? 'APK' : 'web';
+  const head = `Sign ${version} · ${native} · ${navigator.userAgent}\nonline: ${navigator.onLine} · webgpu: ${Boolean(navigator.gpu)} · memory: ${navigator.deviceMemory ?? '?'} GB · isolated: ${Boolean(globalThis.crossOriginIsolated)} · service worker: ${Boolean(navigator.serviceWorker?.controller)}\n\n`;
   return new File([head + lines.join('\n') + '\n'], 'sign-debug.txt', { type: 'text/plain' });
 }

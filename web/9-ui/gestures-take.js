@@ -32,9 +32,12 @@
 import { buttonMeaning, live, count } from './take-state.js';
 import { joinTakes, cutTake, withContext, nestStep } from './line.js';
 import { nowWords, stepAfter, nowAt } from './chips.js';
-import { slotPx, onTake, similarSide, onArc, timeline, wideButton, STACK, stackReach } from './layout.js';
+import { flyPlan, flyWords } from './fly.js';
+import { peek, peekEnd, openFrom, OPEN_AT } from './who-peek.js';
+import { lineSlots, slotPx, onTake, similarSide, onArc, timeline, wideButton, STACK, stackReach } from './layout.js';
 import { zoomed, tapFilter, turnOrder, setFilter, panWithin } from './similar-view.js';
 import { towards } from './connections.js';
+import { SPACE } from './paint-over.js';
 import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, railsOpen, openRail, closeZone, openCell, LADDERS } from './similar-zoom.js';
 import { arrange, layoutOf, arrangementOf, TURN, LINES_FIRST, withAskFar } from './similar-arrange.js';
 import { dragTurn, snap as snapFace, twistOf } from './graph-space.js';
@@ -72,6 +75,10 @@ export function gesturesOf(A) {
     if (ev.type === 'drag' && inRow(ev.role ?? '')) rowAt = { x: ev.x, y: ev.y }; else if (ev.type === 'tap' || ev.type === 'drag-end') rowAt = null;
     if (inGraph(ev)) { const done = graphTurn(ev); if (done !== undefined) return done; } // the graph in space turned (28.11.)
     if (/^(swarm|someone|way):/.test(ev.role ?? '')) return onMapWho(ev); // a group's bubble on the map, its someones, the ring of a someone's connections (29.11.)
+    if (ev.type === 'pinch') { const done = mapPinch(ev); if (done !== undefined) return done; } // two fingers on a map: it moves and grows (30.11.)
+    if (ev.role === 'map:3d' && ev.type === 'tap') return toggleSpace();
+    if (ev.type === 'hold' && /^(over$|rail:spot$)/.test(ev.role ?? '') && (A.st.filters.full === 'spot' || ev.role === 'rail:spot')) { const id = ev.role === 'rail:spot' ? 'rail-map' : 'over-map', was = A.data.looks?.[id]; if (was && (was.zoom !== 1 || was.dx || was.dy)) { A.data.looks = { ...A.data.looks, [id]: { zoom: 1, dx: 0, dy: 0 } }; navigator.vibrate?.(8); return A.paint(); } } // held on the empty map: fitted again (30.11.)
+    if (A.st.space?.on && A.st.filters.full === 'spot' && /^(over$|rail:spot$)/.test(ev.role ?? '') && ['drag', 'drag-end', 'swipe'].includes(ev.type)) return spaceTurn(ev); // in space: one finger on the empty map turns and tilts it
     if (A.st.filters.full && railsOpen(A.st.filters).includes(A.st.filters.full) && (A.st.similar === 'many' || A.st.similar === 'full')) return over(ev); // a respect over everything (26.11.)
     if (A.data.ranging) return ranging(ev);
     if (/^(value:spot:|rail:spot$|over$)/.test(ev.role ?? '') && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) { const drawn = drawSpots(ev); if (drawn !== undefined) return drawn; } // a finger drawn over the map's hexagons marks them (29.11.); none met = the swipe means what it meant
@@ -249,7 +256,12 @@ export function gesturesOf(A) {
     const lines = withContext(A.st.lines, n, words, { without });
     if (lines === A.st.lines) return A.shake('button'); // every take has it already / none has it
     navigator.vibrate?.(without ? [12, 50, 12] : 20);
+    const changed = new Set(lines[n].takes.flatMap((t, j) => (t !== A.st.lines[n].takes[j] ? [j] : [])));
     A.dispatch({ type: 'lines', lines });
+    if (n === A.st.lines.length - 1) requestAnimationFrame(() => { // the line at the button (an older one chosen moves there first): its takes are on screen
+      const L = A.L, slots = lineSlots(L, lines[n].takes.length, A.st.at);
+      flyWords(document.querySelector('#fly'), flyPlan({ slots, changed, from: { x: L.cx, y: L.queueY }, without }), words.join(' '));
+    });
     A.dispatch({ type: 'context', text: '' });
     A.keepLines();
     A.take.lineWith(n, words, without);
@@ -448,9 +460,9 @@ export function gesturesOf(A) {
   function inGraph(ev) {
     if (!graphNow()) return false;
     if ((ev.role ?? '').startsWith('lines:') || ev.role === 'graph:hand' || turning) return true;
-    if (ev.type === 'hold' && (ev.role ?? 'screen') === 'screen') { const b = layoutOf(A.L.similarBox, A.st.filters, A.L.k, A.data.spotMap ?? null).parts.inner; return ev.x >= b.x && ev.x <= b.x + b.w && ev.y >= b.y && ev.y <= b.y + b.h; }
+    if (ev.type === 'hold' && (ev.role ?? 'screen') === 'screen') { const b = layoutOf(A.L.similarBox, A.st.filters, A.L.k, A.data.spotMap ?? null, A.L.bottom).parts.inner; return ev.x >= b.x && ev.x <= b.x + b.w && ev.y >= b.y && ev.y <= b.y + b.h; }
     const p = ev.type === 'pinch' ? ev.centre : ev.x != null ? { x: ev.x - (ev.dx ?? 0), y: ev.y - (ev.dy ?? 0) } : null;
-    const box = layoutOf(A.L.similarBox, A.st.filters, A.L.k, A.data.spotMap ?? null).parts.inner;
+    const box = layoutOf(A.L.similarBox, A.st.filters, A.L.k, A.data.spotMap ?? null, A.L.bottom).parts.inner;
     return Boolean(p && p.x >= box.x && p.x <= box.x + box.w && p.y >= box.y && p.y <= box.y + box.h && ['drag', 'pinch'].includes(ev.type));
   }
   /** → undefined = not for the graph (the usual handling goes on) · null / paint = done */
@@ -548,8 +560,14 @@ export function gesturesOf(A) {
     // the button spread upright (28.11., user: opened by spreading, like the signs): who. A take in it = sharing (what ↑ does); empty = choosing.
     // Across stays what it was: a take opens as its clip, the empty button shows its two times.
     if ((onButton || emptyButton) && A.st.rec === 'idle' && upright && !wide && !zooming && !A.calm?.setting && A.st.wide < 0.02 && !A.st.share) {
-      if (ev.phase !== 'end') return null;
-      return ev.scale > 1.15 ? openWho(whoMeaning()) : null;
+      const fly = document.querySelector('#fly');
+      if (ev.phase !== 'end') { peek(fly, L, ev.scale); return null; } // the button stretches along the fingers, what opens shows (30.11.)
+      const opens = ev.scale > OPEN_AT;
+      peekEnd(fly, opens);
+      if (!opens) return null;
+      const r = openWho(whoMeaning());
+      requestAnimationFrame(() => openFrom(document.querySelector('#sharing'), L)); // the view grows out of the button
+      return r;
     }
     if (A.calm && (A.calm.setting || (emptyButton && !wide && !zooming && A.st.wide < 0.02)) && A.calm.pinch(ev)) return null; // the empty button: its two times (calm.js)
     if (onButton && count(A.st) && !live(A.st)) { // the button holds a take: it opens as its clip
@@ -972,7 +990,7 @@ export function gesturesOf(A) {
   /** The arranged cloud as it is drawn (similar-arrange.js), to know what a cell, a row or an area holds. */
   function arrangedNow() {
     const L = A.L, c = cloudNow(), f = c.eff, shapes = A.data.spotMap ?? null;
-    return arrange(A.data.entries ?? [], f, layoutOf(L.similarBox, f, L.k, shapes).parts.inner, { k: L.k, shapes, near: A.take?.here?.(), turn: A.st.turn3 ?? null, extra: c.extra });
+    return arrange(A.data.entries ?? [], f, layoutOf(L.similarBox, f, L.k, shapes, L.bottom).parts.inner, { k: L.k, shapes, near: A.take?.here?.(), turn: A.st.turn3 ?? null, extra: c.extra });
   }
   /** A cell (cell:r:c), a row or column (axis:row:i), an area of the map (area:i) or a small bubble round it (part:i:j) tapped: only what is in it, one by one. */
   function openPart(role) { // not openAt (29.11.): that name is context-edit.js' – since 28.11. this one hid it, and a tap to write threw before the keyboard came
@@ -1150,6 +1168,66 @@ export function gesturesOf(A) {
    * tap still turns one. → undefined when the stroke met none (then it is an ordinary swipe: the rail pushed out)
    */
   let spotStroke = null; // { to, done: Set }
+  /**
+   * Two fingers on a map (30.11., user: „Karte soll sich ziehen lassen (zwei Finger), wie auswählen durch drüber
+   * streichen“): moved = the map goes with them, spread or squeezed = it grows or shrinks round the middle between them
+   * (free: no smallest, no largest, nowhere it stops – 30.11., user: „viel Bewegung frei, keine Limitierungen“); one finger
+   * still marks hexagons. While the fingers move only a CSS transform changes; let go = the map is drawn anew at that size
+   * and its land is loaded where it lies now. Held on the empty map = fitted again. In space,
+   * turned two fingers (> 12°) turn the map round its middle instead.
+   * → undefined = not on a map
+   */
+  let mapGrab = null; // { id, el, rect, base, c0, twist }
+  function mapPinch(ev) {
+    if (!mapGrab) {
+      const c = { x: (ev.at[0].x + ev.at[1].x) / 2, y: (ev.at[0].y + ev.at[1].y) / 2 }, el = document.elementFromPoint(c.x, c.y)?.closest?.('svg.spot-map');
+      if (!el?.dataset.map || el.dataset.map === 'cloud-map') return undefined;
+      const rect = el.getBoundingClientRect(), base = A.data.looks?.[el.dataset.map] ?? { zoom: 1, dx: 0, dy: 0 };
+      mapGrab = { id: el.dataset.map, el, rect, base, c0: { x: (c.x - rect.left) * (el.viewBox.baseVal.width / rect.width || 1), y: (c.y - rect.top) * (el.viewBox.baseVal.height / rect.height || 1) }, space: A.st.space?.on && el.dataset.map === 'over-map' ? { turn: A.st.space.turn ?? 0 } : null };
+    }
+    const g = mapGrab, twist = twistOf(ev.at, ev.now);
+    if (g.space && (g.turning || Math.abs(twist) > 12)) { // in space: turned round its middle
+      g.turning = true;
+      A.st.space = { ...A.st.space, turn: g.space.turn + twist };
+      const plane = document.querySelector('.map-plane');
+      if (plane) plane.style.transform = `rotateX(${A.st.space.tilt ?? SPACE.tilt}deg) rotateZ(${A.st.space.turn}deg)`;
+      if (ev.phase === 'end') { mapGrab = null; A.paint(); }
+      return null;
+    }
+    const sx = g.el.viewBox.baseVal.width / g.rect.width || 1, cNow = { x: (ev.centre.x - g.rect.left) * sx, y: (ev.centre.y - g.rect.top) * sx };
+    const zoom = g.base.zoom * ev.scale, s = zoom / g.base.zoom; // free (30.11., user: „viel Bewegung frei, keine Limitierungen“): as large or as small as the fingers make it
+    if (ev.phase !== 'end') {
+      g.el.style.transformOrigin = '0 0';
+      g.el.style.transform = `translate(${((cNow.x - s * g.c0.x) / sx).toFixed(1)}px, ${((cNow.y - s * g.c0.y) / sx).toFixed(1)}px) scale(${s.toFixed(3)})`;
+      return null;
+    }
+    const C = { x: g.el.viewBox.baseVal.width / 2, y: g.el.viewBox.baseVal.height / 2 };
+    const look = { zoom, dx: Math.round(cNow.x - C.x + s * (C.x + g.base.dx - g.c0.x)), dy: Math.round(cNow.y - C.y + s * (C.y + g.base.dy - g.c0.y)) };
+    A.data.looks = { ...(A.data.looks ?? {}), [g.id]: look };
+    A.similar.landFor?.(g.id); // the land where the map lies now
+    g.el.style.transform = '';
+    mapGrab = null;
+    navigator.vibrate?.(4);
+    return A.paint();
+  }
+  /** The map into space and back (30.11., user: „drehen lassen in 3D und Datum obendrüber“): over everything, tilted, time above it. */
+  function toggleSpace() {
+    const on = !A.st.space?.on, f = A.st.filters;
+    A.st.space = { tilt: SPACE.tilt, turn: 0, ...(A.st.space ?? {}), on };
+    if (on && f.full !== 'spot') A.dispatch({ type: 'filters', filters: { ...f, full: 'spot', open: 'spot', opened: [...new Set([...(f.opened ?? []), 'spot'])] } });
+    navigator.vibrate?.(8);
+    return A.paint();
+  }
+  /** In space, one finger on the empty map: across = turned (½° per px), up and down = tilted (0.4° per px, no end). Only a CSS transform while it moves. */
+  let spaceFrom = null;
+  function spaceTurn(ev) {
+    spaceFrom ??= { tilt: A.st.space.tilt ?? SPACE.tilt, turn: A.st.space.turn ?? 0 };
+    A.st.space = { ...A.st.space, turn: spaceFrom.turn + (ev.dx ?? 0) * 0.5, tilt: spaceFrom.tilt - (ev.dy ?? 0) * 0.4 }; // free: turned and tilted as far as the finger goes (30.11.)
+    const plane = document.querySelector('.map-plane');
+    if (plane) plane.style.transform = `rotateX(${A.st.space.tilt}deg) rotateZ(${A.st.space.turn}deg)`;
+    if (ev.type !== 'drag') { spaceFrom = null; return A.paint(); }
+    return null;
+  }
   function drawSpots(ev) {
     if (ev.type !== 'drag') { const had = spotStroke; spotStroke = null; return had?.done.size ? null : undefined; } // lifted: what was marked stays
     const at = roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '';

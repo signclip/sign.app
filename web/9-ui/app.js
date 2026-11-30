@@ -59,7 +59,7 @@ import { heardOf } from './heard.js';
 import { computedOf } from './computed.js';
 import { mountSharing } from './sharing-engine.js';
 import { PASSWORD_PARTS } from '../8-join/flow.js';
-import { hintSvg } from './hint.js';
+import { hintSvg, firstHint } from './hint.js';
 import { installDavFetch } from '../2-storage/dav-fetch.js';
 import { adjustAll, limitsNow } from '../1-model/limits.js';
 import { keptLimits, keepLimit } from './limits-kept.js';
@@ -398,19 +398,20 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const rp = $('#replay'), atMs = earlier && rp && !rp.paused ? rp.currentTime * 1000 : null;
     const heardWords = earlier ? takeWords(earlier.heard ?? '') : st.rec !== 'idle' ? (A.data.heardNow ?? []) : []; // from the sound: kept with the take, or read live while it runs (heard.js, 26.11.)
     const shownWords = [...(earlier ? takeWords(ctx).map((w) => ({ ...w, tone: 'now' })) : nowWords(ctx, st.sticky)), ...heardWords.map((w) => ({ ...w, tone: 'now', heard: true, ...(earlier ? {} : { from: null, to: null }) }))];
+    if (ob?.slot && st.typing && !ob.series) shownWords.splice(0, shownWords.length, { text: '', tone: 'now', wait: true }); // onboarding (30.11., user: „direkt in grünem Chip schreiben“): tapped, the green chip in the window holds the caret until the first letter
     A.data.timedWords = shownWords.some((w) => w.from != null);
-    const nowText = st.strands.x ? nowHtml(shownWords, L, ob?.green ?? [], { len: earlier?.ms ?? 0, atMs }) : '';
+    const nowText = st.strands.x ? nowHtml(shownWords, L, ob?.green ?? [], { len: earlier?.ms ?? 0, atMs, owned: ob?.owned ?? [] }) : '';
     if ($('#now').dataset.html !== nowText) { $('#now').innerHTML = nowText; $('#now').dataset.html = nowText; } // written only when it changed: the button's arc repaints often (calm.js)
     const rowEl = $('#row');
     rowEl.style.top = `${L.queueY}px`;
     Object.assign(rowEl.style, L.row ? { left: `${L.row.x}px`, right: 'auto', width: `${L.row.w}px`, padding: `0 ${Math.round(L.row.w * 0.4)}px` } : { left: '', right: '', width: '', padding: '' }); // Similar full across: the row under the take's column
     rowEl.classList.toggle('typing', st.typing);
     rowEl.classList.toggle('gone', !st.strands.x);
-    const rowText = rowHtml(row, { waiting: ob?.slot === 'own' && !ob.series, all: st.typing, on: st.typing && !ob?.series, caret: st.caret, typing: st.typing && !ob?.series ? A.data.typing : '', offers: ob?.green ?? [], open: A.data.open ?? undefined, join: Boolean(A.data.join), known: A.index ? (w) => A.index.tables.context.has(w.normalize('NFC').toLowerCase()) : null });
+    const rowText = rowHtml(row, { waiting: ob?.slot === 'own' && !ob.series, all: st.typing, on: st.typing && !ob?.series, caret: st.caret, typing: st.typing && !ob?.series ? A.data.typing : '', offers: ob?.green ?? [], owned: ob?.owned ?? [], open: A.data.open ?? undefined, join: Boolean(A.data.join), known: A.index ? (w) => A.index.tables.context.has(w.normalize('NFC').toLowerCase()) : null });
     const nTemplates = A.data.kindCounts?.template ?? 0; // the templates' bubble at the end of the row (21.11.): spread or tap = their cloud
     const rowAll = rowText + (!earlier && !ob && !st.typing && nTemplates ? `<span class="kind-bubble" data-role="kinds:template"><em>_</em><b>${nTemplates}</b></span>` : '');
     if (rowEl.dataset.html !== rowAll) { rowEl.innerHTML = rowAll; rowEl.dataset.html = rowAll; }
-    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), linksOf: graphLinks, picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', cloud: A.data.cloud ?? null, pan: A.data.pan ?? null });
+    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), looks: A.data.looks ?? {}, linksOf: graphLinks, picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', cloud: A.data.cloud ?? null, pan: A.data.pan ?? null });
     const cloud = $('#similar'), cloudOpen = st.similar !== 'closed';
     if (cloudOpen !== Boolean(A.data.cloudOpen)) { // Similar appears and goes moving (26.11., user): it comes in while the take glides down, fades while it glides back
       A.data.cloudOpen = cloudOpen;
@@ -424,14 +425,14 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const how = cloud.dataset.text !== sim && !cloud.classList.contains('leaving') && !matchMedia?.('(prefers-reduced-motion: reduce)').matches ? turnOf(A.data.arranged ?? null, arranged) : null;
     const ghosts = how ? leaving(cloud) : null;
     if (!cloud.classList.contains('leaving') && cloud.dataset.text !== sim) { morph(cloud, sim); cloud.dataset.text = sim; A.data.arranged = arranged; }
-    if (how) turn(cloud, ghosts, how, layoutOf(L.similarBox, st.filters, L.k, A.data.spotMap ?? null).parts.inner); // only what differs is changed (morph.js, 26.11.): a tile that stays keeps its element, nothing trembles
+    if (how) turn(cloud, ghosts, how, layoutOf(L.similarBox, st.filters, L.k, A.data.spotMap ?? null, L.bottom).parts.inner); // only what differs is changed (morph.js, 26.11.): a tile that stays keeps its element, nothing trembles
     if (opening && !matchMedia?.('(prefers-reduced-motion: reduce)').matches) { // the result opens out of its tile into the single view (27.11., user): 0.32 s, eased
       const one = cloud.querySelector('.single'), r = one?.getBoundingClientRect();
       one?.style.setProperty('transform-origin', '0 0');
       if (one && r?.width) one.animate([{ transform: `translate(${opening.x - r.x}px, ${opening.y - r.y}px) scale(${opening.width / r.width}, ${opening.height / r.height})`, opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
     }
     A.data.lastLevel = st.similar;
-    const over = overHtml(st, { w: innerWidth, h: innerHeight }, { ...(A.data.similarLists ?? {}), spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, me: A.person?.label ?? '', lang, k: L.k, here: hereNow() }); // a respect over everything (26.11.)
+    const over = overHtml(st, { w: innerWidth, h: innerHeight }, { ...(A.data.similarLists ?? {}), spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, me: A.person?.label ?? '', lang, k: L.k, here: hereNow(), looks: A.data.looks ?? {}, space: A.st.space ?? null }); // a respect over everything (26.11.)
     if ($('#over').dataset.text !== over) { morph($('#over'), over); $('#over').dataset.text = over; }
     const cg = $('#carry'), c = A.data.carry; // what is carried follows the finger
     cg.hidden = !c;
@@ -446,6 +447,12 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     let h = o.on ? hintOf({ ...o, takeNow: st.rec !== 'idle', shareOpen: st.share, join: A.data.sharing?.tide?.look }) : null;
     if (A.data.tide === 'ready' && !st.share) h = { step: 'join', role: 'button', gesture: 'swipe-up' }; // the moon answered (17.11.): the button shows the way to join
     if (st.share && h && h.role !== 'hello') h = null; // the menu is open: nothing of the take pulses through it
+    if (st.typing && h?.role === 'context') h = null; // writing already (30.11.): the green chip with its caret says where, the point no longer covers it
+    if (!o.on) { // after the onboarding (30.11.): each further way once, until it was done
+      const seen = new Set(read('sign.seen', [])), done = [st.typing && 'write', st.similar !== 'closed' && 'similar', st.share && 'who'].filter((w) => w && !seen.has(w));
+      if (done.length) { done.forEach((w) => seen.add(w)); keep('sign.seen', [...seen]); }
+      h = h ?? firstHint(st, seen, st.lines.reduce((n, l) => n + l.takes.length, 0));
+    }
     const hint = hintSvg(h, { L, sharing: A.data.sharing?.layout ?? null, w: innerWidth, h: innerHeight });
     if ($('#hint').dataset.svg !== hint) { $('#hint').innerHTML = hint; $('#hint').dataset.svg = hint; }
     if (!st.typing && A.data.wasTyping) toStart(rowEl); // done writing: a long row glides back to its start, the next words in sight (20.11.)

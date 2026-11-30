@@ -96,7 +96,7 @@ export const HOW = ['startpoint', 'site', 'direct', 'relay', 'api'];
  *   name (e.g. admissions). n = who + extra. edges: who took whom in, between the keys (id or name) of who. The fullest
  *   first, ≤ max.
  */
-export function swarmMarks(wheres, { span = null, chosen = [], max = 24 } = {}) {
+export function swarmMarks(wheres, { span = null, chosen = [], max = Infinity } = {}) { // every one (30.11., user: „keine Limitierungen“)
   const list = wheres ?? [], points = new Set(list.map((g) => g.id).filter(Boolean)), inside = nestOf(list), out = [];
   const meets = (a, b) => !span || (a <= span[1] && (b ?? a) >= span[0]);
   for (const g of list) {
@@ -162,7 +162,7 @@ export const MIN_SPAN = 0.35;
  * → { hexes, at([lat, lon]) → [x, y], view: { lon0, lat0, lon1, lat1 } (what the box shows), scale (px per degree) }
  * room: every middle keeps that many px free round it (the cloud's own map, 28.11.: a bubble lies on each area).
  */
-export function mapView(shapes, box, pad = 14, min = 17, room = 0) { // room (28.11.): px kept free round every middle (a bubble lies there), without drawing the area larger
+export function mapView(shapes, box, pad = 14, min = 17, room = 0, look = null, clear = []) { // clear (30.11.): [{ x, y, r }] – spots no area may cover (the map's arrow under ◎) // look (30.11., user: „Karte mit zwei Fingern ziehen“): { zoom, dx, dy } – the fitted view enlarged round the box's middle and moved by px // room (28.11.): px kept free round every middle (a bubble lies there), without drawing the area larger
   const pts = shapes.flatMap((s) => s.poly);
   if (!pts.length) return { hexes: [], at: null, view: null, scale: 0 };
   const lat0 = pts.reduce((a, p) => a + p[0], 0) / pts.length, kx = Math.cos((lat0 * Math.PI) / 180);
@@ -170,8 +170,10 @@ export function mapView(shapes, box, pad = 14, min = 17, room = 0) { // room (28
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const w = Math.max(x1 - x0, 1e-6), h = Math.max(y1 - y0, 1e-6), single = shapes.length === 1;
   const rim = Math.max(pad, min, room); // an enlarged area at the rim still lies inside
-  const scale = Math.min((box.w - 2 * rim) / w, (box.h - 2 * rim) / h, (Math.min(box.w, box.h) - 2 * rim) / MIN_SPAN) * (single ? 0.45 : 1);
-  const ox = box.x + box.w / 2 - ((x0 + x1) / 2) * scale, oy = box.y + box.h / 2 - ((y0 + y1) / 2) * scale;
+  let scale = Math.min((box.w - 2 * rim) / w, (box.h - 2 * rim) / h, (Math.min(box.w, box.h) - 2 * rim) / MIN_SPAN) * (single ? 0.45 : 1);
+  let ox = box.x + box.w / 2 - ((x0 + x1) / 2) * scale, oy = box.y + box.h / 2 - ((y0 + y1) / 2) * scale;
+  const shifted = Boolean(look && (look.zoom !== 1 || look.dx || look.dy));
+  if (shifted) { const cx = box.x + box.w / 2, cy = box.y + box.h / 2, z = look.zoom ?? 1; ox = cx + z * (ox - cx) + (look.dx ?? 0); oy = cy + z * (oy - cy) + (look.dy ?? 0); scale *= z; }
   const at = ([lat, lon]) => [ox + lon * kx * scale, oy - lat * scale];
   const view = { lon0: (box.x - ox) / (kx * scale), lon1: (box.x + box.w - ox) / (kx * scale), lat1: (oy - box.y) / scale, lat0: (oy - box.y - box.h) / scale };
   const drawn = shapes.map((s) => {
@@ -181,7 +183,7 @@ export function mapView(shapes, box, pad = 14, min = 17, room = 0) { // room (28
     if (min > 0 && r < min) { const f = min / Math.max(r, 1e-6); p = p.map((q) => [c[0] + (q[0] - c[0]) * f, c[1] + (q[1] - c[1]) * f]); r = min; }
     return { s, p, c: [...c], r: Math.max(r, room), dx: 0, dy: 0 };
   });
-  for (let round = 0; (min > 0 || room > 0) && round < 12; round++) { // apart until they only touch
+  for (let round = 0; (min > 0 || room > 0 || clear.length) && round < 12; round++) { // apart until they only touch
     let moved = false;
     for (let i = 0; i < drawn.length; i++) for (let j = i + 1; j < drawn.length; j++) {
       const a = drawn[i], b = drawn[j], ax = a.c[0] + a.dx, ay = a.c[1] + a.dy, bx = b.c[0] + b.dx, by = b.c[1] + b.dy;
@@ -191,7 +193,13 @@ export function mapView(shapes, box, pad = 14, min = 17, room = 0) { // room (28
       a.dx -= ux * push; a.dy -= uy * push; b.dx += ux * push; b.dy += uy * push;
       moved = true;
     }
-    for (const a of drawn) { // inside the box
+    for (const a of drawn) for (const o of clear) { // off what must stay free
+      const ax = a.c[0] + a.dx, ay = a.c[1] + a.dy, d = Math.hypot(ax - o.x, ay - o.y), need = a.r * 0.9 + o.r;
+      if (d >= need) continue;
+      const ux = d > 1e-6 ? (ax - o.x) / d : 0, uy = d > 1e-6 ? (ay - o.y) / d : 1;
+      a.dx += ux * (need - d); a.dy += uy * (need - d); moved = true;
+    }
+    if (!shifted) for (const a of drawn) { // inside the box (moved by the fingers: where they lie, also outside)
       a.dx = Math.max(box.x + a.r - a.c[0], Math.min(box.x + box.w - a.r - a.c[0], a.dx));
       a.dy = Math.max(box.y + a.r - a.c[1], Math.min(box.y + box.h - a.r - a.c[1], a.dy));
     }
