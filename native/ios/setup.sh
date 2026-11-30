@@ -10,9 +10,13 @@ put NSMicrophoneUsageDescription "Sign nimmt den Ton zum Take auf."
 put NSLocationWhenInUseUsageDescription "Sign merkt sich grob, wo ein Take entstand (eine Zelle von etwa 250 km²)."
 put NSPhotoLibraryAddUsageDescription "Sign legt Takes auf Wunsch in deine Fotos."
 put NSBluetoothAlwaysUsageDescription "Sign findet andere mit Sign in der Nähe, auch ohne Netz."
+put NSLocalNetworkUsageDescription "Sign findet andere mit Sign im selben WLAN und verbindet sich direkt mit ihnen, ohne Internet."
+/usr/libexec/PlistBuddy -c "Delete :NSBonjourServices" "$P" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :NSBonjourServices array" -c "Add :NSBonjourServices:0 string _sign._tcp" "$P"
 /usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" "$P" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" -c "Add :CFBundleURLTypes:0 dict" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string org.signclip.signapp" "$P"
 put CFBundleShortVersionString "1.${RUN:-0}"; put CFBundleVersion "${RUN:-0}"
 I=ios/App/App/Assets.xcassets/AppIcon.appiconset
 cp native/ios/AppIcon-1024.png "$I/AppIcon-512@2x.png"
 grep -c "NSCameraUsageDescription\|org.signclip.signapp" "$P"
+test "$(grep -c "_sign._tcp" "$P")" = 1

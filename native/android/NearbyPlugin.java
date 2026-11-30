@@ -6,6 +6,10 @@
 //               event "found". connect({ id }) asks it (a discovery message), both request a Wi-Fi Aware network, the
 //               one asked listens on a port, the other connects: a TCP socket straight between the two phones, no
 //               router, no hotspot, no internet. Frames: 4 bytes length, 1 byte kind (0 text, 1 bytes), payload.
+//   Same Wi-Fi: the same Wi-Fi or one phone's hotspot, no internet needed (also with an iPhone): the service _sign._tcp is
+//               registered and looked for (DNS-SD, as Bonjour does), tag and name in its TXT record. connect({ id })
+//               opens a TCP socket to her port – bound to the Wi-Fi network, because a Wi-Fi without internet is not
+//               the phone's default – and says who asks in a first frame (kind 2: tag, name); then the same frames.
 //   Bluetooth LE: advertise the same tag (service data under SERVICE_UUID) and scan for it – finds Sign devices also
 //               where Wi-Fi Aware is missing (older or cheaper chips, iPhones before iOS 26): event "found" with
 //               via "ble" and its signal. Bluetooth carries no data here: found by BLE only = connect through a
@@ -15,13 +19,14 @@
 //               (≈ 450 / 550 ms), so of two phones held together one reads while the other answers; a link read =
 //               event "touched". When this phone's tag was read, "read" (so the touch counts as yes on both sides).
 // start({ tag, label, card }) · stop() · connect({ id }) · send({ id, text | b64 }) · close({ id }) · state()
-// events: found { id, tag, label, via, rssi } · lost { id } · open { id } · message { id, text | b64 } ·
+// events: found { id, tag, label, via: aware | lan | ble, rssi } · lost { id } · open { id, tag, asked, via } · message { id, text | b64 } ·
 //         closed { id } · touched { url } · read {} · problem { what }
 // Permissions: "nearby devices" (Android 12+: Bluetooth scan/advertise/connect; Android 13+: nearby Wi-Fi devices) –
 // asked once by start(); before Android 13 Wi-Fi Aware needs location instead.
 // Limits: Wi-Fi Aware: ≤ 255 bytes of service info, data paths per phone depend on the chip (often 1–2 at once) ·
 // a connection uses the PSK derived from both tags (the payload is sealed again by near.js) · BLE: tag only, no data ·
-// NFC: phones must touch (≈ 4 cm), screen on and unlocked; reader mode only while Sign is in front.
+// NFC: phones must touch (≈ 4 cm), screen on and unlocked; reader mode only while Sign is in front · two who connect
+// to each other in the same moment close each other's socket (near.js lets only one of them start after a touch).
 package org.signclip.signapp;
 
 import android.Manifest;
@@ -42,6 +47,8 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
+import android.net.nsd.NsdManager;
+import android.net.nsd.NsdServiceInfo;
 import android.net.wifi.aware.AttachCallback;
 import android.net.wifi.aware.DiscoverySessionCallback;
 import android.net.wifi.aware.PeerHandle;
@@ -74,12 +81,14 @@ import com.getcapacitor.annotation.PermissionCallback;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -105,7 +114,7 @@ public class NearbyPlugin extends Plugin {
     private WifiAwareSession aware;
     private PublishDiscoverySession pub;
     private SubscribeDiscoverySession sub;
-    private final Map<String, Peer> peers = new HashMap<>();
+    private final Map<String, Peer> peers = new ConcurrentHashMap<>(); // touched from the plugin's thread, the main thread and the finder's
     private int msgId = 1;
 
     static class Peer {
@@ -116,6 +125,8 @@ public class NearbyPlugin extends Plugin {
         Socket socket;
         DataOutputStream out;
         boolean asked;
+        InetAddress host; // same Wi-Fi: where her service listens
+        int port;
     }
 
     @PluginMethod
@@ -146,6 +157,7 @@ public class NearbyPlugin extends Plugin {
         running = true;
         JSObject r = new JSObject();
         r.put("aware", startAware());
+        r.put("lan", startLan());
         r.put("ble", startBle());
         r.put("nfc", startNfc());
         call.resolve(r);
@@ -154,7 +166,7 @@ public class NearbyPlugin extends Plugin {
     @PluginMethod
     public void stop(PluginCall call) {
         running = false;
-        stopNfc(); stopBle();
+        stopNfc(); stopBle(); stopLan();
         for (Peer p : peers.values()) closePeer(p, false);
         peers.clear();
         if (pub != null) pub.close();
@@ -170,6 +182,7 @@ public class NearbyPlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("awareHardware", Build.VERSION.SDK_INT >= 26 && pm.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE));
         r.put("aware", aware != null);
+        r.put("lan", lanServer != null);
         r.put("ble", advertiser != null);
         r.put("nfc", NfcAdapter.getDefaultAdapter(getContext()) != null && NfcAdapter.getDefaultAdapter(getContext()).isEnabled());
         r.put("permission", granted());
@@ -232,6 +245,7 @@ public class NearbyPlugin extends Plugin {
     @PluginMethod
     public void connect(PluginCall call) {
         Peer p = peers.get(call.getString("id", ""));
+        if (p != null && p.id.startsWith("lan:")) { connectLan(p, call); return; }
         if (p == null || p.viaSub == null || sub == null || Build.VERSION.SDK_INT < 29) { call.reject("not reachable"); return; }
         if (p.socket != null) { call.resolve(); return; }
         sub.sendMessage(p.viaSub, msgId++, ("c " + tag).getBytes(StandardCharsets.UTF_8)); // "connect to me": she listens
@@ -251,7 +265,7 @@ public class NearbyPlugin extends Plugin {
         try {
             p.server = new ServerSocket(0);
             final Peer q = p;
-            io.execute(() -> { try { Socket s = q.server.accept(); opened(q, s); } catch (Exception e) { /* closed */ } });
+            io.execute(() -> { try { Socket s = q.server.accept(); opened(q, s, true); } catch (Exception e) { /* closed */ } });
             WifiAwareNetworkSpecifier spec = new WifiAwareNetworkSpecifier.Builder(pub, handle).setPskPassphrase(pskOf(tag, t)).setPort(p.server.getLocalPort()).build();
             request(p, spec, true);
         } catch (Exception e) { emit("problem", new JSObject().put("what", "listen")); }
@@ -268,7 +282,7 @@ public class NearbyPlugin extends Plugin {
                 Inet6Address addr = info.getPeerIpv6Addr();
                 int port = info.getPort();
                 if (addr == null || port <= 0) return;
-                io.execute(() -> { try { opened(p, network.getSocketFactory().createSocket(addr, port)); } catch (Exception e) { emit("problem", new JSObject().put("what", "socket")); } });
+                io.execute(() -> { try { opened(p, network.getSocketFactory().createSocket(addr, port), false); } catch (Exception e) { emit("problem", new JSObject().put("what", "socket")); } });
             }
             @Override public void onLost(Network network) { closePeer(p, true); }
             @Override public void onUnavailable() { emit("problem", new JSObject().put("what", "unavailable")); }
@@ -276,12 +290,12 @@ public class NearbyPlugin extends Plugin {
         cm.requestNetwork(req, p.callback, 15000);
     }
 
-    private void opened(Peer p, Socket s) throws Exception {
+    private void opened(Peer p, Socket s, boolean asked) throws Exception {
         synchronized (p) {
             if (p.socket != null) { s.close(); return; }
             p.socket = s; p.out = new DataOutputStream(s.getOutputStream());
         }
-        emit("open", new JSObject().put("id", p.id).put("tag", p.tag).put("label", p.label == null ? "" : p.label).put("asked", p.asked));
+        emit("open", new JSObject().put("id", p.id).put("tag", p.tag).put("label", p.label == null ? "" : p.label).put("asked", asked).put("via", p.id.startsWith("lan:") ? "lan" : "aware"));
         DataInputStream in = new DataInputStream(s.getInputStream());
         try {
             while (true) {
@@ -323,6 +337,131 @@ public class NearbyPlugin extends Plugin {
         boolean was = p.socket != null;
         p.socket = null; p.server = null; p.out = null; p.callback = null; p.asked = false;
         if (tell && was) emit("closed", new JSObject().put("id", p.id));
+    }
+
+    // ---------- the same Wi-Fi or a phone's hotspot (no internet needed): found by DNS-SD, a TCP socket ----------
+    static final String LAN_TYPE = "_sign._tcp";
+    private NsdManager nsd;
+    private ServerSocket lanServer;
+    private NsdManager.RegistrationListener registered;
+    private NsdManager.DiscoveryListener discovering;
+    private final Map<String, String> lanNames = new ConcurrentHashMap<>(); // service name → tag, to say who is gone
+
+    private boolean startLan() {
+        stopLan();
+        try {
+            nsd = (NsdManager) getContext().getSystemService(Context.NSD_SERVICE);
+            if (nsd == null) return false;
+            final ServerSocket server = new ServerSocket(0);
+            lanServer = server;
+            io.execute(() -> { while (!server.isClosed()) { try { final Socket s = server.accept(); io.execute(() -> accepted(s)); } catch (Exception e) { break; } } });
+            NsdServiceInfo info = new NsdServiceInfo();
+            info.setServiceName("sign-" + tag); info.setServiceType(LAN_TYPE); info.setPort(server.getLocalPort());
+            info.setAttribute("tag", tag); info.setAttribute("label", label.length() > 40 ? label.substring(0, 40) : label);
+            registered = new NsdManager.RegistrationListener() {
+                @Override public void onServiceRegistered(NsdServiceInfo i) { }
+                @Override public void onRegistrationFailed(NsdServiceInfo i, int code) { emit("problem", new JSObject().put("what", "lan-register")); }
+                @Override public void onServiceUnregistered(NsdServiceInfo i) { }
+                @Override public void onUnregistrationFailed(NsdServiceInfo i, int code) { }
+            };
+            nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, registered);
+            discovering = new NsdManager.DiscoveryListener() {
+                @Override public void onDiscoveryStarted(String type) { }
+                @Override public void onDiscoveryStopped(String type) { }
+                @Override public void onStartDiscoveryFailed(String type, int code) { emit("problem", new JSObject().put("what", "lan-discover")); }
+                @Override public void onStopDiscoveryFailed(String type, int code) { }
+                @Override public void onServiceFound(NsdServiceInfo s) { if (s.getServiceName() != null && !s.getServiceName().startsWith("sign-" + tag)) resolve(s, 0); }
+                @Override public void onServiceLost(NsdServiceInfo s) {
+                    String t = s.getServiceName() == null ? null : lanNames.remove(s.getServiceName());
+                    Peer p = t == null ? null : peers.get("lan:" + t);
+                    if (p != null && p.socket == null) emit("lost", new JSObject().put("id", p.id));
+                }
+            };
+            nsd.discoverServices(LAN_TYPE, NsdManager.PROTOCOL_DNS_SD, discovering);
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    /** Her address, port and TXT record. Older Android resolves one at a time: asked again after a moment. */
+    private void resolve(NsdServiceInfo s, int tries) {
+        try {
+            nsd.resolveService(s, new NsdManager.ResolveListener() {
+                @Override public void onResolveFailed(NsdServiceInfo i, int code) { if (code == NsdManager.FAILURE_ALREADY_ACTIVE && tries < 8 && running) main.postDelayed(() -> resolve(s, tries + 1), 300); }
+                @Override public void onServiceResolved(NsdServiceInfo i) {
+                    byte[] t = i.getAttributes().get("tag"), l = i.getAttributes().get("label");
+                    String her = t == null ? "" : new String(t, StandardCharsets.UTF_8);
+                    if (!her.matches("[0-9a-f]{16}") || her.equals(tag) || i.getHost() == null) return;
+                    String id = "lan:" + her;
+                    Peer p = peers.get(id);
+                    if (p == null) { p = new Peer(); p.id = id; p.tag = her; peers.put(id, p); }
+                    p.host = i.getHost(); p.port = i.getPort(); p.label = l == null ? "" : new String(l, StandardCharsets.UTF_8);
+                    lanNames.put(i.getServiceName(), her);
+                    emit("found", new JSObject().put("id", id).put("tag", her).put("label", p.label).put("via", "lan"));
+                }
+            });
+        } catch (Exception e) { /* stopped meanwhile */ }
+    }
+
+    private void connectLan(Peer p, PluginCall call) {
+        if (p.socket != null) { call.resolve(); return; }
+        if (p.host == null || p.port <= 0) { call.reject("not reachable"); return; }
+        io.execute(() -> {
+            Socket s;
+            try {
+                s = lanSocket(p.host, p.port);
+                byte[] who = (tag + "\n" + label).getBytes(StandardCharsets.UTF_8);
+                DataOutputStream o = new DataOutputStream(s.getOutputStream());
+                o.writeInt(who.length); o.writeByte(2); o.write(who); o.flush(); // who asks: she learns my tag before anything else
+            } catch (Exception e) { call.reject("not reachable"); return; }
+            call.resolve();
+            try { opened(p, s, false); } catch (Exception e) { closePeer(p, true); }
+        });
+    }
+
+    /** A Wi-Fi without internet is not the phone's default network: the socket is bound to it, else it would go out over mobile data. */
+    private Socket lanSocket(InetAddress host, int port) throws Exception {
+        ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+        try {
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c == null || !c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
+                Socket s = new Socket();
+                n.bindSocket(s);
+                s.connect(new InetSocketAddress(host, port), 4000);
+                return s;
+            }
+        } catch (Exception e) { /* not through a Wi-Fi network (this phone is the hotspot itself): plainly */ }
+        Socket s = new Socket();
+        s.connect(new InetSocketAddress(host, port), 4000);
+        return s;
+    }
+
+    /** Someone connected to my port: her first frame says who (kind 2: tag, name). */
+    private void accepted(Socket s) {
+        try {
+            s.setSoTimeout(5000);
+            DataInputStream in = new DataInputStream(s.getInputStream());
+            int n = in.readInt(), kind = in.readByte();
+            if (n <= 0 || n > 400 || kind != 2) { s.close(); return; }
+            byte[] b = new byte[n];
+            in.readFully(b);
+            s.setSoTimeout(0);
+            String[] parts = new String(b, StandardCharsets.UTF_8).split("\n", 2);
+            String her = parts[0].trim();
+            if (!her.matches("[0-9a-f]{16}") || her.equals(tag)) { s.close(); return; }
+            String id = "lan:" + her;
+            Peer p = peers.get(id);
+            if (p == null) { p = new Peer(); p.id = id; p.tag = her; peers.put(id, p); }
+            if (p.label == null || p.label.isEmpty()) p.label = parts.length > 1 ? parts[1] : "";
+            opened(p, s, true);
+        } catch (Exception e) { try { s.close(); } catch (Exception x) { /* closed */ } }
+    }
+
+    private void stopLan() {
+        try { if (nsd != null && registered != null) nsd.unregisterService(registered); } catch (Exception e) { /* not registered */ }
+        try { if (nsd != null && discovering != null) nsd.stopServiceDiscovery(discovering); } catch (Exception e) { /* not looking */ }
+        try { if (lanServer != null) lanServer.close(); } catch (Exception e) { /* closed */ }
+        registered = null; discovering = null; lanServer = null; lanNames.clear();
     }
 
     // ---------- Bluetooth LE: finding only ----------

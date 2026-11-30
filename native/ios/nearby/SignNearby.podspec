@@ -11,6 +11,6 @@ Pod::Spec.new do |s|
   s.source_files = 'ios/Sources/**/*.swift'
   s.ios.deployment_target = '14.0'
   s.dependency 'Capacitor'
-  s.frameworks = 'CoreBluetooth'
+  s.frameworks = 'CoreBluetooth', 'Network'
   s.swift_version = '5.1'
 end
