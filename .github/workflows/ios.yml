@@ -4,7 +4,7 @@
 # (99 €/year): then a signing step comes here, with the certificate and profile as secrets. Free for this public repo.
 name: ios
 on:
-  push: { branches: [main, ios-build] }
+  push: { branches: [main] }
   workflow_dispatch:
 jobs:
   ipa:
