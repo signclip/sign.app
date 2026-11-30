@@ -1,0 +1,9 @@
+{
+  "name": "sign-nearby",
+  "version": "1.0.0",
+  "description": "Sign devices nearby without a network: Bluetooth LE finding on iOS (30.11.)",
+  "license": "MIT",
+  "author": "signclip",
+  "main": "index.js",
+  "capacitor": { "ios": { "src": "ios" } }
+}
