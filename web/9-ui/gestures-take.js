@@ -70,13 +70,25 @@ export function gesturesOf(A) {
   let zooming = null; // the zoom in time at the start of a pinch on one side of the mark (20.11.)
 
   let rowAt = null; // where the finger is that came from the context row
+  // a spot written under the map (30.11., user: „Möglichkeit zu schreiben unten: Städte oder ///“): Enter = chosen
+  document.addEventListener?.('keydown', (e) => {
+    const el = e.target;
+    if (e.key !== 'Enter' || !el?.classList?.contains('map-write')) return;
+    e.preventDefault();
+    const text = el.value.trim();
+    if (!text) return el.blur();
+    Promise.resolve(A.similar.chooseWritten?.(text)).then((ok) => { if (ok) { el.value = ''; el.blur(); navigator.vibrate?.(8); } else A.shake?.('context'); });
+  });
   function onEvent(ev, e) {
+    if (/^(direct|dword):/.test(ev.role ?? '')) return A.direct?.gesture(ev) ?? null; // a bubble of a direct connection at the top, or one of her words (30.11.)
     if (A.st.share) return sharing(ev, e);
     if (ev.type === 'drag' && inRow(ev.role ?? '')) rowAt = { x: ev.x, y: ev.y }; else if (ev.type === 'tap' || ev.type === 'drag-end') rowAt = null;
     if (inGraph(ev)) { const done = graphTurn(ev); if (done !== undefined) return done; } // the graph in space turned (28.11.)
     if (/^(swarm|someone|way):/.test(ev.role ?? '')) return onMapWho(ev); // a group's bubble on the map, its someones, the ring of a someone's connections (29.11.)
     if (ev.type === 'pinch') { const done = mapPinch(ev); if (done !== undefined) return done; } // two fingers on a map: it moves and grows (30.11.)
     if (ev.role === 'map:3d' && ev.type === 'tap') return toggleSpace();
+    if (ev.role === 'grip:spot' && ev.type === 'hold') return toggleHere(); // the map's sign is the own position (30.11., user: „es ist dasselbe“): held = on/off
+    if (ev.role === 'map:write') { if (ev.type === 'tap') { const el = document.elementFromPoint(ev.x, ev.y)?.closest?.('.map-write'); el?.focus(); } return null; } // the line under the map: the phone's keyboard (30.11.)
     if (ev.type === 'hold' && /^(over$|rail:spot$)/.test(ev.role ?? '') && (A.st.filters.full === 'spot' || ev.role === 'rail:spot')) { const id = ev.role === 'rail:spot' ? 'rail-map' : 'over-map', was = A.data.looks?.[id]; if (was && (was.zoom !== 1 || was.dx || was.dy)) { A.data.looks = { ...A.data.looks, [id]: { zoom: 1, dx: 0, dy: 0 } }; navigator.vibrate?.(8); return A.paint(); } } // held on the empty map: fitted again (30.11.)
     if (A.st.space?.on && A.st.filters.full === 'spot' && /^(over$|rail:spot$)/.test(ev.role ?? '') && ['drag', 'drag-end', 'swipe'].includes(ev.type)) return spaceTurn(ev); // in space: one finger on the empty map turns and tilts it
     if (A.st.filters.full && railsOpen(A.st.filters).includes(A.st.filters.full) && (A.st.similar === 'many' || A.st.similar === 'full')) return over(ev); // a respect over everything (26.11.)
@@ -140,14 +152,23 @@ export function gesturesOf(A) {
     }
     if (r.startsWith('tile:') || r === 'single' || (r.startsWith('tword:') && ev.type !== 'tap')) { // a result carried into the take window = it lies there as a line (17.11.; also by its words, 26.11.)
       const key = r === 'single' ? A.st.pick : A.data.entries[Number(r.slice(r.indexOf(':') + 1))]?.key;
-      if (ev.type === 'drag' && Math.abs(ev.dy) > 14) { A.data.carry = { x: ev.x, y: ev.y, pic: (A.data.entries ?? []).find((x) => x.key === key)?.thumb ?? null }; return A.paint(); }
+      // 30.11. (user: „wenn in double view ich wische um nächsten oder vorderen Take, erscheint manchmal das als ausgewählt,
+      // als wollte ich auf line ziehen“): what the finger means is decided once, at 14 px – mostly down = carried towards
+      // the take window, mostly across = in the single view the next or the one before, in the cloud a finger drawn over
+      // the results marks them (grey; „mehrere in Similar durch drüber wischen auswählen … und dann in line ziehen“)
+      if (ev.type === 'drag' && !A.data.carry && !tileStroke && Math.hypot(ev.dx, ev.dy) > 14) tileStroke = ev.dy > 0 && ev.dy > 1.4 * Math.abs(ev.dx) ? 'carry' : Math.abs(ev.dx) > Math.abs(ev.dy) && r.startsWith('tile:') ? 'mark' : 'none';
+      if (tileStroke === 'mark' && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) { markTiles(ev); if (ev.type !== 'drag') tileStroke = null; return null; }
+      if (ev.type === 'drag' && tileStroke === 'carry') { const many = A.data.marked?.has(key) && A.data.marked.size > 1; A.data.carry = { x: ev.x, y: ev.y, n: many ? A.data.marked.size : 1, pic: (A.data.entries ?? []).find((x) => x.key === key)?.thumb ?? null }; return A.paint(); }
+      if (ev.type !== 'drag') tileStroke = null;
       if ((ev.type === 'swipe' || ev.type === 'drag-end') && A.data.carry) {
         const c = A.data.carry, L = A.L; A.data.carry = null; A.paint();
         const inWindow = inside(L, c.x, c.y, L.ring * 2) || Math.hypot(c.x - L.button.x, c.y - L.button.y) < L.ring * 2;
+        if (inWindow && key && c.n > 1) { const keys = (A.data.entries ?? []).map((x) => x.key).filter((k) => A.data.marked.has(k)); A.data.marked = new Set(); return A.similar.toLineMany(keys); }
         if (inWindow && key) return A.similar.toLine(key);
         if (r === 'single' && (ev.dir === 'left' || ev.dir === 'right')) return A.similar.step(ev.dir) || nextResult(ev.dir);
         return null;
       }
+      if (r === 'single' && ev.type === 'swipe' && (ev.dir === 'left' || ev.dir === 'right')) return A.similar.step(ev.dir) || nextResult(ev.dir); // across in the single view: the next or the one before, nothing carried (30.11.)
     }
     if (r.startsWith('dstrand:') && A.st.similar === 'single') { // an arc of the result shown single dragged into the take window = that strand taken over (21.11.)
       if (ev.type === 'drag') { A.data.strandCarry = { kind: r.slice(8), x: ev.x, y: ev.y }; return null; }
@@ -1228,6 +1249,20 @@ export function gesturesOf(A) {
     if (ev.type !== 'drag') { spaceFrom = null; return A.paint(); }
     return null;
   }
+  /**
+   * Results marked by a finger drawn over them in the cloud (30.11.): the first one met decides – unmarked = marking,
+   * marked = unmarking – as on the map; grey behind them; carried, they go together. Similar closed = none marked.
+   */
+  let tileStroke = null, markTo = null;
+  function markTiles(ev) {
+    const role = Number.isFinite(ev.x) && Number.isFinite(ev.y) ? roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '' : '', e = role.startsWith('tile:') ? A.data.entries?.[Number(role.slice(5))] : null; // a lifted finger has no point
+    const first = ev.role?.startsWith('tile:') ? A.data.entries?.[Number(ev.role.slice(5))] : null;
+    A.data.marked ??= new Set();
+    if (markTo == null && first) { markTo = !A.data.marked.has(first.key); if (markTo) A.data.marked.add(first.key); else A.data.marked.delete(first.key); }
+    if (e && markTo != null && A.data.marked.has(e.key) !== markTo) { if (markTo) A.data.marked.add(e.key); else A.data.marked.delete(e.key); navigator.vibrate?.(4); }
+    if (ev.type !== 'drag') markTo = null;
+    return A.paint();
+  }
   function drawSpots(ev) {
     if (ev.type !== 'drag') { const had = spotStroke; spotStroke = null; return had?.done.size ? null : undefined; } // lifted: what was marked stays
     const at = roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '';
@@ -1313,7 +1348,7 @@ export function gesturesOf(A) {
       const drag = A.data.drag;
       A.data.drag = null;
       const el = e && document.elementFromPoint(e.clientX, e.clientY), onto = el?.closest?.('[data-role]')?.dataset.role;
-      if (drag?.from === 'add:new') { A.paintSharing(); return onto?.startsWith('swarm:') && onto !== 'swarm:me' ? A.engine.addConnection(onto.slice(6)) : null; }
+      if (drag?.from === 'add:new') { A.paintSharing(); return onto?.startsWith('swarm:') ? A.engine.addConnection(onto.slice(6)) : null; } // onto my bubble in my contacts: new someones from the row (30.11.)
       const bubble = drag?.from?.startsWith('swarm:') ? drag.from : r?.startsWith('swarm:') ? r : null; // a swipe from a bubble towards one of its connections: that app opens (from mine: everyone in the group)
       if (bubble && !drag?.carried) { const way = A.engine.connectionAt(bubble.slice(6), ev.dx ?? 0, ev.dy ?? 0); if (way) { A.paintSharing(); return A.engine.connect(bubble.slice(6), way); } }
       if (drag && onto && onto !== drag.from && (onto.startsWith('sp:') || onto === 'add:new')) { on(deviceRole(drag.from)); H.dragEnd(el, true, null, { long: drag.from === 'dev:all' }); return A.paintSharing(); }

@@ -27,7 +27,9 @@ import { passes } from './similar-view.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const px = (n) => `${Number(n).toFixed(1)}px`;
 const f1 = (n) => Number(n).toFixed(1);
-export const SIGN = { initial: 'A', date: '▮', spot: '◎', who: '◯' };
+export const SIGN = { initial: 'A', date: '▮', spot: '◎', who: '◯' }; // 30.11. (user): A, the line for the date; the map ◎ – with the own position on, its sign is the arrowhead (spotSign)
+/** The map's sign (30.11., user: „bei Ort den Kreis und wenn aktiviert dann GPS-Pfeilspitze“): ◎, the own position on = an arrowhead. */
+export const spotSign = (here) => (here && here.on !== false ? '<svg class="arrowhead" viewBox="0 0 24 24"><path d="M12 2 4.5 20.3l.7.7L12 18l6.8 3 .7-.7z"/></svg>' : SIGN.spot);
 export const EDGE = { initial: 'left', date: 'right', spot: 'top', who: 'bottom' }; // where each lies, small and large
 
 /**
@@ -40,11 +42,17 @@ export const EDGE = { initial: 'left', date: 'right', spot: 'top', who: 'bottom'
  */
 export const QUICK = ['initial', 'spot', 'date']; // in the order of their edges: left · top · right. who is not here (28.11., user): the button is who – sharing point, groups, swarm
 export const QUICK_H = 34; // px at k = 1 the row takes: 28 high, 3 above and below
-export function quickHtml(f, box, { open = null, opened = null } = {}) {
+export function quickHtml(f, box, { open = null, opened = null, here = null } = {}) {
   const v = f.value, chosen = { initial: (v.initial ?? []).length > 0, date: Boolean(f.on.date && v.date), spot: (v.spot ?? []).length > 0, who: (v.sharing ?? []).length + (v.name ?? []).length > 0 };
   const rails = opened ?? (open ? [open] : []); // several rails at once (28.11.): each of them dark
   const cls = (z) => `q${chosen[z] || f.group?.by === z || f.cross?.by === z || f.more?.some((m) => m.by === z) ? ' on' : ''}${rails.includes(z) ? ' open' : ''}`;
-  const one = (z) => `<span class="${cls(z)}" data-key="grip:${z}" data-role="grip:${z}"><i>${SIGN[z]}</i></span>`; // the sign stays; its rail (and its arrow) begins right under it (30.11.)
+  const sign = (z) => `<span class="${cls(z)}${z === 'spot' && here?.on !== false && here ? ' here-on' : ''}" data-key="grip:${z}" data-role="grip:${z}"><i>${z === 'spot' ? spotSign(here) : SIGN[z]}</i></span>`; // the map's sign = the own position: ◎, an arrowhead while it is on, held = on/off (30.11.)
+  // 30.11. (user: „Pfeil und Symbol direkt zusammen mit einem Hintergrund · bei Ort genauso ein Pfeil für nah/fern · das
+  // GPS-Symbol … es ist dasselbe“): an open upright rail holds its own sign at its top, the arrow under it (paint-similar.js
+  // railHtml); the map the same – its sign ⌖ is the own position (ringed while on, held = on/off), the arrow under it
+  const turnedSpot = (f.order.spot ?? 'az') === 'za';
+  const one = (z) => ((z === 'initial' || z === 'date') && rails.includes(z) ? '<span class="q gone"></span>'
+    : z === 'spot' && rails.includes('spot') ? `<span class="q-head" data-key="pill:spot">${sign(z)}<em class="rail-order" data-role="order:spot">${turnedSpot ? '↑' : '↓'}</em></span>` : sign(z)); // as the date: the sign, the arrow under it – down = nearest first, up = farthest first
   return `<div class="quick" data-key="quick" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${one('initial')}<span class="q-mid">${one('spot')}</span>${one('date')}</div>`;
 }
 
@@ -191,6 +199,21 @@ export function spaceHtml(map, v, all, f, box, space, { k = 1, lang = 'de' } = {
 }
 /** What a map shows now, in degrees (30.11., for its land after the fingers moved it): { lon0, lon1, lat0, lat1 } or null. */
 export const shownView = (id) => memo.get(id)?.v?.view ?? null;
+/**
+ * A spot written at the map's lower edge (30.11., user: „Möglichkeit zu schreiben unten: Städte oder ///“): a town of the
+ * base map, coordinates, a map link or geo: – Enter = its surroundings are chosen (gestures-take.js, similar-flow.js
+ * chooseWritten); ///what3words needs its key at the gateway (not built: said so). A real input: the phone's keyboard,
+ * kept while the map is drawn anew (morph.js keeps an element of the same data-key).
+ */
+export function writeField(id, lang = 'de') {
+  const hint = lang === 'de' ? 'Stadt, Koordinaten oder ///' : 'Town, coordinates or ///';
+  return `<input class="map-write" data-key="map-write:${esc(id)}" data-role="map:write" data-map="${esc(id)}" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="${esc(hint)}">`;
+}
+/** The own position and the order of the map in one sign (30.11.): an arrowhead, down = nearest first, up = farthest; filled = on. */
+export function gpsSign(here, turned = false) {
+  const on = here?.on !== false;
+  return `<span class="gps${on ? ' on' : ''}" data-role="here" data-key="gps"><svg viewBox="0 0 24 24" style="transform:rotate(${turned ? 0 : 180}deg)"><path d="M12 2 4.5 20.3l.7.7L12 18l6.8 3 .7-.7z"/></svg></span>`;
+}
 /** The sign that tilts the map into space and back (30.11.): top right on the map. */
 export function spaceSign(space, k = 1) { return `<span class="map-3d-sign${space?.on ? ' on' : ''}" data-role="map:3d">3D</span>`; }
 const ids = new WeakMap(); let next = 1;
@@ -203,7 +226,7 @@ export function overHtml(st, size, { all = [], reach = [], spotMap = null, spotB
   // the row stays at the top (27.11.): another respect tapped = that one over everything, its own = back to its rail.
   // The map lies under the row, edge to edge; the rings, the calendar and the keys begin below it.
   const box = overBox(size, k), top = (QUICK_H + 6) * k, below = { x: box.x, y: box.y + top, w: box.w, h: box.h - top };
-  const row = quickHtml(f, { x: 8 * k, y: 6 * k, w: box.w - 16 * k, h: (QUICK_H - 6) * k }, { open: z });
+  const row = quickHtml(f, { x: 8 * k, y: 6 * k, w: box.w - 16 * k, h: (QUICK_H - 6) * k }, { open: z, here });
   const under = (html) => `<div class="over-body" style="top:${px(top)};height:${px(below.h)}">${html}</div>`;
   const body = z === 'spot' ? spotOver(f, box, { spotMap, spotBase, k, lang, top, here, all, marks, opened, look: looks['over-map'] ?? null, space }) : under(z === 'date' ? dateOver(f, below, { all, lang, k }) : lettersOver(f, below, { all, k }));
   return `<div class="over-panel ${z}" data-key="over:${z}" data-role="over" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${body}${row}</div>`;
@@ -212,8 +235,8 @@ export function overHtml(st, size, { all = [], reach = [], spotMap = null, spotB
 function spotOver(f, box, { spotMap, spotBase, k, lang, top = 40 * k, here = null, all = [], marks = [], opened = null, look = null, space = null }) {
   if (!spotMap?.length) return '<div class="over-empty">◎</div>';
   // the row at the top: no name under it; 12 % margin round the takes' areas, for what lies around them
-  const shapes = shapesNow(spotMap, all, f), map = spotMapSvg(shapes, spotBase, box, { k, chosen: f.value.spot ?? [], id: 'over-map', lang, pad: Math.max(12 * k, 0.12 * Math.min(box.w, box.h)), keep: [[0, 0, box.w, top]], me: here?.point ?? null, marks, opened, look });
-  return (space?.on ? spaceHtml(map, memo.get('over-map')?.v, all, f, box, space, { k, lang }) : map) + spaceSign(space, k) + hereSign(here) + noSpotHex(all, f.value.spot ?? [], k, nowIn(all, f));
+  const shapes = shapesNow(spotMap, all, f), map = spotMapSvg(shapes, spotBase, box, { k, chosen: f.value.spot ?? [], id: 'over-map', lang, pad: Math.max(12 * k, 0.12 * Math.min(box.w, box.h)), keep: [[0, 0, box.w, top]], me: here?.point ?? null, marks, opened, look, clear: [{ x: 32 * k, y: top + 38 * k, r: 26 * k }, { x: box.w / 2, y: 52 * k, r: 24 * k }] }); // the corner of the takes without a spot and the room under ◎ stay free
+  return (space?.on ? spaceHtml(map, memo.get('over-map')?.v, all, f, box, space, { k, lang }) : map) + spaceSign(space, k) + writeField('over-map', lang) + noSpotHex(all, f.value.spot ?? [], k, nowIn(all, f));
 }
 
 /** What the cloud holds now of all results: the period, the letters and who chosen (a spot cuts nothing off). */
@@ -250,10 +273,9 @@ export const hereSign = (here) => (here ? `<em class="rail-here${here.on ? ' on'
 export const noSpotCount = (all) => (all ?? []).filter((e) => !e.spot).length;
 export const NO_SPOT_STRIP = 46; // px at k = 1: the strip the rail keeps free for it
 export function noSpotHex(all, chosen = [], k = 1, now = all) { // now (29.11.): what the cloud holds of them at this time – the hexagon stays where it is, its number follows
-  if (!noSpotCount(all)) return '';
-  const n = noSpotCount(now);
+  const n = noSpotCount(now); // 30.11. (user: „freier Bereich für Takes ohne Ort“): the corner always shows it, empty while there are none
   const r = 17, c = 20, pts = [-90, -30, 30, 90, 150, 210].map((a) => `${(c + r * Math.cos((a * Math.PI) / 180)).toFixed(1)},${(c + r * Math.sin((a * Math.PI) / 180)).toFixed(1)}`).join(' ');
-  return `<span class="map-nospot${chosen.includes(NO_SPOT) ? ' on' : ''}" data-role="value:spot:${NO_SPOT}" style="width:${px(40 * k)};height:${px(40 * k)}"><svg viewBox="0 0 40 40"><polygon points="${pts}"/>${n ? `<text x="20" y="24.5">${n}</text>` : ''}</svg></span>`;
+  return `<span class="map-nospot${chosen.includes(NO_SPOT) ? ' on' : ''}${noSpotCount(all) ? '' : ' empty'}" data-role="value:spot:${NO_SPOT}" style="width:${px(40 * k)};height:${px(40 * k)}"><svg viewBox="0 0 40 40"><polygon points="${pts}"/>${n ? `<text x="20" y="24.5">${n}</text>` : ''}</svg></span>`;
 }
 
 /** The calendar: months with takes, newest first (or turned), a week a row, a dot per day as big as its takes. */

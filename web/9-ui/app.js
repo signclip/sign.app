@@ -38,7 +38,7 @@ import { seriesRow, nowWords } from './chips.js';
 import { takeWords } from '../1-model/context-edit.js';
 import { chipTexts } from '../1-model/context.js';
 import { stackOrder } from './similar-view.js';
-import { hintOf, onboardingSeries, onboardingView } from './onboarding-steps.js';
+import { hintOf, onboardingSeries, onboardingView, onboardingRow } from './onboarding-steps.js';
 import { listen } from './touch.js';
 import { takeFlow } from './take-flow.js';
 import { motionOf } from './motion.js';
@@ -60,6 +60,8 @@ import { computedOf } from './computed.js';
 import { mountSharing } from './sharing-engine.js';
 import { PASSWORD_PARTS } from '../8-join/flow.js';
 import { hintSvg, firstHint } from './hint.js';
+import { directPart, DEFAULT_ICE } from './direct.js';
+import { nearPart } from './near.js';
 import { installDavFetch } from '../2-storage/dav-fetch.js';
 import { adjustAll, limitsNow } from '../1-model/limits.js';
 import { keptLimits, keepLimit } from './limits-kept.js';
@@ -278,6 +280,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     onTide: (state) => { A.data.tide = state; A.paint(); },
     onRole: () => { if (A.st.onboard.on) { A.dispatch({ type: 'onboard', patch: { on: false } }); A.dispatch({ type: 'context', text: '' }); keep('sign.series', ''); } }, // Moon, Atlas, Groups: their login is their account, no steps
     index: () => A.index,
+    direct: () => A.direct, // a direct connection from a bubble (30.11., direct.js)
+    context: () => A.st.context, // the row as written: someones and groups made from it in my contacts (30.11.)
     nameSign: async () => { const p = pocket.get('sign.nameSign'); return p ? store.read(p).catch(() => null) : null; },
     helloTakes: async ({ tide = false } = {}) => {
       const name = pocket.get('sign.nameSign'), list = read('sign.passwords', []);
@@ -287,6 +291,17 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     onHello: () => A.syncOnboard(),
     onLook: () => {}, onLookAll: (items) => { A.engine.show(false); A.similar.lookAt(items); },
   }).catch((err) => { console.warn('sharing', err); return null; });
+  // a direct connection, device to device (30.11., direct.js): calls lie at the tides of my groups, or come as a link
+  A.direct = directPart(A, { tides: () => A.engine?.directTides?.() ?? [], keys: deviceKeys, ice: Array.isArray(project?.ice) ? project.ice : DEFAULT_ICE, base: project?.web ?? '' });
+  if (/[#&]direct=/.test(location.hash)) { const h = location.hash; location.hash = ''; A.direct.fromLink(h).catch(() => {}); }
+  addEventListener('hashchange', () => { if (/[#&]direct=/.test(location.hash)) { const h = location.hash; location.hash = ''; A.direct.fromLink(h).catch(() => {}); } });
+  // nearby without a net (30.11., near.js): in the app only, while it is in front; a touched card (#near=) also in the browser
+  A.near = nearPart(A, { keys: deviceKeys, base: project?.web ?? '' });
+  const nearLink = () => { if (/[#&]near=/.test(location.hash)) { const h = location.hash; location.hash = ''; A.near.fromLink(h).catch(() => {}); } };
+  nearLink(); addEventListener('hashchange', nearLink);
+  A.near.start().catch(() => {});
+  globalThis.Capacitor?.Plugins?.App?.addListener?.('pause', () => { A.near.pause(); }); // finding stops; someone connected stays
+  globalThis.Capacitor?.Plugins?.App?.addListener?.('resume', () => { A.near.start().catch(() => {}); });
   new MutationObserver(() => { if (A.st.share === panel.hidden) A.dispatch({ type: 'share', open: !panel.hidden }); A.syncOnboard(); }).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
 
   // ---------- painting ----------
@@ -394,7 +409,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const earlier = !isLive(st) ? st.lines.at(-1)?.takes[st.at] : null; // an earlier take in the button: its own context, in the window and to change (21.11.)
     const edit = earlier && A.data.edit?.id === earlier.id ? A.data.edit : null;
     const ctx = earlier ? (edit?.text ?? earlier.context ?? '') : ob?.series ?? st.context;
-    const row = earlier ? (st.typing ? seriesRow(ctx, '').map(asNow) : []) : seriesRow(ctx, st.sticky);
+    const row = earlier ? (st.typing ? seriesRow(ctx, '').map(asNow) : []) : ob ? onboardingRow(st.onboard, st.typing ? (A.data.typing ?? '').trim() : '', ob.slot) : seriesRow(ctx, st.sticky); // onboarding (30.11.): the name with the password gestures nested behind it
     const rp = $('#replay'), atMs = earlier && rp && !rp.paused ? rp.currentTime * 1000 : null;
     const heardWords = earlier ? takeWords(earlier.heard ?? '') : st.rec !== 'idle' ? (A.data.heardNow ?? []) : []; // from the sound: kept with the take, or read live while it runs (heard.js, 26.11.)
     const shownWords = [...(earlier ? takeWords(ctx).map((w) => ({ ...w, tone: 'now' })) : nowWords(ctx, st.sticky)), ...heardWords.map((w) => ({ ...w, tone: 'now', heard: true, ...(earlier ? {} : { from: null, to: null }) }))];
@@ -407,11 +422,12 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     Object.assign(rowEl.style, L.row ? { left: `${L.row.x}px`, right: 'auto', width: `${L.row.w}px`, padding: `0 ${Math.round(L.row.w * 0.4)}px` } : { left: '', right: '', width: '', padding: '' }); // Similar full across: the row under the take's column
     rowEl.classList.toggle('typing', st.typing);
     rowEl.classList.toggle('gone', !st.strands.x);
-    const rowText = rowHtml(row, { waiting: ob?.slot === 'own' && !ob.series, all: st.typing, on: st.typing && !ob?.series, caret: st.caret, typing: st.typing && !ob?.series ? A.data.typing : '', offers: ob?.green ?? [], owned: ob?.owned ?? [], open: A.data.open ?? undefined, join: Boolean(A.data.join), known: A.index ? (w) => A.index.tables.context.has(w.normalize('NFC').toLowerCase()) : null });
+    const rowText = rowHtml(row, { waiting: ob?.slot === 'own' && st.typing && !ob.series, // one's own word: its chip only once the keyboard is open (30.11., user)
+      all: st.typing, on: st.typing && !ob?.series, caret: st.caret, typing: st.typing && !ob?.series ? A.data.typing : '', offers: ob?.green ?? [], owned: ob?.owned ?? [], open: A.data.open ?? undefined, join: Boolean(A.data.join), known: A.index ? (w) => A.index.tables.context.has(w.normalize('NFC').toLowerCase()) : null });
     const nTemplates = A.data.kindCounts?.template ?? 0; // the templates' bubble at the end of the row (21.11.): spread or tap = their cloud
     const rowAll = rowText + (!earlier && !ob && !st.typing && nTemplates ? `<span class="kind-bubble" data-role="kinds:template"><em>_</em><b>${nTemplates}</b></span>` : '');
     if (rowEl.dataset.html !== rowAll) { rowEl.innerHTML = rowAll; rowEl.dataset.html = rowAll; }
-    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), looks: A.data.looks ?? {}, linksOf: graphLinks, picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', cloud: A.data.cloud ?? null, pan: A.data.pan ?? null });
+    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), looks: A.data.looks ?? {}, marked: [...(A.data.marked ?? [])], linksOf: graphLinks, picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', cloud: A.data.cloud ?? null, pan: A.data.pan ?? null });
     const cloud = $('#similar'), cloudOpen = st.similar !== 'closed';
     if (cloudOpen !== Boolean(A.data.cloudOpen)) { // Similar appears and goes moving (26.11., user): it comes in while the take glides down, fades while it glides back
       A.data.cloudOpen = cloudOpen;
@@ -437,6 +453,11 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const cg = $('#carry'), c = A.data.carry; // what is carried follows the finger
     cg.hidden = !c;
     if (c) Object.assign(cg.style, { left: `${c.x - 34}px`, top: `${c.y - 34}px`, backgroundImage: c.pic ? `url("${c.pic}")` : 'none' });
+    cg.dataset.n = c?.n > 1 ? String(c.n) : ''; // several carried: their number on it (30.11.)
+    // the take window as where it goes (30.11., user: „wenn Takefenster ausgewählt grauer Hintergrund wie bei Wolke“): grey behind it while what is carried lies over it
+    if (st.similar === 'closed' && A.data.marked?.size) A.data.marked = new Set(); // Similar closed: nothing marked any more
+    const dropping = Boolean(c && Math.hypot(c.x - L.cx, c.y - L.cy) < Math.max(L.rx ?? 0, L.ry ?? 0) + 30 * L.k);
+    $('#focus').classList.toggle('drop', dropping); $('#window').classList.toggle('drop', dropping);
     const pv = $('#pickvideo'), db = st.similar === 'single' ? L.singleBox : null; // the picked result plays in its own element (17.11.): a repaint no longer stops it
     pv.hidden = !db;
     pv.style.visibility = st.dstrands?.v === false ? 'hidden' : ''; // the picture strand of the single view off: only context and sound (20.11.)
@@ -521,7 +542,11 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // no zoom of the whole view in the browser (30.11., user: on iOS everything moved): Safari ignores user-scalable=no for pinches
   for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
   document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 || (e.scale ?? 1) !== 1) e.preventDefault(); }, { passive: false });
-  say.addEventListener('blur', () => { g.commit(); A.dispatch({ type: 'typing', on: false }); g.finish(); });
+  let wordsBefore = null; // what the take now held when writing began: what is new goes to everyone connected directly (30.11.)
+  say.addEventListener('focus', () => { wordsBefore = new Set(nowWords(A.st.context, A.st.sticky).map((w) => w.text)); });
+  say.addEventListener('blur', () => { g.commit(); A.dispatch({ type: 'typing', on: false }); g.finish();
+    if (A.direct?.open().length && wordsBefore && !A.st.onboard.on) A.direct.words(nowWords(A.st.context, A.st.sticky).map((w) => w.text).filter((w) => !wordsBefore.has(w)));
+    wordsBefore = null; });
   const keyboardNow = () => { const px = measure(); if (px !== A.st.keyboard) A.dispatch({ type: 'keyboard', px }); else A.paint(); };
   globalThis.visualViewport?.addEventListener('resize', keyboardNow);
   globalThis.visualViewport?.addEventListener('scroll', keyboardNow);

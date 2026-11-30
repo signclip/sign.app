@@ -207,7 +207,7 @@ export function arcsOf(L, olderLines = 0) {
   }
   let run = curve(L, ARCS.line[0], ARCS.line[1], L.lineOff);
   if (L.lineDy) run = run.map(([x, y]) => [x, y + L.lineDy]); // the lines stacked below it: the open line goes up with the button (27.11.)
-  if (L.home) { const j = run.findIndex(([x, y]) => x > L.button.x && y < L.cy); if (j > 1) run = [...run.slice(0, j), [L.button.x, run[j - 1][1]]]; } // a line chosen: it ends at the button on the right (26.11.)
+  if (L.home) run = chosenRun(L); // a line chosen: from the left over the top to the middle, then straight on at one height to the button (30.11.)
   out.push({ id: 'line', d: pathOf(run), mid: edge(L, 0, L.lineOff) });
   for (let i = 0; i < 0 * Math.min(olderLines, OLD_LINES); i++) { // no small arcs under the line any more (27.11., user): the older lines open between button and window
     const o = L.lineOff - (14 + 6 * i) * L.k * s, span = 46 - 6 * i;
@@ -220,8 +220,30 @@ export function arcsOf(L, olderLines = 0) {
  * The takes of the line around the button: index i (0 = oldest) and at (the button's spot, = takes.length when
  * recording new). Left = older (08.11.: the take just made goes left of the button). → [{ i, x, y, r }]
  */
+/**
+ * The way of a chosen line (30.11., user: „Line von der Mitte bis rechts auf einer Höhe“ · „Button mittiger“ · „alle
+ * Elemente auf dem ganzen sichtbaren Bogen von links bis zum Button“), with a round take window: along the window's edge from its left side (−90°) up to the top middle, then straight to the
+ * button at that height – a round window no longer lets the line fall away under the button. → points, left to right
+ */
+export function chosenRun(L) {
+  const left = curve(L, -90, 0, L.lineOff, 80), top = left.at(-1), dy = L.lineDy ?? 0;
+  return [...left, [Math.max(top[0] + 1, L.button.x), top[1]]].map(([x, y]) => [x, y + dy]);
+}
+
 export function lineSlots(L, count, at, shift = 0) {
   const s = L.scale || 1, step = slotPx(L), out = [], run = curve(L, -90, 90, L.lineOff, 120);
+  if (L.home) { // a line chosen (30.11.): every take left of the button, along its whole way back to the window's left side
+    const way = chosenRun(L), len = way.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - way[i][0], p[1] - way[i][1]), 0);
+    for (let i = 0; i < count; i++) {
+      const off = i - count + shift, a = Math.abs(off); // the newest right next to the button
+      if (off > -0.02) continue;
+      const back = a < 1 ? step * 1.25 * a : step * (a + 0.25);
+      if (back > len - 4 * L.k) continue; // beyond the window's left side: not on the visible way
+      const p = along(way, len / 2 - back);
+      out.push({ i, x: p.x, y: p.y, r: 15 * L.k * s * (a < 1 ? 0.7 + 0.3 * a : 1), off });
+    }
+    return out;
+  }
   const moved = L.home ? L.button.x - L.home.x : 0; // a line chosen (26.11.): the button stands further right, the takes go along
   if (L.home) at += (count - at) * (L.mark ?? 1); // … and all of them lie left of it
   for (let i = 0; i < count; i++) {

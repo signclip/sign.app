@@ -169,17 +169,19 @@ export function cloudParts(box, open = null, k = 1, bottom = null) {
   // das Icon von A und Datum · vereinheitlichen, kein separates neues Symbol mit Pfeil irgendwo positioniert“): the sign
   // stays in the row; right under it its rail begins with its arrow and runs down to the screen's lower edge (bottom),
   // over the take window's edge; the map lies between them, its arrow right under ◎ (spot.mid: the sign's middle)
-  const down = Math.max(box.y + box.h, bottom ?? 0), top = box.y + q;
+  // (30.11., then: „achte auf Zentrierung · kann der Pfeil und das Symbol direkt zusammen mit einem Hintergrund“): the
+  // rail holds its sign at its top, the arrow under it, one background – centred on where the sign stands in the row
+  const down = Math.max(box.y + box.h, bottom ?? 0), top = quick.y - 2 * k, sign = 15 * k; // the sign: 30 px round, its middle 15 px in from the row's end
   const left = list.includes('initial'), right = list.includes('date');
-  if (left) rails.initial = { x: box.x + 4 * k, y: top, w: RAIL.initial * k, h: down - top };
-  if (right) rails.date = { x: box.x + box.w - (RAIL.date + 4) * k, y: top, w: RAIL.date * k, h: down - top };
+  if (left) rails.initial = { x: quick.x + sign - (RAIL.initial * k) / 2, y: top, w: RAIL.initial * k, h: down - top, mid: quick.x + sign };
+  if (right) rails.date = { x: quick.x + quick.w - sign - (RAIL.date * k) / 2, y: top, w: RAIL.date * k, h: down - top, mid: quick.x + quick.w - sign };
   const x0 = left ? rails.initial.x + rails.initial.w + pad : box.x + g, x1 = right ? rails.date.x - pad : box.x + box.w - g;
   if (list.includes('spot')) { // the map: 42 % of the cloud, at least 110 px, but the tiles keep 96 px
     const free = box.h - q - g - pad;
     let h = Math.max(Math.min(RAIL.spotMin * k, box.h * 0.6), Math.min(box.h * RAIL.spotShare, box.h - q - g - RAIL.tilesMin * k));
     if (free - h < RAIL.tilesMin * k) h = Math.max(48 * k, Math.min(h, free * 0.45)); // a low cloud (28.11.: a tablet upright, 251 px – the map took 150 px and no tile was left): the map 45 % of what is free
     const mx0 = left ? x0 : box.x + 4 * k, mx1 = right ? x1 : box.x + box.w - 4 * k;
-    rails.spot = { x: mx0, y: box.y + q, w: mx1 - mx0, h, mid: box.x + box.w / 2 }; // under the row, between the upright rails; mid: where ◎ stands in the row
+    rails.spot = { x: mx0, y: box.y + q, w: mx1 - mx0, h, mid: box.x + box.w / 2 }; // under the row, between the upright rails; mid: where ◎ and its sign below it stand
     inner.y = rails.spot.y + h + pad; inner.h = box.y + box.h - g - inner.y;
   }
   inner.x = x0; inner.w = x1 - x0;

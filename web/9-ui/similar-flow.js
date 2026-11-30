@@ -288,6 +288,21 @@ export function similarFlow(A) {
   let spotsKey = '', spotsOf = [];
   let towns = null; // the base map's towns, once a map was shown
   const mapShown = (f) => railsOpen(f).includes('spot') || f.full === 'spot' || [f.group, f.cross, ...(f.more ?? [])].some((g) => g?.by === 'spot');
+  /**
+   * A spot written under the map (30.11.): coordinates, a map link, geo: (1-model/spot-text.js) or a town of the base map –
+   * its surroundings (H3 resolution 4, ≈ 1,800 km²) join what is chosen; ///what3words: said that it needs its key.
+   * → true = chosen · false = not understood
+   */
+  async function chooseWritten(text) {
+    const p = spotOf(text) ?? townNamed(await townsOf().catch(() => []), text);
+    if (p?.w3w) { A.say?.(A.t?.('spot.w3w') ?? '///'); return false; }
+    if (p?.lat == null) return false;
+    const cell = await import('../5-take/where.js').then(({ cellAt }) => cellAt(p.lat, p.lon, 4)).catch(() => null);
+    if (!cell) return false;
+    const f = A.st.filters, now = [...new Set([...(f.value.spot ?? []), cell])];
+    A.dispatch({ type: 'filters', filters: { ...f, value: { ...f.value, spot: now }, on: { ...f.on, spot: true }, open: 'spot', opened: [...railsOpen(f).filter((z) => z !== 'spot'), 'spot'] } });
+    return true;
+  }
   function writtenSpots(list) {
     const key = JSON.stringify(list);
     if (key === spotsKey) return;
@@ -566,6 +581,31 @@ export function similarFlow(A) {
    * gestures. Then the button decides as before (↑ = on: the sharing menu, join pulses). The line is a guest: it is not
    * kept on the device and goes when the person is decided or a new take starts.
    */
+  /**
+   * Several results marked in the cloud by a finger drawn over them (30.11., user: „mehrere in Similar durch drüber
+   * wischen auswählen wie bei Karte Bereich auswählen und dann in line ziehen“): carried into the take window together =
+   * one guest line, their takes one after another in the order the cloud shows them. Series, templates and searches
+   * among them stay where they are (they bring lines of their own). → true = the line lies there
+   */
+  async function toLineMany(keys) {
+    const list = s.entries.filter((x) => keys.includes(x.key) && !['template', 'series', 'search'].includes(x.kind));
+    if (list.length < 2) return toLine(list[0]?.key ?? keys[0]);
+    A.data.guestAt ??= {};
+    const takes = [];
+    for (const e of list) {
+      const files = e.pieces ? e.pieces.map((p) => ({ store: p.from, path: p.path })) : e.at ? [e.at] : [], lies = fileOf(e.chain), context = e.words?.length ? `(${e.words.map((w) => `(${w})`).join(' ')})` : '';
+      for (const at of files) { const id = `guest:${at.path}`; A.data.guestAt[id] = { ...at, chainStore: lies?.store ?? null, chainPath: lies?.path ?? null }; takes.push({ id, ms: 0, t: takes.length, context, kinds: e.chain ? [...e.chain.defs.values()].map((d) => d.kind).filter((k) => ['v', 'a', 'x'].includes(k)) : ['v'] }); }
+    }
+    if (!takes.length) return false;
+    for (const t of takes) A.media.picOf(A.data.guestAt[t.id]).then((url) => { if (url) { A.data.thumbs[t.id] = url; A.paint(); } }, () => {});
+    s.carried = list[0]; s.cmp = null; stopBelow(); tell();
+    navigator.vibrate?.([15, 40, 15]);
+    A.dispatch({ type: 'lines', lines: [...A.st.lines.filter((l) => !l.guest), { id: 'guest', guest: true, sticky: '', takes }] });
+    A.dispatch({ type: 'at', at: 0 });
+    if (A.st.similar === 'single') A.dispatch({ type: 'similar', level: 'many' });
+    runLine(0);
+    return true;
+  }
   async function toLine(key) {
     const e = s.entries.find((x) => x.key === key);
     if (e?.kind === 'template') return takeOver(e); // dragged into the take: a template becomes the series (21.11.)
@@ -663,5 +703,5 @@ export function similarFlow(A) {
   }
 
   const close = () => { if (s.carried) return; s.look = null; s.playing = null; s.cmp = null; A.data.picked = null; stopBelow(); tell(); }; // someone lies in the window: her pile stays until she is decided
-  return { landFor, refresh, plane, seen, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareCloud, shareElement, saveSearch: (...a) => shareCloud(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, get comparing() { return Boolean(s.cmp); } };
+  return { toLineMany, chooseWritten, landFor, refresh, plane, seen, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareCloud, shareElement, saveSearch: (...a) => shareCloud(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, get comparing() { return Boolean(s.cmp); } };
 }

@@ -35,6 +35,7 @@
 //            built in memory – not tried on a phone.
 
 import { readCards, writeCards } from '../1-model/vcard.js';
+import { peopleFromRow } from '../1-model/people-import.js';
 import { putContacts, groupsOf, inGroup, contacts, toCard, put, read as readConnection, bornOf, bornText, daysToBirthday, KEPT } from './connections.js';
 import { swarmLayout } from './swarm-view.js';
 import { pocket } from './pocket.js';
@@ -46,7 +47,7 @@ const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'imag
 const hex = async (bytes) => [...new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
 const fileName = (label) => `${String(label || 'contacts').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').trim().slice(0, 80) || 'contacts'}.vcf`;
 
-export function contactsPart(ctx, { own, person, words = () => [], clipboard = async () => '', say = () => {}, t = (k, v) => `${v?.n ?? ''} ${k}`, size = () => ({ w: globalThis.innerWidth ?? 390, h: globalThis.innerHeight ?? 844 }) }) {
+export function contactsPart(ctx, { own, person, words = () => [], row = () => '', clipboard = async () => '', say = () => {}, t = (k, v) => `${v?.n ?? ''} ${k}`, size = () => ({ w: globalThis.innerWidth ?? 390, h: globalThis.innerHeight ?? 844 }) }) {
   const folder = `connections/${person.id}/`;
   let all = {}, writing = Promise.resolve(), ready = null;
   const urls = new Map(); // picture path → object URL (this page only)
@@ -191,6 +192,20 @@ export function contactsPart(ctx, { own, person, words = () => [], clipboard = a
     return { found, label: all[key]?.label ?? label };
   }
 
+  /**
+   * + carried onto my bubble (30.11.): what is written in the row becomes someones – `Lena Krause` one, into the open group;
+   * `Chor (Lena Mika)` the group Chor with both (1-model/people-import.js peopleFromRow); what is copied goes to her when
+   * it is one. → how many
+   */
+  async function create() {
+    await loaded();
+    const r = peopleFromRow(row(), { group: st.group && st.group !== BORN ? st.group : null, found: readConnection(await clipboard().catch(() => '')) });
+    if (!r.people) return 0;
+    const came = await take(r.text);
+    if (r.groups.length === 1 && st.group == null) { st.group = r.groups[0]; st.from = 0; ctx.draw?.(); } // the new group opens
+    return came;
+  }
+
   /** The open group (in the groups: everyone) as one .vcf file. → { file: File, n: how many } */
   async function file() {
     await loaded();
@@ -205,7 +220,7 @@ export function contactsPart(ctx, { own, person, words = () => [], clipboard = a
     return { file: new File([writeCards(cards)], fileName(label), { type: 'text/vcard' }), n: cards.length };
   }
 
-  return { loaded, all: () => all, save, take, pick, view, open, back, close, opened: () => st.open, tap, count, waysOf, waysOfAll, marks, addTo, file };
+  return { loaded, all: () => all, save, take, create, pick, view, open, back, close, opened: () => st.open, tap, count, waysOf, waysOfAll, marks, addTo, file };
 }
 
 // Material icon "cake" (Apache 2.0): the birthdays
