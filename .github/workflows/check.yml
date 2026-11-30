@@ -27,6 +27,10 @@ jobs:
           cp native/android/*.java "$d"/
           mkdir -p android/app/src/main/res/xml && cp native/android/file_paths.xml android/app/src/main/res/xml/file_paths.xml
           printf '\ndependencies {\n    implementation "com.squareup.okhttp3:okhttp:4.12.0"\n}\n' >> android/app/build.gradle
+      - name: native Whisper (whisper.cpp → libsignwhisper.so, arm64-v8a; native/whisper.sh, 30.11.)
+        run: |
+          sh native/whisper.sh android/app/src/main/cpp
+          cat native/android/whisper/app.gradle >> android/app/build.gradle
       - name: a key for this run only
         run: |
           keytool -genkeypair -keystore "$RUNNER_TEMP/check.keystore" -storepass "$KS_PASS" -keypass "$KEY_PASS" -alias check -keyalg RSA -keysize 2048 -validity 2 -dname "CN=check"
@@ -35,3 +39,4 @@ jobs:
       - run: |
           sh native/android/signed.sh android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/check.keystore"
           sh native/android/signed.sh android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/check.keystore"
+          unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep 'lib/arm64-v8a/libsignwhisper.so'

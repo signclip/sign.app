@@ -1,0 +1,7 @@
+
+// native Whisper (30.11.): appended to android/app/build.gradle by android.yml – libsignwhisper.so for arm64-v8a only
+android {
+    if (System.getenv('ANDROID_NDK_HOME')) ndkPath System.getenv('ANDROID_NDK_HOME')
+    defaultConfig { ndk { abiFilters 'arm64-v8a' } }
+    externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt' } }
+}
