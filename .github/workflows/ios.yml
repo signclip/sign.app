@@ -1,0 +1,44 @@
+# Build the iOS app (iPhone and iPad) in the cloud on macOS (30.11.): without an Apple developer account, so unsigned.
+# What it gives: does it build · an unsigned "sign-ios.ipa" (release "ios") that AltStore/SideStore sign with one's own
+# free Apple ID (7 days, then again) · a simulator build for a Mac. TestFlight and the App Store need the account
+# (99 €/year): then a signing step comes here, with the certificate and profile as secrets. Free for this public repo.
+name: ios
+on:
+  push: { branches: [main, ios-build] }
+  workflow_dispatch:
+jobs:
+  ipa:
+    runs-on: macos-15
+    permissions: { contents: write }
+    env: { RUN: '${{ github.run_number }}' }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 20 }
+      - run: npm ci
+      - name: the libraries beside the app, each checked against its SHA-512 (native/libs.sh)
+        run: sh native/libs.sh web/lib
+      - run: npx cap add ios && npx cap sync ios
+      - name: what iOS asks for (camera, microphone, place, photos), the app's link, the icon (native/ios/setup.sh)
+        run: sh native/ios/setup.sh
+      - name: build for devices, unsigned
+        run: |
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/App.app Payload/ && zip -qr sign-ios.ipa Payload && ls -la sign-ios.ipa
+      - name: build for the simulator (a Mac with Xcode opens it)
+        run: |
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO -quiet
+          cd simbuild/Build/Products/Debug-iphonesimulator && zip -qr "$GITHUB_WORKSPACE/sign-ios-simulator.zip" App.app
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sign-ios
+          path: |
+            sign-ios.ipa
+            sign-ios-simulator.zip
+      - name: direct download (release "ios")
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view ios >/dev/null 2>&1 || gh release create ios --title "Sign iOS (unsigniert)" --notes "sign-ios.ipa: unsigniert, für AltStore oder SideStore mit eigener Apple-ID. sign-ios-simulator.zip: für den Simulator am Mac." --prerelease
+          gh release upload ios sign-ios.ipa sign-ios-simulator.zip --clobber
