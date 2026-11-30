@@ -62,13 +62,14 @@ export function typingSlot(o) {
 /**
  * What the row and the window show while onboarding (21.11., user): what is typed goes straight into its green chip –
  * in the row and in the window – and one's own words stay green. typing: the text being typed now.
- * → { slot, series (the series with it, or null while nothing is typed), green: [words shown green] }
+ * → { slot, series (the series with it, or null while nothing is typed), green: [words shown green], owned: [taken over] }
  */
 export function onboardingView(o, typing = '') {
   const slot = typingSlot(o), live = slot ? typing.trim() : '';
   const series = live ? onboardingSeries({ ...o, ...(slot === 'name' ? { name: live } : { own: live }) }) : null;
   const name = o.nameSign ? null : o.name;
-  return { slot, series, green: ['Name', ...(o.words ?? []), o.own, name, live].filter(Boolean) };
+  // owned (30.11., user): one's own name and own password word, once taken over – their edge is drawn through, not dashed
+  return { slot, series, green: ['Name', ...(o.words ?? []), o.own, name, live].filter(Boolean), owned: [o.own, name].filter((w) => w && w !== live) };
 }
 
 /** Which chips are offers (preset, not to be changed) in the onboarding row: the drawn password words and "Name". */

@@ -48,6 +48,9 @@ export function similarFlow(A) {
   const WAIT_MS = 8000, AT_ONCE = 4;
   const takeKey = (e) => e.chain?.key ?? e.pieces?.[0]?.path ?? e.key;
   const dress = (e) => { const g = got.get(takeKey(e)); if (g) Object.assign(e, g); return e; };
+  /** The words of a take straight from the index (30.11., user: in the browser the tiles showed no chips – they waited for
+   * the context file, which from a sharing point far away may come late or not at all). The file still fills in later. */
+  const wordsOfChain = (c) => { const out = []; for (const d of c?.defs?.values() ?? []) if (d.kind === 'x' && d.id) out.push(...(A.index.tables.strands.get(idKey(d.id))?.words ?? [])); return [...new Set(out)].slice(0, 6); };
 
   /** The take chain that holds a strand (x) key, from the index. */
   const chainOf = (key) => {
@@ -217,7 +220,7 @@ export function similarFlow(A) {
       const head = (heardBy ? chain.head : h.entry.head) ?? {};
       const old = before.get(h.key), near = weights ? (nearOf.get(h.key) ?? 0) * (heardBy ? 0.8 : 1) : null; // heard by Whisper: found through a model, a little further
       if (old) { old.near = near; return old; }
-      return dress({ key: h.key, words: [], t: (() => { try { return msOf(String(head["'t"] ?? '')) || 0; } catch { return 0; } })(), person: head['@'] ?? '', sharing: [h.entry.from?.store].filter(Boolean), spot: head.id?.o ?? null, where: head['°'] ?? null, thumb: null, chain, heardBy, near });
+      return dress({ key: h.key, words: wordsOfChain(chain), t: (() => { try { return msOf(String(head["'t"] ?? '')) || 0; } catch { return 0; } })(), person: head['@'] ?? '', sharing: [h.entry.from?.store].filter(Boolean), spot: head.id?.o ?? null, where: head['°'] ?? null, thumb: null, chain, heardBy, near });
     });
     const seen = new Set(), one = list.filter((e) => { const k = e.chain?.key ?? e.key; if (seen.has(k)) return false; seen.add(k); return true; }); // a take once, however many of its strands matched
     const own = (c) => !c || [...c.defs.values()].some((d) => ['v', 'a', 'x', 'l'].includes(d.kind)); // a line (only references to takes) is no result of its own (17.11.: every take showed twice)

@@ -32,7 +32,9 @@
 import { buttonMeaning, live, count } from './take-state.js';
 import { joinTakes, cutTake, withContext, nestStep } from './line.js';
 import { nowWords, stepAfter, nowAt } from './chips.js';
-import { slotPx, onTake, similarSide, onArc, timeline, wideButton, STACK, stackReach } from './layout.js';
+import { flyPlan, flyWords } from './fly.js';
+import { peek, peekEnd, openFrom, OPEN_AT } from './who-peek.js';
+import { lineSlots, slotPx, onTake, similarSide, onArc, timeline, wideButton, STACK, stackReach } from './layout.js';
 import { zoomed, tapFilter, turnOrder, setFilter, panWithin } from './similar-view.js';
 import { towards } from './connections.js';
 import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, railsOpen, openRail, closeZone, openCell, LADDERS } from './similar-zoom.js';
@@ -249,7 +251,12 @@ export function gesturesOf(A) {
     const lines = withContext(A.st.lines, n, words, { without });
     if (lines === A.st.lines) return A.shake('button'); // every take has it already / none has it
     navigator.vibrate?.(without ? [12, 50, 12] : 20);
+    const changed = new Set(lines[n].takes.flatMap((t, j) => (t !== A.st.lines[n].takes[j] ? [j] : [])));
     A.dispatch({ type: 'lines', lines });
+    if (n === A.st.lines.length - 1) requestAnimationFrame(() => { // the line at the button (an older one chosen moves there first): its takes are on screen
+      const L = A.L, slots = lineSlots(L, lines[n].takes.length, A.st.at);
+      flyWords(document.querySelector('#fly'), flyPlan({ slots, changed, from: { x: L.cx, y: L.queueY }, without }), words.join(' '));
+    });
     A.dispatch({ type: 'context', text: '' });
     A.keepLines();
     A.take.lineWith(n, words, without);
@@ -548,8 +555,14 @@ export function gesturesOf(A) {
     // the button spread upright (28.11., user: opened by spreading, like the signs): who. A take in it = sharing (what ↑ does); empty = choosing.
     // Across stays what it was: a take opens as its clip, the empty button shows its two times.
     if ((onButton || emptyButton) && A.st.rec === 'idle' && upright && !wide && !zooming && !A.calm?.setting && A.st.wide < 0.02 && !A.st.share) {
-      if (ev.phase !== 'end') return null;
-      return ev.scale > 1.15 ? openWho(whoMeaning()) : null;
+      const fly = document.querySelector('#fly');
+      if (ev.phase !== 'end') { peek(fly, L, ev.scale); return null; } // the button stretches along the fingers, what opens shows (30.11.)
+      const opens = ev.scale > OPEN_AT;
+      peekEnd(fly, opens);
+      if (!opens) return null;
+      const r = openWho(whoMeaning());
+      requestAnimationFrame(() => openFrom(document.querySelector('#sharing'), L)); // the view grows out of the button
+      return r;
     }
     if (A.calm && (A.calm.setting || (emptyButton && !wide && !zooming && A.st.wide < 0.02)) && A.calm.pinch(ev)) return null; // the empty button: its two times (calm.js)
     if (onButton && count(A.st) && !live(A.st)) { // the button holds a take: it opens as its clip

@@ -78,6 +78,7 @@ video::-webkit-media-controls { display: none !important; }
 .chip.later { background: var(--c-later); border-color: var(--nc, var(--b-later)); }
 #row .chip.new { background: #fff; border-style: dashed; } /* a word with no take yet: white, dashed; one already taken: filled (27.11.) */
 .chip.offer { background: var(--mint); border-color: var(--mint-b); color: #085041; border-style: dashed; }
+.chip.offer.own { border-style: solid; } /* one's own name and password word, taken over (30.11.): drawn through */
 .chip.typing { } /* the word being typed: in the colour of its take at once, the caret behind it (22.11.) */
 .chip.timed { position: relative; overflow: hidden; } .chip .when { position: absolute; bottom: 2px; height: 3px; border-radius: 2px; background: var(--b-now); pointer-events: none; } /* a word with its own time: where in the take (21.11.) */
 .chip.said { background: var(--b-now); color: #fff; border-color: var(--b-now); } .chip.said .when { background: #fff; }
@@ -330,7 +331,7 @@ video::-webkit-media-controls { display: none !important; }
 .hint-ring { fill: none; stroke: var(--rc-stroke); stroke-width: 3; animation: breathe 1.6s ease-in-out infinite; }
 .hint { fill: var(--rc-stroke); opacity: 0; transform-box: fill-box; transform-origin: center; }
 .hint.tap { animation: hint-tap 1.6s ease-out infinite; }
-.hint.swipe-left, .hint.swipe-up, .hint.drag-down { animation: hint-move 1.8s ease-in-out infinite; }
+.hint.swipe-left, .hint.swipe-up, .hint.drag-down, .hint.spread { animation: hint-move 1.8s ease-in-out infinite; }
 @keyframes hint-tap { 0% { opacity: 0; transform: scale(1.6); } 30% { opacity: .6; transform: scale(1); } 100% { opacity: 0; transform: scale(1); } }
 @keyframes hint-move { 0% { opacity: 0; transform: none; } 20% { opacity: .6; transform: none; } 80% { opacity: .6; transform: translate(var(--dx), var(--dy)); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
 @keyframes appear { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -338,6 +339,7 @@ video::-webkit-media-controls { display: none !important; }
 .shake { animation: shake .35s ease-in-out; } @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 .chip.offer.wait { width: 56px; animation: breathe 1.6s ease-in-out infinite; }
+.chip.in.offer.wait { animation: none; border-style: solid; } .chip.in.offer.wait::after { content: ''; width: 2px; height: 60%; background: #085041; animation: breathe 1.1s ease-in-out infinite; } /* tapped (30.11.): the green chip itself holds the caret – here the letters go */
 
 /* the sharing menu, completed 17.11.: choices after a login, what waits for me, the first circle, the share row */
 .breathe { animation: breathe 1.4s ease-in-out infinite !important; }
@@ -399,3 +401,14 @@ video::-webkit-media-controls { display: none !important; }
 .air.gone { display: none; }
 #similar .near { outline: 2px solid var(--sc-stroke); outline-offset: 2px; } /* the bubble size the hand shows (28.11.): outlined … */
 #similar .ahead { z-index: 5; transform: scale(1.08); transition: transform .15s ease-out; } /* … and pushed forward */
+
+/* words flowing into the takes of a line, or out of them (fly.js, 30.11.) */
+#fly { position: fixed; inset: 0; pointer-events: none; z-index: 30; overflow: hidden; }
+.fly-chip { position: absolute; pointer-events: none; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
+.fly-ring { position: absolute; border-radius: 50%; border: 3px solid var(--b-next); pointer-events: none; opacity: 0; }
+/* the button spread upright (who-peek.js, 30.11.): a capsule along the fingers, then wer grows out of the button */
+.who-peek { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: 18% 0; border: 2.5px dashed var(--rc-stroke); background: color-mix(in srgb, var(--paper) 88%, transparent); pointer-events: none; overflow: hidden; }
+.who-peek.ready { border-style: solid; border-color: var(--b-next); box-shadow: 0 0 0 4px color-mix(in srgb, var(--rc-stroke) 30%, transparent); }
+.who-peek span { font: 600 11px Inter, system-ui, sans-serif; color: var(--b-now); white-space: nowrap; opacity: 0; transition: opacity .12s; }
+#sharing.from-button { animation: who-open .34s cubic-bezier(.2,.7,.3,1); }
+@keyframes who-open { from { clip-path: circle(0 at var(--ox, 50%) var(--oy, 50%)); opacity: .6; } to { clip-path: circle(150vmax at var(--ox, 50%) var(--oy, 50%)); opacity: 1; } }
