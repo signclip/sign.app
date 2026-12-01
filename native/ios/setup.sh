@@ -13,10 +13,13 @@ put NSBluetoothAlwaysUsageDescription "Sign findet andere mit Sign in der Nähe,
 put NSLocalNetworkUsageDescription "Sign findet andere mit Sign im selben WLAN und verbindet sich direkt mit ihnen, ohne Internet."
 /usr/libexec/PlistBuddy -c "Delete :NSBonjourServices" "$P" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Add :NSBonjourServices array" -c "Add :NSBonjourServices:0 string _sign._tcp" "$P"
+# Wi-Fi Aware (iOS 26): the service this app may publish – towards an Android phone with no shared network (NearbyPlugin.swift)
+/usr/libexec/PlistBuddy -c "Delete :WiFiAwareServices" "$P" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :WiFiAwareServices dict" -c "Add :WiFiAwareServices:_sign._tcp dict" -c "Add :WiFiAwareServices:_sign._tcp:Publishable dict" "$P"
 /usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" "$P" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" -c "Add :CFBundleURLTypes:0 dict" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string org.signclip.signapp" "$P"
 put CFBundleShortVersionString "1.${RUN:-0}"; put CFBundleVersion "${RUN:-0}"
 I=ios/App/App/Assets.xcassets/AppIcon.appiconset
 cp native/ios/AppIcon-1024.png "$I/AppIcon-512@2x.png"
 grep -c "NSCameraUsageDescription\|org.signclip.signapp" "$P"
-test "$(grep -c "_sign._tcp" "$P")" = 1
+test "$(grep -c "_sign._tcp" "$P")" = 2

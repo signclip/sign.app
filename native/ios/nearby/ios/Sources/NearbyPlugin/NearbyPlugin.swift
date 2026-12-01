@@ -12,10 +12,18 @@
 //               via "p2p") – no pairing sheet, nothing to switch on. connect({ id }) opens a TCP connection and says
 //               who asks in a first frame (kind 2: tag, name). Frames as on Android: 4 bytes length, 1 byte kind
 //               (0 text, 1 bytes), payload.
-// Not here: Wi-Fi Aware (iOS 26) – it needs Apple's pairing sheet once per pair and, towards Android, Android's pairing;
-// what it would add (iPhone ↔ Android with no shared network) is not built. NFC as a tag: Apple allows it only for
-// payments, keys, tickets. An iPhone reads an Android's tag by itself (a notice to tap, the link opens the web app).
-// start({ tag, label }) · stop() · state() · connect({ id }) · send({ id, text | b64 }) · close({ id })
+//   Wi-Fi Aware (iOS 26, iPhone 12 and later; built with the iOS 26 SDK): the way to an Android phone with no shared
+//               network. iOS talks to nobody unpaired: pair() shows Apple's pairing sheet (this iPhone publishes
+//               _sign._tcp and shows a PIN when the Android asks); the Android types the PIN (NearbyPlugin.java,
+//               "Paired"). From then on a listener takes connections of every paired device over Wi-Fi Aware: TCP,
+//               both say who they are in a first frame (kind 2), then the same frames. Only the Android starts –
+//               reports say an iPhone does not find a service an Android publishes.
+//               COMPILED ONLY: no phone has run this; it needs the entitlement com.apple.developer.wifi-aware
+//               (Publish), so an app signed with a developer account; reports in Apple's forum say pairing with
+//               Android often fails.
+// Not here: NFC as a tag: Apple allows it only for payments, keys, tickets. An iPhone reads an Android's tag by itself
+// (a notice to tap, the link opens the web app).
+// start({ tag, label }) · stop() · state() · connect({ id }) · send({ id, text | b64 }) · close({ id }) · pair()
 // events: found { id, tag, label, via: lan | p2p | ble, rssi } · lost { id } · open { id, tag, asked, via } ·
 //         message { id, text | b64 } · closed { id } · problem { what }
 // Limits: in the background iOS advertises without the name and scans only now and then: finding works while Sign is
@@ -25,6 +33,11 @@ import Foundation
 import Capacitor
 import CoreBluetooth
 import Network
+#if canImport(WiFiAware)
+import WiFiAware
+import DeviceDiscoveryUI
+import SwiftUI
+#endif
 
 @objc(NearbyPlugin)
 public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate, CBPeripheralManagerDelegate {
@@ -36,7 +49,8 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         CAPPluginMethod(name: "state", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "connect", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "send", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "close", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "close", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pair", returnType: CAPPluginReturnPromise)
     ]
     static let service = CBUUID(string: "7A1E0001-5199-4E2C-9B8A-516E5C11B001")
     static let lanType = "_sign._tcp"
@@ -53,6 +67,9 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
     private var endpoints: [String: NWEndpoint] = [:] // id → where her service is
     private var vias: [String: String] = [:] // id → "lan" or "p2p", as last said
     private var conns: [String: NWConnection] = [:] // id → the open connection
+    private var awareOut: [String: (Data) async throws -> Void] = [:] // id → how to send to someone paired over Wi-Fi Aware
+    private var awareTasks: [String: Task<Void, Never>] = [:] // id → what serves her connection (cancelled = closed)
+    private var awareListening: Task<Void, Never>?
 
     @objc func start(_ call: CAPPluginCall) {
         let t = call.getString("tag") ?? ""
@@ -65,7 +82,8 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         }
         queue.async {
             self.startLan()
-            call.resolve(["aware": false, "lan": self.listener != nil, "ble": true, "nfc": false])
+            self.startAware()
+            call.resolve(["aware": false, "lan": self.listener != nil, "ble": true, "nfc": false, "pair": self.canPair()])
         }
     }
 
@@ -76,6 +94,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         }
         queue.async {
             self.stopLan()
+            self.stopAware()
             call.resolve()
         }
     }
@@ -289,6 +308,11 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         let body: Data
         if let t = text { body = Data(t.utf8) } else { body = Data(base64Encoded: call.getString("b64") ?? "") ?? Data() }
         queue.async {
+            if let out = self.awareOut[id] { // someone paired over Wi-Fi Aware
+                let framed = NearbyPlugin.framed(kind: text != nil ? 0 : 1, body)
+                Task { do { try await out(framed); call.resolve() } catch { call.reject("send failed") } }
+                return
+            }
             guard let c = self.conns[id] else { call.reject("not open"); return }
             self.write(c, kind: text != nil ? 0 : 1, body) { ok in
                 if ok { call.resolve() } else { call.reject("send failed") }
@@ -303,7 +327,152 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
                 self.conns[id] = nil
                 c.cancel()
             }
+            if let t = self.awareTasks[id] { self.awareTasks[id] = nil; self.awareOut[id] = nil; t.cancel() }
             call.resolve()
         }
     }
+
+    static func framed(kind: UInt8, _ body: Data) -> Data {
+        let n = UInt32(body.count)
+        var out = Data([UInt8(n >> 24), UInt8((n >> 16) & 0xff), UInt8((n >> 8) & 0xff), UInt8(n & 0xff), kind])
+        out.append(body)
+        return out
+    }
+
+    // ---------- Wi-Fi Aware (iOS 26): the way to an Android phone. Compiled only – see the head of this file ----------
+    private func canPair() -> Bool {
+        #if canImport(WiFiAware)
+        if #available(iOS 26.0, *) { return WACapabilities.supportedFeatures.contains(.wifiAware) && WAPublishableService.allServices[NearbyPlugin.lanType] != nil }
+        #endif
+        return false
+    }
+
+    /** Apple's pairing sheet: this iPhone can be found for pairing and shows a PIN when someone asks. */
+    @objc func pair(_ call: CAPPluginCall) {
+        #if canImport(WiFiAware)
+        if #available(iOS 26.0, *), canPair(), let service = WAPublishableService.allServices[NearbyPlugin.lanType] {
+            DispatchQueue.main.async {
+                guard let top = self.bridge?.viewController else { call.reject("no view"); return }
+                let sheet = UIHostingController(rootView: PairSheet(service: service) { [weak self] in
+                    top.dismiss(animated: true)
+                    self?.queue.async { self?.startAware() } // someone new may be paired: the listener takes her from now on
+                })
+                top.present(sheet, animated: true) { call.resolve() }
+            }
+            return
+        }
+        #endif
+        call.reject("not supported")
+    }
+
+    private func startAware() {
+        #if canImport(WiFiAware)
+        if #available(iOS 26.0, *) { listenAware() }
+        #endif
+    }
+
+    private func stopAware() {
+        awareListening?.cancel()
+        awareListening = nil
+        for t in awareTasks.values { t.cancel() }
+        awareTasks = [:]
+        awareOut = [:]
+    }
+
+    #if canImport(WiFiAware)
+    /** Every paired device may connect over Wi-Fi Aware. */
+    @available(iOS 26.0, *)
+    private func listenAware() {
+        awareListening?.cancel()
+        guard canPair(), let service = WAPublishableService.allServices[NearbyPlugin.lanType] else { return }
+        awareListening = Task { [weak self] in
+            do {
+                let listener = try NetworkListener(for: .wifiAware(.connecting(to: service, from: .allPairedDevices)), using: .parameters { TCP() })
+                try await listener.run { [weak self] connection in
+                    await self?.serveAware(connection)
+                }
+            } catch {
+                if !Task.isCancelled { self?.notifyListeners("problem", data: ["what": "aware-listen"]) }
+            }
+        }
+    }
+
+    /** Someone paired connected: both say who they are (kind 2), then frames until one side ends. */
+    @available(iOS 26.0, *)
+    private func serveAware(_ c: NetworkConnection<TCP>) async {
+        var id = ""
+        do {
+            try await c.send(NearbyPlugin.framed(kind: 2, Data((tag + "\n" + label).utf8)))
+            let (kind, body) = try await awareFrame(c)
+            let parts = String(decoding: body, as: UTF8.self).split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+            let her = parts.first.map { String($0) } ?? ""
+            if kind != 2 || her.count != 16 || her == tag { return }
+            id = "awp:" + her
+            let serving = Task { [weak self] in
+                guard let self = self else { return }
+                do {
+                    while !Task.isCancelled {
+                        let (k, b) = try await self.awareFrame(c)
+                        if k == 0 {
+                            self.notifyListeners("message", data: ["id": id, "text": String(decoding: b, as: UTF8.self)])
+                        } else if k == 1 {
+                            self.notifyListeners("message", data: ["id": id, "b64": b.base64EncodedString()])
+                        }
+                    }
+                } catch { }
+            }
+            let known = queue.sync { () -> Bool in
+                if self.awareTasks[id] != nil { return true }
+                self.awareTasks[id] = serving
+                self.awareOut[id] = { data in try await c.send(data) }
+                return false
+            }
+            if known { serving.cancel(); return }
+            notifyListeners("found", data: ["id": id, "tag": her, "label": parts.count > 1 ? String(parts[1]) : "", "via": "aware"])
+            notifyListeners("open", data: ["id": id, "tag": her, "label": parts.count > 1 ? String(parts[1]) : "", "asked": true, "via": "aware"])
+            await serving.value
+        } catch { }
+        if !id.isEmpty {
+            let was = queue.sync { () -> Bool in
+                let had = self.awareTasks[id] != nil
+                self.awareTasks[id] = nil
+                self.awareOut[id] = nil
+                return had
+            }
+            if was { notifyListeners("closed", data: ["id": id]) }
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private func awareFrame(_ c: NetworkConnection<TCP>) async throws -> (UInt8, Data) {
+        let h = [UInt8](try await c.receive(exactly: 5).content)
+        let n = Int(h[0]) << 24 | Int(h[1]) << 16 | Int(h[2]) << 8 | Int(h[3])
+        if n < 0 || n > NearbyPlugin.maxFrame { throw NWError.posix(.EMSGSIZE) }
+        if n == 0 { return (h[4], Data()) }
+        return (h[4], try await c.receive(exactly: n).content)
+    }
+    #endif
 }
+
+#if canImport(WiFiAware)
+/** Apple's own view for pairing, and a way to close it. */
+@available(iOS 26.0, *)
+struct PairSheet: View {
+    let service: WAPublishableService
+    let done: () -> Void
+    var body: some View {
+        VStack(spacing: 32) {
+            DevicePairingView(.wifiAware(.connecting(to: service, from: .selected([])))) {
+                Image(systemName: "dot.radiowaves.left.and.right")
+                Text("Sign")
+            } fallback: {
+                Image(systemName: "xmark.circle")
+            }
+            Button(action: done) {
+                Image(systemName: "checkmark.circle.fill").font(.largeTitle)
+            }
+        }
+        .padding()
+    }
+}
+#endif
