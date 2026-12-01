@@ -2,7 +2,7 @@
 // Why: one model puts a picture and a text into one space of 256 numbers – a picture finds pictures (who, where, what
 // is held up), a typed word finds a picture. On the server it runs in a browser (signclip/sign 6-compute/embed.js);
 // in the APK's web view the library's WebAssembly would be slow and its 116 MB of runtimes would have to lie beside
-// the app. LiteRT-LM's own Android library (com.google.ai.edge.litertlm 0.20.0, 23.11.2026) uses the phone's GPU
+// the app. LiteRT-LM's own Android library (com.google.ai.edge.litertlm 0.19.1, 05.11.2026) uses the phone's GPU
 // or all its cores.
 // JS: signclip/sign app/6-compute/embed-native.js
 //   available()                  → { ok, why?, cores }

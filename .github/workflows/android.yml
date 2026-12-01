@@ -49,9 +49,9 @@ jobs:
           sh native/whisper.sh android/app/src/main/cpp
           cat native/android/whisper/app.gradle >> android/app/build.gradle
           tail -6 android/app/build.gradle
-      # 01.12. (user: „Baue natives Plugin“): EmbeddingGemma 2 through LiteRT-LM's Android library 0.20.0 (pinned in
+      # 01.12. (user: „Baue natives Plugin“): EmbeddingGemma 2 through LiteRT-LM's Android library 0.19.1 (pinned in
       # native/android/embed.sh). The model (≈ 485 MB) is not in the APK: the app fetches it once (EmbedPlugin.java).
-      - name: native EmbeddingGemma 2 (LiteRT-LM 0.20.0; native/android/embed.sh)
+      - name: native EmbeddingGemma 2 (LiteRT-LM 0.19.1; native/android/embed.sh)
         run: sh native/android/embed.sh
       - name: the app's own link org.signclip.signapp:// (20.11.; back from the browser with the Admin password, confirm.html)
         run: |

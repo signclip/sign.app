@@ -32,7 +32,7 @@ jobs:
         run: |
           sh native/whisper.sh android/app/src/main/cpp
           cat native/android/whisper/app.gradle >> android/app/build.gradle
-      - name: native EmbeddingGemma 2 (LiteRT-LM 0.20.0; native/android/embed.sh, 01.12.)
+      - name: native EmbeddingGemma 2 (LiteRT-LM 0.19.1; native/android/embed.sh, 01.12.)
         run: sh native/android/embed.sh
       - name: a key for this run only
         run: |
