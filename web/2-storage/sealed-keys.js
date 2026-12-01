@@ -14,8 +14,9 @@
 //            A holder is one of five, and every line has the same form for each:
 //              q_<device>      a device, sealed for its pickup key (crypto.js seal) – one's own, a trusted person's,
 //                              the moon's. The moon opens with the pickup key of his device; the person's consent
-//                              is this one line, written by her device as a signer of her sharing point.
-//              paper           the paper password (backup-key.js; ≈ 0.2 s per line, on purpose)
+//                              is this one line, written by her device – as a signer of her sharing point, or as a
+//                              member who passes on a view all she holds (below).
+//              paper           the paper password (1-model/sealed.js; ≈ 0.2 s per line, on purpose)
 //              passkey <26>    32 bytes a passkey gives; it comes along with her account to the next phone
 //              thing <26>      the same from a card or stick                                  (9-ui/passkey.js)
 //              spare <name>    the spare key: one more key that seals keys, never files. A view all sealed with it
@@ -27,8 +28,11 @@
 //            A view (user 27.11.: in a group each one says singly who else reads her files; the moon is a
 //            holder like anyone else): a key of her own under which her device names files once more
 //            (sealed-store.js, `view`). Whoever holds the view reads exactly these. Its note is sealed by her
-//            device: a member (members: { q_: z_ }) may give view lines and nothing else – never a view all the
-//            others would write under, never a spare key.
+//            device: a member (members: { q_: z_ }) may give view lines – and pass on a view all a signer gave
+//            (01.12., user: the key for the moon is a key note like every other, no file of its own): a key line of
+//            hers counts only for a key whose name a signer's note already gives, and never says since when it
+//            writes. So she never brings a view all the others would write under, never a spare key.
+//              passKey    a member gives a view all she holds to more holders (the moon's device, with her consent)
 //              giveView   a view for holders (her devices, the moon, anyone) · views: who holds which view
 //              giveKeys   the first key, or keys that exist for a holder who comes in (which ones = from when on
 //                         she reads)
@@ -46,7 +50,7 @@
 //            (Nextcloud, Sciebo) this is what lets one person go: what she copied before stays with her, what comes
 //            after is closed to her. A key that no signer sealed counts for nothing: nobody who may only add can
 //            make the others write under a key of his, and nobody can add a holder.
-// Depends:   1-model (sealed, shares, crypto, file, ids, filename, time), backup-key.js (paper)
+// Depends:   1-model (sealed with the paper, shares, crypto, file, ids, filename, time)
 // Test:      tests/sealed.test.mjs, tests/deposits.test.mjs
 // Limits:    a line = 324 B for a device, ≈ 235 B for the others (measured); sealing one for a device ≈ 0.8 ms, with
 //            a secret ≈ 0.25 ms (server CPU): a renewal for 1,000 devices = one note of ≈ 0.3 MB in ≈ 0.8 s, a phone
@@ -62,14 +66,13 @@
 // EXTEND(W2, upkeep): weekly, open one random file through the deposits only; one note for all (like compact()).
 // EXTEND(time): a holder that opens from a date on by itself needs pairings (drand tlock) – not in Web Crypto.
 
-import { newKey, keyText, keyBytes, keyName, sealViewAll, openViewAll, sealWithSecret, openWithSecret } from '../1-model/sealed.js';
+import { newKey, keyText, keyBytes, keyName, sealViewAll, openViewAll, sealWithSecret, openWithSecret, sealForPaper, openWithPaper } from '../1-model/sealed.js';
 import { splitKey, joinParts } from '../1-model/shares.js';
 import { signed, checkWitness } from '../1-model/crypto.js';
 import { readFile, headLine, fileText } from '../1-model/file.js';
 import { newId, writeId, uOf } from '../1-model/ids.js';
 import { timeLabel, buildName } from '../1-model/filename.js';
 import { msOf } from '../1-model/time.js';
-import { sealForPaper, openWithPaper } from './backup-key.js';
 
 export const KEYS = 'e2e/key/';
 const NAME = '[0-9A-Z]{26}', N = '[1-9]\\d{0,2}';
@@ -187,8 +190,16 @@ export async function giveView({ store, signer, view = newKey(), holders = [], a
 }
 
 /**
+ * Member: pass on view alls she holds (openKeys → keys) to more holders – the moon's device with her consent, a
+ * device of hers that came later. signer: her device { person: { id }, device, deviceKey } · keys: [{ key, at }] as
+ * openKeys gave them · devices: [{ id, pickup }]. Taking it back: remove the note (path) – a key once opened stays
+ * known, to end it the group gets a new key (renewKey). → { path, keys }
+ */
+export const passKey = ({ store, signer, keys, devices = [], holders = [], now = Date.now() }) => giveKeys({ store, signer, keys, devices, holders, now });
+
+/**
  * Every key note of the sharing point that a trusted signer sealed. signers: { q_…: z_ } (the description's signers,
- * or the chain from signers.js) · members: { q_…: z_ } whose notes count for view lines only.
+ * or the chain from signers.js) · members: { q_…: z_ } whose notes count for view lines and for key lines that pass on a key a signer gave.
  * → [{ path, by, written (ms), lines: [{ kind, name, to, sealed, at, label, x?, need?, of? }] }]
  */
 export async function keyNotes({ store, signers, members = null }) {
@@ -201,17 +212,20 @@ export async function keyNotes({ store, signers, members = null }) {
       const z = signers?.[q] ?? members?.[q];
       if (!z || !(await checkWitness(z, text))) continue; // anyone who may add could put a note here
       const all = file.rows.map((r) => ({ l: readLine(r.text), at: msOf(r.time) })).filter((x) => x.l && x.at != null).map(({ l, at }) => ({ ...l, at, by: q }));
-      const lines = signers?.[q] ? all : all.filter((l) => l.kind === 'view'); // a member gives views, nothing the others write under
+      const lines = signers?.[q] ? all : all.filter((l) => l.kind === 'view' || l.kind === 'key').map((l) => (l.kind === 'key' ? { ...l, passed: true } : l));
       out.push({ path: f.path, by: file.head.id.q, written: msOf(file.head["'t"]) ?? 0, lines });
     } catch { /* not a key note */ }
   }
+  // WHY: a member passes on (the moon's line), she never brings a key: a key line of hers counts only for a name a signer gave
+  const given = new Set(out.flatMap((n) => n.lines.filter((l) => l.kind === 'key' && !l.passed).map((l) => l.name)));
+  for (const n of out) n.lines = n.lines.filter((l) => !l.passed || given.has(l.name));
   return out;
 }
 
 /** Since when each view all writes: the earliest time a trusted note gives it (alike for every holder, whoever it was sealed for). */
 function timesOf(notes) {
   const at = new Map();
-  for (const n of notes) for (const l of n.lines) if (l.kind === 'key') at.set(l.name, Math.min(at.get(l.name) ?? Infinity, l.at));
+  for (const n of notes) for (const l of n.lines) if (l.kind === 'key' && !l.passed) at.set(l.name, Math.min(at.get(l.name) ?? Infinity, l.at)); // the signers say since when
   return at;
 }
 /** The names that are spare keys: given as one, whole or in parts, or holding a line. */
@@ -248,7 +262,7 @@ async function joined(name, parts) {
  * A holder takes every key sealed for her: a device (device: its q_, pickupKey: its private pickup key), the paper
  * password, secrets: [{ passkey | thing: <26>, secret }], and parts: [{ name, x, need, of, part }] others passed on.
  * What opens may open more: the spare key opens the lines it holds, its parts join when `need` of one split are there.
- * members: { q_: z_ } whose notes count for views. → { keys: [{ name, key, at }] oldest first (for SealedStore),
+ * members: { q_: z_ } whose notes count for views and for keys they pass on (passKey). → { keys: [{ name, key, at }] oldest first (for SealedStore),
  *     missing: [{ name, at }], spares: [{ name, key }], views: [{ name, key, at, by }] (never among keys: no group
  *     store writes under a view),
  *     parts: [{ name, x, need, of, part }] (what these holders opened; alone they are no key) }

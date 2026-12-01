@@ -21,11 +21,18 @@
 //              renew(n)  the signer renews a group (↑ on the own folder): a new key for everyone within NOW, then
 //                        one run under it – whoever left keeps what she opened and reads nothing new
 //              keyOf(n)  the newest key: it travels in the hello back of whoever comes in (8-join/group.js)
+//              withPaper(word)  the paper password pasted on a device that has none (01.12., user: „Baue das Einfügen
+//                        Papier-Passwort“): every sharing point whose key note has a paper line opens with it (≈ 0.2 s
+//                        per line, on purpose) – a new phone after the old one is gone, or a second one without it.
+//                        Opens nothing = nothing kept (a typo, an old paper). Opens = this device keeps it as its paper
+//                        password, unless it has one of its own (a newer sheet printed here): then only the keys come.
 //              forMoons(n, moons, on)  sealed AND consented (30.11., user: „das Gerät gibt den Schlüssel an den moon,
 //                        atlas öffnet ihn“): my newest key for a storage I sign, sealed for every moon the tide's
 //                        description names (8-join/key-for.js); on = false: consent taken back, what this device gave
 //                        there is removed. Asked after every load, so a moon named later gets it then, and a key
 //                        renewed since replaces the one given.
+//              paperAll  a new paper sheet: one key note more in every storage I seal and sign (the backups too:
+//                        a backup is a sealed sharing point, 01.12.)
 //            Never off: a sealed storage stays sealed (taking the key away would close its files for good). A
 //            readable copy = the tile drawn onto another one, as before.
 //            The signers a device accepts key notes from are those of the description it saw first, kept on the
@@ -109,8 +116,9 @@ export function sealPart(ctx, { keys, kept, keep, reopen, twins = () => [], desc
     return { state: 'on', holders: devices.length, paper: Boolean(word), left: first?.left ?? 0 };
   }
 
-  /** Key notes for me in n? → 'in' (sealed from now on) | 'more' (a renewal taken) | 'view' (someone shows me her files there) | 'sealed' | 'locked' | 'open' */
-  async function look(n) {
+  /** Key notes for me in n? word: a paper password at hand (from the clipboard: a backup of a lost device) besides the kept one.
+   *  → 'in' (sealed from now on) | 'more' (a renewal taken) | 'view' (someone shows me her files there) | 'sealed' | 'locked' | 'open' */
+  async function look(n, { word = null } = {}) {
     const sp = s.open.get(n), id = idOf(n);
     if (!sp?.store || !id || sp.store.dropOnly) return 'open';
     const was = sealedAt(sp), store = backing(sp);
@@ -119,7 +127,7 @@ export function sealPart(ctx, { keys, kept, keep, reopen, twins = () => [], desc
     const signers = pinned(id) ?? (sp.description?.trusted === true ? signerKeys(sp.description) : null);
     if (!signers) { locked.add(id); return 'locked'; } // notes, but nobody this device can check them against
     const { pickup } = await keys();
-    const got = await openKeys({ store, signers, device: ctx.device, pickupKey: pickup.privateKey, paper: await paper() }).catch(() => null);
+    const got = await openKeys({ store, signers, device: ctx.device, pickupKey: pickup.privateKey, paper: word ?? await paper() }).catch(() => null);
     const have = new Set((await kc(id)).map((k) => k.key)), fresh = (got?.keys ?? []).filter((k) => !have.has(keyText(k.key)));
     const views = (got?.views ?? []).filter((v) => v.by !== ctx.device && !have.has(keyText(v.key))); // shown to me by someone else
     if (!got?.keys.length && views.length && (!was || sp.store.view)) { // her view: I read what she shows me, nothing else
@@ -169,6 +177,20 @@ export function sealPart(ctx, { keys, kept, keep, reopen, twins = () => [], desc
     return { state: 'renewed', holders: devices.length };
   }
 
+  /** A new paper sheet (01.12.: the backup is a sealed sharing point, its key note holds the paper like every other):
+   *  every storage I seal and sign gets one key note more – its keys for the paper `word`. The paper before keeps opening
+   *  what it opened until renew(n). → number of storages */
+  async function paperAll(word) {
+    let given = 0;
+    for (const [n, sp] of s.open) {
+      if (!sealedAt(sp) || sp.store.view || twinOf(n) || !(await signs(sp))) continue;
+      const list = await kc(idOf(n));
+      if (!list.length) continue;
+      await giveKeys({ store: backing(sp), signer: await signer(), keys: list.map((k) => ({ key: k.key, at: k.at })), paper: word, now: now() }).then(() => given++, () => {});
+    }
+    return given;
+  }
+
   /** The newest key of n (32 bytes) or null: for the hello back of whoever comes in. */
   async function keyOf(n) {
     const list = await kc(idOf(n));
@@ -194,6 +216,33 @@ export function sealPart(ctx, { keys, kept, keep, reopen, twins = () => [], desc
     if (r.wrote) keep(GIVEN, { ...(kept(GIVEN) ?? {}), [id]: r.given });
     return { wrote: r.wrote, moons: Math.min(moons.length, MOONS), more: r.more };
   }
+  /**
+   * The paper password (26 Base32 characters, groups and dashes as printed do not count) opens the key notes here.
+   * → { opened: [n], kept: true when it is this device's paper password now, tried: sharing points with key notes }
+   */
+  async function withPaper(word) {
+    const paperWord = String(word ?? '').toUpperCase().replace(/[\s-]+/g, '');
+    const opened = [];
+    let tried = 0;
+    for (const [n, sp] of [...s.open]) {
+      const id = idOf(n);
+      if (!sp?.store || !id || sp.store.dropOnly || twinOf(n)) continue;
+      const store = backing(sp);
+      if (!(await store.list(KEYS).catch(() => [])).length) continue;
+      tried += 1;
+      const signers = pinned(id) ?? (sp.description?.trusted === true ? signerKeys(sp.description) : null);
+      if (!signers) continue; // notes, but no signer this device can check them against: nothing is believed
+      const got = await openKeys({ store, signers, paper: paperWord }).catch(() => null);
+      if (!got?.keys.length) continue;
+      const have = await kc(id), known = new Set(have.map((k) => k.key));
+      await take(n, [...have.map((k) => ({ key: keyBytes(k.key), at: k.at })), ...got.keys.filter((k) => !known.has(keyText(k.key)))], signers);
+      opened.push(n);
+    }
+    const kept = opened.length > 0 && !(await paper());
+    if (kept) await keychain.set(PAPER_ID, paperWord); // from now on a renewed key gets a paper line again, and the sheet printed here keeps this password
+    return { opened, kept, tried };
+  }
+
   /** Did this device give its key for n to any moon? */
   const given = (n) => Object.keys((kept(GIVEN) ?? {})[idOf(n)] ?? {}).length;
 
@@ -203,5 +252,5 @@ export function sealPart(ctx, { keys, kept, keep, reopen, twins = () => [], desc
     return { sealed: sealedAt(sp), view: Boolean(sealedAt(sp) && sp.store.view), closed: sealedAt(sp) ? sp.store.closed : 0, locked: locked.has(id), readable: readable.get(id) ?? null };
   };
 
-  return { on, look, lookAll, step, renew, keyOf, marks, forMoons, given, signs: (n) => signs(s.open.get(n)) };
+  return { on, look, lookAll, step, renew, paperAll, keyOf, marks, forMoons, given, withPaper, signs: (n) => signs(s.open.get(n)) };
 }

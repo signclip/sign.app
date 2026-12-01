@@ -46,7 +46,7 @@ export function quickHtml(f, box, { open = null, opened = null, here = null } = 
   const v = f.value, chosen = { initial: (v.initial ?? []).length > 0, date: Boolean(f.on.date && v.date), spot: (v.spot ?? []).length > 0, who: (v.sharing ?? []).length + (v.name ?? []).length > 0 };
   const rails = opened ?? (open ? [open] : []); // several rails at once (28.11.): each of them dark
   const cls = (z) => `q${chosen[z] || f.group?.by === z || f.cross?.by === z || f.more?.some((m) => m.by === z) ? ' on' : ''}${rails.includes(z) ? ' open' : ''}`;
-  const sign = (z) => `<span class="${cls(z)}${z === 'spot' && here?.on !== false && here ? ' here-on' : ''}" data-key="grip:${z}" data-role="grip:${z}"><i>${z === 'spot' ? spotSign(here) : SIGN[z]}</i></span>`; // the map's sign = the own position: ◎, an arrowhead while it is on, held = on/off (30.11.)
+  const sign = (z) => `<span class="${cls(z)}${z === 'spot' && here?.on !== false && here ? ' here-on' : ''}" data-key="grip:${z}" data-role="grip:${z}"><i>${z === 'spot' ? spotSign(here) : SIGN[z]}</i></span>`; // the map's sign = the own position: ◎, an arrowhead while it is on, the own position switches with hereSign on the map (01.12.)
   // 30.11. (user: „Pfeil und Symbol direkt zusammen mit einem Hintergrund · bei Ort genauso ein Pfeil für nah/fern · das
   // GPS-Symbol … es ist dasselbe“): an open upright rail holds its own sign at its top, the arrow under it (paint-similar.js
   // railHtml); the map the same – its sign ⌖ is the own position (ringed while on, held = on/off), the arrow under it
@@ -236,7 +236,7 @@ function spotOver(f, box, { spotMap, spotBase, k, lang, top = 40 * k, here = nul
   if (!spotMap?.length) return '<div class="over-empty">◎</div>';
   // the row at the top: no name under it; 12 % margin round the takes' areas, for what lies around them
   const shapes = shapesNow(spotMap, all, f), map = spotMapSvg(shapes, spotBase, box, { k, chosen: f.value.spot ?? [], id: 'over-map', lang, pad: Math.max(12 * k, 0.12 * Math.min(box.w, box.h)), keep: [[0, 0, box.w, top]], me: here?.point ?? null, marks, opened, look, clear: [{ x: 32 * k, y: top + 38 * k, r: 26 * k }, { x: box.w / 2, y: 52 * k, r: 24 * k }] }); // the corner of the takes without a spot and the room under ◎ stay free
-  return (space?.on ? spaceHtml(map, memo.get('over-map')?.v, all, f, box, space, { k, lang }) : map) + spaceSign(space, k) + writeField('over-map', lang) + noSpotHex(all, f.value.spot ?? [], k, nowIn(all, f));
+  return (space?.on ? spaceHtml(map, memo.get('over-map')?.v, all, f, box, space, { k, lang }) : map) + spaceSign(space, k) + hereSign(here) + writeField('over-map', lang) + noSpotHex(all, f.value.spot ?? [], k, nowIn(all, f));
 }
 
 /** What the cloud holds now of all results: the period, the letters and who chosen (a spot cuts nothing off). */

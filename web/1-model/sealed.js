@@ -14,7 +14,10 @@
 //            Key name (26.11.): a view all has a name, 26 Base32 chars of SHA-256("sign key 1" + key). It says which
 //            key seals a run and nothing about the key, so a sharing point can have its view alls one after the
 //            other (2-storage/sealed-keys.js: someone leaves, a device is lost) and each device knows which one opens.
-// Depends:   Web Crypto, ids.js (Base32), crypto.js (seal/unseal for the pickup key), hash-stream.js (the name of a file that comes in pieces)
+//            Paper (01.12., from backup-key.js: the backup is a sealed sharing point, 2-storage/routes.js): the paper
+//            password is one more holder of a key note – PBKDF2-SHA-256, 210,000 rounds → AES-256-GCM, ≈ 0.2 s a line
+//            on a phone on purpose (guessing stays slow); 26 Base32 chars ≈ 130 bit; printed in groups of four.
+// Depends:   Web Crypto, ids.js (Base32), crypto.js (seal/unseal for the pickup key, newPassword), hash-stream.js (the name of a file that comes in pieces)
 // Test:      tests/sealed.test.mjs
 // Limits:    PIECE = 8 MiB plain → 8 MiB + 16 bytes sealed (1 GB: 128 pieces, 2 KB more) · ≤ 2³² pieces per file ·
 //            openPiece holds one piece (seek in a video); sealFile/openFile hold the whole file ·
@@ -28,7 +31,7 @@
 //            a phone a few 100 MB/s (estimate, not measured).
 
 import { toBase32, fromBase32 } from './ids.js';
-import { seal, unseal } from './crypto.js';
+import { seal, unseal, newPassword } from './crypto.js';
 import { hashStream } from './hash-stream.js';
 
 export const PIECE = 8 * 1024 * 1024;
@@ -193,4 +196,22 @@ export async function sealWithSecret(bytes, secret, label) {
 export async function openWithSecret(text, secret, label) {
   const [salt, iv, data] = String(text).split(' ');
   return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: fixed(iv, 12), additionalData: enc.encode(label) }, await secretKey(secret, fixed(salt, 16), ['decrypt']), fixed(data, 48)));
+}
+
+/** A new paper password (26 chars). Printed on the emergency sheet, never shown on screen. */
+export const newPaperPassword = newPassword;
+const ROUNDS = 210_000;
+async function paperKey(password, salt) { // spaces and dashes as printed in groups do not count, nor small letters
+  const base = await subtle().importKey('raw', enc.encode(password.replace(/[\s-]+/g, '').toUpperCase()), 'PBKDF2', false, ['deriveKey']);
+  return subtle().deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: ROUNDS }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+/** A key text of 52 chars sealed with the paper password → 'salt iv data' in Base32 (one holder in a key note). */
+export async function sealForPaper(keyText, paper) {
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16)), iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const data = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv }, await paperKey(paper, salt), enc.encode(keyText)));
+  return [toBase32(salt), toBase32(iv), toBase32(data)].join(' ');
+}
+export async function openWithPaper(line, paper) {
+  const [salt, iv, data] = String(line).split(' '); // data: key text (52) + 16 tag bytes = 68 bytes
+  return new TextDecoder().decode(await subtle().decrypt({ name: 'AES-GCM', iv: fixed(iv, 12) }, await paperKey(paper, fixed(salt, 16)), fixed(data, 68)));
 }

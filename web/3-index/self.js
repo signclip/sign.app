@@ -103,7 +103,7 @@ export const nextPass = (last, now = Date.now()) => (!last?.whole || now - last.
 
 /**
  * The index of a sealed group, built by whoever holds its view all: a member's device, or the moon once a member
- * gave the key (8-join/key-for.js, 27.11., user). The parts are written through the sealed store, so they lie sealed
+ * passed the key on in a key note (2-storage/sealed-keys.js passKey; 27.11. and 01.12., user). The parts are written through the sealed store, so they lie sealed
  * like every other file and every member reads them. backing: the group's store as it lies · key: the view all.
  * → { read, folders, skipped }
  */

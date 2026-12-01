@@ -4,9 +4,10 @@
 // Purpose:   inside the backing store only this is visible:
 //              e2e/<JJJJ.MM>/<26>.sealed   one file, sealed with its own file key (1-model/sealed.js), in the month of
 //                                          the file ('t( ) in its name); name = SHA-256 of the sealed bytes
-//              e2e/run/<26>.<26>.sealed    one change, sealed with a view all: { at, add: [[path, blob, key, size]],
-//                                          drop: [path] }; every device writes its own (random names), none is rewritten.
-//                                          The first 26 = the name of the view all that seals it (sealed.js keyName).
+//              e2e/run/<26>.<26>.sealed    one change, sealed with a view all: a chain (1-model/run.js, 01.12., user:
+//                                          „Run ist eine chain") – ((add) =(path) =(sealed file) (file key) (bytes)),
+//                                          ((drop) =(path)); every device writes its own (random names), none is
+//                                          rewritten. The first 26 = the name of the view all that seals it (keyName).
 //              e2e/key/…                   the view alls themselves, sealed for each device (sealed-keys.js)
 //              e2e/view/<26>/<26>.<26>.sealed  a person's view (27.11.): runs under a key of her own that name files
 //                                          once more – the same sealed bytes, the same file key, nothing sealed
@@ -30,7 +31,7 @@
 //              readPiece(path, from, to)    only the sealed pieces that hold the range are read and opened (a video
 //                                           plays from its first piece, a seek reads the piece at that spot)
 //              copyTo                       piece by piece too: a move of any size without opening
-// Depends:   1-model/sealed.js, 1-model/filename.js + layout.js (month), memory.js (errors), pieces.js
+// Depends:   1-model/sealed.js, 1-model/run.js, 1-model/filename.js + layout.js (month), memory.js (errors), pieces.js
 // Test:      tests/sealed.test.mjs
 //            A view lists what its holder may read; it is no second copy: remove the file in the group through a
 //            store without `also` and the view names bytes that are gone (her device opens the group with `also`).
@@ -57,6 +58,7 @@
 import { newKey, keyText, keyBytes, keyName, sealFile, openFile, openPiece, nameOf, sealBytes, openBytes, sealedPieces, sealedName, sealedSize, pieceRange, PIECE } from '../1-model/sealed.js';
 import { writePieces, copyPieces } from './pieces.js';
 import { toBase32 } from '../1-model/ids.js';
+import { runText, readRun } from '../1-model/run.js';
 import { readName } from '../1-model/filename.js';
 import { monthOf } from './layout.js';
 import { ExistsError, MissingError } from './memory.js';
@@ -72,10 +74,6 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 const stem = (p) => p.slice(p.lastIndexOf('/') + 1).replace(/\.sealed$/, '');
 const bytesOfKey = (k) => (typeof k === 'string' ? keyBytes(k) : k);
 const RUN = /^([0-9A-Z]{26})\.[0-9A-Z]{26}$/; // <name of the view all>.<random>
-const KEY = /^[0-9A-Z]{52}$/;
-/** Is this what a run looks like? Whoever holds a view all could seal anything. */
-const wellFormed = (r) => Number.isFinite(r?.at) && (r.add ?? []).every((a) => Array.isArray(a) && typeof a[0] === 'string' && typeof a[1] === 'string' && KEY.test(a[2]))
-  && (r.drop ?? []).every((d) => typeof d === 'string') && (!r.whole || Array.isArray(r.upto));
 
 /** Where a sealed file lies: the month of the file, as in the layout and the backup. */
 function blobPath(name, path) {
@@ -142,9 +140,9 @@ export class SealedStore {
       if (this.runs.has(n) || this.junk.has(n)) continue;
       const holds = this.ring.get(RUN.exec(n)?.[1]);
       if (!holds) { if (RUN.test(n)) closed++; else this.junk.add(n); continue; }
-      let run = null;
-      try { run = JSON.parse(dec.decode(await openBytes(await this.store.read(e.path), holds.key, LABEL))); } catch { /* not sealed with the key it names */ }
-      if (wellFormed(run)) this.runs.set(n, run); else this.junk.add(n);
+      let run = null; // whoever holds a view all could seal anything: only what reads as a run counts
+      try { run = readRun(dec.decode(await openBytes(await this.store.read(e.path), holds.key, LABEL))); } catch { /* not sealed with the key it names */ }
+      if (run) this.runs.set(n, run); else this.junk.add(n);
     }
     this.closed = closed;
     this.rebuild();
@@ -182,7 +180,7 @@ export class SealedStore {
   async run(change) {
     const run = { at: Math.max(this.now(), this.last + 1), ...change }; // after all it has seen: its own order holds
     const name = `${await this.names()}.${toBase32(newKey()).slice(0, 26)}`; // the newest view all seals it
-    await this.store.write(this.runPath(name), await sealBytes(enc.encode(JSON.stringify(run)), this.key, LABEL));
+    await this.store.write(this.runPath(name), await sealBytes(enc.encode(runText(run)), this.key, LABEL));
     this.runs.set(name, run);
     this.rebuild();
   }

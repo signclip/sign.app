@@ -13,7 +13,8 @@
 //            Until 29.11. they lay in the browser's own storage ('sign.connections', 5 MB): read once, moved, removed.
 //            On the surface, where the tiles are (the same drawing as a group's swarm, swarm-view.js):
 //              tile with the people icon        my contacts – a tap opens their groups · faint while there are none:
-//                                               a tap opens the phone's file chooser for a .vcf (in the APK too)
+//                                               a tap opens the empty view: my bubble alone, a note; my bubble
+//                                               tapped opens the phone's file chooser for a .vcf (01.12.: not at once)
 //              the groups                       one bubble per group of the contacts app, with how many are in it;
 //                                               the cake bubble = everyone with a birthday, the next one first
 //              a group tapped                   its people round me: her picture, else her name, the ring of her
@@ -144,7 +145,7 @@ export function contactsPart(ctx, { own, person, words = () => [], row = () => '
     }
     return { label: st.group == null ? '' : st.group === BORN ? '' : st.group, title: st.group === BORN ? CAKE : null, swarm: { within, waiting: [] }, me: 'me', can: false, left: null, ways, pictures: pics, sees, lines: false, contacts: true };
   }
-  const open = () => { if (!count()) return pick(); st.open = true; st.group = null; st.from = 0; loaded(); ctx.draw?.(); return true; };
+  const open = () => { st.open = true; st.group = null; st.from = 0; loaded(); if (!count()) say(t('connections.empty')); ctx.draw?.(); return true; }; // none yet (01.12.): the view with my bubble, not the phone's folders at once – my bubble tapped = a .vcf
   /** One step up: people → groups → closed. → true if it stepped */
   function back() {
     if (!st.open) return false;

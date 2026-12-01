@@ -25,7 +25,8 @@
 //            on disk ≈ 5 KB per Take (texts, names, the long keys in every table): 20,000 ≈ 100 MB, 10⁶ ≈ 5 GB — so a
 //            device keeps what it may read, and the whole of a very large sharing point is asked from afar (step 4) ·
 //            first reading 4.5 s, a later start with nothing new ≈ 1 s (the listings and parts; no row written) ·
-//            a question for a word 0.2 ms, by first letters 6 ms, a month without words 22 ms; a word that stands
+//            a question for a word 0.2 ms, by first letters 6 ms, a month without words 22 ms; one person's rows
+//            (entry_who, 01.12.) 0.05 ms instead of 4 ms (100,000 rows, 50 persons, measured); a word that stands
 //            in every Take (the language) with another word 80 ms: it reads all its rows ·
 //            seals are not checked here yet: `trust()` of index.js still needs every sealed text; until that step
 //            a reader that must check keeps using buildIndex · months in facets() are UTC months.
@@ -49,6 +50,7 @@ export const TABLES = [
   'CREATE TABLE IF NOT EXISTS entry (key TEXT NOT NULL, store TEXT NOT NULL, folder TEXT NOT NULL, kind TEXT, n TEXT, label TEXT, t TEXT, o TEXT, path TEXT, below TEXT, top TEXT, lead TEXT, flags TEXT, text TEXT, PRIMARY KEY (key, store, folder)) WITHOUT ROWID',
   'CREATE INDEX IF NOT EXISTS entry_where ON entry (store, folder)',
   'CREATE INDEX IF NOT EXISTS entry_when ON entry (t)',
+  'CREATE INDEX IF NOT EXISTS entry_who ON entry (n)', // a person's Takes (01.12.): without it, every row is read
   'CREATE INDEX IF NOT EXISTS entry_below ON entry (below)',
   'CREATE TABLE IF NOT EXISTS context (word TEXT NOT NULL, key TEXT NOT NULL, store TEXT NOT NULL, folder TEXT NOT NULL, PRIMARY KEY (word, key, store, folder)) WITHOUT ROWID',
   'CREATE INDEX IF NOT EXISTS context_where ON context (store, folder)',

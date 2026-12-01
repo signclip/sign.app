@@ -4,6 +4,8 @@
 //            text · rect (rounded) · line (dashed) · circle · arc · poly. makePages → a valid PDF 1.4
 //            (A4, Helvetica / Helvetica-Bold / Courier, WinAnsi: German letters print right).
 //            Text stays text: a PDF viewer selects and copies it (one value = one text run).
+//            Every shape is also kept as it was asked for (page.shapes): the same page drawn on the screen
+//            (9-ui/sheet-open.js, 01.12.) – no PDF viewer needed (Android's web view has none).
 // Depends:   nothing.
 // Origin:    PDF 1.4 (ISO 32000-1 subset): catalog, pages, three standard fonts, one content stream per page.
 //            Helvetica widths: Adobe AFM of the 14 standard fonts (ASCII), others ≈ 556/1000.
@@ -45,7 +47,8 @@ export function fit(text, size, width, font = 'sans') {
 const rgb = (hex) => { const h = hex.replace('#', ''); return [0, 2, 4].map((i) => num(parseInt(h.slice(i, i + 2), 16) / 255)).join(' '); };
 
 export class Page {
-  constructor({ w = A4.w, h = A4.h } = {}) { this.w = w; this.h = h; this.ops = []; }
+  constructor({ w = A4.w, h = A4.h } = {}) { this.w = w; this.h = h; this.ops = []; this.shapes = []; }
+  keep(name, args) { this.shapes.push([name, args]); }
   y(v) { return num(this.h - v); }
   style({ fill = null, stroke = null, width = 1, dash = null } = {}) {
     const s = [];
@@ -55,12 +58,14 @@ export class Page {
   }
   /** align: left | center | right · returns the width */
   text(x, y, text, { size = 10, font = 'sans', color = '#222222', align = 'left' } = {}) {
+    this.keep('text', [...arguments]);
     const w = textWidth(text, size, font);
     const at = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
     this.ops.push(latin1(`${rgb(color)} rg BT /${FONTS[font]} ${num(size)} Tf ${num(at)} ${this.y(y)} Td (`), esc(latin1(text)), latin1(') Tj ET\n'));
     return w;
   }
   rect(x, y, w, h, { r = 0, ...st } = {}) {
+    this.keep('rect', [...arguments]);
     const { pre, paint } = this.style(st);
     if (!r) return this.raw(`${pre} ${num(x)} ${this.y(y + h)} ${num(w)} ${num(h)} re ${paint}`);
     const k = r * 0.5523, X = x + w, Y = y + h; // four quarter circles as Bézier curves
@@ -69,14 +74,16 @@ export class Page {
       `${p(X, Y - r + k)} ${p(X - r + k, Y)} ${p(X - r, Y)} c ${p(x + r, Y)} l ${p(x + r - k, Y)} ${p(x, Y - r + k)} ${p(x, Y - r)} c ` +
       `${p(x, y + r)} l ${p(x, y + r - k)} ${p(x + r - k, y)} ${p(x + r, y)} c h ${paint}`);
   }
-  line(x1, y1, x2, y2, st = {}) { const { pre } = this.style({ stroke: '#222222', ...st }); this.raw(`${pre} ${num(x1)} ${this.y(y1)} m ${num(x2)} ${this.y(y2)} l S`); }
+  line(x1, y1, x2, y2, st = {}) { this.keep('line', [...arguments]); const { pre } = this.style({ stroke: '#222222', ...st }); this.raw(`${pre} ${num(x1)} ${this.y(y1)} m ${num(x2)} ${this.y(y2)} l S`); }
   poly(points, { close = false, ...st } = {}) {
+    this.keep('poly', [...arguments]);
     if (points.length < 2) return;
     const { pre, paint } = this.style(st);
     this.raw(`${pre} ${points.map(([x, y], i) => `${num(x)} ${this.y(y)} ${i ? 'l' : 'm'}`).join(' ')}${close ? ' h' : ''} ${paint}`);
   }
   /** Arc from angle a0 to a1 (degrees, 0 = right, clockwise on the page, like the ring of the app). */
   arc(cx, cy, r, a0, a1, st = {}) {
+    this.keep('arc', [...arguments]);
     const steps = Math.max(1, Math.ceil(Math.abs(a1 - a0) / 90)), d = (a1 - a0) / steps, rad = Math.PI / 180;
     const pt = (a) => [cx + r * Math.cos(a * rad), cy + r * Math.sin(a * rad)];
     const parts = [`${num(pt(a0)[0])} ${this.y(pt(a0)[1])} m`];
@@ -90,22 +97,26 @@ export class Page {
     this.raw(`${pre} ${parts.join(' ')} ${paint}`);
   }
   circle(cx, cy, r, st = {}) {
+    this.keep('circle', [...arguments]);
     const { pre, paint } = this.style(st), k = r * 0.5523, p = (a, b) => `${num(a)} ${this.y(b)}`;
     this.raw(`${pre} ${p(cx + r, cy)} m ${p(cx + r, cy + k)} ${p(cx + k, cy + r)} ${p(cx, cy + r)} c ${p(cx - k, cy + r)} ${p(cx - r, cy + k)} ${p(cx - r, cy)} c ` +
       `${p(cx - r, cy - k)} ${p(cx - k, cy - r)} ${p(cx, cy - r)} c ${p(cx + k, cy - r)} ${p(cx + r, cy - k)} ${p(cx + r, cy)} c h ${paint}`);
   }
   /** A curve from (x0, y0) to (x1, y1) bent towards (cx, cy) — the quadratic Bézier the app draws (written as cubic). */
   curve(x0, y0, cx, cy, x1, y1, st = {}) {
+    this.keep('curve', [...arguments]);
     const { pre } = this.style({ stroke: '#222222', ...st }), c1 = [x0 + (2 / 3) * (cx - x0), y0 + (2 / 3) * (cy - y0)], c2 = [x1 + (2 / 3) * (cx - x1), y1 + (2 / 3) * (cy - y1)];
     this.raw(`${pre} ${num(x0)} ${this.y(y0)} m ${num(c1[0])} ${this.y(c1[1])} ${num(c2[0])} ${this.y(c2[1])} ${num(x1)} ${this.y(y1)} c S`);
   }
   /** Many small dots of one colour: [[x, y, diameter]] as round-capped zero-length lines (~35 B per dot, not ~180). */
   dots(list, color) {
+    this.keep('dots', [...arguments]);
     if (!list.length) return;
     this.raw(`${rgb(color)} RG 1 J [] 0 d ${list.map(([x, y, d]) => `${num(d)} w ${num(x)} ${this.y(y)} m ${num(x)} ${this.y(y)} l S`).join('\n')} 0 J`);
   }
   /** Many thin lines of one colour: [[x1, y1, x2, y2]] (~40 B per line). */
   segments(list, color, width = 0.4) {
+    this.keep('segments', [...arguments]);
     if (!list.length) return;
     this.raw(`${rgb(color)} RG ${num(width)} w 1 J [] 0 d ${list.map(([a, b, c, d]) => `${num(a)} ${this.y(b)} m ${num(c)} ${this.y(d)} l`).join(' ')} S 0 J`);
   }

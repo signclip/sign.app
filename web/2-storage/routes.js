@@ -1,6 +1,10 @@
-// routes.js — what goes where, like a backup but for chosen strands (decision 08.11., 19.57):
-//   copy      chosen kinds from one sharing point to another, again and again, only what is missing
-//             (e.g. text + landmarks of the own Nextcloud → a Sciebo folder of the course)
+// routes.js — what goes where (decision 08.11., 19.57); a backup is one of these copies (01.12., user: „Backup ist doch
+//             einfach ein sharing point verschlüsselt oder entschlüsselt als Kopie von einem anderen"):
+//   copy      chosen kinds – or everything – from one sharing point to another, again and again, only what is missing
+//             (e.g. text + landmarks of the own Nextcloud → a Sciebo folder of the course). Whether the target is
+//             sealed says its tile, as for every sharing point: a sealed target (SealedStore) seals what comes in; from
+//             a sealed source into a sealed target the sealed bytes go as they are and only the file key goes into a
+//             run there (copyTo) – nothing opened. The backup = a copy of everything, (backup) only says how often.
 //   read      bring another sharing point in, read only (WebDAV, link, federated share): whole folder
 //   give      show a folder of the own Nextcloud read-only elsewhere: a share to a cloud id (Sciebo)
 //             or a link; the other side takes it in (Sciebo: acceptExpected with our cloud id).
@@ -23,27 +27,32 @@
 import { readName } from '../1-model/filename.js';
 import { ExistsError } from './memory.js';
 import { copyPieces } from './pieces.js';
+import { SealedStore } from './sealed-store.js';
 import { limit } from '../1-model/limits.js';
 import { KINDS, FOLDERS, withFollowers } from '../1-model/symbols.js';
 
 const kindOf = (path) => readName(path.slice(path.lastIndexOf('/') + 1))?.kind ?? null;
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
+/** Never copied: what is computed (index/) and what a sealed store keeps for itself (e2e/: its files come as paths). */
+const OWN = ['index/', 'e2e/'];
+
 /**
- * copy: kinds e.g. ['x', 'l'] ('chain' comes along so the strands keep their order); skip(path) for
- * removed ones (remove.quietIds). → { copied, kept, failed, differs }
+ * copy: kinds e.g. ['x', 'l'] ('chain' comes along so the strands keep their order), or null = every file (a backup:
+ * also the description, the list, the tide); skip(path) for removed ones (remove.quietIds). → { copied, kept, failed, differs }
  */
 export async function copyRoute(from, to, { kinds, chains = true, skip = () => false, since = null } = {}) {
-  const want = new Set([...withFollowers(kinds), ...(chains ? ['chain'] : [])]); // v brings its wake (w) along
+  const want = kinds == null ? null : new Set([...withFollowers(kinds), ...(chains ? ['chain'] : [])]); // v brings its wake (w) along
+  const sealedBoth = from instanceof SealedStore && to instanceof SealedStore; // nothing is opened on the way
   const have = new Map((await to.list()).map((f) => [f.path, f.size ?? 0]));
   const result = { copied: [], kept: [], failed: [], differs: [] };
-  for (const { path, size = 0 } of await from.list()) {
-    const kind = kindOf(path);
-    if (!want.has(kind) || skip(path)) continue;
+  for (const { path, size = 0, readable = false } of await from.list()) {
+    if (OWN.some((p) => path.startsWith(p)) || (want && !want.has(kindOf(path))) || skip(path)) continue;
     if (since && (readName(path.slice(path.lastIndexOf('/') + 1))?.time ?? '') < since) continue; // new only: made before the connection = not here
     if (have.has(path)) { (size > 0 && have.get(path) > 0 && have.get(path) !== size ? result.differs : result.kept).push(path); continue; }
     try {
-      if (size > limit('piece')) await copyPieces(from, to, path, { size, hash: false });
+      if (sealedBoth && !readable) await from.copyTo(path, to); // the sealed bytes as they are; the run there says the path (readable beside: sealed on the way in)
+      else if (size > limit('piece')) await copyPieces(from, to, path, { size, hash: false });
       else {
         const bytes = await from.read(path);
         await to.write(path, bytes);

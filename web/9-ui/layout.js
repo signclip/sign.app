@@ -12,6 +12,7 @@
 //            size · full = the cloud down to the button; the arcs glide to the screen's edges (fullOf). The keyboard lifts the whole take until its typing row is visible.
 // Depends:   nothing
 // Test:      tests/ui.test.mjs
+//            size.between (01.12.): { left, right } – the open rails of Similar's letters and date; the take fits between them.
 // Limits:    drawn for a 390 px phone, scaled by k = min(long side / 760, short side / 390) (the same upright and
 //            across, 20.11.); ≤ 3 older lines drawn (more = "+n" mark);
 //            ≤ 9 takes visible on the line at once (4 left, 4 right of the button), the rest scroll in.
@@ -99,7 +100,18 @@ function takeLayoutOf(size, similar = 'closed', form = { round: 1, aspect: 1 }, 
         scale = Math.min(1, ((1 - share) * h - 6 - below - stack) / (1.8 * ring + 2 * ry0));
       }
       if (wide) { cx = share * w + ((1 - share) * w) / 2; similarBox = { x: 12 * k, y: 10 * k, w: share * w - 24 * k, h: h - keyboard - 20 * k }; } // beside the take: down to the keyboard
-      else similarBox = { x: 8 * k, y: 10 * k, w: w - 16 * k, h: share * hv - 18 * k };
+      else {
+        similarBox = { x: 8 * k, y: 10 * k, w: w - 16 * k, h: share * hv - 18 * k };
+        // the letters' and the date's rails reach down over the take (01.12., user: „wenn Datums- und Anfangsbuchstaben-
+        // Leiste geöffnet, soll sich das take-Fenster mit den Bögen dazwischen passen, statt dass die Leisten überlagern“):
+        // the window with its arcs (≈ 0.9 ring on each side) fits between them, centred there, smaller if it must
+        const b = size.between;
+        if (b && b.right > b.left) {
+          const fitScale = (b.right - b.left) / (2 * rx0 + 1.8 * ring); // the arcs shrink with the window
+          scale = Math.max(0.3, Math.min(scale, fitScale));
+          cx = (b.left + b.right) / 2;
+        }
+      }
       if (hv < h) { manyBase = hv; }
     } else if (wide) { // side by side at the same height: the single left, the take right
       const gap = 16 * k;

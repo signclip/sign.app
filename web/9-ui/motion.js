@@ -12,6 +12,9 @@
 //                      (29.11., user: „visuelle, Audio-similar durch modeling von direkt langsam abfaden“): the take
 //                      itself 1, the step's likeness and below = the faintest (30 %), between them linear; no take is
 //                      left out any more (user: „alle verfügbaren Takes“)
+//              seen    a take without hands in any picture (no movement vector): the takes that look alike – what
+//                      EmbeddingGemma 2 sees on the phone (seen.js, 01.12., user: „bei eigenen erscheint similar als
+//                      visuell“); the same steps, measured on no real take yet
 //              learn   what counts how much – which hand, its path, shape or where – is learned from this person's
 //                      takes that carry a written word (30.11., 6-compute/weigh.js): anew whenever those change,
 //                      used only when the nearest take is then more often one of the same word; the device asks
@@ -19,7 +22,8 @@
 //                      sign-debug.txt ('motion learned …') and in state.learned
 //              words   visual → text at its simplest: the words of the takes that move the same (step 1), else
 //                      similar (2), else far (3), as shares (5 of them) – of every take this device reads; no
-//                      gesture shows them yet
+//                      gesture shows them yet · wordsOf(v): the same for a movement that is no take – the camera
+//                      in a direct connection, read all the time (live-words.js, 01.12.)
 // Depends:   6-compute/motion.js, 6-compute/weigh.js, 6-compute/landmarks.js, 3-index/vectors.js, similar-range.js, debug.js
 // Test:      tests/ui.test.mjs ("motion": index, store and vectors in memory)
 // Limits:    where the fade reaches the faintest per step: same 0.85, similar 0.7, far 0.5 (alike: 1 = the same direction) ·
@@ -87,12 +91,21 @@ export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGE
   /** The nearest takes of a take this device has a vector for (without itself): asked from the table, then weighed. */
   async function nearest(key) {
     const v = s.own.get(key);
-    if (!v) return null;
-    const hits = (await (await vectors()).near(METHOD, v, { limit: MOST })).filter((h) => h.key !== key);
+    return v ? nearestTo(v, key) : null;
+  }
+
+  /** The nearest takes of any movement vector (a take's, or the last 1.6 s of the camera), weighed as learned. */
+  async function nearestTo(v, without = null) {
+    const hits = (await (await vectors()).near(METHOD, v, { limit: MOST })).filter((h) => h.key !== without);
     const w = s.learned?.weights;
     if (!w) return hits;
     const q = weigh(v, w);
     return hits.map((h) => (s.own.has(h.key) ? { ...h, score: likeness(q, weigh(s.own.get(h.key), w)) } : h)).sort((a, b) => b.score - a.score);
+  }
+
+  /** Visual → text for a movement that is no take (live-words.js: the last 1.6 s of the camera) → [{ word, share, step }]. */
+  async function wordsOf(v) {
+    return v ? wordsNear(await nearestTo(v), labelsOf(A.index), { floors: [FLOOR[1], FLOOR[2], FLOOR[3]] }) : [];
   }
 
   /** Visual → text at its simplest: the words of the takes that move the same, else similar, else far → [{ word, share, step }], at most 5; [] when nothing is known. */
@@ -113,14 +126,14 @@ export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGE
   /** The Weite of v set to step (0 = off): the nearest takes for the take in the button, into A.data.motion. */
   async function focus(step) {
     if (!step) { A.data.motion = null; return null; }
-    const key = focusKey(), hits = key ? await nearest(key) : null; // every likeness: the step says where the fade ends, it leaves nothing out
+    const key = focusKey(), hits = key ? (await nearest(key)) ?? (await A.seen?.near?.(key)) ?? null : null; // every likeness: the step says where the fade ends, it leaves nothing out; no hands in the picture: what is seen (seen.js, 01.12.)
     if (!hits) { A.data.motion = { key, step, keys: null }; return null; } // no movement known for it: nothing narrows
     A.data.motion = { key, step, keys: new Map([...hits.map((h) => [h.key, h.score]), [key, 1]]) };
     return A.data.motion;
   }
 
   return {
-    fill, focus, focusKey, words,
+    fill, focus, focusKey, words, wordsOf,
     get state() { return { vectors: s.done.size, left: s.budget, failed: s.failed.size, learned: s.learned }; },
   };
 }

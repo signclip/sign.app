@@ -1,4 +1,4 @@
-// near-wire.js — two devices next to each other, without any net: who I am in a few bytes, a card to touch, and a
+// near-wire.js — two devices next to each other, without any net: who I am in a few bytes, a nearcard to touch, and a
 //                sealed pipe over the phones' own Wi-Fi link (30.11., user: „Verbindung ganz ohne Netz“, „per NFC wie
 //                bei Apple Kontakte übertragen … seamless“).
 //
@@ -6,13 +6,13 @@
 //            Wi-Fi Aware) and opens a socket straight between two phones. Its Wi-Fi key comes from the two tags, which
 //            anyone nearby can see – so the pipe here seals everything once more, end to end:
 //              tag        16 hex = SHA-256("sign-tag " + device id): what the phone shows nearby, says nothing more
-//              card       { v, tag, device, key, pickup, label, person } – what a touch (NFC) or a #near= link carries:
+//              nearcard       { v, tag, device, key, pickup, label, person } – what a touch (NFC) or a #near= link carries:
 //                         enough to keep her as a contact and to know her device key
 //                         enough to keep her as a contact and to know her device key; once: a random word made anew
-//                         at every start – who read my card knows it, nobody else
-//              hi         first frame each way: a fresh ECDH key (P-256), my card, my device key's signature over
+//                         at every start – who read my nearcard knows it, nobody else
+//              hi         first frame each way: a fresh ECDH key (P-256), my nearcard, my device key's signature over
 //                         "sign-near <fresh key> <my tag> <her tag>" (bound to these two devices: not replayable to a third);
-//                         touch: SHA-256 of her once and my fresh key, when I read her card – her proof that I held
+//                         touch: SHA-256 of her once and my fresh key, when I read her nearcard – her proof that I held
 //                         my phone to hers (pipe.touched), so a touch can count as yes without a time window to guess
 //              the pipe   ECDH → HKDF-SHA-256 (salt: both tags sorted) → one AES-GCM key per direction; nonce = a counter,
 //                         a frame with a counter not above the last is dropped (replayed). One sealed frame carries
@@ -23,14 +23,14 @@
 //            bufferedAmount, bufferedamountlow) – so takes, lines, grants and words go the same way as over WebRTC.
 //            Beside them sendMedia / onmedia: picture and sound in pieces (9-ui/near-media.js), not counted in
 //            bufferedAmount (pipe.queued counts everything that waits).
-// In / out:  tagOf(id) · cardLink(base, card) · fromCard(text) · new Pipe({ send, me, myTag, herTag, sign, asked, once, touch })
-//            → pipe.start() · pipe.receive(bytes) · pipe.accept() · pipe.close() · pipe.card (hers, after hi) ·
+// In / out:  tagOf(id) · nearcardLink(base, nearcard) · fromNearcard(text) · new Pipe({ send, me, myTag, herTag, sign, asked, once, touch })
+//            → pipe.start() · pipe.receive(bytes) · pipe.accept() · pipe.close() · pipe.nearcard (hers, after hi) ·
 //            pipe.touched · onhi · sendMedia(bytes) · onmedia
 // Depends:   WebCrypto (ECDH, HKDF, AES-GCM); 1-model/crypto.js (verify); 1-model/direct-wire.js (pack, unpack)
-// Test:      tests/near.test.mjs (two pipes wired together, a forged hi, a replayed frame, the card link, a touch)
+// Test:      tests/near.test.mjs (two pipes wired together, a forged hi, a replayed frame, the nearcard link, a touch)
 // Limits:    a frame ≤ 4 MB (the plugin's MAX_FRAME; one sealed frame ≤ 1 MiB + the largest single message) · one
-//            pipe per pair of devices · the signature proves the key in her card, not that the card's device id is
-//            hers (a card is believed as a link is; known from a hello it could be compared – not built).
+//            pipe per pair of devices · the signature proves the key in her nearcard, not that the nearcard's device id is
+//            hers (a nearcard is believed as a link is; known from a hello it could be compared – not built).
 
 import { verify } from './crypto.js';
 import { pack, unpack } from './direct-wire.js';
@@ -47,17 +47,17 @@ export async function tagOf(id) {
   return hex(new Uint8Array(await subtle().digest('SHA-256', enc.encode(`sign-tag ${id}`)))).slice(0, 16);
 }
 
-/** The card a touch carries: base (the web app's address) + #near=… – opened on a phone without the app, the web app keeps her as a contact. */
-export async function cardLink(base, card) {
-  return `${String(base).replace(/#.*$/, '')}#near=${await pack({ v: V, ...card })}`;
+/** The nearcard a touch carries: base (the web app's address) + #near=… – opened on a phone without the app, the web app keeps her as a contact. */
+export async function nearcardLink(base, nearcard) {
+  return `${String(base).replace(/#.*$/, '')}#near=${await pack({ v: V, ...nearcard })}`;
 }
-/** A card from a link or a touch: { v, tag, device, key, pickup, label, person } or null. */
-export async function fromCard(text) {
+/** A nearcard from a link or a touch: { v, tag, device, key, pickup, label, person } or null. */
+export async function fromNearcard(text) {
   const m = /#?near=([A-Za-z0-9_-]+)/.exec(String(text ?? ''));
   const c = m ? await unpack(m[1]) : null;
   return c && c.v === V && /^[0-9a-f]{16}$/.test(c.tag ?? '') && typeof c.device === 'string' ? c : null;
 }
-/** The proof of a touch: only who read the card (its once) can say it, and only for this one pipe (its fresh key). */
+/** The proof of a touch: only who read the nearcard (its once) can say it, and only for this one pipe (its fresh key). */
 export async function touchOf(once, fresh) {
   return hex(new Uint8Array(await subtle().digest('SHA-256', enc.encode(`sign-touch ${once} ${fresh}`))));
 }
@@ -79,7 +79,7 @@ export class Pipe {
     Object.assign(this, { out: send, me, myTag, herTag, signText: sign, asked, once, touch });
     this.readyState = 'connecting'; this.binaryType = 'arraybuffer';
     this.bufferedAmount = 0; this.bufferedAmountLowThreshold = low; this.queued = 0;
-    this.card = null; this.keys = null; this.sent = 0; this.got = -1; this.touched = false;
+    this.nearcard = null; this.keys = null; this.sent = 0; this.got = -1; this.touched = false;
     this.listeners = new Map(); this.queue = []; this.busy = false; this.pumped = Promise.resolve(); this.inbox = Promise.resolve();
     this.onopen = null; this.onmessage = null; this.onclose = null; this.onhi = null; this.onmedia = null;
   }
@@ -87,12 +87,12 @@ export class Pipe {
   removeEventListener(type, fn) { this.listeners.get(type)?.delete(fn); }
   emit(type, e = {}) { this[`on${type}`]?.(e); for (const fn of [...(this.listeners.get(type) ?? [])]) { fn(e); if (type === 'bufferedamountlow') this.listeners.get(type).delete(fn); } }
 
-  /** First frame: my fresh key and card, signed; with the proof of a touch when I read her card. */
+  /** First frame: my fresh key and nearcard, signed; with the proof of a touch when I read her nearcard. */
   async start() {
     const fresh = await subtle().generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
     const raw = b64u(new Uint8Array(await subtle().exportKey('raw', fresh.publicKey)));
     const sig = await this.signText(said(raw, this.myTag, this.herTag));
-    const hi = { t: 'hi', v: V, fresh: raw, card: this.me, sig };
+    const hi = { t: 'hi', v: V, fresh: raw, nearcard: this.me, sig };
     if (this.touch) hi.touch = await touchOf(this.touch, raw);
     this.fresh = fresh;
     await this.out(enc.encode(JSON.stringify(hi)));
@@ -100,16 +100,16 @@ export class Pipe {
   /** Bytes from the transport, in order. */
   receive(bytes) { this.inbox = this.inbox.then(() => this.take(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes))).catch(() => this.close()); return this.inbox; }
   async take(bytes) {
-    if (!this.keys) { // the hi: her card, checked
+    if (!this.keys) { // the hi: her nearcard, checked
       const m = JSON.parse(dec.decode(bytes));
-      const c = m?.card;
+      const c = m?.nearcard;
       if (m?.t !== 'hi' || m.v !== V || !c?.key || c.tag !== this.herTag || (await tagOf(c.device)) !== c.tag) throw new Error('not a hi');
       if (!(await verify(c.key, said(m.fresh, c.tag, this.myTag), m.sig))) throw new Error('hi not signed by her device');
       while (!this.fresh) await new Promise((r) => setTimeout(r, 5));
       this.touched = Boolean(this.once && m.touch && m.touch === await touchOf(this.once, m.fresh));
       this.keys = await keysOf(this.fresh.privateKey, unb64u(m.fresh), this.myTag, this.herTag);
-      this.card = c;
-      return this.emit('hi', { card: c });
+      this.nearcard = c;
+      return this.emit('hi', { nearcard: c });
     }
     const n = Number(new DataView(bytes.buffer, bytes.byteOffset, 8).getBigUint64(0));
     if (n <= this.got) return null; // replayed or out of order: dropped

@@ -44,6 +44,7 @@ import { listen } from './touch.js';
 import { takeFlow } from './take-flow.js';
 import { motionOf } from './motion.js';
 import { seenOf } from './seen.js';
+import { liveWords } from './live-words.js';
 import { channelsOf } from './channels.js';
 import { insets, within, noPageZoom } from './safe.js';
 import { intakeOf } from './intake.js';
@@ -241,6 +242,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.computed = computedOf(A); // landmarks and mask of one's own takes, after the take, on this device (27.11.)
   A.motion = motionOf(A); // the Weite of the picture: a movement vector per take with landmarks (28.11.)
   A.seen = seenOf(A); // what a take shows, EmbeddingGemma 2 in the APK's plugin (01.12.); nothing in a browser
+  let live = null; // in a direct connection my signing is read all the time and its words go to everyone in it (live-words.js, 01.12.)
+  setInterval(() => { const open = (A.direct?.open().length ?? 0) > 0; if (open && !live) live = liveWords(A); else if (!open && live) { live.stop(); live = null; } }, 1500);
   A.pass = passFlow(A); // passing on others' takes: free, or a request to the author (21.11.)
   A.calm = calmOf(A); // the button's times: start when calm, end by itself (20.11.)
   A.level = levelMeter(A); // the sound level on the audio arc while audio is on (21.11.)
@@ -321,9 +324,12 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.near = nearPart(A, { keys: deviceKeys, base: project?.web ?? '' });
   const nearLink = () => { if (/[#&]near=/.test(location.hash)) { const h = location.hash; location.hash = ''; A.near.fromLink(h).catch(() => {}); } };
   nearLink(); addEventListener('hashchange', nearLink);
-  A.near.start().catch(() => {});
+  // started only after the camera (01.12., user: „die Kamera hat beim Starten nicht geklappt, die Abfrage kam nicht“): Android shows one
+  // permission question at a time – Nearby's (Bluetooth, nearby devices) at boot swallowed the camera's. Below, after openCamera.
+  let nearOn = false;
+  A.startNear = () => A.near.start().then((on) => { nearOn = on; }, () => {});
   globalThis.Capacitor?.Plugins?.App?.addListener?.('pause', () => { A.near.pause(); }); // finding stops; someone connected stays
-  globalThis.Capacitor?.Plugins?.App?.addListener?.('resume', () => { A.near.start().catch(() => {}); });
+  globalThis.Capacitor?.Plugins?.App?.addListener?.('resume', () => { if (nearOn) A.near.start().catch(() => {}); }); // asked before and allowed: again; never a question on every return
   new MutationObserver(() => { if (A.st.share === panel.hidden) A.dispatch({ type: 'share', open: !panel.hidden }); A.syncOnboard(); }).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
 
   // ---------- painting ----------
@@ -412,7 +418,15 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const stackT = stackStep(open ? 1 : 0); // the lines stacked between button and window open and fold in 0.3 s (27.11.)
     if (open) stackWant = st.lines.length - 1;
     if (A.data.fullT == null) A.data.fullT = st.similar === 'full' ? 1 : 0; // known from the first paint on: going full starts from 0, no frame at the end first (27.11.)
-    const L0 = takeLayout({ ...size(), stack: stackT > 0 ? { rows: stackWant, t: ease(stackT) } : null }, st.similar, st.form, A.data.picture ?? 1, A.data.fullT);
+    const S0 = { ...size(), stack: stackT > 0 ? { rows: stackWant, t: ease(stackT) } : null };
+    let L0 = takeLayout(S0, st.similar, st.form, A.data.picture ?? 1, A.data.fullT);
+    if (st.similar === 'many' && !L0.wide && L0.similarBox) { // the letters' and the date's rails reach down beside the take: it fits between them (01.12.)
+      const r = layoutOf(L0.similarBox, st.filters, L0.k, null, L0.bottom).parts.rails ?? {};
+      if (r.initial || r.date) {
+        const between = { left: r.initial ? r.initial.x + r.initial.w + 6 * L0.k : 0, right: r.date ? r.date.x - 6 * L0.k : innerWidth };
+        L0 = takeLayout({ ...S0, between }, st.similar, st.form, A.data.picture ?? 1, A.data.fullT);
+      }
+    }
     const mark = markStep(st.chosenLine != null && st.similar !== 'full' && st.wide < 0.02 ? 1 : 0);
     const L = mark > 0 ? markedButton(L0, innerWidth, ease(mark)) : L0; // a line chosen: the button to the right (26.11.)
     A.L = L;
@@ -592,7 +606,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   up = true;
   paint();
   requestAnimationFrame(() => document.body.classList.add('ready'));
-  setTimeout(() => A.take.openCamera(), 350);
+  setTimeout(() => Promise.resolve(A.take.openCamera()).catch(() => {}).finally(() => setTimeout(() => A.startNear?.(), 1500)), 350); // Nearby after the camera's question was answered (01.12.)
   A.engine?.runRules?.().catch(() => {});
   globalThis.SIGN = A; // for the debugging console only
 }

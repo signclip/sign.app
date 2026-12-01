@@ -16,7 +16,12 @@
 //            Asked first (29.11.: „davor wird angefragt“): a call comes in as her bubble at the top, breathing – tap =
 //            yes, ↓ = no. A third one that someone in my connection brings is taken without asking (she is in it already).
 //            Down the left edge, one bubble per device (sorted by when it came): her picture live, else her initial, her
-//            name under it, the last three words she wrote beside it, each a chip – tapped = into my context. Her bubble tapped = big over the take
+//            name under it, the last three words she wrote beside it, each a chip – tapped = into my context. What her
+//            phone recognises in her signing, all the time (01.12., user: „in Echtzeit die Gebärden erkannt … innerhalb
+//            des oberen double Feldes wie sonst unten die Chips … gestrichelt“; live-words.js on her phone): each
+//            recognised sign comes as its surest word and lies in her big picture (the upper field of Double) along
+//            its lower edge, as the chips lie under a take – dashed, so it shows it comes from the model; the last 6,
+//            each for 20 s (SEEN_MS); tapped = into my context like a word she wrote. Her bubble tapped = big over the take
 //            window, again = small · ↓ = gone (for both). A take or a line given to her (wer: tap on her bubble) and a
 //            grant (hold on her bubble) go through the connection when it stands – at once, nothing waits at a tide.
 //            What comes in: files go into my own sharing point as they are (their seals hold), Similar shows them;
@@ -45,7 +50,7 @@ import { canSend, canTake, takes, mediaOut, mediaIn, HIGH } from './near-media.j
 import { short } from './swarm-view.js';
 
 export const DEFAULT_ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
-export const VIDEO_PEERS = 4, LOOK_MS = 15_000, WAIT_LOOK_MS = 2_000, GATHER_MS = 3_000, LOW = 256 * 1024, RTC_OVER_MS = 6_000, OLD_MS = 10_000;
+export const VIDEO_PEERS = 4, LOOK_MS = 15_000, WAIT_LOOK_MS = 2_000, GATHER_MS = 3_000, LOW = 256 * 1024, RTC_OVER_MS = 6_000, OLD_MS = 10_000, SEEN_MS = 20_000;
 const rnd = () => [...globalThis.crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(36).padStart(2, '0')).join('').slice(0, 14);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -215,6 +220,11 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
       for (const other of m.peers ?? []) if (other !== me() && !peers.has(other) && offersTo(me(), other)) await call({ id: other, label: '' }, {}, { relay: p.id, quiet: true }); // a mesh: whoever she is connected to, I connect to too
       return paint();
     }
+    if (m.t === 'seen') { // a sign her phone recognised (live-words.js): its surest word, dashed in her big picture
+      const w = [].concat(m.words ?? [])[0];
+      if (w) p.signed = [...(p.signed ?? []).filter((x) => now() - x.at < SEEN_MS), { word: String(w.word ?? w), step: Number(w.step) || 3, at: now() }].slice(-6);
+      return paint();
+    }
     if (m.t === 'words') { p.words = [...p.words, ...String(m.text ?? '').split(/\s+/).filter(Boolean)].slice(-6); navigator.vibrate?.(5); return paint(); }
     if (m.t === 'bye') return gone(p, false);
     if (m.t === 'rtc' && p.pipe) return rtcOver(p, m);
@@ -242,6 +252,14 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
     if (!text) return 0;
     let n = 0;
     for (const p of open()) n += send(p, { t: 'words', text, at: now() }) ? 1 : 0;
+    return n;
+  }
+  /** A sign my phone recognised (live-words.js), to everyone in the connection (01.12.): [{ word, step }], surest first → how many got it. */
+  function signed(list) {
+    const ws = [].concat(list ?? []).filter((w) => w?.word).slice(0, 3).map((w) => ({ word: w.word, step: w.step }));
+    if (!ws.length) return 0;
+    let n = 0;
+    for (const p of open()) n += send(p, { t: 'seen', words: ws, at: now() }) ? 1 : 0;
     return n;
   }
   /** A take or a line to her (or to everyone): every file of its chain as it lies. → how many files */
@@ -317,7 +335,7 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
       let node = el.querySelector(`[data-id="${CSS.escape(p.id)}"]`);
       if (!node) {
         node = document.createElement('div'); node.className = 'dp'; node.dataset.id = p.id;
-        node.innerHTML = '<div class="dp-face sw"><video autoplay playsinline></video><b></b></div><span class="dp-name"></span><div class="dp-words"></div>';
+        node.innerHTML = '<div class="dp-face sw"><video autoplay playsinline></video><b></b></div><span class="dp-name"></span><div class="dp-words"></div><div class="dp-signed"></div>';
         el.appendChild(node);
       }
       const shows = Boolean(p.remote?.getVideoTracks().length);
@@ -333,15 +351,19 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
       node.querySelector('.dp-name').textContent = p.label;
       const ws = node.querySelector('.dp-words'), html = p.words.slice(-3).map((w, j) => `<span class="chip next" data-role="dword:${esc(p.id)}:${p.words.length - Math.min(3, p.words.length) + j}">${esc(w)}</span>`).join('');
       if (ws.dataset.html !== html) { ws.innerHTML = html; ws.dataset.html = html; }
+      const sg = node.querySelector('.dp-signed'), live = (p.signed ?? []).map((w, j) => ({ ...w, j })).filter((w) => now() - w.at < SEEN_MS);
+      const sh = live.map((w) => `<span class="chip next model s${w.step}" data-role="dsign:${esc(p.id)}:${w.j}">${esc(w.word)}</span>`).join('');
+      if (sg.dataset.html !== sh) { sg.innerHTML = sh; sg.dataset.html = sh; }
+      if (live.length && !p.signedTimer) p.signedTimer = setTimeout(() => { p.signedTimer = null; paint(); }, SEEN_MS + 50);
     });
   }
-  /** A touch on a bubble or one of its words (gestures-take.js passes everything with role direct: or dword:). */
+  /** A touch on a bubble or one of its words (gestures-take.js passes everything with role direct:, dword: or dsign:). */
   function gesture(ev) {
     const r = ev.role ?? '';
-    if (r.startsWith('dword:')) {
+    if (r.startsWith('dword:') || r.startsWith('dsign:')) {
       if (ev.type !== 'tap') return null;
-      const [, id, j] = /^dword:(.+):(\d+)$/.exec(r) ?? [];
-      const w = peers.get(id)?.words[Number(j)];
+      const [, kind, id, j] = /^d(word|sign):(.+):(\d+)$/.exec(r) ?? [];
+      const w = kind === 'sign' ? peers.get(id)?.signed?.[Number(j)]?.word : peers.get(id)?.words[Number(j)];
       if (!w) return null;
       navigator.vibrate?.(6);
       return A.dispatch({ type: 'context', text: [A.st.context, `(${w})`].filter(Boolean).join(' ') }); // her word into my context
@@ -415,7 +437,7 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
   }
   /** A pipe stands (its hi checked): asked = she wants to connect (her bubble rings, or yes at once when auto, e.g. after a touch). */
   function attach(pipe, { asked = false, auto = false, how = 'aware' } = {}) {
-    const c = pipe.card, id = c.device, now0 = peers.get(id);
+    const c = pipe.nearcard, id = c.device, now0 = peers.get(id);
     if (now0?.pipe && now0.state === 'open' && now0.how === 'ble' && how !== 'ble') return faster(now0, pipe, how, asked); // her hotspot stands now: the fast link takes over from Bluetooth
     if (now0?.pipe && now0.how !== 'ble' && how === 'ble') { pipe.close().catch(() => {}); return now0; } // Bluetooth while a faster link stands: not needed
     if (id === me() || peers.get(id)?.state === 'open') { pipe.close().catch(() => {}); return null; } // already connected (WebRTC): one way is enough
@@ -459,5 +481,5 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
   }
 
   watch();
-  return { call, invite, accept, end, words, sendChain, sendGrant, poll, paint, layout, gesture, fromLink, nearby, attach, peers: () => [...peers.values()], open: () => open().map((p) => p.id), has: (id) => peers.get(id)?.state === 'open', watch };
+  return { call, invite, accept, end, words, signed, sendChain, sendGrant, poll, paint, layout, gesture, fromLink, nearby, attach, peers: () => [...peers.values()], open: () => open().map((p) => p.id), has: (id) => peers.get(id)?.state === 'open', watch };
 }

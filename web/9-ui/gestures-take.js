@@ -1,5 +1,5 @@
 // gestures-take.js — what a gesture means where it starts (16.11.): button, arcs, line, context row, Similar, picture,
-// and in the sharing menu the engine's roles. One finger = start spot + direction; two fingers = spread or squeeze.
+// and in the sharing menu the engine's roles (squeezed below 75 % = it closes, 01.12.). One finger = start spot + direction; two fingers = spread or squeeze.
 //
 //   button   tap: start · pause · go on (on an earlier take: play / pause) · ready (nothing runs): ← = one picture, kept ·
 //            ↑ = one picture, straight to sharing (21.11., instead of the photo dot) · ← keep / the next · → the one
@@ -79,15 +79,17 @@ export function gesturesOf(A) {
     if (!text) return el.blur();
     Promise.resolve(A.similar.chooseWritten?.(text)).then((ok) => { if (ok) { el.value = ''; el.blur(); navigator.vibrate?.(8); } else A.shake?.('context'); });
   });
+  let shutByPinch = false;
   function onEvent(ev, e) {
-    if (/^(direct|dword):/.test(ev.role ?? '')) return A.direct?.gesture(ev) ?? null; // a bubble of a direct connection at the top, or one of her words (30.11.)
+    if (/^(direct|dword|dsign):/.test(ev.role ?? '')) return A.direct?.gesture(ev) ?? null; // a bubble of a direct connection at the top, or one of her words (30.11.)
+    if (shutByPinch) { if (ev.type === 'pinch' && ev.phase !== 'end') return null; shutByPinch = false; } // the rest of the squeeze that closed the menu zooms nothing behind it
     if (A.st.share) return sharing(ev, e);
     if (ev.type === 'drag' && inRow(ev.role ?? '')) rowAt = { x: ev.x, y: ev.y }; else if (ev.type === 'tap' || ev.type === 'drag-end') rowAt = null;
     if (inGraph(ev)) { const done = graphTurn(ev); if (done !== undefined) return done; } // the graph in space turned (28.11.)
     if (/^(swarm|someone|way):/.test(ev.role ?? '')) return onMapWho(ev); // a group's bubble on the map, its someones, the ring of a someone's connections (29.11.)
     if (ev.type === 'pinch') { const done = mapPinch(ev); if (done !== undefined) return done; } // two fingers on a map: it moves and grows (30.11.)
     if (ev.role === 'map:3d' && ev.type === 'tap') return toggleSpace();
-    if (ev.role === 'grip:spot' && ev.type === 'hold') return toggleHere(); // the map's sign is the own position (30.11., user: „es ist dasselbe“): held = on/off
+    // held on ◎ = the map large, as on A and ◷ (01.12., user: „konsistente UI“); the own position switches with its small sign on the map (role 'here')
     if (ev.role === 'map:write') { if (ev.type === 'tap') { const el = document.elementFromPoint(ev.x, ev.y)?.closest?.('.map-write'); el?.focus(); } return null; } // the line under the map: the phone's keyboard (30.11.)
     if (ev.type === 'hold' && /^(over$|rail:spot$)/.test(ev.role ?? '') && (A.st.filters.full === 'spot' || ev.role === 'rail:spot')) { const id = ev.role === 'rail:spot' ? 'rail-map' : 'over-map', was = A.data.looks?.[id]; if (was && (was.zoom !== 1 || was.dx || was.dy)) { A.data.looks = { ...A.data.looks, [id]: { zoom: 1, dx: 0, dy: 0 } }; navigator.vibrate?.(8); return A.paint(); } } // held on the empty map: fitted again (30.11.)
     if (A.st.space?.on && A.st.filters.full === 'spot' && /^(over$|rail:spot$)/.test(ev.role ?? '') && ['drag', 'drag-end', 'swipe'].includes(ev.type)) return spaceTurn(ev); // in space: one finger on the empty map turns and tilts it
@@ -586,8 +588,8 @@ export function gesturesOf(A) {
       const opens = ev.scale > OPEN_AT;
       peekEnd(fly, opens);
       if (!opens) return null;
-      const r = openWho(whoMeaning());
-      requestAnimationFrame(() => openFrom(document.querySelector('#sharing'), L)); // the view grows out of the button
+      openFrom(document.querySelector('#sharing'), L); // before it shows: one movement out of the button, not its rise and then this (01.12.)
+      return openWho(whoMeaning());
       return r;
     }
     if (A.calm && (A.calm.setting || (emptyButton && !wide && !zooming && A.st.wide < 0.02)) && A.calm.pinch(ev)) return null; // the empty button: its two times (calm.js)
@@ -1359,6 +1361,9 @@ export function gesturesOf(A) {
     }
     if (ev.type === 'release' && r) { on(deviceRole(r)); return H.dragEnd(e && document.elementFromPoint(e.clientX, e.clientY), false); }
     if (ev.type === 'hold' && r) { on(deviceRole(r)); return H.holdLong?.(); }
+    // squeezed shut (01.12., user: „das Sharing point Menü soll sich auch durch Zusammenzoomen wieder schließen lassen“): two fingers
+    // together below 75 % close it – not in an open swarm (there it gives the tiles back), not on an account tile (it shrinks)
+    if (ev.type === 'pinch' && ev.phase !== 'end' && ev.scale < 0.75 && !A.data.snap?.swarm && !/^(browse|person):/.test(r ?? '')) { shutByPinch = true; navigator.vibrate?.(6); return A.engine.show(false); }
     if (ev.type === 'pinch' && r) { on(r); return ev.phase === 'end' ? H.pinchEnd?.() : H.pinch?.(ev.scale); }
     return null;
   }

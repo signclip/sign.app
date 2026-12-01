@@ -11,7 +11,8 @@
 //            copies catch up by themselves. Upkeep (2-storage/upkeep.js): a new rule runs right after it
 //            is made, copies every hour, backups every 7 days; a sharing point offline at start is opened
 //            again; each tile shows how its last run went; a tile dropped on this device (0) brings its
-//            files home (a backup is restored).
+//            files home. A backup is a copy onto a sealed sharing point (01.12.): its target is sealed first
+//            (share-seal.js on), then copied to like any other; bringing it home = a copy back.
 // Depends:   browser; 2-storage (list, sharing-point, sharing-points), 4-save/share-take,
 //            9-ui (share-menu, share-add, folders, touch, view/points, view/ring)
 // Test:      needs a browser; the parts are tested in tests/list.test.mjs and tests/ui.test.mjs.
@@ -30,10 +31,13 @@ import { readList } from '../2-storage/sharing-point.js';
 import { openAll, afterTakeTargets, afterTakeWants, sources, runRules, reconnect } from '../2-storage/sharing-points.js';
 import { sendingOf } from '../2-storage/sending.js';
 import { piecesIn } from '../2-storage/pieces.js';
-import { dueRules, remember, backupKey, summary, reopen, bringHome, sealPaper, PAPER_ID } from '../2-storage/upkeep.js';
-import { newPaperPassword } from '../2-storage/backup-key.js';
+import { dueRules, remember, summary, reopen, bringHome, PAPER_ID } from '../2-storage/upkeep.js';
+import { SealedStore } from '../2-storage/sealed-store.js';
+import { newPaperPassword } from '../1-model/sealed.js';
 import { readFile } from '../1-model/file.js';
-import { sheetPdf, sheetData, sheetName, paperChoice } from './emergency.js';
+import { sheetPages, sheetData, sheetName, paperChoice } from './emergency.js';
+import { makePages } from '../1-model/pdf.js';
+import { openSheet } from './sheet-open.js';
 
 const SIGNER_PAPER_ID = 'paper-signer'; // the signer code on the sheet and the path of its certificate in the tide
 import { partsOf } from '../2-storage/layout.js';
@@ -202,7 +206,6 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   globalThis.addEventListener?.('online', () => { sending.wake(); sending.run().catch(() => {}); }); // the line is back: at once, not at the next rest's end
 
   // ---------- upkeep: what is due runs by itself (2-storage/upkeep.js) ----------
-  const host = async () => { const { pickup } = await deviceKeys(); return { id: device, pickup: pickup.public, privateKey: pickup.privateKey }; };
   const paper = async () => { const text = (await clipboardText()).toUpperCase().replace(/[\s-]/g, ''); return /^[0-9A-Z]{26}$/.test(text) ? text : null; }; // as printed: groups of 4 with spaces
   async function skip() { // removed takes never come back through a copy or a restore
     const texts = [];
@@ -218,12 +221,11 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     if (!rules.length) return [];
     s.running = true;
     try {
-      let key = null;
-      for (const r of rules.filter((x) => x.mark === 'backup')) { // one key per device, sealed at every backup target
+      for (const r of rules.filter((x) => x.mark === 'backup')) { // the target is a sealed sharing point: sealed first, by its tile
         const target = s.open.get(r.to)?.store;
-        if (target) key = await backupKey(target, { keychain, host: await host(), paper }).catch(() => key);
+        if (target && !(target instanceof SealedStore)) await seal.on(r.to).catch(() => null);
       }
-      const report = await runRules(rules, s.open, { own, backupKey: key, skip: await skip() });
+      const report = await runRules(rules, s.open, { own, skip: await skip() });
       for (const [n, line] of summary(report)) s.runs.set(n, line);
       s.last = remember(s.last, report);
       keep('sign.upkeep', s.last);
@@ -649,6 +651,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   const pinAt = (a) => givenAt(a) - give.waiting().length - movesWaiting().length; // after the moves
   const givenAt = (a) => Number(a) - s.incoming.length - (s.signersWaiting?.length ?? 0); // tiles that wait: shares, new signers, then what lies at the tides
   const { keyOfAccount, atlasCount, newGroup, showIndex, indexTiles, showAccounts, accountTiles, showGroups, groupTiles, addToGroup, givenCount, given: givenN } = accountPart(ctx, { words, onLookAll, project });
+  ctx.withPaper = async (word) => { const r = await seal.withPaper(word); if (r.opened.length) { showSources(); navigator.vibrate?.(8); } return r; }; // ← paste of the paper password (share-add.js)
   ctx.keyOfAccount = (user) => keyOfAccount(ctx.atlas, user); // the moon's welcome of a known person's next device (share-group.js): her view all, if she gave it
   ctx.showIndex = showIndex;
 
@@ -740,30 +743,35 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   const paperOnly = async () => JSON.parse((await keychain.get(SIGNER_PAPER_ID)) ?? 'null');
   /** The emergency sheet (14.11.): a paper password for the backups (kept in the keychain, sealed into each backup), with every
    *  sharing point, the access IDs and what the index adds up to, as PDF (emergency.js). */
-  async function emergency() {
+  let sheet_ = null;
+  async function emergency(from_ = '') {
     const key = await checkKey(ctx), stored = await keychain.get(PAPER_ID);
     const choice = paperChoice(stored, stored ? await clipboardText().catch(() => null) : null); // new only with the current one copied
     const paper = choice === 'keep' ? stored : newPaperPassword();
     if (choice !== 'keep') {
       await keychain.set(PAPER_ID, paper); // 'new': the old paper password stops opening
-      for (const r of s.rules.filter((x) => x.mark === 'backup')) {
-        const store = s.open.get(r.to)?.store;
-        if (!store) continue;
-        try { await sealPaper(store, await backupKey(store, { keychain, host: await host() }), paper, { replace: true }); } catch { /* sealed at its next backup */ }
-      }
+      await seal.paperAll(paper).catch(() => 0); // every sealed storage I sign – the backups too – gets a line for the new sheet
     }
     const moon = await findMoon().catch(() => null); // only user and server reach the sheet, never the password
     const accounts = moon ? await sheetAccounts().catch(() => []) : [];
     const onPaper = moon && moonStore() ? await paperForTide(choice !== 'keep').catch(() => null) : null; // moon: the paper becomes a signer too
     const sheet = sheetData({ person, device, key, paper, signerCode: onPaper?.code ?? null, signerPaper: onPaper && !onPaper.code ? { id: onPaper.id, day: onPaper.at ? shown(onPaper.at, 'day') : null } : null, last: s.last ?? {}, joins: await sheetJoins(), services: { moon: s.moonN, atlas: s.atlasN }, date: shown(Date.now(), 'day'), entries: s.entries, rules: s.rules, open: s.open, index: index(), moon, accounts, project, nameSign: Boolean(await nameSign().catch(() => null)) });
     sheet.spots = await spotsOf(sheet.stats.cells); // where the takes were: o_ cells → their middle (h3, loaded once)
-    const pdf = sheetPdf(sheet);
-    const name = sheetName(sheet); // (Sign Overview)@(Name)'t(…)!(u_…).pdf, as every file name
+    const pages = sheetPages(sheet), name = sheetName(sheet);
+    const pdf = makePages(pages, { title: name.slice(0, -4) }); // (Sign Overview)@(Name)'t(…)!(u_…).pdf, as every file name
     const paperKey = onPaper ? `${onPaper.id} z_${onPaper.key}` : null; // the paper's public half, kept without its code
     const tideLines = moon?.there ? await tideLinesHere(ctx, project).catch(() => null) : null; // the tide in the object storage: its two lines for project.json tides (27.11.)
     const p = { title: 'Sign Overview', text: [key, paperKey, tideLines].filter(Boolean).join('\n'), files: [new File([pdf], name, { type: 'application/pdf' })] }; // moon (22.11.): both anchors for project.json signer (device + paper, public halves only)
-    if (!s.apps?.list?.length) return send(p).catch(() => null); // no row (iOS, browser): the system sheet
-    s.pending = p; s.apps.x = 0; return draw(); // the menu folds down to its share row: choose where it goes (14.11.)
+    const from = panel.querySelector?.(`[data-role="${from_}"]`)?.getBoundingClientRect() ?? null; // the tile it grows out of (01.12.)
+    if (!s.apps?.list?.length) { // no row (iOS, browser): the pages large, one sign below = the system sheet
+      sheet_ = openSheet(pages, { from, onClose: () => { sheet_ = null; }, row: '<span class="app" data-sheet="share"><i>⤴</i></span>' });
+      sheet_.el.querySelector('[data-sheet="share"]')?.addEventListener('click', () => { send(p).catch(() => null); sheet_?.close(); sheet_ = null; });
+      return null;
+    }
+    s.pending = p; s.apps.x = 0; draw(); // the menu folds down to its share row: choose where it goes (14.11.)
+    const rowTop = panel.querySelector?.('.row')?.getBoundingClientRect().top ?? innerHeight;
+    sheet_ = openSheet(pages, { from, bottom: Math.max(0, innerHeight - rowTop), onClose: () => { sheet_ = null; show(false); } }); // above it the pages, large, to scroll (01.12.)
+    return null;
   }
 
   /** o_ cells [[o_, takes, name]] → spots for the earth; without h3 (offline) the earth stays empty. */
@@ -1302,7 +1310,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
           return owed ? say(t('menu.owed', { label: tile?.label ?? '', n: owed })) : left ? say(`${tile?.label ?? ''}: ${t('seal.left', { n: left })}`) : draw();
         });
       }
-      if ((n === 0 || (n && n === s.moonN)) && dir === 'up') return emergency(); // ↑ on my own tile: the emergency sheet as PDF in the share sheet (the check key goes along as text)
+      if ((n === 0 || (n && n === s.moonN)) && dir === 'up') return emergency(role); // ↑ on my own tile: the emergency sheet as PDF in the share sheet (the check key goes along as text)
       if (!n) return null;
       const tile = ctx.tileOf(n);
       if (dir === 'left') { // ← = consents, how many (28.11.): every strand that goes there ↔ none
@@ -1395,13 +1403,16 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   };
   // the touches come from paint-sharing.js: it calls handlers with the role under the finger
 
-  /** A tile dropped on this device: its files come here once (no rule); a backup is opened and restored. */
+  /** A tile dropped on this device: its files come here once (no rule). A sealed one (a backup) opens first with its
+   *  key note: this device, or the paper password on the clipboard (a backup of a lost device). */
   async function home(n) {
-    const store = s.open.get(n)?.store;
-    if (!store) return say(t('notReachable'));
+    if (!s.open.get(n)?.store) return say(t('notReachable'));
+    if (!(s.open.get(n).store instanceof SealedStore)) await seal.look(n, { word: await paper() }).catch(() => null);
+    const store = s.open.get(n).store;
+    if (!(store instanceof SealedStore) && (await store.list('e2e/key/').catch(() => [])).length) return say(t('home.key')); // sealed, but nothing here opens it
     try {
-      const r = await bringHome(store, own, { keychain, host: await host(), paper, skip: await skip() });
-      say(r.restored ? t('home.restored', { n: r.restored.length }) : t('home.copied', { n: r.copied.length }));
+      const r = await bringHome(store, own, { skip: await skip() });
+      say(t('home.copied', { n: r.copied.length }));
       showSources(); // Similar sees what came home
     } catch { say(t('home.key')); } // a backup of another device: the paper password on the clipboard opens it
   }
@@ -1433,7 +1444,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   function show(on, { meaning = 'share' } = {}) {
     s.meaning = on ? meaning : 'share';
     panel.hidden = !on;
-    if (!on) { s.pending = null; s.held = null; if (s.carry) { s.carry = null; s.pulse = null; } swarm.close({ silent: true }); mine.close(); here.close(); } // closed: nothing prepared waits, nobody carried, no swarm read on
+    if (!on) { sheet_?.close(); sheet_ = null; s.pending = null; s.held = null; if (s.carry) { s.carry = null; s.pulse = null; } swarm.close({ silent: true }); mine.close(); here.close(); } // closed: nothing prepared waits, nobody carried, no swarm read on
     if (on) { s.appear = true; draw(); look(); loadApps().catch(() => {}); swarm.lookAll().catch(() => {}); lookGiven(); if (ctx.role === 'moon' || ctx.moon) givenCount().catch(() => {}); }
   }
   /** One step back (Android back, → in the accounts): an account → the accounts → closed. → true if it stepped */

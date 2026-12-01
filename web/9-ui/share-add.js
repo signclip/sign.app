@@ -56,8 +56,9 @@ export async function clipboard() { // at most 1 s: a clipboard that asks and ne
  * from a tap on this device's own tile (pickFolder, 14.11.): the + is only for links.
  */
 const SIGNER_KEY = /^q_[0-9A-Z]{16}\s+z_[0-9A-Z]{40,60}$/i, SIGNER_CODE = /^sign-signer\s+([0-9A-Za-z\s-]{26,40})$/i, PERSON_CODE = /^sign-person\s+(n_[0-9A-Z]{16})$/i;
+const PAPER = /^(?:[0-9A-HJKMNP-TV-Z]{4}[\s-]*){6}[0-9A-HJKMNP-TV-Z]{2}$/i; // the paper password as printed: 26 Crockford Base32 characters in groups of 4 (01.12.)
 const MOON_LINE = /^q_[0-9A-Z]{16}\s+z_[0-9A-Z]{40,60}\s+[0-9A-Z]{100,108}$/i; // a device that reads for the moon: its check key and its pickup key (gateway/compute.mjs prints it)
-const usable = (s, text) => Boolean(s.waitSecret || s.giveTo || text.includes('\n') || readPaste(text) || MOON_LINE.test(text.trim()) || SIGNER_KEY.test(text.trim()) || SIGNER_CODE.test(text.trim()) || PERSON_CODE.test(text.trim()));
+const usable = (s, text) => Boolean(s.waitSecret || s.giveTo || text.includes('\n') || readPaste(text) || MOON_LINE.test(text.trim()) || PAPER.test(text.trim()) || SIGNER_KEY.test(text.trim()) || SIGNER_CODE.test(text.trim()) || PERSON_CODE.test(text.trim()));
 
 /**
  * Without a tap (14.11.): is there something the + could take? → 'ready' | 'ghost'. The native app reads the clipboard;
@@ -123,6 +124,10 @@ export async function bringIn(ctx, given = null) { // given: a text instead of t
   }
   if (s.giveTo) return giveOut(ctx, s.giveTo, text.trim());
   if (MOON_LINE.test(text.trim())) return addMoon(ctx, text.trim()); // moon: a device without a person that reads for the project (30.11.)
+  if (PAPER.test(text.trim()) && ctx.withPaper) { // the paper password (01.12.): every sealed sharing point with a paper line opens
+    const r = await ctx.withPaper(text.trim());
+    return say(r.opened.length ? t('seal.paperIn', { n: r.opened.length }) : t(r.tried ? 'seal.paperNone' : 'seal.paperNothing'));
+  }
   if (SIGNER_KEY.test(text.trim()) || SIGNER_CODE.test(text.trim())) return addSigner(ctx, text.trim()); // moon: a second device, or the paper
   const back = PERSON_CODE.exec(text.trim())?.[1]?.toUpperCase().replace(/^N_/, 'n_'); // a person comes back from her paper (15.11.): her ID here, the hello carries it, the moon finds her account by it
   if (back) return globalThis.signPersons?.adopt(back) ? location.reload() : say(t('notReachable'));

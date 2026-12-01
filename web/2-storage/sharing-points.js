@@ -8,12 +8,13 @@
 //              (always) [from →] to  what is NEW since the rule's time, again and again (catches up
 //                                  what a take could not write, e.g. disk unplugged); a copy took the rest
 //                                  once when it was made (share-mount)              runRules
-//              (backup)            encrypted copy (backup.js)                      runRules
+//              (backup) from → to  everything, every 7 days, onto a sealed target (01.12.: a copy like any other,
+//                                  routes.js; the target is sealed by its tile, share-seal.js)  runRules
 //              (show) from → to    give: a share of the folder, no copy (routes.give, Nextcloud) runRules
 //              (consent)           nothing to do here: atlas reads it
 //            Where a sharing point lies is its =(full path); the kind follows from it (spec.js).
 //            Passwords live in the keychain by q_ (keychain.js), never in the list.
-// Depends:   connect.js, spec.js, list.js, routes.js, backup.js, sharing-point.js, layout.js, memory.js
+// Depends:   connect.js, spec.js, list.js, routes.js, sealed-store.js, sharing-point.js, layout.js, memory.js
 // Test:      tests/list.test.mjs
 //            A picked folder or disk that is not there = waiting; there again → reconnect, runRules.
 // Limits:    opening = one read of sharing-point.sign per sharing point (~0.2 s each over WebDAV), all at once
@@ -22,12 +23,11 @@
 //            tried again like any that failed (upkeep.js reopen, every 30 s while online);
 //            a run lists source and target once; a failed sharing point is reported, the rest go on.
 
-import { keyId } from './sealed-store.js';
+import { keyId, SealedStore } from './sealed-store.js';
 import { SealedBeside, keysOfText, isView } from './sealed-beside.js';
 import { connect, ReadOnlyStore } from './connect.js';
 import { wants } from './list.js';
 import { copyRoute } from './routes.js';
-import { backup } from './backup.js';
 import { readDescription, describe, trusted, signerKeys } from './sharing-point.js';
 import { signed } from '../1-model/crypto.js';
 import { specOf } from './spec.js';
@@ -184,11 +184,12 @@ export function sources(rules, open, own) {
 }
 
 /**
- * Copy and backup rules, one after another. backupKey: from the keychain (backup-key.js) ·
+ * Copy and backup rules, one after another. A backup is a copy of everything (or of the kinds it names) onto a sealed
+ * target: a target that is not sealed is an error here – the surface seals it first (share-seal.js on) ·
  * skip(path): removed ones (remove.quietIds) · give(rule, from, to): a share instead of a copy.
  * → [{ rule, result } | { rule, error }]
  */
-export async function runRules(rules, open, { own, backupKey = null, skip = () => false, give = null }) {
+export async function runRules(rules, open, { own, skip = () => false, give = null }) {
   const report = [];
   const storeOf = (n) => (n == null ? own : open.get(n)?.store);
   for (const rule of rules) {
@@ -199,9 +200,8 @@ export async function runRules(rules, open, { own, backupKey = null, skip = () =
       if (waiting) report.push({ rule, waiting: true }); // disk not plugged in: no error, it runs when it is back
       else if (rule.mark === 'always') report.push({ rule, result: await copyRoute(from, to, { kinds, skip, since: rule.all ? null : rule.time }) }); // all: everything (a full copy keeps itself whole) · else new since the connection
       else if (rule.mark === 'backup') {
-        if (!backupKey) throw new Error('no backup key on this device');
-        const filter = (p) => wants(rule.kinds, p) && !skip(p);
-        report.push({ rule, result: await backup(from, to, backupKey, { filter }) });
+        if (!(to instanceof SealedStore)) throw new Error('a backup goes onto a sealed sharing point');
+        report.push({ rule, result: await copyRoute(from, to, { kinds: rule.kinds?.length ? kinds : null, skip }) });
       } else if (rule.mark === 'show' && rule.from != null && give) {
         report.push({ rule, result: await give(rule, open.get(rule.from), open.get(rule.to)) });
       }

@@ -5,29 +5,23 @@
 //              due        a rule is due: copies daily (catch up what a take could not write) and at once
 //                         when a take could not be written there (retry), backups every 7 days
 //                         (decision 08.11.), any rule right after it was made
-//              backup key made once on the first backup, kept in the keychain; sealed for this device
-//                         next to every backup (backup-key.js); lost keychain on the same device =
-//                         opened again from there; a paper password from the clipboard opens it too
 //              summary    a run → one state per sharing point: ok · waiting (disk away) · error,
 //                         and how many files went; the menu shows it on the tile and in one line
 //              reopen     a sharing point that could not be opened (offline at start) is tried again
-//              bring home a sharing point dropped on this device (tile 0): from a backup = restore,
-//                         from anything else = copy what is missing here (once, no rule)
-// Depends:   sharing-points.js (openAll), routes.js (copyRoute), backup.js, backup-key.js, list.js (wants)
+//              bring home a sharing point dropped on this device (tile 0): copy what is missing here (once, no
+//                         rule) – a backup too: it is a sealed sharing point (01.12.), opened with its key note
+//                         (this device, the paper) like every other, so bringing it home = a copy back
+// Depends:   sharing-points.js (openAll), routes.js (copyRoute)
 // Test:      tests/upkeep.test.mjs
 // Limits:    a run lists source and target: ~500 B per file over WebDAV, so 20,000 takes × 4 files ≈ 40 MB;
 //            hence copies daily (plus retries), backups weekly (both changeable per call) · one run at a time ·
-//            a backup without the paper sheet can only be opened by a device it was sealed for: losing
-//            all of them = the backup is lost (paper password: EXTEND(S9, paper), printed sheet).
+//            a backup opens like every sealed sharing point: with a line of its key note (a device, the paper,
+//            a passkey, 2 of 3) – losing all of them = the backup is lost (sealed-keys.js deposits says before).
 
 import { openAll } from './sharing-points.js';
 import { copyRoute } from './routes.js';
-import { restore, newBackupKey, holdsBackup, FOLDER } from './backup.js';
-import { sealBackupKey, openBackupKey, KEYS } from './backup-key.js';
-import { ExistsError } from './memory.js';
 
 export const EVERY = Object.freeze({ always: 24 * 60 * 60e3, backup: 7 * 24 * 60 * 60e3 });
-export const KEYCHAIN_ID = 'backup'; // the backup key in the keychain (never in a file, never on screen)
 
 /** One name per rule, to remember when it ran last: "from>to mark kinds". */
 export const ruleKey = (r) => `${r.from ?? 0}>${r.to} ${r.mark} ${(r.kinds ?? []).join('')}`;
@@ -58,44 +52,7 @@ export function retry(last, rules, failedTo) {
   return out;
 }
 
-export const PAPER_ID = 'paper'; // the paper password in the keychain: the sheet was printed, each backup gets paper.key
-
-/** The backup key sealed with the paper password at the backup target; replace = a new sheet (the old one stops). */
-export async function sealPaper(store, key, word, { replace = false } = {}) {
-  if (replace) await store.remove(`${KEYS}paper.key`).catch(() => {});
-  try { await sealBackupKey(store, key, { paper: word }); } catch (err) { if (!(err instanceof ExistsError)) throw err; }
-}
-
-/** A sealed key file for this device at the backup target, written once. */
-async function sealFor(store, key, host) {
-  try { await sealBackupKey(store, key, { hosts: [{ id: host.id, pickup: host.pickup }] }); }
-  catch (err) { if (!(err instanceof ExistsError)) throw err; }
-}
-
-/**
- * The backup key for a backup into `store`. keychain: { get, set } · host: { id (q_), pickup (public, Base32),
- * privateKey } of this device · paper(): a paper password or null (e.g. from the clipboard).
- * Order: keychain → sealed for this device in the store → paper → a new key (only when the store holds
- * no backup yet, so a second key never splits a backup). → key (52 Base32 chars)
- */
-export async function backupKey(store, { keychain, host, paper = async () => null }) {
-  let key = await keychain.get(KEYCHAIN_ID);
-  const existing = await holdsBackup(store);
-  if (!key && existing) {
-    key = await openBackupKey(store, { host }).catch(() => null);
-    if (!key) {
-      const word = await paper();
-      key = word ? await openBackupKey(store, { paper: word }).catch(() => null) : null;
-    }
-    if (!key) throw new Error('backup key: open it on a device it was sealed for, or with the paper password');
-  }
-  if (!key) key = newBackupKey();
-  await keychain.set(KEYCHAIN_ID, key);
-  await sealFor(store, key, host); // every backup target can be opened by this device
-  const word = await keychain.get(PAPER_ID);
-  if (word) await sealPaper(store, key, word); // and by the printed sheet, once there is one
-  return key;
-}
+export const PAPER_ID = 'paper'; // the paper password in the keychain: the sheet was printed; every key note this device writes gets its line
 
 /**
  * A run (sharing-points.runRules) → one line per sharing point that took part:
@@ -132,17 +89,8 @@ export async function reopen(open, entries, opts) {
   return back;
 }
 
-export { holdsBackup }; // only the runs are listed (backup.js)
-
 /**
- * A sharing point dropped on this device: bring its files here, once. A backup is opened (backupKey, the
- * same order) and restored; anything else: copy what is missing. skip(path): removed ones never come back.
- * → { restored: [path] } | { copied, kept, failed }
+ * A sharing point dropped on this device: bring its files here, once – a backup as anything else (it is a sealed
+ * sharing point, opened before by its tile). skip(path): removed ones never come back. → { copied, kept, failed, differs }
  */
-export async function bringHome(from, own, { keychain, host, paper, skip = () => false, kinds = ['v', 'a', 'x', 'l', 'm'] }) {
-  if (await holdsBackup(from)) {
-    const key = await backupKey(from, { keychain, host, paper });
-    return { restored: await restore(from, own, key, { skip }) };
-  }
-  return copyRoute(from, own, { kinds, skip: (p) => p.startsWith(FOLDER) || p.startsWith(KEYS) || skip(p) });
-}
+export const bringHome = (from, own, { skip = () => false } = {}) => copyRoute(from, own, { kinds: null, skip });

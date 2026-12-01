@@ -46,7 +46,6 @@
   "run.waiting": "{label} wartet",
   "run.error": "{label}: nicht erreicht",
   "run.differs": "{label}: {n} Kopien weichen ab",
-  "home.restored": "{n} aus dem Backup geholt",
   "home.copied": "{n} geholt",
   "home.key": "Backup: Papier-Passwort kopieren, dann erneut ziehen",
   "menu.wait": "…",
@@ -68,6 +67,9 @@
   "seal.on": "{label}: Ende zu Ende an · {n} Geräte öffnen es{paper}",
   "seal.onlyHere": "{label}: Ende zu Ende an · nur dieses Gerät öffnet es",
   "seal.paper": " + Papier",
+  "seal.paperIn": "Papier: {n} versiegelte Ordner geöffnet",
+  "seal.paperNone": "Das Papier-Passwort öffnet hier nichts – anderes Blatt oder vertippt?",
+  "seal.paperNothing": "Papier: noch kein versiegelter Ordner hier – erst den Zugang holen (hello), dann noch einmal einfügen",
   "seal.in": "{label}: Ende zu Ende, Schlüssel angekommen",
   "seal.more": "{label}: neuer Schlüssel angekommen",
   "seal.sealed": "{label} bleibt versiegelt · lesbare Kopie: auf eine andere Kachel ziehen",
@@ -86,6 +88,7 @@
   "debug.copied": "Protokoll (sign-debug.txt) kopiert – in den Chat einfügen",
   "debug.none": "Kein Protokoll",
   "connections.born": "{who}: Geburtstag {date}",
+  "connections.empty": "Noch keine Kontakte – meine Blase tippen: eine .vcf aus der Kontakte-App",
   "connections.out": "{n} Kontakte → {name}",
   "spot.w3w": "/// kann hier nicht nachgeschlagen werden – Koordinaten oder Karten-Link gehen"
 }

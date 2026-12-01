@@ -11,8 +11,8 @@
 //                                                             its path (advance() moves what carries a person's name)
 //                :chain!(q_ n_ t_ u_ y_…)@(Anna)'t(…)
 //                :sharing-point.1^(Annas Pixel)!(q_… z_…)                          who sends
-//                ((sealed <run>) (<26>) (<26>) {:sharing-point.1})'t(…)             the run { add: [[path, file, file key,
-//                                                                                  size]] } sealed with a key drawn for
+//                ((sealed <run>) (<26>) (<26>) {:sharing-point.1})'t(…)             the run – a chain of ((add) …) lines
+//                                                                                  (1-model/run.js) – sealed with a key drawn for
 //                                                                                  this drop; then the files it is about
 //                ((key <name>) (q_<her device>) (sealed <eph> <iv> <data>))'t(…)    that key for each device of hers (the
 //                                                                                  line of a key note, sealed-keys.js)
@@ -47,6 +47,7 @@ import { partsOf } from '../2-storage/layout.js';
 import { readHello } from './join.js';
 import { withState, accountFolder, nameOf as fileOf } from './state.js';
 import { limit } from '../1-model/limits.js';
+import { runText, readRun } from '../1-model/run.js';
 import { once } from '../2-storage/once.js';
 
 // sealed bytes kept in memory between checking a drop and taking it: limit('drop.hold'), 64 MiB
@@ -111,9 +112,9 @@ export class SealedDrop {
     if (!this.held.size) throw new Error('an empty drop');
     const { person, device, deviceKey } = this.from, time = timeLabel(this.now);
     const key = newKey(), name = await keyName(key);
-    const run = { add: [...this.held.entries()].map(([path, f]) => [path, f.file, keyText(f.key), f.size]) };
+    const run = { at: this.now, add: [...this.held.entries()].map(([path, f]) => [path, f.file, keyText(f.key), f.size]) }; // a run is a chain (1-model/run.js)
     const files = [...new Set(run.add.map((a) => a[1]))].map((f) => ` (${f})`).join('');
-    const rows = [`((sealed ${toBase32(await sealBytes(enc.encode(JSON.stringify(run)), key, LABEL))})${files} {:sharing-point.1})'t(${time})`];
+    const rows = [`((sealed ${toBase32(await sealBytes(enc.encode(runText(run)), key, LABEL))})${files} {:sharing-point.1})'t(${time})`];
     for (const d of this.to) rows.push(`((key ${name}) (${d.id}) (sealed ${await sealViewAll(d.pickup, key)}))'t(${time})`);
     const id = newId({ q: device.id, n: person.id, now: this.now });
     const text = await signed(deviceKey, fileText(headLine('chain', { '!': writeId(id), '@': person.label, "'t": time }),
@@ -180,7 +181,8 @@ export async function openDrop({ store, notePath, device, pickupKey }) {
   if (!line) throw new Error('this drop is not sealed for this device');
   const key = await openViewAll(pickupKey, line.sealed);
   if (await keyName(key) !== line.name) throw new Error('the key of this drop is not the one it names');
-  const run = JSON.parse(dec.decode(await openBytes(bytesOf(n.run), key, LABEL)));
+  const run = readRun(dec.decode(await openBytes(bytesOf(n.run), key, LABEL)));
+  if (!run) throw new Error('the drop holds no run');
   const files = (run.add ?? []).map(([path, file, k, size]) => ({ path, file, key: keyBytes(k), size }));
   for (const f of files) {
     if (!LAID.test(f.path) || f.path.includes('..') || !partsOf(f.path)) throw new Error(`a drop brings strands and chains, nothing else: ${f.path}`); // never sharing-point.sign, e2e/, within/ …

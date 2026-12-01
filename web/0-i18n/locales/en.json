@@ -46,7 +46,6 @@
   "run.waiting": "{label} is waiting",
   "run.error": "{label}: not reached",
   "run.differs": "{label}: {n} copies differ",
-  "home.restored": "{n} brought back from the backup",
   "home.copied": "{n} brought here",
   "home.key": "Backup: copy the paper password, then drag again",
   "menu.wait": "…",
@@ -68,6 +67,9 @@
   "seal.on": "{label}: end to end on · {n} devices open it{paper}",
   "seal.onlyHere": "{label}: end to end on · only this device opens it",
   "seal.paper": " + paper",
+  "seal.paperIn": "Paper: {n} sealed folders opened",
+  "seal.paperNone": "The paper password opens nothing here – another sheet, or a typo?",
+  "seal.paperNothing": "Paper: no sealed folder here yet – get the access first (hello), then paste again",
   "seal.in": "{label}: end to end, key arrived",
   "seal.more": "{label}: new key arrived",
   "seal.sealed": "{label} stays sealed · readable copy: draw it onto another tile",
@@ -86,6 +88,7 @@
   "debug.copied": "Log (sign-debug.txt) copied – paste it into the chat",
   "debug.none": "No log",
   "connections.born": "{who}: birthday {date}",
+  "connections.empty": "No contacts yet – tap my bubble: a .vcf from your contacts app",
   "connections.out": "{n} contacts → {name}",
   "spot.w3w": "/// cannot be looked up here – coordinates or a map link work"
 }
