@@ -32,9 +32,17 @@
 //               Android writes her hotspot into INVITE, and this iPhone joins and dials (asked: true – she asked).
 //               This iPhone also offers an L2CAP channel (its PSM in PSM) for an Android that taps it.
 //               COMPILED ONLY: no phone has run this.
+//   Reading a nearcard (01.12., user: „aneinanderhalten von iPhone und Android – Android erstellt automatisch die
+//               Verbindung, iPhone wählt sich ein, Sachen werden übertragen“): read() opens Apple's NFC sheet
+//               (NFCNDEFReaderSession); held to an Android, the iPhone reads its nearcard and says "touched" { url }
+//               – near.js then links (Bluetooth, then the Android's hotspot). near.js starts read() by itself when an
+//               Android with Sign comes very close over Bluetooth (rssi). Needs the entitlement
+//               com.apple.developer.nfc.readersession.formats (NDEF) – a signed app. COMPILED ONLY.
+//               "found" from Bluetooth says os: "android" (tag in service data) or "ios" (tag in the name); while
+//               Sign is open the scan reports again every FOUND_GAP seconds, so near.js sees her come closer.
 // Not here: NFC as a tag: Apple allows it only for payments, keys, tickets. An iPhone reads an Android's tag by itself
 // (a notice to tap, the link opens the web app).
-// start({ tag, label }) · stop() · state() · connect({ id }) · send({ id, text | b64 }) · close({ id }) · pair() · link({ id })
+// start({ tag, label }) · stop() · state() · connect({ id }) · send({ id, text | b64 }) · close({ id }) · pair() · link({ id }) · read()
 // events: found { id, tag, label, via: lan | p2p | ble, rssi } · lost { id } · open { id, tag, asked, via } ·
 //         message { id, text | b64 } · closed { id } · problem { what }
 // Limits: in the background iOS advertises without the name and scans only now and then: finding works while Sign is
@@ -46,6 +54,9 @@ import CoreBluetooth
 import Network
 import class NetworkExtension.NEHotspotConfiguration // only these two: NetworkExtension also has an older NWEndpoint
 import class NetworkExtension.NEHotspotConfigurationManager
+#if canImport(CoreNFC)
+import CoreNFC
+#endif
 #if canImport(WiFiAware)
 import WiFiAware
 import DeviceDiscoveryUI
@@ -64,8 +75,12 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         CAPPluginMethod(name: "send", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "close", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pair", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "link", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "link", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "read", returnType: CAPPluginReturnPromise)
     ]
+    static let foundGap = 1.5
+    private var lastFound: [String: Date] = [:] // tag → when "found" was last said (main thread)
+    private var nfcSession: AnyObject? // the open NFC sheet
     static let psmUUID = CBUUID(string: "7A1E0003-5199-4E2C-9B8A-516E5C11B001")
     static let hotUUID = CBUUID(string: "7A1E0002-5199-4E2C-9B8A-516E5C11B001")
     static let inviteUUID = CBUUID(string: "7A1E0004-5199-4E2C-9B8A-516E5C11B001")
@@ -108,7 +123,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         queue.async {
             self.startLan()
             self.startAware()
-            call.resolve(["aware": false, "lan": self.listener != nil, "ble": true, "nfc": false, "pair": self.canPair(), "link": true])
+            call.resolve(["aware": false, "lan": self.listener != nil, "ble": true, "nfc": false, "pair": self.canPair(), "link": true, "read": NearbyPlugin.canRead(), "nearcard": false])
         }
     }
 
@@ -138,7 +153,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
     // ---------- Bluetooth LE: finding only ----------
     private func scan() {
         guard let c = central, c.state == .poweredOn else { return }
-        c.scanForPeripherals(withServices: [NearbyPlugin.service], options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+        c.scanForPeripherals(withServices: [NearbyPlugin.service], options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]) // again and again: near.js sees her come closer (rssi)
     }
 
     private func advertise() {
@@ -202,15 +217,17 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
     }
 
     public func centralManager(_ c: CBCentralManager, didDiscover p: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        var found: String? = nil
+        var found: String? = nil, os = ""
         if let data = (advertisementData[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data])?[NearbyPlugin.service] {
-            found = data.map { String(format: "%02x", $0) }.joined()
+            found = data.map { String(format: "%02x", $0) }.joined(); os = "android"
         } else if let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String, name.hasPrefix("S:") {
-            found = String(name.dropFirst(2))
+            found = String(name.dropFirst(2)); os = "ios"
         }
         guard let t = found, t != tag else { return }
         blePeers[t] = p
-        notifyListeners("found", data: ["id": "ble:" + t, "tag": t, "via": "ble", "rssi": RSSI.intValue])
+        if let at = lastFound[t], Date().timeIntervalSince(at) < NearbyPlugin.foundGap { return }
+        lastFound[t] = Date()
+        notifyListeners("found", data: ["id": "ble:" + t, "tag": t, "via": "ble", "rssi": RSSI.intValue, "os": os])
     }
 
     // ---------- Android ↔ iPhone: the Bluetooth link, then her hotspot. Compiled only – see the head of this file ----------
@@ -737,3 +754,49 @@ final class StreamLink: NSObject, StreamDelegate {
         }
     }
 }
+
+// ---------- reading a nearcard (Apple's NFC sheet). Compiled only – see the head of this file ----------
+extension NearbyPlugin {
+    static func canRead() -> Bool {
+        #if canImport(CoreNFC)
+        return NFCNDEFReaderSession.readingAvailable
+        #else
+        return false
+        #endif
+    }
+
+    @objc func read(_ call: CAPPluginCall) {
+        #if canImport(CoreNFC)
+        guard NearbyPlugin.canRead() else { call.reject("not supported"); return }
+        DispatchQueue.main.async {
+            if self.nfcSession != nil { call.resolve(); return }
+            let session = NFCNDEFReaderSession(delegate: self, queue: nil, invalidateAfterFirstRead: true)
+            session.alertMessage = "Halte dein iPhone an das Android mit Sign."
+            self.nfcSession = session
+            session.begin()
+            call.resolve()
+        }
+        #else
+        call.reject("not supported")
+        #endif
+    }
+}
+
+#if canImport(CoreNFC)
+extension NearbyPlugin: NFCNDEFReaderSessionDelegate {
+    public func readerSession(_ session: NFCNDEFReaderSession, didInvalidateWithError error: Error) {
+        DispatchQueue.main.async { self.nfcSession = nil }
+    }
+
+    public func readerSession(_ session: NFCNDEFReaderSession, didDetectNDEFs messages: [NFCNDEFMessage]) {
+        for m in messages {
+            for r in m.records {
+                if let u = r.wellKnownTypeURIPayload(), u.absoluteString.contains("near=") {
+                    notifyListeners("touched", data: ["url": u.absoluteString])
+                    return
+                }
+            }
+        }
+    }
+}
+#endif
