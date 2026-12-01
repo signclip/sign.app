@@ -4,11 +4,12 @@
 //            pickup key (ECDH P-256): a signer seals a join for it; only this device can open it.
 //            access key (P-256, 21.11.): signs the wishes to an object storage's gateway (2-storage/gateway-store.js);
 //            kept apart from the device key, so access can be renewed without a new device (and no wish is a seal).
-//            APK (22.11., user): made inside the Android Keystore (native-keys.js), StrongBox or TEE; only alias and
-//            public half are kept here. Elsewhere non-extractable CryptoKeys in IndexedDB. A key made before stays
-//            what it was: a new one would make a new device (it would have to join again).
+//            APK (Android ≥ 12; 01.12., user): all three only inside the Android Keystore (native-keys.js), StrongBox or
+//            TEE; only alias and public half are kept here. If the Keystore does not answer (asked twice, 300 ms apart),
+//            the start fails with an error and the next call asks again – never a browser key instead: that would
+//            be a new device (it would have to join again). Web app: non-extractable CryptoKeys in IndexedDB.
 // Depends:   browser (IndexedDB, WebCrypto); 1-model/crypto.js, 1-model/ids.js; native-keys.js
-// Test:      needs a browser; the keys themselves are tested in tests/join.test.mjs and crypto tests.
+// Test:      tests/keys.test.mjs (keySource with a Map and a Keystore in memory); the keys themselves in join and crypto tests.
 // Limits:    one pair of each per device and browser profile; clearing site data = a new device (it
 //            joins again with a new hello; a gateway pairs it again with a new link).
 
@@ -38,33 +39,35 @@ async function run(mode, fn) {
   });
 }
 
-async function kept(name, make) {
-  const have = await run('readonly', (s) => s.get(name));
-  if (have) return have;
-  const made = await make();
-  await run('readwrite', (s) => s.put(made, name));
-  const back = await run('readonly', (s) => s.get(name)); // read back: some web views lose keys silently
-  if (!back) throw new Error(`keys not kept (${name})`);
-  return back;
+/**
+ * Where a device key comes from. get(name) / put(name, value): the store (IndexedDB here, a Map in the test);
+ * native: native-keys.js (available, has, create, handle); wait(ms): the pause before asking the Keystore again.
+ * → keyOf(name, kind 'sign' | 'agree', make) → { privateKey, public, hardware? }
+ */
+export function keySource({ get, put, native, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  const twice = async (fn) => { try { return await fn(); } catch { await wait(300); return fn(); } }; // busy at the start: once more, then an error
+  async function browser(name, make) {
+    const have = await get(name);
+    if (have) return have;
+    await put(name, await make());
+    const back = await get(name); // read back: some web views lose keys silently
+    if (!back) throw new Error(`keys not kept (${name})`);
+    return back;
+  }
+  async function keystore(name, kind) {
+    const have = await get(`native:${name}`);
+    if (have && (await twice(() => native.has(have.alias)))) return { privateKey: native.handle(have.alias, kind), public: have.public, hardware: have.hardware };
+    // none yet, or the Keystore lost it (the app's data cleared): a new one, and so a new device
+    const alias = `sign.${name}.${toBase32(crypto.getRandomValues(new Uint8Array(5)))}`;
+    const made = await twice(() => native.create(alias, kind));
+    const record = { alias, public: toBase32(kind === 'sign' ? compressP256(made.public) : made.public), hardware: made.hardware }; // pickup: 65 raw bytes
+    await put(`native:${name}`, record);
+    return { privateKey: native.handle(alias, kind), public: record.public, hardware: record.hardware };
+  }
+  // APK: only the Keystore – an error stays an error, never a browser key instead; web app: the browser's
+  return (name, kind, make) => (native.available() ? keystore(name, kind) : browser(name, make));
 }
-
-/** A key in the Keystore: made once (alias and public half kept here), then a handle. kind: 'sign' | 'agree'. */
-async function keptNative(name, kind) {
-  const have = await run('readonly', (s) => s.get(`native:${name}`));
-  if (have && (await nativeKeys.has(have.alias))) return { privateKey: nativeKeys.handle(have.alias, kind), public: have.public, hardware: have.hardware };
-  const alias = `sign.${name}.${toBase32(crypto.getRandomValues(new Uint8Array(5)))}`;
-  const made = await nativeKeys.create(alias, kind);
-  const record = { alias, public: toBase32(kind === 'sign' ? compressP256(made.public) : made.public), hardware: made.hardware }; // pickup: 65 raw bytes as before
-  await run('readwrite', (s) => s.put(record, `native:${name}`));
-  return { privateKey: nativeKeys.handle(alias, kind), public: record.public, hardware: record.hardware };
-}
-/** A key of this device: the browser key it already has (the Keystore failed once: keep it, a new one = a new device), else the Keystore, else a new browser key. */
-async function keyOf(name, kind, make) {
-  const have = await run('readonly', (s) => s.get(name));
-  if (have) return have;
-  if (nativeKeys.available()) { try { return await keptNative(name, kind); } catch { /* no plugin in this APK, or agree before Android 12: the browser's */ } }
-  return kept(name, make);
-}
+const keyOf = keySource({ get: (name) => run('readonly', (s) => s.get(name)), put: (name, value) => run('readwrite', (s) => s.put(value, name)), native: nativeKeys });
 
 let once = null; // one promise for everyone: two callers at the start must not make two different keys (14.11.)
 /** → { device: { privateKey, public, hardware? }, pickup: { privateKey, public }, access: { privateKey, public } } */

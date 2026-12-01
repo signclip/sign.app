@@ -3,8 +3,9 @@
 //
 // Purpose:   browser: values are sealed with an AES-256-GCM key that cannot be exported (it stays
 //            inside the browser's crypto); key and sealed values live in IndexedDB.
-//            APK (22.11.): the AES key lies in the Android Keystore (native-keys.js, alias sign.keychain); values
-//            sealed before with the browser's key are sealed anew by it the first time they are read. iOS: to come.
+//            APK (22.11.; Android ≥ 12): the AES key lies only in the Android Keystore (native-keys.js, alias
+//            sign.keychain); if it does not answer, an error (asked again at the next use), never the browser's key
+//            instead (01.12.). iOS: to come.
 // Depends:   browser (IndexedDB, Web Crypto); native-keys.js
 // Test:      needs a browser; the contract { get, set, remove } is what welcome.arrive() uses.
 // Limits:    one record per id, a few hundred bytes · clearing site data in the browser deletes it
@@ -33,11 +34,12 @@ async function key() {
   return k;
 }
 
-let ready = null; // is the Keystore's AES key there (made once)? asked once per start
+let ready = null; // is the Keystore's AES key there (made once)? asked once per start; an error is asked again
 const native = () => (ready ??= (async () => {
-  if (!nativeKeys.available()) return false;
-  try { if (!(await nativeKeys.has(ALIAS))) await nativeKeys.create(ALIAS, 'aes'); return true; } catch { return false; } // an APK without the plugin
-})());
+  if (!nativeKeys.available()) return false; // the web app
+  if (!(await nativeKeys.has(ALIAS))) await nativeKeys.create(ALIAS, 'aes');
+  return true;
+})().catch((err) => { ready = null; throw err; }));
 
 export const keychain = {
   async set(id, value) {
@@ -50,9 +52,7 @@ export const keychain = {
     const r = await tx('readonly', (s) => s.get(id));
     if (!r) return null;
     if (r.native) return dec.decode(await nativeKeys.decrypt(ALIAS, r.iv, r.data));
-    const value = dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: r.iv }, await key(), r.data));
-    if (await native()) await keychain.set(id, value); // sealed before by the browser's key: now by the Keystore
-    return value;
+    return dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: r.iv }, await key(), r.data));
   },
   async remove(id) { await tx('readwrite', (s) => s.delete(id)); },
 };

@@ -43,6 +43,7 @@ import { hintOf, onboardingSeries, onboardingView, onboardingRow } from './onboa
 import { listen } from './touch.js';
 import { takeFlow } from './take-flow.js';
 import { motionOf } from './motion.js';
+import { seenOf } from './seen.js';
 import { channelsOf } from './channels.js';
 import { insets, within, noPageZoom } from './safe.js';
 import { intakeOf } from './intake.js';
@@ -119,7 +120,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     },
   });
   follower.follow(store);
-  A.reindex = (how) => { const r = follower.reindex(how); Promise.resolve(r).then(() => A.motion?.fill(), () => {}); return r; }; // new landmarks in the index: their movement vectors follow (motion.js)
+  A.reindex = (how) => { const r = follower.reindex(how); Promise.resolve(r).then(() => { A.motion?.fill(); A.seen?.fill(); }, () => {}); return r; }; // new landmarks in the index: their movement vectors follow (motion.js)
   // All sharing points in one SQLite database on the device (21.11., user; 3-index/merged.js). Opened beside the start,
   // never in its way: until it is there (and if it cannot be: no OPFS, library not loadable) the parts stay as files.
   if (globalThis.Worker && navigator.storage?.getDirectory) {
@@ -239,6 +240,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   if (A.heard.on()) A.heard.ensure(); // switched on before: the model comes from the browser's cache
   A.computed = computedOf(A); // landmarks and mask of one's own takes, after the take, on this device (27.11.)
   A.motion = motionOf(A); // the Weite of the picture: a movement vector per take with landmarks (28.11.)
+  A.seen = seenOf(A); // what a take shows, EmbeddingGemma 2 in the APK's plugin (01.12.); nothing in a browser
   A.pass = passFlow(A); // passing on others' takes: free, or a request to the author (21.11.)
   A.calm = calmOf(A); // the button's times: start when calm, end by itself (20.11.)
   A.level = levelMeter(A); // the sound level on the audio arc while audio is on (21.11.)
