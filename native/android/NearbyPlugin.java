@@ -32,7 +32,7 @@
 //               to this one reads it. While the app is in front, reader mode switches on and off with a random beat
 //               (≈ 450 / 550 ms), so of two phones held together one reads while the other answers; a link read =
 //               event "touched". When this phone's tag was read, "read" (so the touch counts as yes on both sides).
-// start({ tag, label, card }) · stop() · connect({ id }) · send({ id, text | b64 }) · close({ id }) · state() · pair() · link({ id })
+// start({ tag, label, nearcard }) · stop() · connect({ id }) · send({ id, text | b64 }) · close({ id }) · state() · pair() · link({ id })
 // events: found { id, tag, label, via: aware | lan | ble, rssi } · lost { id } · open { id, tag, asked, via } · message { id, text | b64 } ·
 //         closed { id } · touched { url } · read {} · problem { what }
 // Permissions: "nearby devices" (Android 12+: Bluetooth scan/advertise/connect; Android 13+: nearby Wi-Fi devices) –
@@ -165,9 +165,9 @@ public class NearbyPlugin extends Plugin {
     public void start(PluginCall call) {
         tag = call.getString("tag", "");
         label = call.getString("label", "");
-        String card = call.getString("card", "");
+        String nearcard = call.getString("nearcard", "");
         if (tag.isEmpty()) { call.reject("no tag"); return; }
-        SignTagService.link = card; // the NFC tag answers with this link from now on
+        SignTagService.link = nearcard; // the NFC tag answers with my nearcard (a #near= link) from now on
         if (!granted()) { requestPermissionForAliases(aliases(), call, "afterPermission"); return; }
         begin(call);
     }

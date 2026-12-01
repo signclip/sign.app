@@ -5,7 +5,7 @@
 // system's rule for this kind of service, res/xml/sign_tag.xml).
 // The tag: ISO 7816-4 commands for the NDEF application D2760000850101 – select it, select the capability container
 // (E103), read it, select the NDEF file (E104), read it in pieces. Nothing can be written to it.
-// Limits: the link ≤ ≈ 4 KB (a card of Sign ≈ 400 bytes) · one reader at a time.
+// Limits: the link ≤ ≈ 4 KB (a nearcard ≈ 300–400 bytes) · one reader at a time.
 package org.signclip.signapp;
 
 import android.nfc.NdefMessage;
