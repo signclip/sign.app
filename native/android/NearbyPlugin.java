@@ -16,6 +16,14 @@
 //               (PASN). Then a secured data path, a TCP socket to her port, and both say who they are in a first
 //               frame (kind 2). Paired once, she is found again by herself: "found" with via "aware".
 //               COMPILED ONLY: no phone has run this; reports in Apple's forum say pairing with Android often fails.
+//   Android ↔ iPhone, no shared network (01.12., user: „Baue“): link({ id: "ble:<tag>" }) on a bubble found by
+//               Bluetooth only. A GATT server offers: PSM (my L2CAP channel) and HOT (my hotspot – read = this phone
+//               opens its own hotspot, LocalOnlyHotspot, no internet, nothing to switch on; answer: name, password,
+//               address, my TCP port, my tag). Tapping: read her PSM, open the L2CAP channel – the Bluetooth link,
+//               words and takes, ≈ 0.2–1 Mbit/s (via "ble"); is she an iPhone (she offers INVITE), open my hotspot
+//               and write it into INVITE: she joins and dials my TCP port – the fast link (via "lan"). Tapped by an
+//               iPhone: she reads PSM and HOT and does the same from her side. Who tapped is the one who asked.
+//               COMPILED ONLY: no phone has run this. Before Android 13 the hotspot needs location switched on.
 //   Bluetooth LE: advertise the same tag (service data under SERVICE_UUID) and scan for it – finds Sign devices also
 //               where Wi-Fi Aware is missing (older or cheaper chips, iPhones before iOS 26): event "found" with
 //               via "ble" and its signal. Bluetooth carries no data here: found by BLE only = connect through a
@@ -24,7 +32,7 @@
 //               to this one reads it. While the app is in front, reader mode switches on and off with a random beat
 //               (≈ 450 / 550 ms), so of two phones held together one reads while the other answers; a link read =
 //               event "touched". When this phone's tag was read, "read" (so the touch counts as yes on both sides).
-// start({ tag, label, card }) · stop() · connect({ id }) · send({ id, text | b64 }) · close({ id }) · state() · pair()
+// start({ tag, label, card }) · stop() · connect({ id }) · send({ id, text | b64 }) · close({ id }) · state() · pair() · link({ id })
 // events: found { id, tag, label, via: aware | lan | ble, rssi } · lost { id } · open { id, tag, asked, via } · message { id, text | b64 } ·
 //         closed { id } · touched { url } · read {} · problem { what }
 // Permissions: "nearby devices" (Android 12+: Bluetooth scan/advertise/connect; Android 13+: nearby Wi-Fi devices) –
@@ -37,6 +45,17 @@ package org.signclip.signapp;
 
 import android.Manifest;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothGatt;
+import android.bluetooth.BluetoothGattCallback;
+import android.bluetooth.BluetoothGattCharacteristic;
+import android.bluetooth.BluetoothGattServer;
+import android.bluetooth.BluetoothGattServerCallback;
+import android.bluetooth.BluetoothGattService;
+import android.bluetooth.BluetoothProfile;
+import android.bluetooth.BluetoothServerSocket;
+import android.bluetooth.BluetoothSocket;
+import android.net.wifi.WifiManager;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.le.AdvertiseCallback;
 import android.bluetooth.le.AdvertiseData;
@@ -133,6 +152,7 @@ public class NearbyPlugin extends Plugin {
         ConnectivityManager.NetworkCallback callback;
         ServerSocket server;
         Socket socket;
+        java.io.Closeable link; // what carries her now: the TCP socket or the Bluetooth link
         DataOutputStream out;
         boolean asked;
         InetAddress host; // same Wi-Fi: where her service listens
@@ -173,13 +193,14 @@ public class NearbyPlugin extends Plugin {
         r.put("ble", startBle());
         r.put("nfc", startNfc());
         r.put("pair", canPair());
+        r.put("link", startLink());
         call.resolve(r);
     }
 
     @PluginMethod
     public void stop(PluginCall call) {
         running = false;
-        stopNfc(); stopBle(); stopLan();
+        stopNfc(); stopLink(); stopBle(); stopLan();
         for (Peer p : peers.values()) closePeer(p, false);
         peers.clear();
         if (pub != null) pub.close();
@@ -441,12 +462,18 @@ public class NearbyPlugin extends Plugin {
     }
 
     private void opened(Peer p, Socket s, boolean asked) throws Exception {
+        synchronized (p) { if (p.link != null) { s.close(); return; } p.socket = s; }
+        openedStream(p, s, s.getInputStream(), s.getOutputStream(), asked, p.id.startsWith("lan:") ? "lan" : "aware");
+    }
+
+    /** A link stands (TCP or Bluetooth): frames in until it ends. */
+    private void openedStream(Peer p, java.io.Closeable c, java.io.InputStream ins, java.io.OutputStream os, boolean asked, String via) throws Exception {
         synchronized (p) {
-            if (p.socket != null) { s.close(); return; }
-            p.socket = s; p.out = new DataOutputStream(s.getOutputStream());
+            if (p.link != null && p.link != p.socket) { c.close(); return; }
+            p.link = c; p.out = new DataOutputStream(new java.io.BufferedOutputStream(os, 16384));
         }
-        emit("open", new JSObject().put("id", p.id).put("tag", p.tag).put("label", p.label == null ? "" : p.label).put("asked", asked).put("via", p.id.startsWith("lan:") ? "lan" : "aware"));
-        DataInputStream in = new DataInputStream(s.getInputStream());
+        emit("open", new JSObject().put("id", p.id).put("tag", p.tag).put("label", p.label == null ? "" : p.label).put("asked", asked).put("via", via));
+        DataInputStream in = new DataInputStream(ins);
         try {
             while (true) {
                 int n = in.readInt(), kind = in.readByte();
@@ -482,10 +509,11 @@ public class NearbyPlugin extends Plugin {
 
     private void closePeer(Peer p, boolean tell) {
         try { if (p.socket != null) p.socket.close(); } catch (Exception e) { /* closed */ }
+        try { if (p.link != null) p.link.close(); } catch (Exception e) { /* closed */ }
         try { if (p.server != null) p.server.close(); } catch (Exception e) { /* closed */ }
         try { if (p.callback != null) ((ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE)).unregisterNetworkCallback(p.callback); } catch (Exception e) { /* gone */ }
-        boolean was = p.socket != null;
-        p.socket = null; p.server = null; p.out = null; p.callback = null; p.asked = false;
+        boolean was = p.socket != null || p.link != null;
+        p.socket = null; p.link = null; p.server = null; p.out = null; p.callback = null; p.asked = false;
         if (tell && was) emit("closed", new JSObject().put("id", p.id));
     }
 
@@ -603,7 +631,7 @@ public class NearbyPlugin extends Plugin {
             Peer p = peers.get(id);
             if (p == null) { p = new Peer(); p.id = id; p.tag = her; peers.put(id, p); }
             if (p.label == null || p.label.isEmpty()) p.label = parts.length > 1 ? parts[1] : "";
-            opened(p, s, true);
+            opened(p, s, !invited.remove(her)); // I tapped her and gave her my hotspot: I asked, she is not to ask me
         } catch (Exception e) { try { s.close(); } catch (Exception x) { /* closed */ } }
     }
 
@@ -612,6 +640,227 @@ public class NearbyPlugin extends Plugin {
         try { if (nsd != null && discovering != null) nsd.stopServiceDiscovery(discovering); } catch (Exception e) { /* not looking */ }
         try { if (lanServer != null) lanServer.close(); } catch (Exception e) { /* closed */ }
         registered = null; discovering = null; lanServer = null; lanNames.clear();
+    }
+
+    // ---------- Android ↔ iPhone: Bluetooth link and my hotspot. Compiled only – see the head of this file ----------
+    static final UUID HOT_UUID = UUID.fromString("7a1e0002-5199-4e2c-9b8a-516e5c11b001");
+    static final UUID PSM_UUID = UUID.fromString("7a1e0003-5199-4e2c-9b8a-516e5c11b001");
+    static final UUID INVITE_UUID = UUID.fromString("7a1e0004-5199-4e2c-9b8a-516e5c11b001");
+    private final Map<String, BluetoothDevice> bleDevices = new ConcurrentHashMap<>(); // tag → found by Bluetooth
+    private final java.util.Set<String> invited = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>()); // tags I gave my hotspot
+    private BluetoothGattServer gattServer;
+    private BluetoothServerSocket l2Server;
+    private int l2Psm;
+    private WifiManager.LocalOnlyHotspotReservation hotspot;
+    private volatile byte[] hotValue; // what HOT answers once my hotspot stands
+    private final java.util.List<Runnable> hotWaiting = new java.util.ArrayList<>();
+
+    private boolean startLink() {
+        try {
+            BluetoothManager bm = (BluetoothManager) getContext().getSystemService(Context.BLUETOOTH_SERVICE);
+            BluetoothAdapter a = bm == null ? null : bm.getAdapter();
+            if (a == null || !a.isEnabled()) return false;
+            gattServer = bm.openGattServer(getContext(), new BluetoothGattServerCallback() {
+                @Override public void onCharacteristicReadRequest(BluetoothDevice d, int req, int offset, BluetoothGattCharacteristic ch) {
+                    if (PSM_UUID.equals(ch.getUuid())) { answer(d, req, offset, (l2Psm + "\n" + tag).getBytes(StandardCharsets.UTF_8)); return; }
+                    if (HOT_UUID.equals(ch.getUuid())) { ensureHotspot(() -> answer(d, req, offset, hotValue)); return; }
+                    try { gattServer.sendResponse(d, req, BluetoothGatt.GATT_FAILURE, offset, null); } catch (SecurityException e) { /* gone */ }
+                }
+            });
+            BluetoothGattService svc = new BluetoothGattService(SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY);
+            svc.addCharacteristic(new BluetoothGattCharacteristic(PSM_UUID, BluetoothGattCharacteristic.PROPERTY_READ, BluetoothGattCharacteristic.PERMISSION_READ));
+            svc.addCharacteristic(new BluetoothGattCharacteristic(HOT_UUID, BluetoothGattCharacteristic.PROPERTY_READ, BluetoothGattCharacteristic.PERMISSION_READ));
+            gattServer.addService(svc);
+            if (Build.VERSION.SDK_INT >= 29) {
+                final BluetoothServerSocket server = a.listenUsingInsecureL2capChannel();
+                l2Server = server; l2Psm = server.getPsm();
+                io.execute(() -> { while (running && l2Server == server) { try { final BluetoothSocket bs = server.accept(); io.execute(() -> acceptedLink(bs)); } catch (Exception e) { break; } } });
+            }
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    private void answer(BluetoothDevice d, int req, int offset, byte[] value) {
+        try {
+            byte[] v = value == null ? new byte[0] : value;
+            if (offset > v.length) { gattServer.sendResponse(d, req, BluetoothGatt.GATT_INVALID_OFFSET, offset, null); return; }
+            gattServer.sendResponse(d, req, BluetoothGatt.GATT_SUCCESS, offset, java.util.Arrays.copyOfRange(v, offset, v.length));
+        } catch (Exception e) { /* gone */ }
+    }
+
+    /** My own hotspot (no internet): opened once, kept while Sign runs; then what HOT answers. */
+    private void ensureHotspot(Runnable then) {
+        if (hotValue != null) { then.run(); return; }
+        synchronized (hotWaiting) { hotWaiting.add(then); if (hotWaiting.size() > 1) return; }
+        main.post(() -> {
+            try {
+                WifiManager wm = (WifiManager) getContext().getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                wm.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback() {
+                    @Override public void onStarted(WifiManager.LocalOnlyHotspotReservation r) {
+                        hotspot = r;
+                        io.execute(() -> hotReady(r));
+                    }
+                    @Override public void onFailed(int reason) { emit("problem", new JSObject().put("what", "hotspot").put("reason", reason)); hotDone("{\"e\":" + reason + "}"); }
+                }, main);
+            } catch (Exception e) { emit("problem", new JSObject().put("what", "hotspot")); hotDone("{\"e\":-1}"); }
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    private void hotReady(WifiManager.LocalOnlyHotspotReservation r) {
+        String ssid = "", pass = "";
+        try {
+            if (Build.VERSION.SDK_INT >= 30) { android.net.wifi.SoftApConfiguration c = r.getSoftApConfiguration(); ssid = c.getSsid(); pass = c.getPassphrase(); }
+            else { android.net.wifi.WifiConfiguration c = r.getWifiConfiguration(); ssid = c.SSID; pass = c.preSharedKey; }
+        } catch (Exception e) { /* none */ }
+        if (ssid != null && ssid.length() > 1 && ssid.startsWith("\"") && ssid.endsWith("\"")) ssid = ssid.substring(1, ssid.length() - 1);
+        String ip = "";
+        for (int i = 0; i < 20 && ip.isEmpty(); i++) { ip = hotspotAddress(); if (ip.isEmpty()) try { Thread.sleep(150); } catch (InterruptedException e) { break; } } // the interface comes a moment after
+        int port = lanServer == null ? 0 : lanServer.getLocalPort();
+        try {
+            JSObject o = new JSObject().put("s", ssid == null ? "" : ssid).put("p", pass == null ? "" : pass).put("i", ip).put("o", port).put("t", tag);
+            hotDone(o.toString());
+        } catch (Exception e) { hotDone("{\"e\":-2}"); }
+    }
+
+    private void hotDone(String json) {
+        hotValue = json.getBytes(StandardCharsets.UTF_8);
+        java.util.List<Runnable> run;
+        synchronized (hotWaiting) { run = new java.util.ArrayList<>(hotWaiting); hotWaiting.clear(); }
+        for (Runnable x : run) x.run();
+        if (json.contains("\"e\"")) hotValue = null; // failed: tried again on the next read
+    }
+
+    /** The IPv4 address of my hotspot: a private address on a Wi-Fi interface (ap0, swlan0, wlan1 …), not mobile data. */
+    private static String hotspotAddress() {
+        String any = "";
+        try {
+            for (java.net.NetworkInterface n : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                String name = n.getName();
+                if (!n.isUp() || n.isLoopback() || name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("tun") || name.startsWith("dummy") || name.startsWith("v4-")) continue;
+                for (InetAddress a : java.util.Collections.list(n.getInetAddresses())) {
+                    if (!(a instanceof java.net.Inet4Address) || !a.isSiteLocalAddress()) continue;
+                    if (name.startsWith("ap") || name.startsWith("swlan") || name.startsWith("softap") || name.startsWith("wlan")) return a.getHostAddress();
+                    any = a.getHostAddress();
+                }
+            }
+        } catch (Exception e) { /* none */ }
+        return any;
+    }
+
+    /** Someone opened my L2CAP channel: her first frame says who. */
+    private void acceptedLink(BluetoothSocket bs) {
+        try {
+            DataInputStream in = new DataInputStream(bs.getInputStream());
+            int n = in.readInt(), kind = in.readByte();
+            if (n <= 0 || n > 400 || kind != 2) { bs.close(); return; }
+            byte[] b = new byte[n];
+            in.readFully(b);
+            String[] parts = new String(b, StandardCharsets.UTF_8).split("\n", 2);
+            String her = parts[0].trim();
+            if (!her.matches("[0-9a-f]{16}") || her.equals(tag)) { bs.close(); return; }
+            Peer p = blePeer(her, parts.length > 1 ? parts[1] : "");
+            hello(bs.getOutputStream());
+            openedStream(p, bs, in, bs.getOutputStream(), true, "ble");
+        } catch (Exception e) { try { bs.close(); } catch (Exception x) { /* closed */ } }
+    }
+
+    private Peer blePeer(String her, String name) {
+        String id = "ble:" + her;
+        Peer p = peers.get(id);
+        if (p == null) { p = new Peer(); p.id = id; p.tag = her; peers.put(id, p); }
+        if (name != null && !name.isEmpty()) p.label = name;
+        return p;
+    }
+
+    private void hello(java.io.OutputStream os) throws java.io.IOException {
+        byte[] who = (tag + "\n" + label).getBytes(StandardCharsets.UTF_8);
+        DataOutputStream o = new DataOutputStream(os);
+        o.writeInt(who.length); o.writeByte(2); o.write(who); o.flush();
+    }
+
+    /** The tap on someone found by Bluetooth only: her channel, and – is she an iPhone – my hotspot for her. */
+    @PluginMethod
+    public void link(PluginCall call) {
+        String id = call.getString("id", ""), her = id.startsWith("ble:") ? id.substring(4) : "";
+        BluetoothDevice d = bleDevices.get(her);
+        if (!running || d == null) { call.reject("not reachable"); return; }
+        Peer known = peers.get(id);
+        if (known != null && known.link != null) { call.resolve(); return; }
+        try { d.connectGatt(getContext(), false, new Linker(her, d), BluetoothDevice.TRANSPORT_LE); call.resolve(); }
+        catch (SecurityException e) { call.reject("permission"); }
+    }
+
+    /** One GATT visit to her: MTU, services, read PSM → open the channel; write my hotspot into INVITE if she has it. */
+    private class Linker extends BluetoothGattCallback {
+        final String her; final BluetoothDevice device;
+        BluetoothGattCharacteristic invite;
+        Linker(String her, BluetoothDevice device) { this.her = her; this.device = device; }
+        @Override public void onConnectionStateChange(BluetoothGatt g, int status, int state) {
+            try {
+                if (state == BluetoothProfile.STATE_CONNECTED) g.requestMtu(247);
+                else if (state == BluetoothProfile.STATE_DISCONNECTED) g.close();
+            } catch (SecurityException e) { /* gone */ }
+        }
+        @Override public void onMtuChanged(BluetoothGatt g, int mtu, int status) { try { g.discoverServices(); } catch (SecurityException e) { /* gone */ } }
+        @Override public void onServicesDiscovered(BluetoothGatt g, int status) {
+            BluetoothGattService svc = g.getService(SERVICE_UUID);
+            BluetoothGattCharacteristic psm = svc == null ? null : svc.getCharacteristic(PSM_UUID);
+            invite = svc == null ? null : svc.getCharacteristic(INVITE_UUID);
+            try { if (psm != null) g.readCharacteristic(psm); else { emit("problem", new JSObject().put("what", "link")); g.disconnect(); } } catch (SecurityException e) { /* gone */ }
+        }
+        @Override public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic ch, byte[] value, int status) { read(g, value, status); } // Android 13+
+        @SuppressWarnings("deprecation")
+        @Override public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic ch, int status) { if (Build.VERSION.SDK_INT < 33) read(g, ch.getValue(), status); }
+        private void read(BluetoothGatt g, byte[] value, int status) {
+            String[] parts = new String(value == null ? new byte[0] : value, StandardCharsets.UTF_8).split("\n");
+            int psm = 0;
+            try { psm = Integer.parseInt(parts[0].trim()); } catch (Exception e) { /* none */ }
+            final int at = psm;
+            if (at > 0 && Build.VERSION.SDK_INT >= 29) io.execute(() -> dialLink(her, device, at));
+            if (invite == null) { try { g.disconnect(); } catch (SecurityException e) { /* gone */ } return; } // an Android: the channel is all
+            ensureHotspot(() -> main.post(() -> writeInvite(g)));
+        }
+        @SuppressWarnings("deprecation")
+        private void writeInvite(BluetoothGatt g) {
+            byte[] v = hotValue;
+            if (v == null) { try { g.disconnect(); } catch (SecurityException e) { /* gone */ } return; }
+            invited.add(her);
+            try {
+                if (Build.VERSION.SDK_INT >= 33) g.writeCharacteristic(invite, v, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+                else { invite.setValue(v); invite.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT); g.writeCharacteristic(invite); }
+            } catch (SecurityException e) { /* gone */ }
+        }
+        @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic ch, int status) {
+            if (status != BluetoothGatt.GATT_SUCCESS) { invited.remove(her); emit("problem", new JSObject().put("what", "invite")); }
+            try { g.disconnect(); } catch (SecurityException e) { /* gone */ }
+        }
+    }
+
+    @android.annotation.TargetApi(29)
+    private void dialLink(String her, BluetoothDevice d, int psm) {
+        Peer p = blePeer(her, "");
+        if (p.link != null) return;
+        try {
+            BluetoothSocket bs = d.createInsecureL2capChannel(psm);
+            bs.connect();
+            hello(bs.getOutputStream());
+            DataInputStream in = new DataInputStream(bs.getInputStream());
+            int n = in.readInt(), kind = in.readByte(); // her hello: who she is
+            if (n <= 0 || n > 400 || kind != 2) { bs.close(); return; }
+            byte[] b = new byte[n];
+            in.readFully(b);
+            String[] parts = new String(b, StandardCharsets.UTF_8).split("\n", 2);
+            if (parts.length > 1 && !parts[1].isEmpty()) p.label = parts[1];
+            openedStream(p, bs, in, bs.getOutputStream(), false, "ble");
+        } catch (Exception e) { emit("problem", new JSObject().put("what", "link")); }
+    }
+
+    private void stopLink() {
+        try { if (gattServer != null) gattServer.close(); } catch (Exception e) { /* closed */ }
+        try { if (l2Server != null) l2Server.close(); } catch (Exception e) { /* closed */ }
+        try { if (hotspot != null) hotspot.close(); } catch (Exception e) { /* closed */ }
+        gattServer = null; l2Server = null; hotspot = null; hotValue = null; bleDevices.clear(); invited.clear();
     }
 
     // ---------- Bluetooth LE: finding only ----------
@@ -625,6 +874,7 @@ public class NearbyPlugin extends Plugin {
             String t = d != null ? hex(d) : null;
             if (t == null) { String name = r.getScanRecord().getDeviceName(); if (name != null && name.startsWith("S:")) t = name.substring(2); } // an iPhone puts its tag into its name
             if (t == null || t.equals(tag)) return;
+            bleDevices.put(t, r.getDevice());
             emit("found", new JSObject().put("id", "ble:" + t).put("tag", t).put("via", "ble").put("rssi", r.getRssi()));
         }
     };
@@ -636,8 +886,8 @@ public class NearbyPlugin extends Plugin {
             if (a == null || !a.isEnabled()) return false;
             advertiser = a.getBluetoothLeAdvertiser();
             scanner = a.getBluetoothLeScanner();
-            if (advertiser != null) advertiser.startAdvertising(new AdvertiseSettings.Builder().setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED).setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM).setConnectable(false).build(),
-                new AdvertiseData.Builder().addServiceUuid(SERVICE_UUID).addServiceData(SERVICE_UUID, unhex(tag)).build(), advertised);
+            if (advertiser != null) advertiser.startAdvertising(new AdvertiseSettings.Builder().setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED).setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM).setConnectable(true).build(), // connectable: an iPhone reads my channel and hotspot (link)
+                new AdvertiseData.Builder().addServiceUuid(SERVICE_UUID).build(), new AdvertiseData.Builder().addServiceData(SERVICE_UUID, unhex(tag)).build(), advertised); // the tag in the scan response: both together exceed 31 bytes
             if (scanner != null) scanner.startScan(java.util.Collections.singletonList(new ScanFilter.Builder().setServiceUuid(SERVICE_UUID).build()), new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(), scanned);
             return advertiser != null || scanner != null;
         } catch (SecurityException e) { return false; }
