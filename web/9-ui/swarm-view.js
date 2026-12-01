@@ -120,7 +120,7 @@ export function swarmLayout(swarm, size, { me = null, area = swarmArea(size) } =
   return { area, k, nodes, waiting, pills, more, core };
 }
 
-const short = (label, r) => { const s = String(label ?? '').trim(), n = r >= 20 ? 6 : r >= 17 ? 4 : r >= 14 ? 3 : 1; return s.length > n ? (n > 4 ? `${s.slice(0, n - 1)}…` : s.slice(0, n)) : s; };
+export const short = (label, r) => { const s = String(label ?? '').trim(), n = r >= 20 ? 6 : r >= 17 ? 4 : r >= 14 ? 3 : 1; return s.length > n ? (n > 4 ? `${s.slice(0, n - 1)}…` : s.slice(0, n)) : s; };
 const box = (b) => `left:${f1(b.x - b.r)}px;top:${f1(b.y - b.r)}px;width:${f1(2 * b.r)}px;height:${f1(2 * b.r)}px;font-size:${f1(Math.max(9, Math.min(12, b.r * 0.52)))}px`;
 
 /**

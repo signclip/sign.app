@@ -12,25 +12,36 @@
 //                      (29.11., user: „visuelle, Audio-similar durch modeling von direkt langsam abfaden“): the take
 //                      itself 1, the step's likeness and below = the faintest (30 %), between them linear; no take is
 //                      left out any more (user: „alle verfügbaren Takes“)
-// Depends:   6-compute/motion.js, 6-compute/landmarks.js, 3-index/vectors.js, similar-range.js
+//              learn   what counts how much – which hand, its path, shape or where – is learned from this person's
+//                      takes that carry a written word (30.11., 6-compute/weigh.js): anew whenever those change,
+//                      used only when the nearest take is then more often one of the same word; the device asks
+//                      with these six weights, the vectors stay as they are. What it learned stands in
+//                      sign-debug.txt ('motion learned …') and in state.learned
+//              words   visual → text at its simplest: the words of the takes that move the same (step 1), else
+//                      similar (2), else far (3), as shares (5 of them) – of every take this device reads; no
+//                      gesture shows them yet
+// Depends:   6-compute/motion.js, 6-compute/weigh.js, 6-compute/landmarks.js, 3-index/vectors.js, similar-range.js, debug.js
 // Test:      tests/ui.test.mjs ("motion": index, store and vectors in memory)
 // Limits:    where the fade reaches the faintest per step: same 0.85, similar 0.7, far 0.5 (alike: 1 = the same direction) ·
 //            ≤ 1,000 nearest get a likeness (vectors.js near: the best 1,000 by bits, then the angle), the rest count 0
 //            · vectors in memory only (32 + 256 B each; 20,000 takes ≈ 6 MB), made anew after a restart, ≤ 200 per
-//            session (≈ 200 × 0.85 MB read once) · first method, explainable, not trained: a take is near one of the same
-//            form and path of the hands, not yet of the same meaning.
+//            session (≈ 200 × 0.85 MB read once) · explainable, trained only in six weights: a take is near one of the
+//            same form and path of the hands, not yet of the same meaning · the weights apply to the vectors this
+//            device made in this session (≤ 200); learning ≈ 50 ms for 200 takes (a phone 3–5 ×), never while a take records.
 
 import { motionVector, doneLandmarks, METHOD } from '../6-compute/motion.js';
+import { labelsOf, learn, weigh, likeness, wordsNear, NAMES } from '../6-compute/weigh.js';
 import { readLandmarks } from '../6-compute/landmarks.js';
 import { vectorsOf } from '../3-index/vectors.js';
 import { readyNow } from './similar-range.js';
 import { idKey } from '../1-model/ids.js';
+import { step as logStep } from './debug.js';
 
 export const FLOOR = Object.freeze({ 1: 0.85, 2: 0.7, 3: 0.5 });
 const MOST = 1000, BUDGET = 200;
 
 export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGET } = {}) {
-  const s = { table, own: new Map(), done: new Set(), failed: new Set(), filling: null, asking: null, budget };
+  const s = { table, own: new Map(), done: new Set(), failed: new Set(), filling: null, asking: null, budget, learned: null, learnedFrom: '' };
   const calm = () => A.st.rec === 'idle';
   const vectors = async () => (s.table ??= await vectorsOf());
   const storeOf = (name) => (A.sources ?? []).find((x) => x.name === name)?.store ?? (name === 'own' ? A.store : null);
@@ -54,8 +65,40 @@ export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGE
           if (s.done.size === 1) { readyNow('v', true); A.paint?.(); }
         } catch (err) { s.failed.add(d.key); console.warn('motion', err?.message ?? err); }
       }
+      while (!calm()) await new Promise((r) => setTimeout(r, 300));
+      try { relearn(); } catch (err) { console.warn('motion', err?.message ?? err); } // learning never stops the vectors
     })().finally(() => { s.filling = null; });
     return s.filling;
+  }
+
+  /** What counts how much (weigh.js), learned anew when this person's takes with a word and a vector have changed. */
+  function relearn() {
+    const labels = labelsOf(A.index, { whose: A.person?.id ?? null });
+    const examples = [...s.own].filter(([key]) => labels.has(key)).map(([key, v]) => ({ key, v, words: labels.get(key) }));
+    const from = examples.map((e) => `${e.key} ${e.words.join(' ')}`).join('|');
+    if (from === s.learnedFrom) return s.learned;
+    s.learnedFrom = from;
+    const start = Date.now(), r = learn(examples), pc = (x) => `${Math.round(100 * x)} %`;
+    s.learned = r.weights ? { weights: r.used ? r.weights : null, fitted: r.weights, takes: r.takes, words: r.words, before: r.before, after: r.after } : null;
+    if (r.weights) logStep('motion', `learned ${r.takes} takes ${r.words} words · first ${pc(r.before.first)} → ${pc(r.after.first)} · of 5 ${pc(r.before.among)} → ${pc(r.after.among)} · ${r.used ? '' : 'not used: '}${NAMES.map((n, k) => `${n} ${r.weights[k]}`).join(', ')}`, null, Date.now() - start);
+    return s.learned;
+  }
+
+  /** The nearest takes of a take this device has a vector for (without itself): asked from the table, then weighed. */
+  async function nearest(key) {
+    const v = s.own.get(key);
+    if (!v) return null;
+    const hits = (await (await vectors()).near(METHOD, v, { limit: MOST })).filter((h) => h.key !== key);
+    const w = s.learned?.weights;
+    if (!w) return hits;
+    const q = weigh(v, w);
+    return hits.map((h) => (s.own.has(h.key) ? { ...h, score: likeness(q, weigh(s.own.get(h.key), w)) } : h)).sort((a, b) => b.score - a.score);
+  }
+
+  /** Visual → text at its simplest: the words of the takes that move the same, else similar, else far → [{ word, share, step }], at most 5; [] when nothing is known. */
+  async function words(key = focusKey()) {
+    const hits = key ? await nearest(key) : null;
+    return hits ? wordsNear(hits, labelsOf(A.index), { floors: [FLOOR[1], FLOOR[2], FLOOR[3]] }) : [];
   }
 
   /** The :v key of the take in the button (an earlier one on the line, else the last kept). */
@@ -70,16 +113,15 @@ export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGE
   /** The Weite of v set to step (0 = off): the nearest takes for the take in the button, into A.data.motion. */
   async function focus(step) {
     if (!step) { A.data.motion = null; return null; }
-    const key = focusKey(), v = key ? s.own.get(key) : null;
-    if (!v) { A.data.motion = { key, step, keys: null }; return null; } // no movement known for it: nothing narrows
-    const hits = await (await vectors()).near(METHOD, v, { limit: MOST }); // every likeness: the step says where the fade ends, it leaves nothing out
-    A.data.motion = { key, step, keys: new Map([[key, 1], ...hits.map((h) => [h.key, h.score])]) };
+    const key = focusKey(), hits = key ? await nearest(key) : null; // every likeness: the step says where the fade ends, it leaves nothing out
+    if (!hits) { A.data.motion = { key, step, keys: null }; return null; } // no movement known for it: nothing narrows
+    A.data.motion = { key, step, keys: new Map([...hits.map((h) => [h.key, h.score]), [key, 1]]) };
     return A.data.motion;
   }
 
   return {
-    fill, focus, focusKey,
-    get state() { return { vectors: s.done.size, left: s.budget, failed: s.failed.size }; },
+    fill, focus, focusKey, words,
+    get state() { return { vectors: s.done.size, left: s.budget, failed: s.failed.size, learned: s.learned }; },
   };
 }
 

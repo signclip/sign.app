@@ -419,20 +419,15 @@ video::-webkit-media-controls { display: none !important; }
 .who-peek span { font: 600 11px Inter, system-ui, sans-serif; color: var(--b-now); white-space: nowrap; opacity: 0; transition: opacity .12s; }
 #sharing.from-button { animation: who-open .34s cubic-bezier(.2,.7,.3,1); }
 @keyframes who-open { from { clip-path: circle(0 at var(--ox, 50%) var(--oy, 50%)); opacity: .6; } to { clip-path: circle(150vmax at var(--ox, 50%) var(--oy, 50%)); opacity: 1; } }
-/* a direct connection (direct.js, 30.11.): one bubble per device at the top – her picture live, her name, her last words */
+/* a direct connection (direct.js, 30.11.): one bubble per device at the left edge – the swarm's bubble (.sw below): her name in it, her picture live, her last words beside it */
 #direct { position: fixed; left: 0; right: 0; top: calc(env(safe-area-inset-top, 0px) + 8px); height: 0; z-index: 28; pointer-events: none; }
 .dp { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 2px; transition: left .25s, top .25s, width .25s; pointer-events: none; }
-.dp.big { z-index: 1; }
-.dp-face { position: relative; width: var(--s); height: var(--s); border-radius: 50%; overflow: hidden; background: var(--sc); border: 3px solid var(--sc-stroke); pointer-events: all; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+.dp.big { z-index: 1; } #direct.under { display: none; }
+.dp-face { position: relative; width: var(--s); height: var(--s); box-sizing: border-box; overflow: hidden; pointer-events: all; font-size: 12px; }
 .dp.big .dp-face { border-radius: 22px; }
-.dp-face video { width: 100%; height: 100%; object-fit: cover; display: block; }
-.dp-face b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 700 24px Inter, system-ui, sans-serif; color: #0C447C; }
-.dp.calling .dp-face, .dp.joining .dp-face { border-style: dashed; animation: breathe 1.4s ease-in-out infinite; }
-.dp.ringing .dp-face { border-color: var(--hold); border-width: 4px; animation: breathe 1s ease-in-out infinite; }
-.dp.open .dp-face { border-color: #1D9E75; }
-.dp.sending .dp-face { border-style: dotted; }
-.dp-name { font: 600 11px Inter, system-ui, sans-serif; color: var(--ink, #222); background: color-mix(in srgb, var(--paper, #fff) 85%, transparent); border-radius: 6px; padding: 0 4px; white-space: nowrap; }
+.dp-face video { width: 100%; height: 100%; object-fit: cover; display: none; border-radius: inherit; } .dp.shows .dp-face video { display: block; }
+.dp-face b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: inherit; color: inherit; }
+.dp-name { display: none; font: 600 12px Inter, system-ui, sans-serif; color: var(--mut); white-space: nowrap; } .dp.shows .dp-name { display: block; } /* her picture covers her name: it stands below, as a swarm's name does */
 .dp-words { position: absolute; left: calc(var(--s) + 6px); top: 6px; display: flex; flex-wrap: nowrap; gap: 3px; max-width: 120px; overflow: hidden; pointer-events: all; }
 .dp-words .chip { flex: none; height: 22px; font-size: 12px; padding: 0 7px; }
-.dp.big .dp-name { position: absolute; bottom: 8px; } .dp.big .dp-words { left: 8px; top: 8px; max-width: calc(100% - 16px); }
-.dp.near .dp-face { opacity: .55; border-style: dashed; border-color: var(--sc-stroke); box-shadow: none; } /* found nearby, not connected (30.11., near.js): tap = connect */
+.dp.big .dp-name { position: absolute; bottom: 8px; background: color-mix(in srgb, var(--paper, #fff) 85%, transparent); border-radius: 6px; padding: 0 4px; color: var(--ink, #222); } .dp.big .dp-words { left: 8px; top: 8px; max-width: calc(100% - 16px); }

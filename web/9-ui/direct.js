@@ -23,6 +23,8 @@
 //            a grant becomes her folder's tile (share-give.js keepGrant).
 //            Nearby without a net (30.11., near.js): a device found nearby is a faint bubble (tap = connect, ↓ = not
 //            again); its pipe (1-model/near-wire.js) stands in for the data channel – words, takes, lines, grants alike.
+//            Her bubble is the swarm's bubble (swarm-view.js): her name in it, dashed = waiting, the blue dashed ring
+//            breathing = she asks; held = the view of wer with everyone who is here (share-near.js).
 //            Picture and sound for her: in the same network WebRTC, agreed through the pipe (host addresses only);
 //            over the phones' own link (Wi-Fi Aware), or when that does not stand within RTC_OVER_MS = 6 s, packed
 //            pieces through the pipe (near-media.js).
@@ -39,15 +41,18 @@
 import { filesOut, Receiver, inviteLink, fromInvite, offersTo } from '../1-model/direct-wire.js';
 import { directNote, sendNote, notesFor, EXPIRE_MS } from '../8-join/direct.js';
 import { chainFiles } from '../4-save/chain-files.js';
-import { canFrames, mediaOut, mediaIn, HIGH } from './near-media.js';
+import { canSend, canTake, takes, mediaOut, mediaIn, HIGH } from './near-media.js';
+import { short } from './swarm-view.js';
 
 export const DEFAULT_ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 export const VIDEO_PEERS = 4, LOOK_MS = 15_000, WAIT_LOOK_MS = 2_000, GATHER_MS = 3_000, LOW = 256 * 1024, RTC_OVER_MS = 6_000;
 const rnd = () => [...globalThis.crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(36).padStart(2, '0')).join('').slice(0, 14);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc = globalThis.RTCPeerConnection, base = '', root = () => document.querySelector('#direct'), now = () => Date.now(), near = () => A.near } = {}) {
+export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc = globalThis.RTCPeerConnection, base = '', root = () => document.querySelector('#direct'), now = () => Date.now(), near = () => A.near, onChange = () => {} } = {}) {
   const peers = new Map(), seen = new Set(), sessions = new Map(), hidden = new Set();
+  let said = '';
+  const change = () => { const now = [...peers.values()].map((p) => `${p.id} ${p.state}`).join('|'); if (now !== said) { said = now; onChange(); } }; // who is there or how changed: the view of wer draws anew (share-near.js)
   let timer = null, waitTimer = null, big = null, frames = null; // frames: my camera and microphone packed once for everyone reached through a pipe (near-media.js)
   const me = () => A.device;
   const say = (t) => A.say?.(t);
@@ -80,7 +85,7 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
       navigator.vibrate?.(20); paint();
       if (p.pipe) nearMedia(p);
     };
-    if (p.pipe) ch.onmedia = (e) => { p.media ??= mediaIn(() => { p.remote = p.media.stream; paint(); }); p.media.push(e.data); };
+    if (p.pipe && canTake()) ch.onmedia = (e) => { p.media ??= mediaIn(() => { p.remote = p.media.stream; paint(); }); p.media.push(e.data); };
     ch.onclose = () => gone(p, false);
     ch.onmessage = (e) => { p.inbox = (p.inbox ?? Promise.resolve()).then(() => p.receiver.push(e.data)).then((got) => got.forEach((m) => received(p, m))).catch((err) => console.warn('direct', err)); };
   }
@@ -295,7 +300,12 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
   }
 
   // ---------- on the screen ----------
+  /** How her bubble looks, in the swarm's own signs (swarm-view.js, look.css .sw): found or asked by me = waiting, dashed
+   *  (asked: the edge of something being sent) · she asks = something of hers waits for me, the blue dashed ring, breathing ·
+   *  connected = a bubble within · files going = the edge of something being sent. */
+  const look = (p) => (p.state === 'near' ? 'sw waits' : p.state === 'calling' || p.state === 'joining' ? 'sw waits sending' : p.state === 'ringing' ? 'sw brings breathe' : `sw${p.sending ? ' sending' : ''}`);
   function paint() {
+    change();
     const el = root();
     if (!el) return;
     const list = [...peers.values()].sort((a, b) => a.at - b.at), L = A.L, k = L?.k ?? 1;
@@ -307,17 +317,19 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
       let node = el.querySelector(`[data-id="${CSS.escape(p.id)}"]`);
       if (!node) {
         node = document.createElement('div'); node.className = 'dp'; node.dataset.id = p.id;
-        node.innerHTML = '<div class="dp-face"><video autoplay playsinline></video><b></b></div><span class="dp-name"></span><div class="dp-words"></div>';
+        node.innerHTML = '<div class="dp-face sw"><video autoplay playsinline></video><b></b></div><span class="dp-name"></span><div class="dp-words"></div>';
         el.appendChild(node);
       }
-      node.className = `dp ${p.state}${p.sending ? ' sending' : ''}${big === p.id ? ' big' : ''}${p.link ? ' link' : ''}`;
+      const shows = Boolean(p.remote?.getVideoTracks().length);
+      node.className = `dp ${p.state}${big === p.id ? ' big' : ''}${p.link ? ' link' : ''}${shows ? ' shows' : ''}`;
       const face = node.querySelector('.dp-face'), v = node.querySelector('video');
+      face.className = `dp-face ${look(p)}`; // the same bubble as in a swarm (swarm-view.js), so a someone looks the same everywhere
       face.dataset.role = `direct:${p.id}`;
       if (big === p.id && L) { Object.assign(node.style, { left: `${L.cx - L.rx}px`, top: `${L.cy - L.ry}px`, width: `${2 * L.rx}px` }); node.style.setProperty('--s', `${2 * L.ry}px`); }
       else { Object.assign(node.style, { left: '6px', top: `${i * (size + gap)}px`, width: `${size}px` }); node.style.setProperty('--s', `${size}px`); }
       if (v.srcObject !== (p.remote ?? null)) { v.srcObject = p.remote ?? null; v.play?.().catch(() => {}); }
       v.muted = false;
-      node.querySelector('b').textContent = p.remote?.getVideoTracks().length ? '' : (p.label || '?').slice(0, 1).toUpperCase();
+      node.querySelector('b').textContent = shows ? '' : short(p.label || '?', size / 2);
       node.querySelector('.dp-name').textContent = p.label;
       const ws = node.querySelector('.dp-words'), html = p.words.slice(-3).map((w, j) => `<span class="chip next" data-role="dword:${esc(p.id)}:${p.words.length - Math.min(3, p.words.length) + j}">${esc(w)}</span>`).join('');
       if (ws.dataset.html !== html) { ws.innerHTML = html; ws.dataset.html = html; }
@@ -337,6 +349,7 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
     const p = peers.get(r.slice(7));
     if (!p) return null;
     if (ev.type === 'swipe' && (ev.dir === 'down' || ev.dir === 'down-out')) return end(p.id);
+    if (ev.type === 'hold') { navigator.vibrate?.(8); return A.engine?.openNear?.() ?? null; } // held: everyone who is here, in the view of wer (as a group held on the map opens its swarm there)
     if (ev.type !== 'tap') return null;
     if (p.state === 'near') { navigator.vibrate?.(10); return near()?.connect(p.tag); }
     if (p.state === 'ringing') return accept(p.id);
@@ -349,11 +362,13 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
   /** The pipe is open. In the same network (how 'lan'): WebRTC, agreed through the pipe – the smaller id offers; when it
    *  does not stand after RTC_OVER_MS, or the phones only have their own link (Wi-Fi Aware): packed pieces through the pipe. */
   function nearMedia(p) {
-    if (p.how !== 'lan' || !rtc) return framesTo(p);
+    takes().then((t) => { if (p.state === 'open') send(p, { t: 'rtc', kind: 'takes', ...t }); }); // what I can unpack: she packs what I can show (an iPhone: H.264, no sound)
+    if (p.how !== 'lan' || !rtc) { p.useFrames = true; return framesTo(p); }
     if (offersTo(me(), p.id)) rtcOver(p, null).catch((err) => { console.warn('direct', err); framesInstead(p, true); });
     return null;
   }
   async function rtcOver(p, m) {
+    if (m?.kind === 'takes') { p.takes = { video: Array.isArray(m.video) ? m.video : [], audio: Boolean(m.audio) }; if (p.sink) { frames?.remove(p.sink); p.sink = null; } return framesTo(p); }
     if (m?.kind === 'frames') return framesInstead(p, false);
     if (m?.kind === 'answer') return p.pc?.setRemoteDescription({ type: 'answer', sdp: m.sdp }).catch(() => framesInstead(p, true));
     const pc = connection(p, []); // host addresses only: nothing outside is asked
@@ -373,14 +388,15 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
     try { pc?.close(); } catch { /* closed */ }
     if (p.state !== 'open') return;
     if (tell) send(p, { t: 'rtc', kind: 'frames' });
+    p.useFrames = true;
     framesTo(p);
   }
   function framesTo(p) {
     const s = local();
-    if (!s || !canFrames() || p.sink) return;
+    if (!s || !canSend() || p.sink || !p.useFrames || !p.takes || (!p.takes.video.length && !p.takes.audio)) return; // she said what she can unpack, and it is something
     if (frames && frames.stream !== s) { const old = frames.sinks(); frames.stop(); frames = mediaOut(s); old.forEach((x) => frames.add(x)); } // the camera was changed since
     frames ??= mediaOut(s);
-    p.sink = { send: (b) => p.pipe.sendMedia(b), busy: () => p.pipe.queued > HIGH, video: A.st?.strands?.v !== false && open().filter((x) => x !== p && x.sink?.video).length < VIDEO_PEERS, audio: A.st?.strands?.a !== false };
+    p.sink = { send: (b) => p.pipe.sendMedia(b), busy: () => p.pipe.queued > HIGH, codecs: p.takes.video, video: p.takes.video.length > 0 && A.st?.strands?.v !== false && open().filter((x) => x !== p && x.sink?.video).length < VIDEO_PEERS, audio: p.takes.audio && A.st?.strands?.a !== false };
     frames.add(p.sink);
   }
 
@@ -414,6 +430,14 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
     return p;
   }
 
+  /** The app drew anew (app.js paint): her big picture lies over the take window, so it moves with it; under the view of wer the bubbles do not show. */
+  let laid = '';
+  function layout() {
+    root()?.classList.toggle('under', Boolean(A.st?.share)); // the view of wer is open: there they are a swarm (share-near.js), not also bubbles over it
+    const L = A.L; if (!big || !L) return;
+    const at = `${L.cx} ${L.cy} ${L.rx} ${L.ry}`; if (at !== laid) { laid = at; paint(); }
+  }
+
   watch();
-  return { call, invite, accept, end, words, sendChain, sendGrant, poll, paint, gesture, fromLink, nearby, attach, peers: () => [...peers.values()], open: () => open().map((p) => p.id), has: (id) => peers.get(id)?.state === 'open', watch };
+  return { call, invite, accept, end, words, sendChain, sendGrant, poll, paint, layout, gesture, fromLink, nearby, attach, peers: () => [...peers.values()], open: () => open().map((p) => p.id), has: (id) => peers.get(id)?.state === 'open', watch };
 }

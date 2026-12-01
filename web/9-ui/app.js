@@ -281,6 +281,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     onRole: () => { if (A.st.onboard.on) { A.dispatch({ type: 'onboard', patch: { on: false } }); A.dispatch({ type: 'context', text: '' }); keep('sign.series', ''); } }, // Moon, Atlas, Groups: their login is their account, no steps
     index: () => A.index,
     direct: () => A.direct, // a direct connection from a bubble (30.11., direct.js)
+    near: () => A.near, // who is found nearby (30.11., near.js): the tile of who is here, and in a group the way without a net
     context: () => A.st.context, // the row as written: someones and groups made from it in my contacts (30.11.)
     nameSign: async () => { const p = pocket.get('sign.nameSign'); return p ? store.read(p).catch(() => null) : null; },
     helloTakes: async ({ tide = false } = {}) => {
@@ -292,7 +293,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     onLook: () => {}, onLookAll: (items) => { A.engine.show(false); A.similar.lookAt(items); },
   }).catch((err) => { console.warn('sharing', err); return null; });
   // a direct connection, device to device (30.11., direct.js): calls lie at the tides of my groups, or come as a link
-  A.direct = directPart(A, { tides: () => A.engine?.directTides?.() ?? [], keys: deviceKeys, ice: Array.isArray(project?.ice) ? project.ice : DEFAULT_ICE, base: project?.web ?? '' });
+  A.direct = directPart(A, { tides: () => A.engine?.directTides?.() ?? [], keys: deviceKeys, ice: Array.isArray(project?.ice) ? project.ice : DEFAULT_ICE, base: project?.web ?? '', onChange: () => A.engine?.nearChanged?.() });
   if (/[#&]direct=/.test(location.hash)) { const h = location.hash; location.hash = ''; A.direct.fromLink(h).catch(() => {}); }
   addEventListener('hashchange', () => { if (/[#&]direct=/.test(location.hash)) { const h = location.hash; location.hash = ''; A.direct.fromLink(h).catch(() => {}); } });
   // nearby without a net (30.11., near.js): in the app only, while it is in front; a touched card (#near=) also in the browser
@@ -394,6 +395,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const mark = markStep(st.chosenLine != null && st.similar !== 'full' && st.wide < 0.02 ? 1 : 0);
     const L = mark > 0 ? markedButton(L0, innerWidth, ease(mark)) : L0; // a line chosen: the button to the right (26.11.)
     A.L = L;
+    A.direct?.layout(); // her big picture lies over the take window: it moves with it (30.11.)
     const win = $('#window'), m = L.media, focus = $('#focus'); // the picture covers the window (form.js cover); only what lies inside the window is seen (20.11., user)
     Object.assign(win.style, { left: `${m.x}px`, top: `${m.y}px`, width: `${m.w}px`, height: `${m.h}px`, clipPath: `path('${outline(L, 0, m.x, m.y)}')` });
     Object.assign(focus.style, { left: `${L.cx - L.rx}px`, top: `${L.cy - L.ry}px`, width: `${2 * L.rx}px`, height: `${2 * L.ry}px`, clipPath: `path('${outline(L, 0, L.cx - L.rx, L.cy - L.ry)}')` });

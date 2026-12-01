@@ -7,7 +7,7 @@
 //              where     every point relative to the middle of the shoulders, in shoulder widths (stands left or
 //                        right, near or far: the same)
 //              what      per hand: wrist, thumb, index, middle and little finger tip (5 × x y) and the shape – each
-//                        tip's distance from the wrist in hand sizes (5) – 16 numbers a hand with one kept free, 32 a
+//                        tip's distance from the wrist in hand sizes (4) – 16 numbers a hand with two kept free, 32 a
 //                        moment; every number counted from a hand resting in front of the chest, so what every sign
 //                        has (a hand, its size) counts nothing and the path counts
 //              when      8 moments, evenly over the stretch in which a hand is seen (stillness before and after does
@@ -19,8 +19,9 @@
 //              length    one length for every vector (numbers around zero, as 3-index/vectors.js needs for its bits)
 //            doneLandmarks() lists from the index which visual has its :~l and where that file lies.
 //            A first method, chosen to be simple and explainable; better ones (a trained model, sl2t) come as a new echo
-//            beside it – vectors of different methods are never compared (vectors.js).
-// In / out:  motionVector(frames) → Float32Array(256) or null (no hand in any picture) · METHOD = 'motion 1' (the echo
+//            beside it – vectors of different methods are never compared (vectors.js). What counts how much – which
+//            hand, path, shape, where – a device learns from its takes with a word and applies when it asks (weigh.js).
+// In / out:  motionVector(frames) → Float32Array(256) or null (no hand in any picture) · METHOD = 'motion 2' (the echo
 //            in the vector table) · doneLandmarks(index) → [{ key, l: { store, path } }]
 // Depends:   1-model/ids.js
 // Test:      tests/compute.test.mjs ("motion")
@@ -29,11 +30,13 @@
 //            engine names them: a left-handed signer and a right-handed one come out apart (EXTEND: mirrored as a
 //            second vector) · 8 moments: two signs that differ only inside one eighth of their time look alike ·
 //            measured on made-up hands (tests): the same arc elsewhere, smaller and slower 1.00 · another path 0.66 · the
-//            same arc with a fist 0.97 – the shape still counts little; a trained method will weigh it.
+//            same arc with a fist 0.97 · the same arc with the other hand resting in the picture 0.8–0.9 – shape and a
+//            resting hand are what weigh.js learns to weigh · `motion 1` (28.–30.11.) put the second hand one number
+//            off whenever both hands were seen (the same arc with a resting hand: 0.38); nothing was kept under it.
 
 import { idKey, uOf } from '../1-model/ids.js';
 
-export const METHOD = 'motion 1', SIZE = 256, MOMENTS = 8;
+export const METHOD = 'motion 2', SIZE = 256, MOMENTS = 8; // 2 (30.11.): the second hand where it belongs – numbers of 1 and 2 are never compared
 const TIPS = [0, 4, 8, 12, 20]; // wrist, thumb, index, middle, little finger
 const SHOULDER_L = 11, SHOULDER_R = 12, MIDDLE_KNUCKLE = 9;
 const NEUTRAL = Object.freeze({ x: 0, y: 1, reach: 1.5 });
@@ -56,7 +59,7 @@ function momentOf(f) {
       for (const i of TIPS) { const p = xy(hand, i, 3); out[o++] = (p.x - mid.x) / width - NEUTRAL.x; out[o++] = (p.y - mid.y) / width - NEUTRAL.y; }
       const w = xy(hand, 0, 3), k = xy(hand, MIDDLE_KNUCKLE, 3), size = Math.hypot(w.x - k.x, w.y - k.y) || 1;
       for (const i of TIPS.slice(1)) { const p = xy(hand, i, 3); out[o++] = Math.hypot(p.x - w.x, p.y - w.y) / size - NEUTRAL.reach; }
-      o += 1; // room kept: 10 + 5 + 1 = 16 numbers a hand
+      o += 2; // room kept: 10 + 4 + 2 = 16 numbers a hand (until 30.11. one too few: with both hands seen the second lay one number off)
     } else o += 16; // no hand: 0, the same as resting
   }
   return out;

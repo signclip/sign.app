@@ -11,7 +11,10 @@
 //              aware      two Androids with no network at all: Wi-Fi Aware (Android 8+) opens a socket straight
 //                         between them. Picture and sound: packed pieces through the pipe (near-media.js).
 //              ble        Bluetooth LE only finds (Android and iPhone see each other) – it carries nothing; her bubble
-//                         says so when tapped.
+//                         says so when tapped. Where the native part can pair over Wi-Fi Aware (Android 14+ on
+//                         hardware that pairs, iPhone with iOS 26 – compiled only, on no phone yet), the tap pairs:
+//                         the iPhone shows Apple's sheet and a PIN, the Android asks for it; from then on the
+//                         Android finds her by 'aware' and connects with no shared network.
 //            Found = her name as a faint bubble at the left edge (direct.js nearby). Tap = the socket; the pipe
 //            (1-model/near-wire.js) seals it end to end, then she is asked (her bubble rings) – yes = connected as
 //            over WebRTC: words, takes, lines, grants.
@@ -23,21 +26,22 @@
 //                         too (it opens the link: the web app keeps the contact); an iPhone itself cannot be read
 //                         (Apple lets no app act as a tag).
 //            A device that is connected by WebRTC already is not connected twice.
-// In / out:  nearPart(A, { plugin, keys, base, direct }) → { start, stop, pause, connect, fromLink, found }
+// In / out:  nearPart(A, { plugin, keys, base, direct }) → { start, stop, pause, connect, fromLink, found, running, reaches }
 // Depends:   Capacitor plugin Nearby (sign.app native/android/NearbyPlugin.java, native/ios/nearby); 1-model/near-wire.js;
 //            direct.js (nearby, attach); device-keys.js (the device key signs the hi)
 // Test:      the pipe and the card: tests/near.test.mjs · this file: two pages in Chromium with a plugin made up
 //            (see the PR) · on phones: not yet
 // Limits:    Wi-Fi Aware: Android 8+ with the hardware (most since 2019), the socket needs Android 10 · reach
 //            ≈ 30–50 m, ≈ 100–250 Mbit/s on the air; through the bridge to the native part ≈ 5–10 MB/s (base64) ·
-//            Android ↔ iPhone needs a shared Wi-Fi or hotspot (Wi-Fi Aware between the two would need Apple's pairing
-//            sheet and Android's pairing: not built) · a card read counts as yes for TOUCH_MS = 30 s · in the
+//            Android ↔ iPhone: a shared Wi-Fi or hotspot; with no shared network only paired over Wi-Fi Aware, which
+//            no phone has run yet and which only the Android can start · a card read counts as yes for TOUCH_MS = 30 s · in the
 //            background nothing is found; an open connection is not closed by the app (how long the system keeps it: to be seen on a phone).
 
 import { tagOf, cardLink, fromCard, Pipe } from '../1-model/near-wire.js';
 import { sign } from '../1-model/crypto.js';
 
 export const TOUCH_MS = 30_000, TIE_MS = 1500, CARRY = ['lan', 'p2p', 'aware'];
+export const GROUP = 'Sign'; // the group of my contacts that cards read by touch belong to (a card in no group shows nowhere: share-contacts.js)
 const b64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 const word = () => [...globalThis.crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(36).padStart(2, '0')).join('');
@@ -47,7 +51,7 @@ export const wayOf = (ways) => CARRY.find((w) => ways.has(w)) ?? null;
 
 export function nearPart(A, { plugin = () => globalThis.Capacitor?.Plugins?.Nearby ?? null, keys, base = '', direct = () => A.direct, now = () => Date.now() } = {}) {
   const found = new Map(), pipes = new Map(), touched = new Map(); // found: tag → { label, ways: via → plugin id } · pipes: plugin id → Pipe · touched: tag → { card, at }
-  let me = null, myTag = '', once = '', on = false, handles = [];
+  let me = null, myTag = '', once = '', on = false, handles = [], caps = {}; // caps: what the native part said it can do (start)
   const say = (t) => A.say?.(t);
   const shown = () => direct()?.nearby([...found.entries()].map(([tag, f]) => ({ tag, label: f.label, via: wayOf(f.ways) ?? 'ble' })));
   const pipeTo = (tag) => [...pipes.values()].find((p) => p.herTag === tag && p.readyState !== 'closed') ?? null;
@@ -59,7 +63,7 @@ export function nearPart(A, { plugin = () => globalThis.Capacitor?.Plugins?.Near
     me = { tag: myTag, device: A.device, key: k.device.public, pickup: k.pickup.public, label: A.person?.label ?? '', person: { id: A.person?.id ?? null, label: A.person?.label ?? '' } };
     return cardLink(base || location.href, { ...me, once }); // once only on the card to touch: who read it can prove it
   }
-  const keep = async (c) => { const { once: _, ...plain } = c; try { return (await A.engine?.importContacts?.(vcard(c, await cardLink(base || location.href, plain)), { name: '' })) ?? 0; } catch { return 0; } };
+  const keep = async (c) => { const { once: _, ...plain } = c; try { return (await A.engine?.importContacts?.(vcard(c, await cardLink(base || location.href, plain)), { name: GROUP })) ?? 0; } catch { return 0; } };
 
   /** A socket stands (either side): the hi each way, then she is asked – or it is yes at once when a card was read. */
   function opened({ id, tag, asked, via }) {
@@ -98,7 +102,13 @@ export function nearPart(A, { plugin = () => globalThis.Capacitor?.Plugins?.Near
   async function connect(tag) {
     const N = plugin(), f = found.get(tag), way = f ? wayOf(f.ways) : null;
     if (!N || !f) return null;
-    if (!way) { say(`${f.label || '?'}: nur über Bluetooth gefunden – für eine Verbindung dasselbe WLAN oder einen Hotspot`); return null; }
+    if (!way) {
+      const only = () => say(`${f.label || '?'}: nur über Bluetooth gefunden – für eine Verbindung dasselbe WLAN oder einen Hotspot`);
+      if (!caps.pair) { only(); return null; }
+      // Wi-Fi Aware with pairing (Android 14+ ↔ iPhone with iOS 26, compiled only): the iPhone shows Apple's sheet and a PIN, the Android asks for it
+      if (globalThis.Capacitor?.getPlatform?.() !== 'ios') say(`${f.label || '?'}: koppeln – auf ihrem iPhone ihre Blase tippen, die PIN von dort hier eingeben`);
+      return N.pair({ tag }).catch(only);
+    }
     return N.connect({ id: f.ways.get(way) }).catch((err) => say(`${f.label || '?'}: ${err?.message ?? 'nicht erreichbar'}`));
   }
 
@@ -124,7 +134,7 @@ export function nearPart(A, { plugin = () => globalThis.Capacitor?.Plugins?.Near
       N.addListener('read', () => navigator.vibrate?.(15)),
       N.addListener('problem', (e) => console.warn('nearby', e?.what)),
     ]);
-    await N.start({ tag: myTag, label: me.label, card: link }).catch((err) => { on = false; console.warn('nearby', err); });
+    caps = (await N.start({ tag: myTag, label: me.label, card: link }).catch((err) => { on = false; console.warn('nearby', err); })) ?? {};
     return on;
   }
   async function stop() {
@@ -139,5 +149,5 @@ export function nearPart(A, { plugin = () => globalThis.Capacitor?.Plugins?.Near
   /** The app goes to the back: finding stops; while someone is connected everything stays as it is. */
   const pause = () => (pipes.size ? null : stop());
 
-  return { start, stop, pause, connect, fromLink, shown, found: () => [...found.entries()].map(([tag, f]) => ({ tag, label: f.label, ways: [...f.ways.keys()] })) };
+  return { start, stop, pause, connect, fromLink, shown, running: () => on && Boolean(plugin()), reaches: (tag) => Boolean(wayOf(found.get(tag)?.ways ?? new Map())), found: () => [...found.entries()].map(([tag, f]) => ({ tag, label: f.label, ways: [...f.ways.keys()] })) };
 }

@@ -60,6 +60,8 @@ import { sealPart } from './share-seal.js';
 import { forPerson, linkOf, groupLink, towards, bornText } from './connections.js';
 import { apiPart } from './share-api.js';
 import { contactsPart } from './share-contacts.js';
+import { nearSwarm } from './share-near.js';
+import { tagOf } from '../1-model/near-wire.js';
 import { addPoint, pointsIn, takeKnown } from '../8-join/group-points.js';
 import { knownDevices } from '../8-join/sealed-drop.js';
 import { viewsPart, personOf } from './share-views.js';
@@ -106,7 +108,7 @@ async function clipboardText() {
 const HELD_UP = { hello: 'join', join: 'within', quiet: 'within' };
 const HELD_DOWN = { hello: 'quiet', join: 'hello' };
 
-export async function mountSharing({ panel, chosen = () => [], onChoose = () => {}, onInside = () => {}, onDraw = () => {}, own, keychain, person, device, t, lastChain, selection = () => KINDS, once = () => null, onSources = () => {}, nameSign = async () => null, helloTakes = async () => [], project = null, onHello = () => {}, onTide = () => {}, onRole = () => {}, onOwnHold = () => {}, onLook = () => {}, onLookAll = () => {}, words = () => [], context = () => '', index = () => null, direct = () => null }) {
+export async function mountSharing({ panel, chosen = () => [], onChoose = () => {}, onInside = () => {}, onDraw = () => {}, own, keychain, person, device, t, lastChain, selection = () => KINDS, once = () => null, onSources = () => {}, nameSign = async () => null, helloTakes = async () => [], project = null, onHello = () => {}, onTide = () => {}, onRole = () => {}, onOwnHold = () => {}, onLook = () => {}, onLookAll = () => {}, words = () => [], context = () => '', index = () => null, direct = () => null, near = () => null }) {
   const s = {
     entries: [], // the sharing points of the list in force
     rules: [], // its rules (list.js rulesOf)
@@ -379,6 +381,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   const swarm = swarmPart(ctx); // a group's tile spread open (26.11.): who is in, who waits, a tap takes in
   const viaApi = apiPart(ctx, { own, person }); // records of other systems as arrivals at a project's sharing points (29.11., share-api.js)
   const mine = contactsPart(ctx, { own, person, words, row: context, clipboard, say, t }); // my contacts (29.11., share-contacts.js): in LocalStorage, their groups where the tiles are
+  const here = nearSwarm(ctx, { direct, near, person }); // who is here with me now (30.11., share-near.js): found nearby and connected directly, a swarm beside my contacts
   mine.loaded();
   // a group without a chain (28.11., share-give.js): a tap on a person = this take now, a hold = always; what waits for me at the tides
   // what each may see of my files (28.11., share-views.js): hold on her = always – her own view in my sealed folder
@@ -549,11 +552,13 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   function directOn(id) {
     const d = direct();
     if (!d) return null;
+    if (here.opened()) return here.twice(id); // who is here: her = connect · my bubble = everyone found
     if (mine.opened()) { const c = mine.all()[id]; if (!c) return null; navigator.vibrate?.(10); return d.invite(c.label); }
     const v = swarm.view();
     if (!v) return null;
     const where = directTideOf(v.label), within = [...(v.swarm?.within?.values() ?? [])].filter((b) => b.id !== v.me);
-    const call = (b) => { const card = swarm.card(b.id) ?? b; return card?.pickup ? d.call({ ...card, label: card.label ?? b.label }, where) : (swarm.shake(b.id), null); };
+    const byTide = (b) => { const card = swarm.card(b.id) ?? b; return card?.pickup ? d.call({ ...card, label: card.label ?? b.label }, where) : (swarm.shake(b.id), null); };
+    const call = async (b) => { const way = near(), tag = way?.running?.() ? await tagOf(b.id) : ''; return tag && way.reaches(tag) ? way.connect(tag) : byTide(b); }; // her device is found nearby (its tag is the one of its id): through that way, no net needed – else a note at the group's tide
     if (id === 'me' || id === v.me) { navigator.vibrate?.([10, 40, 10]); show(false); return Promise.all(within.map(call)); }
     const her = v.swarm?.within?.get(id);
     if (!her) return null;
@@ -817,6 +822,12 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     if (!role) return show(false); // a tap beside the sheet = back
     if (role === 'sheet' || role === 'row-area') return null; // the sheet itself, the row's strip
     if (mine.opened() && (role === 'swarm' || role.startsWith('swarm:'))) return mine.tap(role); // my contacts (29.11.): a group = its people, the number = the next ones
+    if (here.opened() && (role === 'swarm' || role.startsWith('swarm:'))) { // who is here (30.11.): waiting = connect or yes · connected = the take in the button goes to her
+      if (here.tap(role) !== 'give') return null;
+      const p = here.peer(role.slice(6));
+      return ctx.onPerson('tap', '', { id: p.id, label: p.label });
+    }
+    if (role === 'near') { navigator.vibrate?.(5); return here.open(); }
     if (role === 'swarm' || role.startsWith('swarm:')) return swarm.tap(role); // an open swarm: a waiting bubble = my touch
     if (role === 'contacts') return mine.open();
     const [what, a, b] = role.split(':');
@@ -1177,7 +1188,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       : s.hellos.length ? pilesOf({ hello: count('hello') }).slice(0, 1) : []; // a group's signer: its hellos
     s.piles = s.piles.map((p) => ({ ...p, n: s.moonN, label: p.count == null ? p.pile : `${p.pile} ${p.count}` }));
     const hellos = s.piles;
-    onDraw({ tiles: all().map((t) => (t.group ? { ...t, count: swarm.count(t.label) } : t)), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, moon: s.moonN ?? null, pulse: s.pulse ?? null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, apps: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view() ?? mine.view(), contacts: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? null : mine.count(), meaning: s.meaning, chosen: s.meaning === 'choose' ? [...chosen()] : [] });
+    onDraw({ tiles: all().map((t) => (t.group ? { ...t, count: swarm.count(t.label) } : t)), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, moon: s.moonN ?? null, pulse: s.pulse ?? null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, apps: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view() ?? mine.view() ?? here.view(), contacts: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? null : mine.count(), near: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' || !here.shown() ? null : here.count(), meaning: s.meaning, chosen: s.meaning === 'choose' ? [...chosen()] : [] });
 
     s.appear = false; // only the first drawing after opening builds up
     s.fresh.clear();
@@ -1318,7 +1329,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     dragEnd: (el, moved, _r, { long = false } = {}) => {
       if (s.flash === role) s.flash = null;
       if (role?.startsWith('swarm') && moved && s.carry) { const c = s.carry; s.carry = null; return toGroup(c.card, c.via, circleOf(roleAt(el))); } // her bubble carried out of a group onto a group tile = she is invited there (28.11.)
-      if (role?.startsWith('swarm') && mine.opened()) return null; // my contacts: holding does nothing
+      if (role?.startsWith('swarm') && (mine.opened() || here.opened())) return null; // my contacts, who is here: holding does nothing
       if (role?.startsWith('swarm')) return moved ? null : swarm.hold(role); // a Startpoint holds her bubble: everyone within takes in ↔ only Startpoints (26.11.) · someone else's bubble held = always ↔ off (28.11.)
       if (role === 'add:new' && !moved) return addNew(ctx, { person: false }); // + held: only what is on the clipboard (no new person by holding, 16.11.)
       if (role?.startsWith('person:') && moved) { globalThis.signPersons?.switchTo(role.slice(7)); return location.reload(); } // a small person dragged out = pulled big: that person (15.11.)
@@ -1384,13 +1395,14 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   function show(on, { meaning = 'share' } = {}) {
     s.meaning = on ? meaning : 'share';
     panel.hidden = !on;
-    if (!on) { s.pending = null; s.held = null; if (s.carry) { s.carry = null; s.pulse = null; } swarm.close({ silent: true }); mine.close(); } // closed: nothing prepared waits, nobody carried, no swarm read on
+    if (!on) { s.pending = null; s.held = null; if (s.carry) { s.carry = null; s.pulse = null; } swarm.close({ silent: true }); mine.close(); here.close(); } // closed: nothing prepared waits, nobody carried, no swarm read on
     if (on) { s.appear = true; draw(); look(); loadApps().catch(() => {}); swarm.lookAll().catch(() => {}); lookGiven(); if (ctx.role === 'moon' || ctx.moon) givenCount().catch(() => {}); }
   }
   /** One step back (Android back, → in the accounts): an account → the accounts → closed. → true if it stepped */
   function back() {
     if (swarm.close()) return true; // an open swarm = the tiles again
     if (mine.back()) return true; // my contacts: people → groups → the tiles
+    if (here.back()) return true; // who is here = the tiles again
     if (s.index) { s.index = null; draw(); return true; }
     if (s.account) { s.account = null; draw(); return true; }
     if (s.accounts) { s.accounts = null; draw(); return true; }
@@ -1411,6 +1423,10 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     },
     /** One look at the groups whose last one is older than 5 min (≤ 6 per call, share-swarm.js lookAll) – only once the sharing points are open here: a look before that would count nobody and stand for 5 min. → Promise */
     lookWhere: () => (s.open?.size ? swarm.lookAll() : Promise.resolve()),
+    /** Everyone who is here, in the view of wer (30.11., share-near.js): a bubble at the edge of the take was held. */
+    openNear: () => { show(true); swarm.close({ silent: true }); mine.close(); return here.open(); },
+    /** Who is there, or how, changed (direct.js): the tile's number and the open swarm are drawn anew. */
+    nearChanged: () => (panel.hidden ? null : draw()),
     /** Where calls for this device can lie (30.11., 9-ui/direct.js): every group I have opened, its read sides and where I may write. */
     directTides: () => (s.open?.size ? all().filter((x) => x.group).map((x) => directTideOf(x.label)).filter((p) => p.read.length) : []),
     /** A grant that came straight through a direct connection: her folder as a tile of mine (share-give.js keepGrant). */
