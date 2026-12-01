@@ -30,6 +30,7 @@ import { deviceKeys } from './device-keys.js';
 import { readHello } from '../8-join/join.js';
 import { ReadOnlyStore } from '../2-storage/connect.js';
 import { pocket } from './pocket.js';
+import { openGiven } from '../8-join/key-for.js';
 
 export const GIVEN_GROUPS = 30, GIVEN_MS = 5 * 60_000; // groups looked through for views given to the moon; how often
 
@@ -51,7 +52,8 @@ export function accountPart(ctx, { words, onLookAll, project }) {
     last = Number(pocket.get('sign.atlasAt') || 0);
     if (!now && Date.now() - last < EVERY_MS) return; // → on index: count now (15.11.)
     const root = (folder = '') => new WebDavStore({ base: webdavUrl(login.server, login.user, folder), user: login.user, password: login.password, name: 'atlas' });
-    const shares = (await sharedWithMe(login)).filter((x) => x.folder !== 'summary').map((x) => ({ ...x, store: root(x.folder) }));
+    const pickup = (await deviceKeys().catch(() => null))?.pickup ?? null; // a sealed Sign/ whose person consented gave this device her key (30.11., 8-join/key-for.js): counted like a readable one
+    const shares = await Promise.all((await sharedWithMe(login)).filter((x) => x.folder !== 'summary').map(async (x) => ({ ...x, store: (pickup ? await openGiven(root(x.folder), pickup).catch(() => null) : null)?.store ?? root(x.folder) })));
     await makeFolder(login, 'summary');
     const store = root();
     try { await store.remove?.(SUMMARY); } catch { /* first time */ }
@@ -251,5 +253,19 @@ export function accountPart(ctx, { words, onLookAll, project }) {
       ...s.group.joined.map((j) => ({ label: `@${j.label}`, faint: true, down: out(() => leaveGroup(s.group.folder, j.helloPath).then(() => renewLinks(s.group.folder))) }))]; // a device by the links (faint): ↓ = out, and at once new member links (the others follow; links given out to view stay)
     return [{ label: '←', go: () => { s.groupList = null; draw(); } }, ...s.groupList.filter((g) => words().every((w) => g.toLowerCase().includes(w.toLowerCase()))).map((g) => ({ label: g, look: () => openGroup(g) }))];
   }
-  return { atlasCount, newGroup, showIndex, indexTiles, showAccounts, accountTiles, lookAccount, openAccount, showGroups, groupTiles, addToGroup, givenCount, given: () => givenSeen?.n ?? null };
+  /**
+   * Moon, with the Atlas login on this device (30.11.): the view all a person gave this device when she consented at
+   * her sealed Sign/ (8-join/key-for.js) – so her next device gets it in its hello back (welcome.js keysFor).
+   * login: the Atlas login · user: her account. → key bytes | null (not sealed, not consented, no Atlas login here)
+   */
+  async function keyOfAccount(login, user) {
+    const pickup = (await deviceKeys().catch(() => null))?.pickup ?? null;
+    if (!login || !pickup || !user) return null;
+    const share = (await sharedWithMe(login)).find((x) => x.folder !== 'summary' && String(x.owner).toLowerCase() === String(user).toLowerCase());
+    if (!share) return null;
+    const store = new WebDavStore({ base: webdavUrl(login.server, login.user, share.folder), user: login.user, password: login.password, name: 'atlas' });
+    return (await openGiven(store, pickup)).keys.at(-1)?.key ?? null; // the newest she gave
+  }
+
+  return { keyOfAccount, atlasCount, newGroup, showIndex, indexTiles, showAccounts, accountTiles, lookAccount, openAccount, showGroups, groupTiles, addToGroup, givenCount, given: () => givenSeen?.n ?? null };
 }

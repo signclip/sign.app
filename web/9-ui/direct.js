@@ -45,7 +45,7 @@ import { canSend, canTake, takes, mediaOut, mediaIn, HIGH } from './near-media.j
 import { short } from './swarm-view.js';
 
 export const DEFAULT_ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
-export const VIDEO_PEERS = 4, LOOK_MS = 15_000, WAIT_LOOK_MS = 2_000, GATHER_MS = 3_000, LOW = 256 * 1024, RTC_OVER_MS = 6_000;
+export const VIDEO_PEERS = 4, LOOK_MS = 15_000, WAIT_LOOK_MS = 2_000, GATHER_MS = 3_000, LOW = 256 * 1024, RTC_OVER_MS = 6_000, OLD_MS = 10_000;
 const rnd = () => [...globalThis.crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(36).padStart(2, '0')).join('').slice(0, 14);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -362,13 +362,14 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
   /** The pipe is open. In the same network (how 'lan'): WebRTC, agreed through the pipe – the smaller id offers; when it
    *  does not stand after RTC_OVER_MS, or the phones only have their own link (Wi-Fi Aware): packed pieces through the pipe. */
   function nearMedia(p) {
+    if (p.how === 'ble') return null; // Bluetooth carries ≈ 0.2–1 Mbit/s: words and takes, no picture or sound
     takes().then((t) => { if (p.state === 'open') send(p, { t: 'rtc', kind: 'takes', ...t }); }); // what I can unpack: she packs what I can show (an iPhone: H.264, no sound)
     if (p.how !== 'lan' || !rtc) { p.useFrames = true; return framesTo(p); }
     if (offersTo(me(), p.id)) rtcOver(p, null).catch((err) => { console.warn('direct', err); framesInstead(p, true); });
     return null;
   }
   async function rtcOver(p, m) {
-    if (m?.kind === 'takes') { p.takes = { video: Array.isArray(m.video) ? m.video : [], audio: Boolean(m.audio) }; if (p.sink) { frames?.remove(p.sink); p.sink = null; } return framesTo(p); }
+    if (m?.kind === 'takes') { p.takes = { video: Array.isArray(m.video) ? m.video : [], audio: Array.isArray(m.audio) ? m.audio : m.audio ? ['opus'] : [] }; if (p.sink) { frames?.remove(p.sink); p.sink = null; } return framesTo(p); }
     if (m?.kind === 'frames') return framesInstead(p, false);
     if (m?.kind === 'answer') return p.pc?.setRemoteDescription({ type: 'answer', sdp: m.sdp }).catch(() => framesInstead(p, true));
     const pc = connection(p, []); // host addresses only: nothing outside is asked
@@ -393,10 +394,10 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
   }
   function framesTo(p) {
     const s = local();
-    if (!s || !canSend() || p.sink || !p.useFrames || !p.takes || (!p.takes.video.length && !p.takes.audio)) return; // she said what she can unpack, and it is something
+    if (!s || !canSend() || p.sink || !p.useFrames || !p.takes || (!p.takes.video.length && !p.takes.audio.length)) return; // she said what she can unpack, and it is something
     if (frames && frames.stream !== s) { const old = frames.sinks(); frames.stop(); frames = mediaOut(s); old.forEach((x) => frames.add(x)); } // the camera was changed since
     frames ??= mediaOut(s);
-    p.sink = { send: (b) => p.pipe.sendMedia(b), busy: () => p.pipe.queued > HIGH, codecs: p.takes.video, video: p.takes.video.length > 0 && A.st?.strands?.v !== false && open().filter((x) => x !== p && x.sink?.video).length < VIDEO_PEERS, audio: p.takes.audio && A.st?.strands?.a !== false };
+    p.sink = { send: (b) => p.pipe.sendMedia(b), busy: () => p.pipe.queued > HIGH, codecs: p.takes.video, sounds: p.takes.audio, video: p.takes.video.length > 0 && A.st?.strands?.v !== false && open().filter((x) => x !== p && x.sink?.video).length < VIDEO_PEERS, audio: p.takes.audio.length > 0 && A.st?.strands?.a !== false };
     frames.add(p.sink);
   }
 
@@ -414,7 +415,9 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
   }
   /** A pipe stands (its hi checked): asked = she wants to connect (her bubble rings, or yes at once when auto, e.g. after a touch). */
   function attach(pipe, { asked = false, auto = false, how = 'aware' } = {}) {
-    const c = pipe.card, id = c.device;
+    const c = pipe.card, id = c.device, now0 = peers.get(id);
+    if (now0?.pipe && now0.state === 'open' && now0.how === 'ble' && how !== 'ble') return faster(now0, pipe, how, asked); // her hotspot stands now: the fast link takes over from Bluetooth
+    if (now0?.pipe && now0.how !== 'ble' && how === 'ble') { pipe.close().catch(() => {}); return now0; } // Bluetooth while a faster link stands: not needed
     if (id === me() || peers.get(id)?.state === 'open') { pipe.close().catch(() => {}); return null; } // already connected (WebRTC): one way is enough
     const had = peers.get(id), starter = (x) => (x.asked ? x.herTag : x.myTag);
     if (had?.pipe && starter(had.pipe) < starter(pipe)) { pipe.close().catch(() => {}); return had; } // both reached out at once (a touch reads both ways): the pipe started by the smaller tag stays, on both sides
@@ -422,11 +425,28 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
     peers.delete(`near:${c.tag}`);
     const p = { id, card: c, tag: c.tag, label: c.person?.label || c.label || '?', person: c.person ?? null, group: '', via: { near: true }, session: rnd(), state: asked ? 'ringing' : 'calling', words: [], at: now(), pipe, how };
     peers.set(id, p); sessions.set(p.session, id);
-    pipe.addEventListener('close', () => { if (peers.get(id) === p) gone(p, false); }); // she took it back, or the link broke – also while it rings
+    pipe.addEventListener('close', () => { if (peers.get(id) === p && p.pipe === pipe) gone(p, false); }); // she took it back, or the link broke – also while it rings
     if (!asked) channel(p, pipe); // opens on her yes
     else if (auto) accept(id);
     else navigator.vibrate?.([20, 60, 20]);
     paint();
+    return p;
+  }
+
+  /** The Bluetooth link stood, now a fast one (her hotspot): words, takes, picture and sound go there from now on. Both
+   *  sides already said yes: the new pipe opens without asking. The old link is let go after OLD_MS, so that her side,
+   *  which may take the new one a moment later, does not see it end while she still uses it. */
+  function faster(p, pipe, how, asked) {
+    const old = p.pipe;
+    p.pipe = pipe; p.how = how; p.state = 'joining';
+    if (p.sink) { frames?.remove(p.sink); p.sink = null; }
+    p.media?.stop(); p.media = null; p.remote = null; p.useFrames = false; p.takes = null;
+    old.onclose = null; old.onmessage = null; old.onmedia = null; old.onopen = null;
+    setTimeout(() => old.close().catch(() => {}), OLD_MS);
+    pipe.addEventListener('close', () => { if (peers.get(p.id) === p && p.pipe === pipe) gone(p, false); });
+    channel(p, pipe);
+    if (asked) pipe.accept();
+    navigator.vibrate?.(10); paint();
     return p;
   }
 

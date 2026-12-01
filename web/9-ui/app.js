@@ -15,7 +15,8 @@ import { translator } from '../0-i18n/t.js';
 import { LocalStorage, lasting } from '../2-storage/local-storage.js';
 import { buildIndex, Index } from '../3-index/index.js';
 import { followIndex } from '../3-index/follow.js';
-import { cachePrefix } from '../3-index/parts.js';
+import { cachePrefix, partsSize } from '../3-index/parts.js';
+import { tablesOf, fillSource } from '../3-index/tables.js';
 import { openDevice } from '../3-index/sqlite.js';
 import { mergedOf } from '../3-index/merged.js';
 import { newPerson, newSource } from '../1-model/ids.js';
@@ -63,7 +64,7 @@ import { hintSvg, firstHint } from './hint.js';
 import { directPart, DEFAULT_ICE } from './direct.js';
 import { nearPart } from './near.js';
 import { installDavFetch } from '../2-storage/dav-fetch.js';
-import { adjustAll, limitsNow } from '../1-model/limits.js';
+import { adjustAll, limitsNow, limit } from '../1-model/limits.js';
 import { keptLimits, keepLimit } from './limits-kept.js';
 import { pocket } from './pocket.js';
 
@@ -89,7 +90,25 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // no build after every take. A.reindex() after own writes only waits for those; A.reindex({ all: true }) reads every
   // sharing point again (start, every SYNC_MS, new sharing points, something written elsewhere), one build at a time.
   const asked = new Map(); // small pictures asked for (A.thumbOf below)
-  A.askFar = askFarOf(A); // a sharing point too large to read whole is asked word by word (29.11., ask-far.js)
+  // A sharing point too large for this device's memory that has no shards is kept in the tables of the SQLite database
+  // instead (30.11., user: „was ist mit dem Index auf dem Gerät“; 3-index/tables.js fillSource, asks): filled folder by
+  // folder beside the app, asked like a far one – never built into the index in memory. Until the database is open,
+  // and for the LocalStorage of this device itself, everything is as before.
+  const filling = new Map(); // name → the filling under way (one per sharing point)
+  const keptOf = async (s) => {
+    if (!A.tables || !A.merged) return null;
+    const cache = { store: A.merged.store, prefix: cachePrefix(s.id ?? s.name) };
+    if ((await partsSize(s.store, cache)) <= limit('index.parts')) return null;
+    if (!filling.has(s.name)) {
+      const began = Date.now();
+      filling.set(s.name, fillSource(A.tables, s, { cache: A.merged.store, pause: () => new Promise((go) => setTimeout(go, 12)) })
+        .then((r) => { if (r.changed || r.gone) A.reindex?.({ all: true }).catch(() => {}); }, // what came new is counted and shown at the next build (it starts no filling again: nothing changed then)
+          (err) => debugNote({ method: 'sqlite', where: `tables ${s.name}`, error: String(err?.message ?? err).slice(0, 200), ms: Date.now() - began }))
+        .finally(() => filling.delete(s.name)));
+    }
+    return A.tables.asks(s.name, { keys: async () => [new TextDecoder().decode(await s.store.read('sharing-point.sign'))] });
+  };
+  A.askFar = askFarOf(A, { kept: keptOf }); // a sharing point too large to read whole is asked word by word (29.11., ask-far.js)
   const follower = followIndex({
     first: new Index(), // empty until the first build is in: the start does not wait for it
     build: async () => { indexedAt = Date.now(); const { near } = await A.askFar.split(A.sources); return A.askFar.again(await buildIndex(near, { keys: ownKeys, cache: A.merged?.store ?? store })); },
@@ -105,7 +124,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // never in its way: until it is there (and if it cannot be: no OPFS, library not loadable) the parts stay as files.
   if (globalThis.Worker && navigator.storage?.getDirectory) {
     const db = openDevice();
-    mergedOf(db).then((m) => { A.merged = m; }, (err) => { db.close(); debugNote({ method: 'sqlite', where: 'open', error: String(err?.message ?? err).slice(0, 200), ms: 0 }); });
+    mergedOf(db).then(async (m) => { A.merged = m; A.tables = await tablesOf(db); }).catch((err) => { if (!A.merged) db.close(); debugNote({ method: 'sqlite', where: 'open', error: String(err?.message ?? err).slice(0, 200), ms: 0 }); });
   }
   // New takes of others also while the app is open (21.11., user): every SYNC_MS when seen, at once when coming back
   // (after ≥ 1 min away); never while recording. Cost: one listing per folder of each sharing point (parts.js).

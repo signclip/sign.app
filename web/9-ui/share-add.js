@@ -56,7 +56,8 @@ export async function clipboard() { // at most 1 s: a clipboard that asks and ne
  * from a tap on this device's own tile (pickFolder, 14.11.): the + is only for links.
  */
 const SIGNER_KEY = /^q_[0-9A-Z]{16}\s+z_[0-9A-Z]{40,60}$/i, SIGNER_CODE = /^sign-signer\s+([0-9A-Za-z\s-]{26,40})$/i, PERSON_CODE = /^sign-person\s+(n_[0-9A-Z]{16})$/i;
-const usable = (s, text) => Boolean(s.waitSecret || s.giveTo || text.includes('\n') || readPaste(text) || SIGNER_KEY.test(text.trim()) || SIGNER_CODE.test(text.trim()) || PERSON_CODE.test(text.trim()));
+const MOON_LINE = /^q_[0-9A-Z]{16}\s+z_[0-9A-Z]{40,60}\s+[0-9A-Z]{100,108}$/i; // a device that reads for the moon: its check key and its pickup key (gateway/compute.mjs prints it)
+const usable = (s, text) => Boolean(s.waitSecret || s.giveTo || text.includes('\n') || readPaste(text) || MOON_LINE.test(text.trim()) || SIGNER_KEY.test(text.trim()) || SIGNER_CODE.test(text.trim()) || PERSON_CODE.test(text.trim()));
 
 /**
  * Without a tap (14.11.): is there something the + could take? → 'ready' | 'ghost'. The native app reads the clipboard;
@@ -121,6 +122,7 @@ export async function bringIn(ctx, given = null) { // given: a text instead of t
     return say(t('copied'));
   }
   if (s.giveTo) return giveOut(ctx, s.giveTo, text.trim());
+  if (MOON_LINE.test(text.trim())) return addMoon(ctx, text.trim()); // moon: a device without a person that reads for the project (30.11.)
   if (SIGNER_KEY.test(text.trim()) || SIGNER_CODE.test(text.trim())) return addSigner(ctx, text.trim()); // moon: a second device, or the paper
   const back = PERSON_CODE.exec(text.trim())?.[1]?.toUpperCase().replace(/^N_/, 'n_'); // a person comes back from her paper (15.11.): her ID here, the hello carries it, the moon finds her account by it
   if (back) return globalThis.signPersons?.adopt(back) ? location.reload() : say(t('notReachable'));
@@ -248,6 +250,22 @@ export async function addSigner(ctx, text) {
   const cert = code ? await certify({ by: await paperSigner(code), signer: self, person: ctx.person })
     : await certify({ by: self, signer: { id: q, key: z.slice(2), label: 'Gerät' }, person: ctx.person });
   await store.write(cert.path, new TextEncoder().encode(cert.text));
+  return ctx.say(ctx.t('copied')); // done: the tile flashes
+}
+
+/**
+ * Moon (30.11.): a device that reads for the project without being a person – the service that computes for atlas
+ * prints "q_… z_… <pickup key>" at its start (gateway/compute.mjs, index.mjs). This device names it in the tide's
+ * description (8-join/key-for.js nameMoon): from then on a sealed sharing point whose person consents gives it her key.
+ * It gets no certificate: it answers no hello and seals nothing the join believes.
+ */
+export async function addMoon(ctx, text) {
+  const store = ctx.moonStore?.();
+  if (!store) return ctx.say(ctx.t('notReachable'));
+  const { deviceKeys } = await import('./device-keys.js');
+  const { nameMoon } = await import('../8-join/key-for.js');
+  const [q, z, pickup] = text.split(/\s+/), me = await deviceKeys();
+  await nameMoon({ store, signer: { device: ctx.device, deviceKey: me.device, label: ctx.person.label }, moon: { id: q, key: z.slice(2), pickup: pickup.toUpperCase(), label: 'Atlas' }, time: timeLabel(Date.now()) });
   return ctx.say(ctx.t('copied')); // done: the tile flashes
 }
 

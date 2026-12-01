@@ -15,14 +15,19 @@
 //            read or write ≈ 0.1–1 ms per part · paths ≤ 1 KB.
 
 import { ExistsError, MissingError } from '../2-storage/memory.js';
+import { keepForm } from './sqlite.js';
+
+/** The form of the table below: raise it by one with every change to SCHEMA (sqlite.js keepForm). */
+export const MERGED_FORM = 1;
 
 export const SCHEMA = 'CREATE TABLE IF NOT EXISTS part (path TEXT PRIMARY KEY, bytes BLOB NOT NULL, at INTEGER NOT NULL)';
 
 const enc = new TextEncoder();
 const end = (prefix) => prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1); // first path after the prefix
 
-/** The merged database on db. → { store, forget, size } */
+/** The merged database on db. → { store, forget, size, anew: true when the table had another form and was made anew } */
 export async function mergedOf(db, { now = () => Date.now() } = {}) {
+  const anew = await keepForm(db, 'part', MERGED_FORM, ['part']); // another build's form: the parts leave, every sharing point is read once more
   await db.exec(SCHEMA);
   const store = {
     name: 'merged',
@@ -48,5 +53,5 @@ export async function mergedOf(db, { now = () => Date.now() } = {}) {
   const forget = async (prefix) => (await db.run('DELETE FROM part WHERE path >= ? AND path < ?', [prefix, end(prefix)])).changes;
   /** How much is kept: { parts, bytes } */
   const size = async () => { const [r] = await db.all('SELECT count(*) AS parts, coalesce(sum(length(bytes)), 0) AS bytes FROM part'); return { parts: Number(r.parts), bytes: Number(r.bytes) }; };
-  return { store, forget, size };
+  return { store, forget, size, anew };
 }

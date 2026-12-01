@@ -25,6 +25,7 @@
 import { SealedStore, FOLDER } from './sealed-store.js';
 import { SELF } from './layout.js';
 import { ExistsError } from './memory.js';
+import { writePieces, piecesIn } from './pieces.js';
 import { KINDS } from '../1-model/symbols.js';
 
 export const OPEN = ['hello/', 'join/', 'quiet/', FOLDER];
@@ -63,6 +64,20 @@ export class SealedBeside extends SealedStore {
 
   async write(path, bytes) { return inTheOpen(path) ? this.store.write(path, bytes) : super.write(path, bytes); }
 
+  /** A range (pieces.js, 30.11.): sealed content piece by piece; what lies in the open or still readable, as the store under it gives it. */
+  async readPiece(path, from, to) {
+    const plain = async () => (typeof this.store.readPiece === 'function' ? this.store.readPiece(path, from, to) : (await this.store.read(path)).subarray(from, to));
+    if (inTheOpen(path)) return plain();
+    await this.ready();
+    return this.files.has(path) ? super.readPiece(path, from, to) : plain();
+  }
+
+  /** A file in pieces (pieces.js, 30.11.): content sealed piece by piece, the join's folders as they come. */
+  async writeFrom(path, pieces) {
+    if (!inTheOpen(path)) return super.writeFrom(path, pieces);
+    await writePieces(this.store, path, pieces, { hash: false });
+  }
+
   async remove(path) {
     if (inTheOpen(path)) return this.store.remove(path);
     await this.ready();
@@ -87,10 +102,9 @@ export class SealedBeside extends SealedStore {
     let sealed = 0, kept = 0, sum = 0;
     for (const f of todo) {
       if (sealed >= files || sum >= bytes) break;
-      const data = await this.store.read(f.path);
-      try { await super.write(f.path, data); } catch (err) { if (!(err instanceof ExistsError)) throw err; }
+      try { await super.writeFrom(f.path, await piecesIn(this.store, f.path, { size: f.size })); } catch (err) { if (!(err instanceof ExistsError)) throw err; } // piece by piece (30.11.): a long video sealed later never lies whole in memory
       try { await this.store.remove(f.path); } catch { kept++; }
-      sealed++; sum += data.length;
+      sealed++; sum += f.size ?? 0;
     }
     return { sealed, left: todo.length - sealed, kept };
   }

@@ -10,6 +10,12 @@
 //              index/words/time/<when>.json   the takes of a month (a day, when the month is larger than a shard),
 //                                        oldest first – for Similar without words: every take, bundled by date
 //                                        (29.11., user: „alle verfügbaren Takes, geclustert oder scrollbar, zoombar“)
+//              index/words/spot/<o_…>.json   the takes of one spot (the H3 cell o_ in a take's id), oldest first
+//              index/words/who/<n_…>.json    the takes of one person (30.11., user: „der Index eines großen sharing
+//                                        points, aufgeteilt nach verschiedenen Metadatenauswahlen“ – letters, date,
+//                                        spot, who: each selection of Similar has its shards). One larger than a
+//                                        shard is cut by month: <key>~<2026.11>.json. shards.json counts them:
+//                                        spots { o_: n } · who { n_: n } · letters { a: takes with a word in a… }
 //              index/words/now/…         the same over the open months only (self.js: built often, every 5 min)
 //            key = the word's first two letters, folded (Ä → a, ß → ss, anything not a–z 0–9 → _); a shard larger than
 //            limit('index.shard') is cut by one more letter (ha → haa hab … ha_), up to 8. A word keeps every take
@@ -30,6 +36,7 @@
 //            · buildShards(store, { files, under, into }) · keyOf(word, length) · leafOf(word, files)
 //            · manifestOf(store, { into }) · isFar(store) · askFar(store, words, { typing, most, lang })
 //            · timesOf(store) → how many takes per month or day · askTime(store, within, { skip, most }) → those of a time
+//            · bysOf(store, 'spot' | 'who' | 'letters') → Map(key → takes) · askBy(store, 'spot' | 'who', key, { skip, most })
 // Depends:   parts.js, index.js (announcedKeys), 1-model (file, ids, filename), 7-similar/words.js (stem), limits.js
 // Test:      tests/index.test.mjs ("shards")
 // Limits:    building: ≈ 200 B in memory per take (one sharing point at a time: 10⁶ takes ≈ 200 MB) and one pass over its
@@ -37,7 +44,9 @@
 //            × 5 × 100 B ≈ 4 GB (less: a path once per shard), cut into shards of ≤ 512 KiB (a word's first page ≤ 128 KiB,
 //            ≈ 250 takes; the rest in more/) – about as much as the parts again · asking: one
 //            shards.json per sharing point and 5 min, one shard per word and layer (kept while the app runs, ≤ 64),
-//            24 takes ≈ 60 small reads, 6 at once · a similar without words counts by time/ (manifest), a date bundle opened reads its takes (askTime).
+//            24 takes ≈ 60 small reads, 6 at once · a similar without words counts by time/ (manifest), a date bundle opened reads its takes (askTime) ·
+//            spot/ and who/ hold every take once more each (≈ the size of time/ twice); shards.json grows by ≈ 30 B per spot,
+//            person and month of a cut one (10,000 spots ≈ 0.3 MB – read once per 5 min by every device that asks).
 
 import { readThroughParts, PARTS } from './parts.js';
 import { announcedKeys } from './index.js';
@@ -48,6 +57,8 @@ import { stem } from '../7-similar/words.js';
 import { limit, LIMITS } from '../1-model/limits.js';
 
 export const SHARDS = `${PARTS}words/`, NOW = 'now/', TIME = 'time/', MORE = 'more/', MANIFEST = 'shards.json', KEYS = 'keys.json';
+/** The selections of Similar that have shards of their own beside words and time (30.11.): folder → the part of a take's id. */
+export const BY = { spot: 'o', who: 'n' };
 export const LONGEST = 8, FRESH_MS = 5 * 60 * 1000, AT_ONCE = 6, KEPT = 64;
 /** A sharing point whose parts reach this gets shards (the least a device may set for index.parts): 8 MiB. */
 export const SHARDS_FROM = LIMITS['index.parts'].least;
@@ -95,7 +106,7 @@ export function shardsFrom(files, { now = Date.now(), parts = 0, size = limit('i
     if (file.kind === 'x') {
       const words = new Set();
       for (const row of file.rows) for (const w of flatWords(row.text)) if (w) words.add(norm(w));
-      xs.set(idKey(file.head.id), { path: f.path, words });
+      xs.set(idKey(file.head.id), { path: f.path, words, o: file.head.id.o ?? null, n: file.head.id.n ?? null });
     } else if (file.kind === 'chain') {
       const own = [];
       for (const d of file.defs.values()) if (d.id) for (const p of byU.get(uOf(d.id)) ?? []) if (p !== f.path) own.push(p);
@@ -163,8 +174,27 @@ export function shardsFrom(files, { now = Date.now(), parts = 0, size = limit('i
     for (const k of ks) push(byDay, whenOf(xs.get(k).path).slice(0, 10), k);
     for (const [d, dks] of byDay) times.set(d, { text: timeText(d, dks), n: dks.length });
   }
-  const manifest = { v: 1, built: now, parts, takes: xs.size, words: rows.size, files: Object.fromEntries([...byKey].map(([k, t]) => [k, enc.encode(t).length])), times: Object.fromEntries([...times].map(([k, t]) => [k, t.n])), more: pages.size };
-  return { manifest, files: byKey, keys, times: new Map([...times].map(([k, t]) => [k, t.text])), pages };
+  // the takes by spot and by who (30.11.): one shard per spot and per person, cut by month when it is larger than a shard
+  const by = {}, counts = {};
+  for (const [what, part] of Object.entries(BY)) {
+    const groups = new Map(), made = new Map();
+    for (const [k, x] of xs) if (x[part]) push(groups, x[part], k);
+    for (const [key, ks] of groups) {
+      ks.sort((a, b) => (whenOf(xs.get(a).path) < whenOf(xs.get(b).path) ? -1 : 1));
+      const text = timeText(key, ks);
+      if (enc.encode(text).length <= size) { made.set(key, { text, n: ks.length }); continue; }
+      const months = new Map();
+      for (const k of ks) push(months, whenOf(xs.get(k).path).slice(0, 7), k);
+      for (const [m, mks] of months) made.set(`${key}~${m}`, { text: timeText(`${key}~${m}`, mks), n: mks.length });
+    }
+    by[what] = new Map([...made].map(([k, t]) => [k, t.text]));
+    counts[what] = Object.fromEntries([...made].map(([k, t]) => [k, t.n]));
+  }
+  const letters = new Map(); // first letter (folded) → takes that have a word beginning with it
+  for (const x of xs.values()) for (const l of new Set([...x.words].map((w) => fold(w).charAt(0)).filter(Boolean))) letters.set(l, (letters.get(l) ?? 0) + 1);
+  const manifest = { v: 1, built: now, parts, takes: xs.size, words: rows.size, files: Object.fromEntries([...byKey].map(([k, t]) => [k, enc.encode(t).length])), times: Object.fromEntries([...times].map(([k, t]) => [k, t.n])), more: pages.size,
+    spots: counts.spot, who: counts.who, letters: Object.fromEntries([...letters].sort()) };
+  return { manifest, files: byKey, keys, times: new Map([...times].map(([k, t]) => [k, t.text])), pages, by };
 }
 
 const replace = async (store, path, text) => { await store.remove(path).catch(() => {}); await store.write(path, enc.encode(text)); };
@@ -172,13 +202,15 @@ const replace = async (store, path, text) => { await store.remove(path).catch(()
 /** Write shards into a sharing point: the shards, then keys.json, then the manifest; shards no longer named go. */
 export async function writeShards(store, built, { into = SHARDS } = {}) {
   const here = (p, sub = '') => p.startsWith(into + sub) && !p.slice((into + sub).length).includes('/');
-  const had = (await store.list(into).catch(() => [])).map((f) => f.path).filter((p) => here(p) || here(p, TIME) || here(p, MORE));
+  const subs = Object.keys(BY).map((w) => `${w}/`);
+  const had = (await store.list(into).catch(() => [])).map((f) => f.path).filter((p) => here(p) || here(p, TIME) || here(p, MORE) || subs.some((sub) => here(p, sub)));
   for (const [key, text] of built.files) await replace(store, `${into}${key}.json`, text);
   for (const [key, text] of built.times ?? []) await replace(store, `${into}${TIME}${key}.json`, text);
   for (const [key, text] of built.pages ?? []) await replace(store, `${into}${MORE}${key}.json`, text);
+  for (const [what, shards] of Object.entries(built.by ?? {})) for (const [key, text] of shards) await replace(store, `${into}${what}/${key}.json`, text);
   await replace(store, `${into}${KEYS}`, JSON.stringify({ texts: built.keys }));
   await replace(store, `${into}${MANIFEST}`, JSON.stringify(built.manifest));
-  const keep = new Set([...built.files.keys()].map((k) => `${into}${k}.json`).concat([...(built.times?.keys() ?? [])].map((k) => `${into}${TIME}${k}.json`), [...(built.pages?.keys() ?? [])].map((k) => `${into}${MORE}${k}.json`), `${into}${KEYS}`, `${into}${MANIFEST}`));
+  const keep = new Set([...built.files.keys()].map((k) => `${into}${k}.json`).concat([...(built.times?.keys() ?? [])].map((k) => `${into}${TIME}${k}.json`), [...(built.pages?.keys() ?? [])].map((k) => `${into}${MORE}${k}.json`), Object.entries(built.by ?? {}).flatMap(([what, shards]) => [...shards.keys()].map((k) => `${into}${what}/${k}.json`)), `${into}${KEYS}`, `${into}${MANIFEST}`));
   for (const p of had) if (!keep.has(p)) await store.remove(p).catch(() => {});
   return built.manifest;
 }
@@ -295,6 +327,44 @@ export async function timesOf(store, { now = Date.now() } = {}) {
   const out = [];
   for (const into of [SHARDS + NOW, SHARDS]) { const man = await manifestOf(store, { into, now }); for (const [when, n] of Object.entries(man?.times ?? {})) out.push({ into, built: man.built, when, n }); }
   return out;
+}
+
+/**
+ * How many takes a far sharing point holds per spot, per person or per first letter (30.11.) – from its shards.json,
+ * nothing else read; both layers, the larger count of a key. what: 'spot' | 'who' | 'letters'. A spot or person cut by
+ * month counts as one. → Map(key → takes)
+ */
+export async function bysOf(store, what, { now = Date.now() } = {}) {
+  const out = new Map(), field = what === 'spot' ? 'spots' : what;
+  for (const into of [SHARDS + NOW, SHARDS]) {
+    const man = await manifestOf(store, { into, now }), layer = new Map();
+    for (const [k, n] of Object.entries(man?.[field] ?? {})) { const key = k.split('~')[0]; layer.set(key, (layer.get(key) ?? 0) + n); }
+    for (const [key, n] of layer) out.set(key, Math.max(out.get(key) ?? 0, n));
+  }
+  return out;
+}
+
+/**
+ * The takes of one spot (o_…) or one person (n_…) in a far sharing point, newest first, `most` of them from `skip` –
+ * as askTime gives those of a time: the shards of that key are read (no texts for counting), then the .sign of those
+ * `most`. what: 'spot' | 'who'. → { files, keys, n: takes of that key }
+ */
+export async function askBy(store, what, key, { skip = 0, most = 39, now = Date.now() } = {}) {
+  if (!BY[what]) throw new Error(`no shards by ${what}`);
+  const field = what === 'spot' ? 'spots' : what, hits = new Map(), layers = [];
+  for (const into of [SHARDS + NOW, SHARDS]) {
+    const man = await manifestOf(store, { into, now });
+    if (!man) continue;
+    layers.push({ into, man });
+    for (const k of Object.keys(man[field] ?? {})) {
+      if (k.split('~')[0] !== key) continue;
+      const s = await shardOf(store, `${into}${what}/`, k, man.built);
+      for (const h of s?.takes ?? []) { const paths = h.map((j) => s.paths[j]); hits.set(paths[0], paths); }
+    }
+  }
+  const all = [...hits.values()].sort((a, b) => (whenOf(a[0]) < whenOf(b[0]) ? 1 : -1));
+  const { files, keys } = await filesOf(store, layers, all.slice(skip, skip + most));
+  return { files, keys, n: all.length };
 }
 
 /**

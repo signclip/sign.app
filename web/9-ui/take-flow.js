@@ -291,7 +291,7 @@ export function takeFlow(A) {
   }
   /**
    * The words written now onto every take of line n, or out of them (20.11.): a new line on top of its chain —
-   * ((Essen))({:chain.2} {:chain.3}) or -((Essen))(…). A line without a chain yet (older, from before 20.11.) gets one.
+   * ((Essen))({:chain.2} {:chain.3}) or -((Essen))(…). A line without a chain yet gets one.
    */
   async function lineWith(n, words, without) {
     const line = A.st.lines[n];

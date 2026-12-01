@@ -37,7 +37,7 @@
 //            accepting checks every file before it takes one: up to 64 MiB are held meanwhile, beyond that the rest is
 //            read twice.
 
-import { newKey, keyText, keyBytes, keyName, sealFile, openFile, nameOf, sealBytes, openBytes, sealGroupKey, openGroupKey } from '../1-model/sealed.js';
+import { newKey, keyText, keyBytes, keyName, sealFile, openFile, nameOf, sealBytes, openBytes, sealViewAll, openViewAll } from '../1-model/sealed.js';
 import { signed, checkWitness } from '../1-model/crypto.js';
 import { readFile, headLine, defLine, fileText } from '../1-model/file.js';
 import { newId, writeId, uOf, toBase32, fromBase32 } from '../1-model/ids.js';
@@ -114,7 +114,7 @@ export class SealedDrop {
     const run = { add: [...this.held.entries()].map(([path, f]) => [path, f.file, keyText(f.key), f.size]) };
     const files = [...new Set(run.add.map((a) => a[1]))].map((f) => ` (${f})`).join('');
     const rows = [`((sealed ${toBase32(await sealBytes(enc.encode(JSON.stringify(run)), key, LABEL))})${files} {:sharing-point.1})'t(${time})`];
-    for (const d of this.to) rows.push(`((key ${name}) (${d.id}) (sealed ${await sealGroupKey(d.pickup, key)}))'t(${time})`);
+    for (const d of this.to) rows.push(`((key ${name}) (${d.id}) (sealed ${await sealViewAll(d.pickup, key)}))'t(${time})`);
     const id = newId({ q: device.id, n: person.id, now: this.now });
     const text = await signed(deviceKey, fileText(headLine('chain', { '!': writeId(id), '@': person.label, "'t": time }),
       [defLine('sharing-point.1', { hint: device.label, id: `${device.id} z_${device.key}` })], rows));
@@ -178,7 +178,7 @@ export async function openDrop({ store, notePath, device, pickupKey }) {
   if (!n || !(await checkWitness(n.from.device.key, text).catch(() => false))) throw new Error('not a drop sealed by the device it names');
   const line = n.keys.find((k) => k.to === device);
   if (!line) throw new Error('this drop is not sealed for this device');
-  const key = await openGroupKey(pickupKey, line.sealed);
+  const key = await openViewAll(pickupKey, line.sealed);
   if (await keyName(key) !== line.name) throw new Error('the key of this drop is not the one it names');
   const run = JSON.parse(dec.decode(await openBytes(bytesOf(n.run), key, LABEL)));
   const files = (run.add ?? []).map(([path, file, k, size]) => ({ path, file, key: keyBytes(k), size }));

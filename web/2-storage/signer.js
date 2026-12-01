@@ -10,7 +10,7 @@
 //            or after 14 days it counts by itself; anyone with the old location or a seal can stop it.
 // Depends:   sharing-point.js, 1-model (crypto, ids, filename, file)
 // Test:      tests/signer.test.mjs
-// Limits:    one version ≈ 0.3–1 KB; checking = one Ed25519 check per signer (~0.1 ms each).
+// Limits:    one version ≈ 0.3–1 KB; checking = one P-256 check per signer (~0.1 ms each).
 // EXTEND(signer, recover): a new signer by paper key; server proof (server z_); sealed content.
 
 import { readDescription, trusted, signerKeys, describe } from './sharing-point.js';

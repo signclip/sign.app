@@ -71,8 +71,8 @@ export async function checkTouch(text) {
   return t && await checkWitness(t.giver.key, String(text)).catch(() => false) ? t : null;
 }
 
-/** How many devices within must take someone in (0 = only Startpoints do). The older word (vouch n) reads the same. */
-export const needOf = (rule) => Number(rule?.within || rule?.vouch || 0);
+/** How many devices within must take someone in (0 = only Startpoints do). */
+export const needOf = (rule) => Number(rule?.within || 0);
 
 /** Does a touch lie inside the rule's window and spot? A spot written as a name cannot be checked by a device: it passes. */
 export function inRule(touch, rule) {

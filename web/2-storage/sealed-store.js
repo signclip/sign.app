@@ -21,12 +21,32 @@
 //            Paths, context words, names of persons and the file keys live only inside the runs. copyTo: the sealed
 //            bytes go as they are into another sealed store (another group, Training), plus a run there with the same
 //            file key, sealed with that store's view all – nothing opened, nothing sealed again but 32 bytes.
-// Depends:   1-model/sealed.js, 1-model/filename.js + layout.js (month), memory.js (errors)
+//            Pieces (30.11., user: „die Grenzen für versiegelt aufheben“): the two further calls of pieces.js.
+//              writeFrom(path, pieces)      a file of any size: read twice – once to know the name of the sealed file
+//                                           (SHA-256 of its bytes, as always), once to send it, sealed piece by piece
+//                                           as the store under it asks. A write that broke off goes on: while the app
+//                                           runs this store keeps key and name of a path it began, so the same sealed
+//                                           bytes go to the same sealed file and the store under it sends only what is missing.
+//              readPiece(path, from, to)    only the sealed pieces that hold the range are read and opened (a video
+//                                           plays from its first piece, a seek reads the piece at that spot)
+//              copyTo                       piece by piece too: a move of any size without opening
+// Depends:   1-model/sealed.js, 1-model/filename.js + layout.js (month), memory.js (errors), pieces.js
 // Test:      tests/sealed.test.mjs
 //            A view lists what its holder may read; it is no second copy: remove the file in the group through a
 //            store without `also` and the view names bytes that are gone (her device opens the group with `also`).
 // Test:      tests/views.test.mjs (views)
-// Limits:    a file in a view = 1 run more (≈ 0.3 KB), no sealed bytes twice · a holder of a view can add runs
+// Limits:    pieces: in memory one plain and one sealed piece (16 MiB) plus what the store under it holds (≤ 4 pieces) ·
+//            a range of a sealed file costs whole sealed pieces: the first second of a video = its first piece
+//            (≤ 8 MiB + 16 B; a take of 4 s at 15 Mbit/s is one piece anyway) · the last PIECES_KEPT = 2 opened pieces
+//            are kept (a player asks 2 MiB at a time: 4 asks, 1 read) · writing reads the source twice and seals it
+//            twice; the name costs the most (hash-stream.js: 1 GB ≈ 6 s on a server CPU, ≈ 20–30 s on a phone,
+//            100 GB ≈ 35–50 min there) · going on after a break only while the app runs (after a restart a new key:
+//            what the first try left under e2e/ stays as an unfinished upload, which the object storage and a
+//            Nextcloud clear after a day) · a file key seals one file: the key kept for a path is used again only
+//            for a file of the same size under that path – every file in Sign is written once and named by its id ·
+//            a store under it without writeFrom takes the sealed file whole (≤ limit('whole') = 256 MiB), one
+//            without readPiece gives it whole ·
+//            a file in a view = 1 run more (≈ 0.3 KB), no sealed bytes twice · a holder of a view can add runs
 //            to that view (as every holder of a view all can in the group) · every change = 1 run (≈ 0.2–0.5 KB; Hetzner bills 64 KB) · load() reads only runs not seen yet (they never
 //            change) · compact(): one 'whole' run under the newest key, the covered ones removed (with only 'a' they
 //            stay and are skipped) · same path from two devices at once: the earlier run wins (never overwrite); a
@@ -34,7 +54,8 @@
 //            key opens no run (list() stays empty, closed counts them) · a run does not say who wrote it: every device
 //            with a view all can hide a path or name one first (the sealed file and its seal y_ stay as they are).
 
-import { newKey, keyText, keyBytes, keyName, sealFile, openFile, nameOf, sealBytes, openBytes } from '../1-model/sealed.js';
+import { newKey, keyText, keyBytes, keyName, sealFile, openFile, openPiece, nameOf, sealBytes, openBytes, sealedPieces, sealedName, sealedSize, pieceRange, PIECE } from '../1-model/sealed.js';
+import { writePieces, copyPieces } from './pieces.js';
 import { toBase32 } from '../1-model/ids.js';
 import { readName } from '../1-model/filename.js';
 import { monthOf } from './layout.js';
@@ -44,6 +65,9 @@ export const FOLDER = 'e2e/';
 /** Where the keychain of a device keeps the view all of a sharing point (beside its access, under the same id). */
 export const keyId = (id) => `${id}.key`;
 const RUNS = `${FOLDER}run/`, VIEWS = `${FOLDER}view/`, LABEL = 'sign run 1';
+/** Opened pieces kept for the next ask of the same stretch (8 MiB each). */
+export const PIECES_KEPT = 2;
+const existed = (e) => { if (!(e instanceof ExistsError)) throw e; }; // the same sealed bytes under the same name: written once
 const enc = new TextEncoder(), dec = new TextDecoder();
 const stem = (p) => p.slice(p.lastIndexOf('/') + 1).replace(/\.sealed$/, '');
 const bytesOfKey = (k) => (typeof k === 'string' ? keyBytes(k) : k);
@@ -82,6 +106,8 @@ export class SealedStore {
     this.late = 0; // runs under a key that a whole run under a newer key has closed
     this.files = null; // path → { blob, key, size, at }
     this.last = 0; // latest run time seen
+    this.begun = new Map(); // path → { key, name, size }: a file whose pieces are on their way (writeFrom goes on with them)
+    this.opened = new Map(); // sealed file + piece number → its plain bytes, the last PIECES_KEPT
   }
 
   /** More view alls (a renewal arrived): the next load() opens what was closed. keys: [{ key, at }] */
@@ -183,9 +209,61 @@ export class SealedStore {
   /** The sealed bytes into the backing store (same bytes = same name: written once), then the run. */
   async put(path, sealed, key, size, name = null) {
     const blob = blobPath(name ?? await nameOf(sealed), path);
-    await this.store.write(blob, sealed).catch((e) => { if (!(e instanceof ExistsError)) throw e; });
+    await this.store.write(blob, sealed).catch(existed);
+    await this.named(path, blob, key, size);
+  }
+
+  /** A sealed file that lies in the backing store gets its path: the run here and in every view that names what this store writes. */
+  async named(path, blob, key, size) {
     await this.run({ add: [[path, blob, keyText(key), size]] });
     for (const v of this.also) { await v.ready(); if (!v.files.has(path)) await v.run({ add: [[path, blob, keyText(key), size]] }); }
+  }
+
+  /**
+   * A file of any size, piece by piece (pieces.js): pieces = { size, slice(from, to) → Uint8Array } of the plain file.
+   * Never over an existing path. Read twice: first for the name of the sealed file, then to send it.
+   */
+  async writeFrom(path, pieces) {
+    await this.ready();
+    if (this.files.has(path)) throw new ExistsError(path);
+    const had = this.begun.get(path), again = had?.size === pieces.size ? had : null; // broke off before: the same key, so the same sealed bytes
+    const key = again?.key ?? newKey(), sealed = sealedPieces(pieces, key);
+    const name = again?.name ?? await sealedName(sealed);
+    this.begun.set(path, { key, name, size: pieces.size });
+    const blob = blobPath(name, path);
+    await writePieces(this.store, blob, sealed, { hash: false }).catch(existed);
+    await this.named(path, blob, key, pieces.size);
+    this.begun.delete(path);
+  }
+
+  /** The bytes [from, to) of a file: only the sealed pieces that hold them are read and opened. */
+  async readPiece(path, from, to) {
+    const f = await this.entry(path);
+    const a = Math.max(0, from ?? 0), b = Math.min(to ?? f.size, f.size);
+    if (b <= a) return new Uint8Array(0);
+    const length = sealedSize(f.size), first = Math.floor(a / PIECE), end = Math.floor((b - 1) / PIECE);
+    if (first === end) return (await this.pieceOf(f, first, length)).subarray(a - first * PIECE, b - first * PIECE);
+    const out = new Uint8Array(b - a);
+    for (let i = first; i <= end; i++) {
+      const plain = await this.pieceOf(f, i, length), x = Math.max(a, i * PIECE), y = Math.min(b, i * PIECE + plain.length);
+      out.set(plain.subarray(x - i * PIECE, y - i * PIECE), x - a);
+    }
+    return out;
+  }
+
+  /** Piece i of a sealed file, opened (kept for the next ask; two asks at once read it once). */
+  pieceOf(f, i, length) {
+    const id = `${f.blob}#${i}`, had = this.opened.get(id);
+    if (had) return had;
+    const work = (async () => {
+      if (typeof this.store.readPiece !== 'function') return openPiece(await this.store.read(f.blob), f.key, i); // a store that gives a file only whole
+      const [x, y] = pieceRange(length, i);
+      return openPiece(await this.store.readPiece(f.blob, x, y), f.key, i, length);
+    })();
+    this.opened.set(id, work);
+    work.catch(() => this.opened.delete(id)); // not reached: the next ask reads again
+    while (this.opened.size > PIECES_KEPT) this.opened.delete(this.opened.keys().next().value);
+    return work;
   }
 
   async remove(path) {
@@ -207,12 +285,14 @@ export class SealedStore {
   /** The file key of one file: to seal it for Training (consent per take) or another reader. */
   async fileKey(path) { return (await this.entry(path)).key; }
 
-  /** Copy without opening: the sealed bytes as they are, the file key into a run of the other sealed store. */
+  /** Copy without opening: the sealed bytes as they are (piece by piece, any size), the file key into a run of the other sealed store. */
   async copyTo(path, other, toPath = path) {
     const f = await this.entry(path);
     await other.ready();
     if (other.files.has(toPath)) throw new ExistsError(toPath);
-    await other.put(toPath, await this.store.read(f.blob), f.key, f.size, stem(f.blob));
+    const blob = blobPath(stem(f.blob), toPath);
+    await copyPieces(this.store, other.store, f.blob, { as: blob, size: sealedSize(f.size), hash: false }).catch(existed);
+    await other.named(toPath, blob, f.key, f.size);
   }
 
   /**
@@ -222,7 +302,8 @@ export class SealedStore {
    */
   async copyReadable(path, other, toPath = path) {
     if (other instanceof SealedStore) throw new Error('into a sealed store: copyTo (nothing is opened on the way)');
-    await other.write(toPath, await this.read(path));
+    const f = await this.entry(path);
+    await writePieces(other, toPath, { size: f.size, slice: (a, b) => this.readPiece(path, a, b) }, { hash: false }); // opened piece by piece
   }
 
   /**

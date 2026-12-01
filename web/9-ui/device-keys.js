@@ -58,7 +58,7 @@ async function keptNative(name, kind) {
   await run('readwrite', (s) => s.put(record, `native:${name}`));
   return { privateKey: nativeKeys.handle(alias, kind), public: record.public, hardware: record.hardware };
 }
-/** A key of this device: the one made before (browser), else the Keystore, else a new browser key. */
+/** A key of this device: the browser key it already has (the Keystore failed once: keep it, a new one = a new device), else the Keystore, else a new browser key. */
 async function keyOf(name, kind, make) {
   const have = await run('readonly', (s) => s.get(name));
   if (have) return have;

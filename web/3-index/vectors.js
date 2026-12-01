@@ -29,7 +29,12 @@
 //            one reader per database at a time, as sqlite.js says (a second tab keeps its vectors in memory).
 // EXTEND(S14, index): beyond ~10⁷ vectors in one reader the bits go into clusters (only the nearest clusters are read).
 
+import { keepForm } from './sqlite.js';
+
 export const NEAR_FIRST = 1000;
+
+/** The form of the tables below: raise it by one with every change to VECTOR_SCHEMA (sqlite.js keepForm). */
+export const VECTOR_FORM = 1;
 
 export const VECTOR_SCHEMA = [
   'CREATE TABLE IF NOT EXISTS vector (id INTEGER PRIMARY KEY, echo TEXT NOT NULL, key TEXT NOT NULL, part INTEGER NOT NULL, n TEXT, store TEXT, bits BLOB NOT NULL, UNIQUE (echo, key, part))',
@@ -86,6 +91,7 @@ function inMemory() {
 
 /** The same in the database of this device (beside the parts of merged.js: one file for the whole index). */
 async function inDatabase(db) {
+  await keepForm(db, 'vector', VECTOR_FORM, ['vector', 'vector_fine']); // another build's form: the vectors leave and are put again by whoever computes or reads them
   for (const sql of VECTOR_SCHEMA) await db.exec(sql);
   const read = (r) => ({ id: Number(r.id), echo: r.echo, key: r.key, part: Number(r.part), n: r.n, store: r.store, fine: fineFrom(r.fine) });
   const JOINED = 'SELECT v.id AS id, echo, key, part, n, store, fine FROM vector v JOIN vector_fine f ON f.id = v.id';

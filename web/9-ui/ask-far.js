@@ -16,6 +16,16 @@
 //              counts(step, f)       → Map(date key → takes not here yet) | null   year · month · day
 //              open(key, { count })  → takes added     a year, month or day ('2026', '2026.11', '2026.11.03'); count:
 //                                                      only how many per day (a month opened into days)
+//            Kept on the device instead of asked from far (30.11., user: „was ist mit dem Index auf dem Gerät“): a
+//            sharing point that has no shards and whose index parts exceed index.parts (32 MiB ≈ 19,000 takes) would
+//            fill this device's memory if it were built into the index (≈ 8.6 KB per take, measured). kept(source)
+//            – app.js – fills it into the tables of the SQLite database on this device (≈ 5 KB per take, on storage)
+//            and gives their answers: the same surface, nothing read from the sharing point for an answer.
+//              by(what)              → Map(key → takes) how many takes the far sharing points hold per spot (o_…), per
+//                                                      person (n_…) or per first letter – from their shards.json (30.11.)
+//              chosen(f)             → takes added     a spot or a person chosen in Similar: the next PAGE of the takes
+//                                                      of the far sharing points that lie there or are hers (30.11.,
+//                                                      user: the index split by the selections of Similar)
 // In / out:  askFarOf(A, { every, most, far, ask, time, times }) – A: { sources, index, lang, similar }
 // Depends:   3-index/shards.js (isFar, askFar, askTime, timesOf), 3-index/index.js (addFiles, learnKeys)
 // Test:      tests/ui.test.mjs ("far")
@@ -23,16 +33,24 @@
 //            ask: `most` = 24 takes per similar, further() the next 24 when the plane reaches its far edge (every take of a
 //            word comes, in turn) · open: PAGE = 39 takes ≈ 100 small
 //            reads, 6 at once · counts honour a chosen time span and who; with letters or a spot chosen a far
-//            sharing point counts nothing (its takes are not here to look at) · what came is kept while the app runs
+//            sharing point counts nothing by date (its takes are not here to look at) – its own counts per spot,
+//            person and letter: by() · chosen: PAGE takes per chosen spot or person and call, at most the cells of
+//            its shards.json that lie in the chosen areas · not yet drawn (TODO): the map and the rails do not show
+//            by() – a spot only a far sharing point holds cannot be chosen there yet · what came is kept while the app runs
 //            (≈ 2 KB per take: 10,000 takes ≈ 20 MB).
 
-import { isFar, askFar, askTime, timesOf, whenOf } from '../3-index/shards.js';
+import { isFar, askFar, askTime, timesOf, whenOf, bysOf, askBy } from '../3-index/shards.js';
+import { inArea } from './spot-map.js';
 import { addFiles, learnKeys } from '../3-index/index.js';
 
 export const PAGE = 39;
 const STEPS = { year: 4, month: 7, day: 10 }; // a date key's length at each step
 
-export function askFarOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask: askOf = askFar, time: timeOf = askTime, times: timesOfStore = timesOf } = {}) {
+export function askFarOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask: askOf = askFar, time: timeOf = askTime, times: timesOfStore = timesOf, bys: bysOfStore = bysOf, by: byOf = askBy, kept: keptOf = null } = {}) {
+  // who answers for a sharing point (30.11.): its shards, read from far – or, for one that has none and is too large
+  // for this device's memory, the tables in SQLite on this device (3-index/tables.js asks; kept(source) gives them)
+  const q = (s) => s.asks ?? { ask: (...a) => askOf(s.store, ...a), time: (...a) => timeOf(s.store, ...a), times: () => timesOfStore(s.store), bys: (what) => bysOfStore(s.store, what), by: (...a) => byOf(s.store, ...a) };
+  const kinds = new Map(); // name → { spot: Map(o_ → n), who: Map(n_ → n), letters: Map(letter → n) } from its shards.json
   const far = new Map(); // name → source asked from far
   const came = new Map(); // name → { files: Map(path → file), keys: [texts] }
   const times = new Map(); // name → [{ when, n }] its takes by time (both layers, the larger count of a time)
@@ -62,18 +80,23 @@ export function askFarOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask:
     async split(sources = []) {
       const near = [], before = [...far.keys()].join();
       far.clear();
-      for (const s of sources) {
+      for (const one of sources) {
+        let s = one;
         if (s.name === 'own') { near.push(s); continue; } // the LocalStorage of this device: always whole (follow.js follows it)
         let large = false;
         try { large = await isFarOf(s.store); } catch { /* not reachable now: read as before */ }
-        if (!large) { near.push(s); continue; }
+        let asks = null;
+        if (!large && keptOf) { try { asks = await keptOf(s); } catch { /* the tables are not there now: read as before */ } }
+        if (!large && !asks) { near.push(s); continue; }
+        if (asks) s = { ...s, asks };
         far.set(s.name, s);
         try {
           const byWhen = new Map();
-          for (const t of await timesOfStore(s.store)) byWhen.set(t.when, Math.max(byWhen.get(t.when) ?? 0, t.n));
+          for (const t of await q(s).times()) byWhen.set(t.when, Math.max(byWhen.get(t.when) ?? 0, t.n));
           const read = (times.get(s.name) ?? []).filter((t) => t.when.length === 10 && !byWhen.has(t.when)); // days learnt by opening a month stay
           times.set(s.name, [...[...byWhen].map(([when, n]) => ({ when, n })), ...read].filter((t) => !(t.when.length === 7 && read.some((d) => d.when.startsWith(t.when)))));
         } catch { if (!times.has(s.name)) times.set(s.name, []); }
+        try { kinds.set(s.name, { spot: await q(s).bys('spot'), who: await q(s).bys('who'), letters: await q(s).bys('letters') }); } catch { if (!kinds.has(s.name)) kinds.set(s.name, { spot: new Map(), who: new Map(), letters: new Map() }); }
       }
       if ([...far.keys()].join() !== before) last = ''; // another set of far sharing points: the words are asked again
       return { near, far: [...far.values()] };
@@ -101,7 +124,7 @@ export function askFarOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask:
     async now(words, { typing = false, skip = 0 } = {}) {
       let added = 0, n = 0;
       for (const [name, s] of far) {
-        try { const r = await askOf(s.store, words, { typing, most, skip, lang: A.lang ?? 'de' }); n = Math.max(n, r.n ?? 0); added += await take(name, r); } catch { /* the next similar asks again */ }
+        try { const r = await q(s).ask(words, { typing, most, skip, lang: A.lang ?? 'de' }); n = Math.max(n, r.n ?? 0); added += await take(name, r); } catch { /* the next similar asks again */ }
       }
       asked = { words, typing, skip, n };
       if (added) A.similar?.refresh();
@@ -149,7 +172,7 @@ export function askFarOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask:
         const id = `${name}\u001f${key}`, o = opened.get(id) ?? { n: Infinity, skip: 0 };
         if (o.skip >= o.n && !count) continue;
         try {
-          const r = await timeOf(s.store, key, { skip: o.skip, most: count ? 0 : PAGE });
+          const r = await q(s).time(key, { skip: o.skip, most: count ? 0 : PAGE });
           opened.set(id, { n: r.n, skip: o.skip + (count ? 0 : PAGE) });
           if (key.length === 7 && r.days?.size) { // a month read once: its days are known and it no longer counts as a whole month
             const list = (times.get(name) ?? []).filter((t) => t.when !== key);
@@ -160,6 +183,35 @@ export function askFarOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask:
         } catch { /* the next opening tries again */ }
       }
       if (added || count) A.similar?.refresh();
+      return added;
+    },
+
+    /** How many takes the far sharing points hold per spot, person or first letter ('spot' | 'who' | 'letters'). → Map(key → takes) */
+    by(what) {
+      const out = new Map();
+      for (const [name, k] of kinds) if (far.has(name)) for (const [key, n] of k[what] ?? []) out.set(key, (out.get(key) ?? 0) + n);
+      return out;
+    },
+
+    /**
+     * A spot or a person chosen (f: the filters of Similar): from every far sharing point the next PAGE of the takes
+     * that lie in a chosen area (its cells from shards.json, spot-map.js inArea) or are a chosen person's. Asked once
+     * per choice and key; called again with the same choice it brings the next page. → takes added
+     */
+    async chosen(f) {
+      const v = f?.value ?? {}, areas = f?.on?.spot ? v.spot ?? [] : [], who = [...(f?.on?.sharing ? v.sharing ?? [] : []), ...(f?.on?.name ? v.name ?? [] : [])];
+      if (!far.size || (!areas.length && !who.length)) return 0;
+      let added = 0;
+      for (const [name, s] of far) {
+        const k = kinds.get(name);
+        const todo = [...[...(k?.spot.keys() ?? [])].filter((cell) => areas.some((a) => inArea(cell, a))).map((key) => ['spot', key]), ...[...(k?.who.keys() ?? [])].filter((n) => who.includes(n)).map((key) => ['who', key])];
+        for (const [what, key] of todo) {
+          const id = `${name}\u001f${what}\u001f${key}`, o = opened.get(id) ?? { n: Infinity, skip: 0 };
+          if (o.skip >= o.n) continue;
+          try { const r = await q(s).by(what, key, { skip: o.skip, most: PAGE }); opened.set(id, { n: r.n, skip: o.skip + PAGE }); added += await take(name, r); } catch { /* the next choice tries again */ }
+        }
+      }
+      if (added) A.similar?.refresh();
       return added;
     },
 

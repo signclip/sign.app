@@ -62,7 +62,7 @@
 // EXTEND(W2, upkeep): weekly, open one random file through the deposits only; one note for all (like compact()).
 // EXTEND(time): a holder that opens from a date on by itself needs pairings (drand tlock) – not in Web Crypto.
 
-import { newKey, keyText, keyBytes, keyName, sealGroupKey, openGroupKey, sealWithSecret, openWithSecret } from '../1-model/sealed.js';
+import { newKey, keyText, keyBytes, keyName, sealViewAll, openViewAll, sealWithSecret, openWithSecret } from '../1-model/sealed.js';
 import { splitKey, joinParts } from '../1-model/shares.js';
 import { signed, checkWitness } from '../1-model/crypto.js';
 import { readFile, headLine, fileText } from '../1-model/file.js';
@@ -107,12 +107,12 @@ function sealFor(h, bytes, label) {
   if (h.passkey || h.thing) return sealWithSecret(bytes, h.secret, label);
   if (h.paper) return sealForPaper(keyText(bytes), h.paper);
   if (h.spare) return sealWithSecret(bytes, raw(h.spare), label);
-  return sealGroupKey(h.pickup, bytes);
+  return sealViewAll(h.pickup, bytes);
 }
 /** What these holders can open: Map(to → (sealed, label) → 32 bytes). */
 async function openersOf({ device = null, pickupKey = null, paper = null, secrets = [] }) {
   const out = new Map();
-  if (device && pickupKey) out.set(device, (sealed) => openGroupKey(pickupKey, sealed));
+  if (device && pickupKey) out.set(device, (sealed) => openViewAll(pickupKey, sealed));
   if (paper) out.set('paper', async (sealed) => keyBytes(await openWithPaper(sealed, paper)));
   for (const s of secrets) out.set(await toOf(s), (sealed, label) => openWithSecret(sealed, s.secret, label));
   return out;

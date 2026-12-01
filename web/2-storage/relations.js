@@ -18,8 +18,8 @@
 //   {:x :~l} {:sharing-point.9} (consent)                           may be processed at 9 (atlas)
 //   a kind that exists only computed is written with ~ (G10, 26.11.); inside the code it stays the letter ('l').
 //   A rule names kinds: :x = all text, typed and computed (Whisper :~x) – never :~x. A rule never names :~w: the
-//   wake goes with :v (symbols.js withFollowers). Read: :l is still understood as :~l
-//   (lists written before 26.11.), written is only :~l.
+//   wake goes with :v (symbols.js withFollowers). One writing only (30.11., fresh start): :l or :~x make the line
+//   count for nothing.
 // Depends:   1-model/symbols.js
 // Test:      tests/connect.test.mjs
 // Limits:    one line ≈ 40–90 B; marks are words, a new mark is an addition, nothing changes meaning.
@@ -52,7 +52,7 @@ export function readRelation(text) {
     const refs = t.slice(1, -1).split(' ').filter(Boolean);
     const sp = refs.length === 1 && SP.exec(refs[0]);
     if (sp) via.push(Number(sp[1]));
-    else if (refs.every((r) => /^:~?[a-z]+(\.\d+)?$/.test(r)) && !via.length && what === null) what = refs.map((r) => (r.includes('.') ? r.slice(1) : kindOf(r.slice(1))));
+    else if (refs.every((r) => /^:~?[a-z]+(\.\d+)?$/.test(r) && (r.includes('.') || r.slice(1) === artOf(kindOf(r.slice(1))))) && !via.length && what === null) what = refs.map((r) => (r.includes('.') ? r.slice(1) : kindOf(r.slice(1))));
     else return null;
   }
   if (!via.length) return null;

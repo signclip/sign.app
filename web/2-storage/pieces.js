@@ -25,11 +25,11 @@
 //            who has which calls today: memory, device and folder both; object storage both; a Nextcloud both
 //            (27.11., webdav.js: pieces into its uploads folder); any other WebDAV server (NAS, Storage Box, a public
 //            link) readPiece only, so it takes a file up to WHOLE = 256 MiB (≈ 2 min of video at 17 Mbit/s) until
-//            it learns writeFrom; a sealed sharing point (sealed-store.js) neither yet ·
+//            it learns writeFrom; a sealed sharing point (sealed-store.js) both since 30.11., as far as the store
+//            under it has them ·
 //            a copy is not read back: the object storage checks SHA-256 per piece, the device writes to a file of
 //            its own first; whoever needs more compares the hash given here with the one in the chain.
-// EXTEND(W2, storage): writeFrom for the other WebDAV servers (one streamed PUT) · sealed pieces from pieces
-//                      (sealed.js already seals 8 MiB at a time) ·
+// EXTEND(W2, storage): writeFrom for the other WebDAV servers (one streamed PUT) ·
 //                      another device as a store (near, direct) brings the same two calls.
 
 import { hashStream } from '../1-model/hash-stream.js';
@@ -100,7 +100,7 @@ export async function writePieces(store, path, from, { whole = limit('whole'), o
     size,
     async slice(a, b) {
       const bytes = await pieces.slice(a, b);
-      if (sum && inOrder && a === next) { sum.add(bytes); next = a + bytes.length; } else inOrder = false;
+      if (sum && next < size) { if (inOrder && a === next) { sum.add(bytes); next = a + bytes.length; } else inOrder = false; } // once every byte has passed in order the sum stands: a store that asks again (a sealed one reads twice, sealed-store.js) changes nothing
       onPiece?.({ done: Math.min(b, size), size });
       return bytes;
     },

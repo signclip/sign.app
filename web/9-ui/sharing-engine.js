@@ -51,7 +51,7 @@ import { addNew, bringIn, peek, pickFolder, loginAt, resumeLogin, giveOut, giveT
 import { readHello, devicesOf, quietDevice, takeFiles } from '../8-join/join.js';
 import { helloTakes, accountTakes, firstPieces, knownFolder } from '../8-join/known.js';
 import { tideView, toWithin, backToHello, moveAccount, deleteFolder } from '../8-join/tide.js';
-import { makeOrRenew, hellosToWelcome, welcome, followJoins, joinProject, helloToTide, checkKey, withdrawHello, ensureGroupsHere, ensureMoonHere, wholeHere, tideThereOf, tideLinesHere, groupOf, takeMove, tidesThereOf, locateIn, pinsDue, answerPin } from './share-group.js';
+import { moonsOfTide, makeOrRenew, hellosToWelcome, welcome, followJoins, joinProject, helloToTide, checkKey, withdrawHello, ensureGroupsHere, ensureMoonHere, wholeHere, tideThereOf, tideLinesHere, groupOf, takeMove, tidesThereOf, locateIn, pinsDue, answerPin } from './share-group.js';
 import { TIDE_THERE, tidesOf, gatewayOf, gatewaysOf } from '../8-join/group.js';
 import { askRemove } from '../8-join/remove-request.js';
 import { folders, canPick } from './folders.js';
@@ -449,26 +449,67 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     return null;
   };
   views = viewsPart(ctx, { keys: deviceKeys, kept, keep, own: ownSealed });
-  ctx.groupKey = (n) => seal.keyOf(n); // travels in the hello back of whoever comes into a sealed group (share-group.js welcome)
+  ctx.viewAll = (n) => seal.keyOf(n); // travels in the hello back of whoever comes into a sealed group (share-group.js welcome)
   ctx.renewKey = (n) => seal.renew(n); // a group renewed = a new key for everyone within now
   /** Double tap on a storage others read too: end to end on (never off), said in one line with who opens it. */
   async function sealOn(n) {
     const label = ctx.tileOf(n)?.label ?? s.entries[n - 1]?.label ?? '';
     const deny = (why) => { s.shake = `sp:${n}`; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return say(t(why, { label })); };
     if ([s.moonN, s.atlasN, s.groupsN].includes(n) || (tideLabel && label === tideLabel)) return deny('seal.no'); // the project's tide and the roles' logins: the join reads there
-    if ([n, ctx.tileOf(n)?.drop].some((x) => x && s.rules.some((r) => r.to === x && r.mark === 'consent'))) return deny('seal.consent'); // consented = the index reads there; sealed it could not (key for the moon: not at the surface yet)
-    s.flash = `sp:${n}`; draw();
+    s.flash = `sp:${n}`; draw(); // consented too (30.11.): sealed all the same – my key goes to the moons of the tide (giveDue), so the index and atlas go on reading
     const r = await seal.on(n).catch((err) => { debugNote({ method: 'seal', where: label, error: String(err?.message ?? err).slice(0, 200), ms: 0 }); return { state: 'no' }; });
     s.flash = null;
-    if (r.state === 'on' || r.state === 'in') { showSources(); navigator.vibrate?.(8); }
+    if (r.state === 'on' || r.state === 'in') { showSources(); navigator.vibrate?.(8); await giveDue().catch(() => {}); }
     if (r.state === 'on') return say(t(r.holders > 1 || r.paper ? 'seal.on' : 'seal.onlyHere', { label, n: r.holders, paper: r.paper ? t('seal.paper') : '' }) + (r.left ? ` · ${t('seal.left', { n: r.left })}` : ''));
     if (r.state === 'no' || r.state === 'locked') return deny(`seal.${r.state}`);
     return say(t(`seal.${r.state}`, { label }));
+  }
+  /**
+   * Sealed AND consented (30.11., user: „das Gerät gibt den Schlüssel an den moon, atlas öffnet ihn“): for every sealed
+   * storage I sign that has a (consent) rule, my newest key goes to the moons the tide's description names
+   * (share-seal.js forMoons, 8-join/key-for.js); consent taken back = what this device gave there is removed.
+   * After every load, after sealing and after ←: a moon named later, or a key renewed since, is caught up then.
+   */
+  const consentedAt = (n) => [n, ctx.tileOf(n)?.drop].some((x) => x && s.rules.some((r) => r.to === x && r.mark === 'consent'));
+  async function giveDue() {
+    let moons = null;
+    for (const [n] of s.open) {
+      const mk = seal.marks(n);
+      if (!mk.sealed || mk.view) continue;
+      if (!consentedAt(n)) { if (seal.given(n)) await seal.forMoons(n, [], false).catch(() => null); continue; }
+      moons ??= await moonsOfTide(ctx).catch(() => []);
+      if (moons.length) await seal.forMoons(n, moons).catch((err) => debugNote({ method: 'seal', where: 'for the moons', error: String(err?.message ?? err).slice(0, 200), ms: 0 }));
+    }
+  }
+  /**
+   * End to end by itself (30.11., user: „Versiegelung“; decided 27.11.: on everywhere): with project.json "seal": "own"
+   * my own sharing point at the project's storage is sealed without a double tap – as soon as someone besides this
+   * device could open it: the emergency sheet is printed (paper), or I consented there and the tide names a moon (my
+   * key goes to it, giveDue). Alone it would be closed for good with a lost or newly installed phone, so it waits.
+   * Looked at after every load; a role's login (Moon, Atlas, Groups) is never sealed.
+   */
+  async function sealOwn() {
+    if (project?.seal !== 'own' || ctx.role) return null;
+    const there = await ownFolder(s.entries, keychain).catch(() => null); // the object storage: my folder with my grant
+    const mine = tideLabel ? (await joins.get(tideLabel).catch(() => null))?.account ?? null : null; // the Nextcloud: the account that came with the join
+    const n = there ? s.entries.indexOf(there.entry) + 1
+      : mine?.server ? [...s.open].find(([, sp]) => sp?.spec?.kind === 'nextcloud' && sp.spec.server === mine.server && sp.spec.user === mine.user && /\/Sign\/?$/.test(sp.spec.folder ?? sp.entry?.path ?? ''))?.[0] ?? 0 : 0;
+    if (!n || !s.open.get(n)?.store) return null;
+    const mk = seal.marks(n);
+    if (mk.sealed || mk.locked) return null;
+    const paper = Boolean(await Promise.resolve(keychain.get(PAPER_ID)).catch(() => null));
+    const moons = consentedAt(n) ? await moonsOfTide(ctx).catch(() => []) : [];
+    if (!paper && !moons.length) return null;
+    const r = await seal.on(n).catch((err) => { debugNote({ method: 'seal', where: 'own', error: String(err?.message ?? err).slice(0, 200), ms: 0 }); return { state: 'no' }; });
+    if (r.state === 'on' || r.state === 'in') showSources();
+    return r.state === 'on' || r.state === 'in' ? r.state : null;
   }
   /** Keys that lie in the storages for this device, and the signer's upkeep; after every load, in the background. */
   let sealLook = null;
   const lookSealed = () => (sealLook ??= seal.lookAll().then(async (changed) => {
     for (const [n] of s.open) await seal.step(n).catch(() => null);
+    if (await sealOwn().catch(() => null)) changed.push(0);
+    await giveDue().catch(() => {});
     await takeKnownDrops().catch(() => {}); // what came into my sharing points from people I know (29.11.)
     await views?.applyAlso().catch(() => {}); // the store was opened again: whoever gets every new file, gets it
     await refreshSeen();
@@ -607,7 +648,8 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   const pinsWaiting = () => [...(s.pinsWaiting?.values() ?? [])]; // keys the moon gave past her, waiting in her folder (29.11., pins.mjs): tap = yes, ↓ = no
   const pinAt = (a) => givenAt(a) - give.waiting().length - movesWaiting().length; // after the moves
   const givenAt = (a) => Number(a) - s.incoming.length - (s.signersWaiting?.length ?? 0); // tiles that wait: shares, new signers, then what lies at the tides
-  const { atlasCount, newGroup, showIndex, indexTiles, showAccounts, accountTiles, showGroups, groupTiles, addToGroup, givenCount, given: givenN } = accountPart(ctx, { words, onLookAll, project });
+  const { keyOfAccount, atlasCount, newGroup, showIndex, indexTiles, showAccounts, accountTiles, showGroups, groupTiles, addToGroup, givenCount, given: givenN } = accountPart(ctx, { words, onLookAll, project });
+  ctx.keyOfAccount = (user) => keyOfAccount(ctx.atlas, user); // the moon's welcome of a known person's next device (share-group.js): her view all, if she gave it
   ctx.showIndex = showIndex;
 
   // ---------- doing what a gesture says ----------
@@ -694,16 +736,8 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     paperFresh = { code, key: paper.key };
     return { ...mine, code };
   }
-  /** What is kept of the paper, without its code; a code kept from before 27.11. leaves the device here. */
-  async function paperOnly() {
-    const raw = JSON.parse((await keychain.get(SIGNER_PAPER_ID)) ?? 'null');
-    if (!raw?.code) return raw;
-    const { paperKept } = await import('../8-join/signers.js');
-    const kept = await paperKept(raw);
-    await keychain.set(SIGNER_PAPER_ID, JSON.stringify(kept));
-    return kept;
-  }
-  paperOnly().catch(() => {}); // at every start: nothing to do, or the code goes
+  /** What is kept of the paper: { id, key, path, at }, never its code. */
+  const paperOnly = async () => JSON.parse((await keychain.get(SIGNER_PAPER_ID)) ?? 'null');
   /** The emergency sheet (14.11.): a paper password for the backups (kept in the keychain, sealed into each backup), with every
    *  sharing point, the access IDs and what the index adds up to, as PDF (emergency.js). */
   async function emergency() {
@@ -1274,8 +1308,12 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       if (dir === 'left') { // ← = consents, how many (28.11.): every strand that goes there ↔ none
         const r = gestureOn(targetFor(tile, 'tap-kind'), 'left', s.rules);
         if (r?.deny) return apply({ deny: n });
-        if (tile?.sealed && r.consent) { say(t('seal.consent', { label: tile.label })); return apply({ deny: n }); } // consent = someone reads there (index, modeling): sealed, that needs the key for the moon – not at the surface yet
-        return Promise.resolve(apply(r)).then(() => say(t('menu.consent', { label: tile?.label ?? '', n: r.consent, of: r.of })));
+        return Promise.resolve(apply(r)).then(async () => {
+          if (!tile?.sealed) return say(t('menu.consent', { label: tile?.label ?? '', n: r.consent, of: r.of }));
+          await giveDue().catch(() => {}); // sealed (30.11.): consent = my key for the moons of the tide; taken back = what was given goes
+          const m = seal.given(n);
+          return say(r.consent ? t(m ? 'seal.moons' : 'seal.noMoon', { label: tile.label, n: m }) : t('menu.consent', { label: tile.label, n: 0, of: r.of }));
+        });
       }
       if (dir === 'down' && tile?.shown) { navigator.vibrate?.(8); return apply(gestureOn(n, 'down', s.rules)); } // ↓ = quiet first: Similar no longer looks there, the tile stays
       if (tile?.drop && (dir === 'down' || dir === 'down-out')) { // a group goes with both its links, the higher number first

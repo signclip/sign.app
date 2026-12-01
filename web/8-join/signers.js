@@ -6,7 +6,7 @@
 //              second device: the moon device certifies it (its check key q_ z_ on the clipboard, + tapped)
 //              paper: a signer code printed on the emergency sheet; its key is derived from the code, the moon device
 //                     certifies it once; a lost moon device → the code on a new device certifies that device
-// Depends:   1-model (crypto, ids, file, filename), Web Crypto (Ed25519 from a 32-byte seed via PKCS#8)
+// Depends:   1-model (crypto, ids, file, filename), Web Crypto (PBKDF2; the P-256 key from its 32 bytes: crypto.js keyFromSeed)
 // Test:      tests/join.test.mjs
 //            48 h (22.11., user: "B"): a new certificate counts 48 h after it appeared in the tide (the storage's own time,
 //            which no signer can set), at once when another trusted signer approves ((signer ok)), never when a trusted
@@ -16,8 +16,8 @@
 //            counts for nothing. Pushing the real ones out takes > 200 files named so, written with the moon's account;
 //            the paper as a second anchor in project.json does not depend on any file here.
 //            The paper only (27.11., audit H3): the code stands on the sheet and nowhere else. The device keeps the
-//            paper's public half (q_ z_) and where its certificate lies (paperKept); a sheet made later names the paper
-//            without its code. A code kept on a device from before is dropped at the next start.
+//            paper's public half (q_ z_) and where its certificate lies; a sheet made later names the paper
+//            without its code.
 //            Whose time (27.11., audit M1): a certificate's 48 h count from `stored`, the time the storage itself put on
 //            the file (Nextcloud nc:upload_time, an object storage's own time). `at` (WebDAV getlastmodified) can be set
 //            by whoever writes (X-OC-MTime) and counts only where the storage names nothing else.
@@ -26,7 +26,7 @@
 //            ≤ 200 certificates read, ≤ 10 links in a chain · the paper key: PBKDF2-SHA-256, 200 000 rounds (≈ 0.3 s on a
 //            phone, guessing stays slow), code 26 Base32 characters (≈ 130 bit) · a certificate ≈ 0.4 KB.
 
-import { signed, checkWitness, newPassword } from '../1-model/crypto.js';
+import { signed, checkWitness, newPassword, keyFromSeed } from '../1-model/crypto.js';
 import { newId, writeId, uOf, toBase32 } from '../1-model/ids.js';
 import { headLine, defLine, fileText, readFile } from '../1-model/file.js';
 import { buildName, timeLabel } from '../1-model/filename.js';
@@ -34,8 +34,6 @@ import { buildName, timeLabel } from '../1-model/filename.js';
 export const FOLDER = 'join/signer/', MOST = 200, WAIT_MS = 48 * 3600 * 1000;
 const subtle = () => globalThis.crypto.subtle;
 const enc = new TextEncoder();
-const PKCS8 = [0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20]; // Ed25519 private key, 32-byte seed follows
-const fromUrl64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
 /** A new signer code for the paper: 26 Base32 characters. */
 export const newSignerCode = newPassword;
@@ -45,21 +43,9 @@ export async function paperSigner(code) {
   const clean = String(code).replace(/[\s-]+/g, '').toUpperCase();
   const base = await subtle().importKey('raw', enc.encode(clean), 'PBKDF2', false, ['deriveBits']);
   const seed = new Uint8Array(await subtle().deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('sign signer paper'), iterations: 200000 }, base, 256));
-  const privateKey = await subtle().importKey('pkcs8', new Uint8Array([...PKCS8, ...seed]), { name: 'Ed25519' }, true, ['sign']);
-  const pub = fromUrl64((await subtle().exportKey('jwk', privateKey)).x);
-  const id = `q_${toBase32(new Uint8Array(await subtle().digest('SHA-256', pub)).slice(0, 10))}`; // its name: from its key
-  return { id, key: toBase32(pub), privateKey, label: 'Papier' };
-}
-
-/**
- * What the moon device keeps of the paper: its public half and its certificate, never the code.
- * kept: what the keychain holds ({ id, key, path, at } or, from before 27.11., { code, path }) → { id, key, path, at } | null
- */
-export async function paperKept(kept) {
-  if (!kept) return null;
-  if (!kept.code) return { id: kept.id, key: kept.key, path: kept.path ?? null, at: kept.at ?? null };
-  const paper = await paperSigner(kept.code);
-  return { id: paper.id, key: paper.key, path: kept.path ?? null, at: kept.at ?? null };
+  const { privateKey, raw, public: key } = await keyFromSeed(seed); // P-256 like every key (30.11.)
+  const id = `q_${toBase32(new Uint8Array(await subtle().digest('SHA-256', raw)).slice(0, 10))}`; // its name: from its key
+  return { id, key, privateKey, label: 'Papier' };
 }
 
 /**

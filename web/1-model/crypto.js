@@ -1,16 +1,17 @@
 // crypto.js — keys, signatures, sealing, secure randomness. Only what the platform has built in.
 //
-// Purpose:   device key and access key (P-256 ECDSA since 22.11.: the curve the phones' secure hardware has, Android
-//            Keystore and StrongBox, iOS Secure Enclave; z_ = 33 bytes compressed, 53 characters): sign files, confirm
-//            devices (join), sign wishes to a gateway. Ed25519 keys (z_ 32 bytes, 52 characters: the paper, keys made
-//            before) are still checked; the length of z_ says which. A key handle may be native (9-ui/native-keys.js):
+// Purpose:   every key is P-256 (ECDSA to sign, ECDH to agree; 30.11., user: fresh start, one curve): the curve the
+//            phones' secure hardware has, Android Keystore and StrongBox, iOS Secure Enclave; z_ = 33 bytes compressed,
+//            always 53 characters: sign files, confirm devices (join), sign wishes to a gateway, the paper's signer key
+//            (keyFromSeed: same code, same key). A key handle may be native (9-ui/native-keys.js):
 //            { sign(bytes) → raw r‖s } or { agree(peer65) → shared bits }, then the private half sits in the Keystore ·
 //            pickup (ECIES): the moon APK seals a device app password so only the asking device
 //            can open it: ECDH P-256 → HKDF-SHA-256 → AES-256-GCM ·
 //            secure randomness for codes and random draws (never Math.random).
 // Depends:   Web Crypto (every current browser, Node 20+). No library.
 // Test:      tests/model.test.mjs
-// Limits:    signature 64 bytes (r‖s, 103 characters), ~0.1–1 ms in the browser, ≈ 5–50 ms in the Keystore · sealed app
+// Limits:    keyFromSeed ≈ 35 ms on a server, est. 100–200 ms on a phone, once (BigInt point math, not constant time: only on the device where the code
+//            is typed) · signature 64 bytes (r‖s, 103 characters), ~0.1–1 ms in the browser, ≈ 5–50 ms in the Keystore · sealed app
 //            password ~150 bytes · private keys non-extractable: they never leave the device (storage holds the handle).
 // Witness:   y_ inside !( ) of the own head (decision 08.11.): signature over the whole file
 //            without its y_ token; copies keep it; checked with the public key of device q_.
@@ -41,6 +42,33 @@ export function decompressP256(c) {
   return Uint8Array.from([4, ...bytes32(x), ...bytes32(y)]);
 }
 
+// A P-256 key from given bytes (the paper). Web Crypto makes P-256 keys only at random; a key from given bytes needs
+// its public point, which Web Crypto does not compute – so here by hand: affine coordinates, double-and-add.
+const N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+const G = [0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296n, 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5n];
+const m = (v) => ((v % P) + P) % P, inv = (a) => pow(m(a), P - 2n);
+function add(p, q) {
+  if (!p) return q;
+  if (!q) return p;
+  const [x1, y1] = p, [x2, y2] = q;
+  if (x1 === x2 && m(y1 + y2) === 0n) return null;
+  const l = x1 === x2 ? m((3n * x1 * x1 - 3n) * inv(2n * y1)) : m((y2 - y1) * inv(x2 - x1));
+  const x3 = m(l * l - x1 - x2);
+  return [x3, m(l * (x1 - x3) - y1)];
+}
+const times = (k) => { let r = null; for (let p = G; k > 0n; k >>= 1n, p = add(p, p)) if (k & 1n) r = add(r, p); return r; };
+const url64 = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+/** A P-256 signing key from 32 bytes: same bytes, same key on every device → { privateKey (sign only), raw: 33 bytes, public: their Base32 }. */
+export async function keyFromSeed(seed) {
+  const d = (big(seed) % (N - 1n)) + 1n; // 1 ≤ d < n; the remainder's bias ≈ 2⁻³²
+  const [x, y] = times(d);
+  const jwk = { kty: 'EC', crv: 'P-256', d: url64(bytes32(d)), x: url64(bytes32(x)), y: url64(bytes32(y)) };
+  const privateKey = await subtle().importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const raw = compressP256(Uint8Array.from([4, ...bytes32(x), ...bytes32(y)]));
+  return { privateKey, raw, public: b32(raw) };
+}
+
 /** Device key (also the access key): { privateKey (handle, never leaves), publicKey, public: Base32 of 33 bytes }. */
 export async function newDeviceKey() {
   const k = await subtle().generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
@@ -51,19 +79,16 @@ export async function newDeviceKey() {
 export async function sign(privateKey, data) {
   const bytes = typeof data === 'string' ? enc.encode(data) : data;
   if (typeof privateKey?.sign === 'function') return b32(await privateKey.sign(bytes)); // native: the Keystore signs
-  if (privateKey?.algorithm?.name === 'ECDSA') return b32(await subtle().sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, bytes));
-  return b32(await subtle().sign('Ed25519', privateKey, bytes));
+  if (privateKey?.algorithm?.name !== 'ECDSA') throw new Error('not a P-256 key');
+  return b32(await subtle().sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, bytes));
 }
 
-/** Check a signature against a public key given in Base32 (53 characters: P-256, 52: Ed25519). */
+/** Check a signature against a P-256 public key given in Base32 (53 characters); any other length counts for nothing. */
 export async function verify(publicB32, data, signatureB32) {
+  if (String(publicB32).length !== 53) return false;
   const bytes = typeof data === 'string' ? enc.encode(data) : data, sig = bytesOf(signatureB32, 64);
-  if (String(publicB32).length >= 53) {
-    const key = await subtle().importKey('raw', decompressP256(bytesOf(publicB32, 33)), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-    return subtle().verify({ name: 'ECDSA', hash: 'SHA-256' }, key, sig, bytes);
-  }
-  const key = await subtle().importKey('raw', bytesOf(publicB32, 32), { name: 'Ed25519' }, false, ['verify']);
-  return subtle().verify('Ed25519', key, sig, bytes);
+  const key = await subtle().importKey('raw', decompressP256(bytesOf(publicB32, 33)), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  return subtle().verify({ name: 'ECDSA', hash: 'SHA-256' }, key, sig, bytes);
 }
 
 /** Pickup key of the asking device: ECDH P-256. public: Base32 of the 65 raw bytes. */

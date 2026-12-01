@@ -21,6 +21,11 @@
 //              renew(n)  the signer renews a group (↑ on the own folder): a new key for everyone within NOW, then
 //                        one run under it – whoever left keeps what she opened and reads nothing new
 //              keyOf(n)  the newest key: it travels in the hello back of whoever comes in (8-join/group.js)
+//              forMoons(n, moons, on)  sealed AND consented (30.11., user: „das Gerät gibt den Schlüssel an den moon,
+//                        atlas öffnet ihn“): my newest key for a storage I sign, sealed for every moon the tide's
+//                        description names (8-join/key-for.js); on = false: consent taken back, what this device gave
+//                        there is removed. Asked after every load, so a moon named later gets it then, and a key
+//                        renewed since replaces the one given.
 //            Never off: a sealed storage stays sealed (taking the key away would close its files for good). A
 //            readable copy = the tile drawn onto another one, as before.
 //            The signers a device accepts key notes from are those of the description it saw first, kept on the
@@ -39,12 +44,13 @@ import { keysOfText, textOfKeys } from '../2-storage/sealed-beside.js';
 import { KEYS, giveKeys, openKeys, renewKey } from '../2-storage/sealed-keys.js';
 import { signerKeys } from '../2-storage/sharing-point.js';
 import { PAPER_ID } from '../2-storage/upkeep.js';
-import { newKey, keyText, keyBytes } from '../1-model/sealed.js';
+import { newKey, keyText, keyBytes, keyName } from '../1-model/sealed.js';
+import { giveToMoons, takeBackAll, MOONS } from '../8-join/key-for.js';
 import { answerFor } from '../8-join/join.js';
 import { hellosIn } from './share-swarm.js';
 
 export const RUNS = 64; // more runs than this at a look: the signer's device makes one of them
-const PINNED = 'sign.signers';
+const PINNED = 'sign.signers', GIVEN = 'sign.given'; // GIVEN: { storage id: { moon's pickup key (26): name of the key given } } what this device gave to moons
 
 /**
  * ctx: { s (entries, open), keychain, device, person } · keys(): deviceKeys · kept/keep: device-local records ·
@@ -169,11 +175,33 @@ export function sealPart(ctx, { keys, kept, keep, reopen, twins = () => [], desc
     return list.length ? keyBytes(list.reduce((a, b) => (b.at > a.at ? b : a)).key) : null;
   }
 
+  /** → { wrote, moons, more } | null (not sealed here, a view, not mine to give, or no key of mine) */
+  async function forMoons(n, moons = [], on = true) {
+    const sp = s.open.get(n), id = idOf(n);
+    if (!id || !sealedAt(sp) || sp.store.view || !(await signs(sp))) return null; // only my own key for what I sign: a member gives views, never a group's view all
+    const all = kept(GIVEN) ?? {}, { device } = await keys(), store = backing(sp);
+    if (!on) {
+      if (!all[id]) return { wrote: 0, moons: 0, more: 0 };
+      await takeBackAll({ store, deviceKey: device, given: all[id] });
+      const { [id]: gone, ...rest } = all;
+      keep(GIVEN, rest);
+      return { wrote: 0, moons: 0, more: 0, back: Object.keys(gone).length };
+    }
+    const list = await kc(id);
+    if (!list.length) return null;
+    const newest = list.reduce((a, b) => (b.at > a.at ? b : a)).key;
+    const r = await giveToMoons({ store, key: keyBytes(newest), name: await keyName(newest), moons, deviceKey: device, group: s.entries[n - 1]?.label ?? '', given: all[id] ?? {}, now: now() });
+    if (r.wrote) keep(GIVEN, { ...(kept(GIVEN) ?? {}), [id]: r.given });
+    return { wrote: r.wrote, moons: Math.min(moons.length, MOONS), more: r.more };
+  }
+  /** Did this device give its key for n to any moon? */
+  const given = (n) => Object.keys((kept(GIVEN) ?? {})[idOf(n)] ?? {}).length;
+
   /** What the tile shows. → { sealed, closed (runs under a key I lack), locked, readable (files, once counted) } */
   const marks = (n) => {
     const sp = s.open.get(n), id = idOf(n);
     return { sealed: sealedAt(sp), view: Boolean(sealedAt(sp) && sp.store.view), closed: sealedAt(sp) ? sp.store.closed : 0, locked: locked.has(id), readable: readable.get(id) ?? null };
   };
 
-  return { on, look, lookAll, step, renew, keyOf, marks, signs: (n) => signs(s.open.get(n)) };
+  return { on, look, lookAll, step, renew, keyOf, marks, forMoons, given, signs: (n) => signs(s.open.get(n)) };
 }

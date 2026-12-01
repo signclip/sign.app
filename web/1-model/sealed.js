@@ -14,15 +14,22 @@
 //            Key name (26.11.): a view all has a name, 26 Base32 chars of SHA-256("sign key 1" + key). It says which
 //            key seals a run and nothing about the key, so a sharing point can have its view alls one after the
 //            other (2-storage/sealed-keys.js: someone leaves, a device is lost) and each device knows which one opens.
-// Depends:   Web Crypto, ids.js (Base32), crypto.js (seal/unseal for the pickup key)
+// Depends:   Web Crypto, ids.js (Base32), crypto.js (seal/unseal for the pickup key), hash-stream.js (the name of a file that comes in pieces)
 // Test:      tests/sealed.test.mjs
 // Limits:    PIECE = 8 MiB plain → 8 MiB + 16 bytes sealed (1 GB: 128 pieces, 2 KB more) · ≤ 2³² pieces per file ·
-//            openPiece holds one piece (seek in a video); sealFile/openFile hold the whole file, as the stores do today ·
+//            openPiece holds one piece (seek in a video); sealFile/openFile hold the whole file ·
+//            sealedPieces (30.11.): the sealed file piece by piece from pieces of the plain one – one plain and one
+//            sealed piece in memory (16 MiB), whatever the size; the same key and the same plain bytes give the same
+//            sealed bytes (the nonce is the piece number), so a range asked twice comes out the same and a broken
+//            upload goes on. That is also why a file key must never seal other bytes: sealed-store.js keeps key and
+//            file together · sealedName: SHA-256 of all sealed bytes without holding them (hash-stream.js, the
+//            slowest step: ≈ 165 MB/s on a server CPU, a phone ≈ 35–55 MB/s, so 1 GB ≈ 20–30 s there) ·
 //            measured with Web Crypto on a server CPU: ≈ 2.4 GB/s sealing, ≈ 1.4 GB/s opening, 0.07 ms per key;
 //            a phone a few 100 MB/s (estimate, not measured).
 
 import { toBase32, fromBase32 } from './ids.js';
 import { seal, unseal } from './crypto.js';
+import { hashStream } from './hash-stream.js';
 
 export const PIECE = 8 * 1024 * 1024;
 const TAG = 16;
@@ -71,17 +78,59 @@ export const sealedSize = (n) => n + TAG * piecesOf(n);
 export const pieceRange = (length, i) => [i * STEP, Math.min(length, (i + 1) * STEP)];
 const piecesIn = (length) => Math.ceil(length / STEP);
 
+/** Seal piece i of a file: its plain bytes → PIECE + 16 sealed ones (less for the last). k: the key once imported, for many pieces. */
+export async function sealPiece(part, fileKey, i, last, k = null) {
+  const key = k ?? await aes(fileKey, ['encrypt']);
+  return new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv: nonce(i), additionalData: bound(i, last) }, key, part));
+}
+
 /** Seal plain bytes with a file key → the sealed file. */
 export async function sealFile(bytes, fileKey) {
   const k = await aes(fileKey, ['encrypt']);
   const n = piecesOf(bytes.length);
   const out = new Uint8Array(sealedSize(bytes.length));
-  for (let i = 0; i < n; i++) {
-    const part = bytes.subarray(i * PIECE, Math.min(bytes.length, (i + 1) * PIECE));
-    const c = await subtle().encrypt({ name: 'AES-GCM', iv: nonce(i), additionalData: bound(i, i === n - 1) }, k, part);
-    out.set(new Uint8Array(c), i * STEP);
-  }
+  for (let i = 0; i < n; i++) out.set(await sealPiece(bytes.subarray(i * PIECE, Math.min(bytes.length, (i + 1) * PIECE)), null, i, i === n - 1, k), i * STEP);
   return out;
+}
+
+/**
+ * The sealed file as pieces (2-storage/pieces.js: { size, slice(from, to) }), made from the pieces of the plain file
+ * when a range is asked for – the same bytes sealFile gives, never all of them at once. Any range, in any order,
+ * as often as asked (a store that goes on after a break asks again): one plain piece is read and sealed per sealed
+ * piece touched, the last one is kept.
+ */
+export function sealedPieces(plain, fileKey) {
+  const n = piecesOf(plain.size), size = sealedSize(plain.size);
+  let k = null, kept = null; // kept: { i, bytes } the sealed piece made last
+  const piece = async (i) => {
+    if (kept?.i === i) return kept.bytes;
+    k ??= await aes(fileKey, ['encrypt']);
+    const part = await plain.slice(i * PIECE, Math.min(plain.size, (i + 1) * PIECE));
+    kept = { i, bytes: await sealPiece(part instanceof Uint8Array ? part : new Uint8Array(part), null, i, i === n - 1, k) };
+    return kept.bytes;
+  };
+  return {
+    size,
+    async slice(from, to) {
+      const a = Math.max(0, from), b = Math.min(to, size);
+      if (b <= a) return new Uint8Array(0);
+      const first = Math.floor(a / STEP), end = Math.floor((b - 1) / STEP);
+      if (first === end) return (await piece(first)).subarray(a - first * STEP, b - first * STEP);
+      const out = new Uint8Array(b - a);
+      for (let i = first; i <= end; i++) {
+        const bytes = await piece(i), x = Math.max(a, i * STEP), y = Math.min(b, i * STEP + bytes.length);
+        out.set(bytes.subarray(x - i * STEP, y - i * STEP), x - a);
+      }
+      return out;
+    },
+  };
+}
+
+/** The name of a sealed file that comes in pieces: as nameOf, summed while one sealed piece after the other passes. */
+export async function sealedName(sealed) {
+  const sum = hashStream();
+  for (let at = 0; at < sealed.size; at += STEP) sum.add(await sealed.slice(at, Math.min(at + STEP, sealed.size)));
+  return sum.done().slice(0, 26);
 }
 
 /** Open piece i of a sealed file (the whole file, or only that piece's bytes from pieceRange: give length then). */
@@ -121,8 +170,8 @@ export async function openBytes(sealed, key, label) {
 }
 
 /** The view all for one device: sealed for its pickup key (ECDH P-256 → HKDF → AES-GCM, crypto.js), one line. */
-export const sealGroupKey = (pickupPublicB32, groupKey) => seal(pickupPublicB32, keyText(groupKey));
-export const openGroupKey = async (pickupPrivateKey, line) => keyBytes(await unseal(pickupPrivateKey, line));
+export const sealViewAll = (pickupPublicB32, viewAll) => seal(pickupPublicB32, keyText(viewAll));
+export const openViewAll = async (pickupPrivateKey, line) => keyBytes(await unseal(pickupPrivateKey, line));
 
 /**
  * 32 bytes (a key, a part of one) sealed with a secret of 32 bytes – what a passkey gives, a card or stick, or the

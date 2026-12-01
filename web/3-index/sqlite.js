@@ -6,8 +6,13 @@
 //            headers, so it runs on GitHub Pages and in the WebView). fromNode() gives the same four calls over
 //            node:sqlite, for the tests. Whoever holds a db does not know which of the two it is.
 //              all(sql, params) → rows as objects · run(sql, params) → { changes } · exec(sql) · close()
+//            keepForm() (30.11.): every group of tables says which form it has (a number in the code, raised by one
+//            with any change to its columns). The database keeps the number it was built with (table `form`); a
+//            build that finds another one drops that group — its creator makes it anew and whoever fills it reads
+//            everything again. Nothing is lost: all of it is computed, never the truth. One number per group, so a
+//            change to the index tables leaves the parts beside them (the only ones that cost the network).
 // Depends:   browser Worker + OPFS (Chrome/WebView ≥ 108, Safari ≥ 16.4) or node:sqlite (Node ≥ 22.5)
-// Test:      tests/index.test.mjs (through merged.js, with node:sqlite)
+// Test:      tests/index.test.mjs (through merged.js, with node:sqlite), tests/tables.test.mjs (keepForm)
 // Limits:    the library ≈ 1.5 MB (≈ 0.6 MB compressed), loaded once, then from the browser cache · the first call
 //            waits for it (≤ 15 s, then an error: the caller falls back) · one database file per name, open in one
 //            tab at a time (a second tab falls back to files) · a call
@@ -23,6 +28,22 @@ export function fromNode(db) {
     exec: async (sql) => { db.exec(sql); },
     close: async () => db.close(),
   };
+}
+
+/**
+ * These tables have this form. group: their name in the table `form` · form: the number in the code ·
+ * tables: what leaves when the database holds another number (their indexes leave with them).
+ * No number kept = an unknown form: dropped like another one. Call it before CREATE TABLE IF NOT EXISTS,
+ * which never changes a table that is already there. → true when the tables were dropped (and something was there)
+ */
+export async function keepForm(db, group, form, tables) {
+  await db.exec('CREATE TABLE IF NOT EXISTS form (tables TEXT PRIMARY KEY, form INTEGER NOT NULL) WITHOUT ROWID');
+  const [row] = await db.all('SELECT form FROM form WHERE tables = ?', [group]);
+  if (row && Number(row.form) === form) return false;
+  let had = false;
+  for (const t of tables) { had ||= (await db.all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", [t])).length > 0; await db.exec(`DROP TABLE IF EXISTS ${t}`); } // first the tables, then the number: stopped in between, the next start drops again
+  await db.run('INSERT OR REPLACE INTO form (tables, form) VALUES (?, ?)', [group, form]);
+  return had;
 }
 
 /** The database of this device in the browser. name: its file in OPFS. → { all, run, exec, close } */

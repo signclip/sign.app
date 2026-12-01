@@ -10,8 +10,11 @@
 //                         the same Bonjour – no pairing sheet. No picture and sound (see near-media.js).
 //              aware      two Androids with no network at all: Wi-Fi Aware (Android 8+) opens a socket straight
 //                         between them. Picture and sound: packed pieces through the pipe (near-media.js).
-//              ble        Bluetooth LE only finds (Android and iPhone see each other) – it carries nothing; her bubble
-//                         says so when tapped. Where the native part can pair over Wi-Fi Aware (Android 14+ on
+//              ble        Bluetooth LE finds (Android and iPhone see each other). Tapped, where the native part can
+//                         (caps.link – compiled only): a Bluetooth link at once (L2CAP, ≈ 0.2–1 Mbit/s: words and
+//                         takes), and an Android opens its own hotspot for an iPhone, which joins it (by itself in a
+//                         signed app, else by hand – it says how); the fast link takes over (direct.js faster):
+//                         picture and sound. Where the native part can pair over Wi-Fi Aware (Android 14+ on
 //                         hardware that pairs, iPhone with iOS 26 – compiled only, on no phone yet), the tap pairs:
 //                         the iPhone shows Apple's sheet and a PIN, the Android asks for it; from then on the
 //                         Android finds her by 'aware' and connects with no shared network.
@@ -104,6 +107,7 @@ export function nearPart(A, { plugin = () => globalThis.Capacitor?.Plugins?.Near
     if (!N || !f) return null;
     if (!way) {
       const only = () => say(`${f.label || '?'}: nur über Bluetooth gefunden – für eine Verbindung dasselbe WLAN oder einen Hotspot`);
+      if (caps.link && f.ways.has('ble')) return N.link({ id: f.ways.get('ble') }).catch(only); // Android ↔ iPhone: the Bluetooth link at once, then the Android's own hotspot – the fast link takes over (direct.js faster)
       if (!caps.pair) { only(); return null; }
       // Wi-Fi Aware with pairing (Android 14+ ↔ iPhone with iOS 26, compiled only): the iPhone shows Apple's sheet and a PIN, the Android asks for it
       if (globalThis.Capacitor?.getPlatform?.() !== 'ios') say(`${f.label || '?'}: koppeln – auf ihrem iPhone ihre Blase tippen, die PIN von dort hier eingeben`);
@@ -132,7 +136,7 @@ export function nearPart(A, { plugin = () => globalThis.Capacitor?.Plugins?.Near
       N.addListener('closed', (e) => { const p = pipes.get(e.id); pipes.delete(e.id); p?.ended(); }),
       N.addListener('touched', (e) => fromLink(e.url)),
       N.addListener('read', () => navigator.vibrate?.(15)),
-      N.addListener('problem', (e) => console.warn('nearby', e?.what)),
+      N.addListener('problem', (e) => { if (e?.what === 'join' && e.ssid) say(`Für Bild und Ton: in den Einstellungen das WLAN „${e.ssid}“ wählen, Passwort ${e.pass} – dann zurück zu Sign`); else console.warn('nearby', e?.what); }), // the iPhone could not join the Android's hotspot by itself (no entitlement): by hand
     ]);
     caps = (await N.start({ tag: myTag, label: me.label, card: link }).catch((err) => { on = false; console.warn('nearby', err); })) ?? {};
     return on;

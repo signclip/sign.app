@@ -9,6 +9,11 @@
 //                       :x strands and chains with their head and text; strands a chain only names, with their kind
 //              context  word · key                            which :x strands hold a word
 //              weave    key · by                              what points to what (defines, came from, builds on)
+//            Their form has a number (TABLES_FORM, 30.11.): a database built by another form is emptied here and
+//            filled again from the parts – 20,000 Takes ≈ 4.5 s in Node, a phone ≈ 14–23 s, once per such build.
+//            asks() (30.11.): one sharing point asked from the tables with the questions and answers of shards – what
+//            9-ui/ask-far.js needs to show a sharing point that is not in memory; fillSource() fills such a one folder
+//            by folder. On the device the database of merged.js holds both (parts and tables, each with its form).
 //            Every row carries its store and folder: a folder that changed is taken out and read in again, nothing
 //            else is touched; a sharing point whose access is gone leaves with one statement (forget).
 //            The rows come from the same reading as the tables in memory (Index.addText), so both say the same.
@@ -28,8 +33,14 @@
 //            page by page (step 4).
 
 import { Index } from './index.js';
-import { folderOf, readThroughParts, cachePrefix } from './parts.js';
+import { folderOf, readThroughParts, cachePrefix, PARTS, BESIDE } from './parts.js';
 import { readName } from '../1-model/filename.js';
+import { readFile } from '../1-model/file.js';
+import { uOf } from '../1-model/ids.js';
+import { keepForm } from './sqlite.js';
+
+/** The form of the tables below: raise it by one with every change to TABLES or COLUMNS (sqlite.js keepForm). */
+export const TABLES_FORM = 1;
 
 export const TABLES = [
   'CREATE TABLE IF NOT EXISTS folder (store TEXT NOT NULL, folder TEXT NOT NULL, stamp TEXT NOT NULL, PRIMARY KEY (store, folder)) WITHOUT ROWID',
@@ -88,8 +99,9 @@ const COLUMNS = {
   weave: ['key', 'by', 'store', 'folder'],
 };
 
-/** The tables on db. → { fill, forget, similar, words, entry, copies, weave, above, facets, count } */
+/** The tables on db. → { anew, fill, folders, drop, forget, asks, similar, words, entry, copies, weave, above, facets, count } */
 export async function tablesOf(db) {
+  const anew = await keepForm(db, 'tables', TABLES_FORM, ['folder', ...KEPT]); // another build's form: empty tables, no stamp – the next fill reads every folder again
   for (const sql of TABLES) await db.exec(sql);
 
   /** Many rows in few statements (200 rows each: a first reading of 20,000 Takes is ~2,000 statements, not 300,000). */
@@ -120,6 +132,9 @@ export async function tablesOf(db) {
   };
 
   return {
+    /** true when the database held these tables in another form and they were made anew (empty until the next fill). */
+    anew,
+
     /**
      * The files of one sharing point as readThroughParts gives them → the tables. Only folders whose stamp changed
      * are written again. whole: these files are all of the sharing point, so folders no longer listed leave
@@ -147,6 +162,95 @@ export async function tablesOf(db) {
         await db.exec('COMMIT');
       } catch (err) { await db.exec('ROLLBACK'); throw err; }
       return { folders: byFolder.size, changed, skipped };
+    },
+
+    /** The folders of a sharing point as the tables hold them. → Map(folder → stamp) */
+    async folders(store) { return new Map((await db.all('SELECT folder, stamp FROM folder WHERE store = ?', [store])).map((r) => [r.folder, r.stamp])); },
+
+    /** A folder that is no longer listed leaves with its rows. */
+    async drop(store, folder) { await clear(store, folder); await db.run('DELETE FROM folder WHERE store = ? AND folder = ?', [store, folder]); },
+
+    /**
+     * One sharing point asked from these tables (30.11., user: „was ist mit dem Index auf dem Gerät“): the questions a
+     * far sharing point answers from its shards (shards.js askFar · timesOf · askTime · bysOf · askBy), with the same
+     * answers – so a sharing point that is too large for this device's memory and has no shards is filled into the
+     * tables (fillSource) and asked here, through the same surface (9-ui/ask-far.js). Nothing is read from the sharing
+     * point for an answer, and memory holds only what was asked: a take's .sign texts come from the rows.
+     * keys: () → the texts of the descriptions that announce keys there (ask-far.js learns them before the takes count).
+     * Differences to shards: a word counts as written or, while typing, as the beginning of the last word – the same
+     * stem („Kaffees“ for „Kaffee“) is not added; letters are counted by the first character as written, lower case.
+     */
+    asks(store, { keys = async () => [] } = {}) {
+      const X = "e.store = ? AND e.kind = 'x' AND e.text IS NOT NULL";
+      /** Every file of these takes: its :x, the chains that define it, the files of their strands (as a hit of a shard). */
+      const filesOf = async (xKeys) => {
+        const files = new Map();
+        const text = async (path) => (await db.all('SELECT text FROM entry WHERE store = ? AND folder = ? AND path = ? AND text IS NOT NULL LIMIT 1', [store, folderOf(path), path]))[0]?.text ?? null;
+        for (const key of xKeys) {
+          const [x] = await db.all(`SELECT e.path, e.text FROM entry e WHERE e.key = ? AND ${X} LIMIT 1`, [key, store]);
+          if (!x) continue;
+          files.set(x.path, { path: x.path, text: x.text });
+          const chains = await db.all("SELECT DISTINCT e.path, e.text FROM weave w CROSS JOIN entry e ON e.key = w.by WHERE w.key = ? AND +w.store = ? AND +e.store = w.store AND e.kind = 'chain' AND e.text IS NOT NULL", [key, store]); // from the take to its chains by their keys (CROSS JOIN and + keep that order: 0.1 ms instead of every entry of the sharing point)
+          for (const c of chains) {
+            files.set(c.path, { path: c.path, text: c.text });
+            let us = [];
+            try { us = [...new Set([...readFile(c.text).defs.values()].filter((d) => d.id).map((d) => uOf(d.id)))]; } catch { /* a chain this build cannot read names no file */ }
+            if (!us.length) continue;
+            for (const r of await db.all(`SELECT path FROM copy WHERE store = ? AND u IN (${marks(us)})`, [store, ...us])) {
+              if (files.has(r.path)) continue;
+              if (!r.path.endsWith('.sign')) { files.set(r.path, { path: r.path }); continue; }
+              const t = await text(r.path);
+              if (t != null) files.set(r.path, { path: r.path, text: t });
+            }
+          }
+        }
+        return [...files.values()];
+      };
+      const answer = async (xKeys, n, more = {}) => ({ files: await filesOf(xKeys), keys: await keys().catch(() => []), n: Number(n), ...more });
+      const by = { spot: 'o', who: 'n' };
+      return {
+        /** The takes that hold the words, the most words first, then the newest: `most` of them from `skip`. → { files, keys, n, words } */
+        async ask(words = [], { typing = false, most = 24, skip = 0 } = {}) {
+          const asked = [...new Set(words.map(norm).filter(Boolean))];
+          if (!asked.length) return { files: [], keys: [], n: 0, words: [] };
+          const begins = (i) => typing && i === asked.length - 1;
+          const arms = asked.map((w, i) => `SELECT DISTINCT key, ${i} AS asked FROM context WHERE store = ? AND ${begins(i) ? 'word >= ? AND word < ?' : 'word = ?'}`).join(' UNION ALL ');
+          const values = asked.flatMap((w, i) => (begins(i) ? [store, w, after(w)] : [store, w]));
+          // + before e.store: the takes are found from the words (by key), never by going through every entry of the sharing point
+          const from = `FROM (SELECT key, count(*) AS score FROM (${arms}) GROUP BY key) s JOIN entry e ON e.key = s.key WHERE +${X}`;
+          const [{ n }] = await db.all(`SELECT count(DISTINCT e.key) AS n ${from}`, [...values, store]);
+          const rows = most > 0 ? await db.all(`SELECT e.key ${from} GROUP BY e.key ORDER BY s.score DESC, e.t DESC, e.key LIMIT ? OFFSET ?`, [...values, store, most, skip]) : [];
+          return answer(rows.map((r) => r.key), n, { words: asked });
+        },
+        /** How many takes per month. → [{ when: '2026.11', n }] */
+        async times() {
+          return (await db.all(`SELECT substr(e.t, 1, 7) AS w, count(DISTINCT e.key) AS n FROM entry e WHERE ${X} AND e.t IS NOT NULL GROUP BY w ORDER BY w`, [store])).map((r) => ({ when: r.w, n: Number(r.n) }));
+        },
+        /** The takes of a year, month or day ('2026' · '2026.11' · '2026.11.03'), newest first. → { files, keys, n, days: Map(day → n) } */
+        async time(within, { skip = 0, most = 39 } = {}) {
+          const w = String(within), span = [store, w, after(w)], T = `${X} AND e.t >= ? AND e.t < ?`;
+          const days = new Map((await db.all(`SELECT substr(e.t, 1, 10) AS d, count(DISTINCT e.key) AS n FROM entry e WHERE ${T} GROUP BY d ORDER BY d DESC`, span)).map((r) => [r.d, Number(r.n)]));
+          const rows = most > 0 ? await db.all(`SELECT e.key FROM entry e WHERE ${T} GROUP BY e.key ORDER BY e.t DESC, e.key LIMIT ? OFFSET ?`, [...span, most, skip]) : [];
+          return answer(rows.map((r) => r.key), [...days.values()].reduce((a, b) => a + b, 0), { days });
+        },
+        /** How many takes per spot (o_…), per person (n_…) or per first letter. what: 'spot' | 'who' | 'letters' → Map(key → takes) */
+        async bys(what) {
+          const rows = what === 'letters'
+            ? await db.all('SELECT substr(c.word, 1, 1) AS k, count(DISTINCT c.key) AS n FROM context c WHERE c.store = ? GROUP BY k ORDER BY k', [store])
+            : by[what] ? await db.all(`SELECT e.${by[what]} AS k, count(DISTINCT e.key) AS n FROM entry e WHERE ${X} AND e.${by[what]} IS NOT NULL GROUP BY k ORDER BY n DESC, k`, [store]) : [];
+          return new Map(rows.map((r) => [r.k, Number(r.n)]));
+        },
+        /** The takes of one spot or one person, newest first. what: 'spot' | 'who' → { files, keys, n } */
+        async by(what, key, { skip = 0, most = 39 } = {}) {
+          if (!by[what]) throw new Error(`no takes by ${what}`);
+          const W = `${X} AND e.${by[what]} = ?`;
+          const [{ n }] = await db.all(`SELECT count(DISTINCT e.key) AS n FROM entry e WHERE ${W}`, [store, key]);
+          const rows = most > 0 ? await db.all(`SELECT e.key FROM entry e WHERE ${W} GROUP BY e.key ORDER BY e.t DESC, e.key LIMIT ? OFFSET ?`, [store, key, most, skip]) : [];
+          return answer(rows.map((r) => r.key), n);
+        },
+        /** How many takes of this sharing point the tables hold now (0 while its first filling has not come far). */
+        async takes() { return Number((await db.all(`SELECT count(DISTINCT e.key) AS n FROM entry e WHERE ${X}`, [store]))[0].n); },
+      };
     },
 
     /** A sharing point whose access is gone leaves with all its rows. → how many entries */
@@ -231,6 +335,32 @@ export async function buildTables(tables, stores, { cache = null } = {}) {
       out.read += got.read; out.changed += filled.changed;
       out.skipped.push(...[...got.skipped, ...filled.skipped].map((s) => ({ store: name, ...s })));
     } catch (err) { out.skipped.push({ store: name, error: String(err.message ?? err) }); }
+  }
+  return out;
+}
+
+/**
+ * One large sharing point into the tables, folder by folder (30.11.): one listing of its names and sizes, then only
+ * the folders whose stamp changed are read through their parts, `at` folders a time – memory holds those folders'
+ * texts, never the sharing point's (buildTables reads all of it at once: ≈ 1.7 KB per take). A folder no longer
+ * listed leaves. source: { name, store, write?, id? } · cache: where this reader keeps parts · pause: () → awaited
+ * between the steps (the page gets its turn). → { folders, changed, gone, read, skipped }
+ */
+export async function fillSource(tables, { name, store, write = false, id = null }, { cache = null, at = 12, pause = null } = {}) {
+  const byFolder = new Map();
+  for (const f of (await store.list()).filter((x) => x.path.includes('/') && !x.path.startsWith(PARTS) && !x.path.startsWith(BESIDE))) (byFolder.get(folderOf(f.path)) ?? byFolder.set(folderOf(f.path), []).get(folderOf(f.path))).push(f);
+  const known = await tables.folders(name), out = { folders: byFolder.size, changed: 0, gone: 0, read: 0, skipped: [] };
+  for (const folder of known.keys()) if (!byFolder.has(folder)) { await tables.drop(name, folder); out.gone += 1; }
+  const due = [...byFolder].filter(([folder, list]) => known.get(folder) !== stampOf(list)).map(([folder]) => folder).sort().reverse(); // the newest months first: what is asked most comes soonest
+  for (let i = 0; i < due.length; i += at) {
+    const some = due.slice(i, i + at);
+    try {
+      const got = await readThroughParts(store, { write, under: some.map((f) => `${f}/`), cache: cache ? { store: cache, prefix: cachePrefix(id ?? name) } : null });
+      const mine = new Set(some), filled = await tables.fill(name, got.files.filter((f) => mine.has(folderOf(f.path))), { whole: false });
+      out.read += got.read; out.changed += filled.changed;
+      out.skipped.push(...[...got.skipped, ...filled.skipped].map((s) => ({ store: name, ...s })));
+    } catch (err) { out.skipped.push({ store: name, folders: some, error: String(err.message ?? err) }); }
+    await pause?.();
   }
   return out;
 }

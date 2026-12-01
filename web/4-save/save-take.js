@@ -97,7 +97,7 @@ export async function saveTake({ device, person, cell = null, where = null, now 
     defs.unshift(...kept, defLine('chain.1', { id: writeId(readFile(baseText).head.id, await hashBytes(enc.encode(baseText))) }));
     const nameOf = (l) => /^:(~?[a-z]+\.\d+)/.exec(l)[1];
     const wakes = [...kept.filter((l) => l.startsWith(`:${artOf('w')}.`)).map(nameOf), ...echoes]; // in front, like a new take's
-    const elements = kept.filter((l) => !l.includes('~(')).map(nameOf); // other echoes (a small picture before 26.11.) are defined, not elements
+    const elements = kept.filter((l) => !l.includes('~(')).map(nameOf); // computed echoes (~( ): landmarks, mask, Whisper text) are defined, not elements; the wake stands in front
     line = `{${[...refs(wakes), ...refs(elements), took].filter(Boolean).join(' ')}}'t(${time})`;
     below = ['{:chain.1}'];
   }

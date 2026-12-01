@@ -1,8 +1,7 @@
 // gateway-store.js — a sharing point in an object storage, reached through the gateway (21.11., user).
 //
 // Purpose:   the same five calls as every store (list, read, write never over, remove, move). Each call is a wish
-//            signed with this device's access key (P-256 since 22.11., non-extractable, 9-ui/device-keys.js; an Ed25519 key
-//            made before is still checked – the length of the key says which): the gateway checks
+//            signed with this device's access key (P-256, non-extractable, 9-ui/device-keys.js): the gateway checks
 //            it and answers with a link for exactly one object; the bytes go straight to and from the object storage.
 //            No password travels, none is kept: the entry holds only the gateway's address and the prefix.
 //              path of the entry:  https://<gateway>/s3/<prefix>     e.g. https://gw.example.org/s3/n_7QK…/
@@ -93,9 +92,9 @@ export class GatewayStore {
     const key = this.prefix + path, size = pieceSize(total), count = Math.ceil(total / size), atOnce = limit('at-once');
     const lengthOf = (n) => Math.min(size, total - (n - 1) * size);
     const kept = await this.open.get(key);
-    // going on only with the piece it began with (a record from before 27.11. names none: it was the preselection):
-    // pieces of another size would stay behind the new ones and be joined into the file
-    const same = kept?.bytes === total && (kept.piece ?? pieceSize(total, LIMITS.piece.value)) === size;
+    // going on only with the piece size it began with: pieces of another size would stay behind the new ones and be
+    // joined into the file
+    const same = kept?.bytes === total && kept.piece === size;
     if (kept && !same) { try { await this.ask('abort', key, kept.upload); } catch { /* the object storage clears it after a day */ } await this.open.delete(key); }
     let upload = same ? kept.upload : null, there = new Map();
     if (upload) { // broke off earlier: only the pieces that did not arrive

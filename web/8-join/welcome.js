@@ -9,6 +9,7 @@
 // Limits:    the secret travels only sealed (join.js); keychain = { set(q_, secret) } given by the app ·
 //            a grant needs a hello that names an access key (devices since 21.11.).
 
+import { keyText } from '../1-model/sealed.js';
 import { keyId } from '../2-storage/sealed-store.js';
 import { createAccount, appPasswordFor, makeFolder, shareFolder, setPassword, setEnabled } from './provision.js';
 import { newPassword } from '../1-model/crypto.js';
@@ -78,16 +79,25 @@ export async function deviceAccess(login, id, { fetch = globalThis.fetch } = {})
  * Signer app, a known person on a new device (15.11.): no new account; the account gets a new login password, the
  * device its own app password for the same Sign/. user: the account (n_ small) the moon compared the takes with.
  */
-export async function welcomeDevice({ tide, helloPath, moon, signer, user, also = [], gateway = null, fetch = globalThis.fetch, now = Date.now() }) {
+export async function welcomeDevice({ tide, helloPath, moon, signer, user, also = [], gateway = null, key = null, fetch = globalThis.fetch, now = Date.now() }) {
   const ask = readHello(dec.decode(await tide.read(helloPath)));
   const login = { server: moon.server, user, password: newPassword() + newPassword() };
   await setPassword(moon, user, login.password, { fetch });
   const appPassword = await appPasswordFor(login, { fetch });
   const own = { label: ask.person.label, path: webdavUrl(moon.server, user, FOLDER), id: newSource() };
   const g = await inGateway({ ask, gateway, user, signer, now });
-  const secret = JSON.stringify({ server: moon.server, user, appPassword, id: own.id, grants: g.grants });
+  const secret = JSON.stringify({ server: moon.server, user, appPassword, id: own.id, grants: g.grants, ...keysFor(key, [own, ...g.also]) });
   return helloBack({ store: tide, helloPath, secret, sharingPoints: [own, ...g.also, ...also], signer, now });
 }
+
+/**
+ * Her own sharing point is sealed and the moon holds her view all (she consented there: 8-join/key-for.js) – then it
+ * travels to her next device in the same sealed answer as the access (30.11., user: „warum kann ein zweites eigenes
+ * Gerät den versiegelten eigenen Ordner noch nicht öffnen“): arrive() keeps it beside the access, the folder opens
+ * at once. key: bytes or its text; null = nothing (not sealed, or she never gave the moon her key: then her first
+ * device answers a hello at her own folder, or the paper opens it).
+ */
+const keysFor = (key, own) => (key ? { keys: Object.fromEntries(own.map((x) => [x.id, typeof key === 'string' ? key : keyText(key)])) } : {});
 
 /**
  * Signer app, the object storage alone (27.11., user: "separat mit eigenen Usern"): no Nextcloud account. The person's
@@ -96,13 +106,13 @@ export async function welcomeDevice({ tide, helloPath, moon, signer, user, also 
  * as always, the grant opens nothing without the device's own access key.
  * tide: store with hello/ join/ (the moon's folder in the bucket) · gateway: https://gateway.<domain>
  */
-export async function welcomeThere({ tide, helloPath, signer, gateway, user = null, also = [], whole = null, now = Date.now() }) {
+export async function welcomeThere({ tide, helloPath, signer, gateway, user = null, also = [], whole = null, key = null, now = Date.now() }) {
   const ask = readHello(dec.decode(await tide.read(helloPath)));
   if (!gateway) throw new Error('no gateway in project.json');
   if (!ask.access) throw new Error('no access key in the hello');
   const u = user ?? ask.person.id.toLowerCase();
   const g = await inGateway({ ask, gateway, user: u, signer, whole, now });
-  return helloBack({ store: tide, helloPath, secret: JSON.stringify({ user: u, grants: g.grants }), sharingPoints: [...g.also, ...also], signer, now });
+  return helloBack({ store: tide, helloPath, secret: JSON.stringify({ user: u, grants: g.grants, ...keysFor(user ? key : null, g.also) }), sharingPoints: [...g.also, ...also], signer, now });
 }
 
 /**

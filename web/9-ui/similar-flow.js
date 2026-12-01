@@ -208,6 +208,7 @@ export function similarFlow(A) {
     writtenSpots(at.spots);
     const typing = Boolean(A.st.typing); // the last word is still being typed: its beginning counts (28.11., Textsuche ①)
     if (A.st.similar !== 'closed') A.askFar?.ask(written, { typing }); // large sharing points are asked for these words from far (29.11., ask-far.js)
+    if (A.st.similar !== 'closed' && A.askFar?.names.length) A.askFar.chosen(f).catch(() => {}); // … and for the spot or person chosen (30.11.: their takes come from the shards by spot and by who)
     s.written = written;
     // every word with how near it is to what was written (29.11., user: „von direkt langsam abfaden“): the tile fades by it
     const weights = written.length ? wordWeights(written, range.x, A.index.tables.context, { typing, lang: A.lang ?? 'de' }) : null;

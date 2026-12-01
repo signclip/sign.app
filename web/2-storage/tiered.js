@@ -109,11 +109,13 @@ export function tieredStore({ slow, fast, first = limit('stream.first'), name = 
       await slow.write(path, bytes); // the truth first; ExistsError comes from here
       await keep(path, bytes);
     },
-    async writeFrom(path, pieces, opts) {
-      await slow.writeFrom(path, pieces, opts);
-      const first = await pieces.slice(0, Math.min(first, pieces.size));
-      await keep(path, first instanceof Uint8Array || typeof first === 'string' ? first : new Uint8Array(await first.arrayBuffer()));
-    },
+    ...(slow.writeFrom ? { // only where the slow store takes pieces (pieces.js asks for the call itself)
+      async writeFrom(path, pieces, opts) {
+        await slow.writeFrom(path, pieces, opts);
+        const head = await pieces.slice(0, Math.min(first, pieces.size)); // 30.11.: was named `first` like the size it is cut by – the call threw after every file it had written
+        await keep(path, head instanceof Uint8Array || typeof head === 'string' ? head : new Uint8Array(await head.arrayBuffer()));
+      },
+    } : {}),
     async remove(path) {
       await slow.remove(path);
       known.delete(path);

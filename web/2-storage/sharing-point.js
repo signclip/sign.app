@@ -5,7 +5,7 @@
 //                                   :sharing-point^(name)=(full path)!(q_… z_…)@(n_ who wrote)'t(…)
 //                                   · row {:x :l :v} = which kinds may lie here · z_ only for a device
 //                                   (a device is a sharing point with a key) · optional join rule:
-//                                   :_.1((join) (gestures 1) (vouch 2))°(Hörsaal 2)'t(2026.11.10 09.00_2026.11.10 11.00)
+//                                   :_.1((join) (gestures 1) (within 2))°(Hörsaal 2)'t(2026.11.10 09.00_2026.11.10 11.00)
 //              list of a person     a chain file in her own chain/: one definition per sharing point
 //                                   :sharing-point.1^(name)=(full path)!(q_… z_…), and relation lines
 //                                   (relations.js), e.g. {:v :x} {:sharing-point.1} (always)
@@ -30,14 +30,14 @@ export function labelOf(path) {
 
 /**
  * Text of sharing-point.sign. label: its name · path: where it lies (a planned move = a new path) ·
- * kinds: what consent covers · join: { gestures, vouch | within, where, time } · key: z_ of a device ·
+ * kinds: what consent covers · join: { gestures, within, where, time } · key: z_ of a device ·
  * signers: [{ label, id, key, pickup }] who may seal the next version (the moon is just the signer of atlas).
  * pickup (26.11., optional): the pickup key of that signer's device, as a row ((pickup …) {:sharing-point.n}) – whoever
  * reads the description can seal something for the signers of this sharing point (8-join/sealed-drop.js).
  */
 export function describe({ id, by, time, label, path = null, kinds, join = null, key = null, signers = [] }) {
   const rule = join ? [defLine('_.1', {
-    body: `((join)${join.gestures ? ` (gestures ${join.gestures})` : ''}${join.vouch ? ` (vouch ${join.vouch})` : ''}${join.within ? ` (within ${join.within})` : ''})`, // within n: n devices within take her in (8-join/swarm.js); the older word (vouch n) is read the same
+    body: `((join)${join.gestures ? ` (gestures ${join.gestures})` : ''}${join.within ? ` (within ${join.within})` : ''})`, // within n: n devices within take her in (8-join/swarm.js)
   }) + (join.where ? `°(${join.where})` : '') + (join.time ? `'t(${join.time})` : '')] : [];
   const defs = [...signers.map((sg, i) => defLine(`sharing-point.${i + 1}`, { hint: sg.label, id: `${sg.id} z_${sg.key}` })), ...rule];
   return fileText(headLine('sharing-point', { '^': label, '=': path, '!': key ? `${id} z_${key}` : id, '@': by, "'t": time }), defs, [
@@ -59,7 +59,7 @@ export function readDescription(text) {
     label: f.head['^'] ?? null,
     path: f.head['='] ?? null,
     kinds: (kindRow?.items[0]?.items ?? []).map((r) => r.kind),
-    join: rule ? { gestures: num('gestures'), vouch: num('vouch'), within: num('within'), where: rule.where, time: rule.part } : null,
+    join: rule ? { gestures: num('gestures'), within: num('within'), where: rule.where, time: rule.part } : null,
     signers: [...f.defs.values()].filter((d) => d.kind === 'sharing-point' && d.id?.z).map((d) => {
       const pickup = f.rows.map((r) => new RegExp(`^\\(\\(pickup ([0-9A-Z]+)\\) \\{:${d.name.replace('.', '\\.')}\\}\\)`).exec(r.text)?.[1]).find(Boolean);
       return { label: d.hint, id: d.id.q, key: d.id.z.slice(2), ...(pickup ? { pickup } : {}) };

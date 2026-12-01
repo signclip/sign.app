@@ -27,11 +27,18 @@
 //            per folder, ≈ 0.25 MB per person and month, every 5 minutes). Kept per store while the app runs, at
 //            most KEPT_MAX = 32 MiB of parts per store (then all of that store are let go and read once more).
 //            A part kept this way is still checked against the folder's listing (fresh), exactly as a read one.
+// Form (30.11.): a part says which form it has ("form": n); a part without one is of no known form: built anew.
+//            A build that changes what a part holds raises PART_FORM by one. A part of another form is not fresh:
+//            it is built anew from the files. A part of a HIGHER form than this build knows is left where it lies
+//            (a newer build wrote it; two builds that both may write would otherwise replace each other's part at
+//            every reading): this build keeps its own form in its cache, or reads the folder file by file.
 // EXTEND(S3, index): ETag of the folder instead of names and sizes, where the server gives it (Nextcloud does).
 
 import { limit, LIMITS } from '../1-model/limits.js';
 
 export const PARTS = 'index/';
+/** The form of a part: raise it by one with every change to what makePart writes. */
+export const PART_FORM = 1;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
 /** Folder of a path ('' at the root) and the part that bundles it. */
@@ -42,15 +49,19 @@ export const partOf = (folder) => `${PARTS}${folder || 'root'}.json`;
 export function makePart(folder, files, texts) {
   const name = (p) => p.slice(p.lastIndexOf('/') + 1);
   return JSON.stringify({
+    form: PART_FORM,
     folder,
     files: files.map((f) => [name(f.path), f.size ?? 0]),
     texts: Object.fromEntries(files.filter((f) => texts.has(f.path)).map((f) => [name(f.path), texts.get(f.path)])),
   });
 }
 
-/** Is this part (parsed) the folder as listed now? */
+/** The form a part (parsed) says it has; none said = 0, a form no build writes. */
+export const formOf = (part) => Number(part?.form ?? 0);
+
+/** Is this part (parsed) the folder as listed now, in the form this build writes? */
 export function fresh(part, folder, files) {
-  if (!part || part.folder !== folder || part.files.length !== files.length) return false;
+  if (!part || formOf(part) !== PART_FORM || part.folder !== folder || !Array.isArray(part.files) || part.files.length !== files.length) return false;
   const now = new Map(files.map((f) => [f.path.slice(f.path.lastIndexOf('/') + 1), f.size ?? 0]));
   return part.files.every(([n, s]) => now.get(n) === s);
 }
@@ -86,7 +97,7 @@ const isSign = (p) => p.endsWith('.sign');
  * under: [prefix] = read only these folders (default: all).
  * → { files: [{ path, size, text? }], skipped: [{ path, error }], read: number of .sign opened one by one }
  */
-const BESIDE = 'connections/';
+export const BESIDE = 'connections/';
 
 export async function readThroughParts(store, { write = false, cache = null, under = null } = {}) {
   // under: only these folders (prefixes) are listed, e.g. the folders of this month — what a large sharing point asks often (self.js)
@@ -101,7 +112,9 @@ export async function readThroughParts(store, { write = false, cache = null, und
   for (const [folder, files] of byFolder) {
     const at = partOf(folder), cached = cache ? `${cache.prefix}${at.slice(PARTS.length)}` : null;
     let part = own.has(at) ? await readPartOnce(store, at, own.get(at)) : null;
+    const newer = formOf(part) > PART_FORM; // written by a newer build: it stays, this build does not write over it
     if (!fresh(part, folder, files) && cached) part = await readPart(cache.store, cached);
+    if (part && (formOf(part) !== PART_FORM || !Array.isArray(part.files))) part = null; // another form: nothing of it is used
     const ok = fresh(part, folder, files);
     const texts = new Map();
     for (const f of files) {
@@ -114,7 +127,7 @@ export async function readThroughParts(store, { write = false, cache = null, und
     }
     if (!ok) {
       const text = makePart(folder, files, texts);
-      if (write) { forgetPart(store, at); await replace(store, at, text).catch(() => {}); } // the sharing point's own index/, for every reader
+      if (write && !newer) { forgetPart(store, at); await replace(store, at, text).catch(() => {}); } // the sharing point's own index/, for every reader
       if (cached) await replace(cache.store, cached, text).catch(() => {});
     } else if (keptHere && part) {
       const text = makePart(folder, files, texts);
@@ -126,5 +139,16 @@ export async function readThroughParts(store, { write = false, cache = null, und
 }
 
 /** Prefix for the parts of one sharing point inside a reader's own store: index/<id or name>/. */
+/**
+ * How large the index parts of a sharing point are (30.11.): those in its own index/ where someone built them there,
+ * else those this reader keeps of it (cache: { store, prefix }). shards (index/words/) do not count. One small listing.
+ * → bytes; 0 = never read by anyone this reader knows of
+ */
+export async function partsSize(store, cache = null) {
+  const sum = (list, base) => list.filter((f) => !f.path.startsWith(`${base}words/`)).reduce((a, f) => a + (f.size ?? 0), 0);
+  const own = sum(await store.list(PARTS).catch(() => []), PARTS);
+  return own || !cache ? own : sum(await cache.store.list(cache.prefix).catch(() => []), cache.prefix);
+}
+
 export const cachePrefix = (id) => `${PARTS}${String(id).replace(/[^0-9A-Za-z_.-]/g, '_')}/`;
 
