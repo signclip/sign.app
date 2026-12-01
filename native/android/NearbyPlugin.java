@@ -667,7 +667,7 @@ public class NearbyPlugin extends Plugin {
                     try { gattServer.sendResponse(d, req, BluetoothGatt.GATT_FAILURE, offset, null); } catch (SecurityException e) { /* gone */ }
                 }
             });
-            BluetoothGattService svc = new BluetoothGattService(SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY);
+            BluetoothGattService svc = new BluetoothGattService(SERVICE_UUID.getUuid(), BluetoothGattService.SERVICE_TYPE_PRIMARY);
             svc.addCharacteristic(new BluetoothGattCharacteristic(PSM_UUID, BluetoothGattCharacteristic.PROPERTY_READ, BluetoothGattCharacteristic.PERMISSION_READ));
             svc.addCharacteristic(new BluetoothGattCharacteristic(HOT_UUID, BluetoothGattCharacteristic.PROPERTY_READ, BluetoothGattCharacteristic.PERMISSION_READ));
             gattServer.addService(svc);
@@ -804,7 +804,7 @@ public class NearbyPlugin extends Plugin {
         }
         @Override public void onMtuChanged(BluetoothGatt g, int mtu, int status) { try { g.discoverServices(); } catch (SecurityException e) { /* gone */ } }
         @Override public void onServicesDiscovered(BluetoothGatt g, int status) {
-            BluetoothGattService svc = g.getService(SERVICE_UUID);
+            BluetoothGattService svc = g.getService(SERVICE_UUID.getUuid());
             BluetoothGattCharacteristic psm = svc == null ? null : svc.getCharacteristic(PSM_UUID);
             invite = svc == null ? null : svc.getCharacteristic(INVITE_UUID);
             try { if (psm != null) g.readCharacteristic(psm); else { emit("problem", new JSObject().put("what", "link")); g.disconnect(); } } catch (SecurityException e) { /* gone */ }
