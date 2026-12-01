@@ -21,9 +21,20 @@
 //               COMPILED ONLY: no phone has run this; it needs the entitlement com.apple.developer.wifi-aware
 //               (Publish), so an app signed with a developer account; reports in Apple's forum say pairing with
 //               Android often fails.
+//   Android ↔ iPhone, no shared network (01.12., user: „Baue“ – the hotspot and Bluetooth as the slow way):
+//               link({ id: "ble:<tag>" }) on a bubble found by Bluetooth only. This iPhone connects to the Android
+//               (GATT, service SERVICE), reads her L2CAP channel (PSM) and opens it: the Bluetooth link – words and
+//               takes, ≈ 0.2–1 Mbit/s, no picture (via "ble"). Then it reads her hotspot (HOT: name, password,
+//               address, port – the Android opens its own hotspot for that, with no internet), joins it
+//               (NEHotspotConfiguration – needs the entitlement com.apple.developer.networking.HotspotConfiguration,
+//               so a signed app; without it: "problem" { what: "join", ssid, pass } to join by hand in Settings) and
+//               dials her TCP port for 120 s: the fast link, picture and sound (via "lan"). The other way round the
+//               Android writes her hotspot into INVITE, and this iPhone joins and dials (asked: true – she asked).
+//               This iPhone also offers an L2CAP channel (its PSM in PSM) for an Android that taps it.
+//               COMPILED ONLY: no phone has run this.
 // Not here: NFC as a tag: Apple allows it only for payments, keys, tickets. An iPhone reads an Android's tag by itself
 // (a notice to tap, the link opens the web app).
-// start({ tag, label }) · stop() · state() · connect({ id }) · send({ id, text | b64 }) · close({ id }) · pair()
+// start({ tag, label }) · stop() · state() · connect({ id }) · send({ id, text | b64 }) · close({ id }) · pair() · link({ id })
 // events: found { id, tag, label, via: lan | p2p | ble, rssi } · lost { id } · open { id, tag, asked, via } ·
 //         message { id, text | b64 } · closed { id } · problem { what }
 // Limits: in the background iOS advertises without the name and scans only now and then: finding works while Sign is
@@ -33,6 +44,8 @@ import Foundation
 import Capacitor
 import CoreBluetooth
 import Network
+import class NetworkExtension.NEHotspotConfiguration // only these two: NetworkExtension also has an older NWEndpoint
+import class NetworkExtension.NEHotspotConfigurationManager
 #if canImport(WiFiAware)
 import WiFiAware
 import DeviceDiscoveryUI
@@ -40,7 +53,7 @@ import SwiftUI
 #endif
 
 @objc(NearbyPlugin)
-public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate, CBPeripheralManagerDelegate {
+public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate, CBPeripheralManagerDelegate, CBPeripheralDelegate {
     public let identifier = "NearbyPlugin"
     public let jsName = "Nearby"
     public let pluginMethods: [CAPPluginMethod] = [
@@ -50,8 +63,20 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         CAPPluginMethod(name: "connect", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "send", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "close", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "pair", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "pair", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "link", returnType: CAPPluginReturnPromise)
     ]
+    static let psmUUID = CBUUID(string: "7A1E0003-5199-4E2C-9B8A-516E5C11B001")
+    static let hotUUID = CBUUID(string: "7A1E0002-5199-4E2C-9B8A-516E5C11B001")
+    static let inviteUUID = CBUUID(string: "7A1E0004-5199-4E2C-9B8A-516E5C11B001")
+    static let dialMs = 120.0
+    // Bluetooth link and hotspot (main thread)
+    private var blePeers: [String: CBPeripheral] = [:] // tag → found by Bluetooth (kept, else iOS lets it go)
+    private var linking: [UUID: String] = [:] // peripheral → her tag, while connecting to read her channel and hotspot
+    private var psm: CBL2CAPPSM = 0
+    private var serviceAdded = false
+    private var invites: [UUID: Data] = [:] // a long write in pieces, per central
+    private var links: [String: StreamLink] = [:] // "ble:<tag>" → the Bluetooth link
     static let service = CBUUID(string: "7A1E0001-5199-4E2C-9B8A-516E5C11B001")
     static let lanType = "_sign._tcp"
     static let maxFrame = 4 * 1024 * 1024
@@ -64,7 +89,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
     private let queue = DispatchQueue(label: "org.signclip.signapp.nearby")
     private var listener: NWListener?
     private var browser: NWBrowser?
-    private var endpoints: [String: NWEndpoint] = [:] // id → where her service is
+    private var endpoints: [String: Network.NWEndpoint] = [:] // id → where her service is
     private var vias: [String: String] = [:] // id → "lan" or "p2p", as last said
     private var conns: [String: NWConnection] = [:] // id → the open connection
     private var awareOut: [String: (Data) async throws -> Void] = [:] // id → how to send to someone paired over Wi-Fi Aware
@@ -83,7 +108,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         queue.async {
             self.startLan()
             self.startAware()
-            call.resolve(["aware": false, "lan": self.listener != nil, "ble": true, "nfc": false, "pair": self.canPair()])
+            call.resolve(["aware": false, "lan": self.listener != nil, "ble": true, "nfc": false, "pair": self.canPair(), "link": true])
         }
     }
 
@@ -91,6 +116,11 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         DispatchQueue.main.async {
             self.central?.stopScan()
             self.peripheral?.stopAdvertising()
+            for l in self.links.values { l.close() }
+            self.links = [:]
+            for p in self.blePeers.values where p.state != .disconnected { self.central?.cancelPeripheralConnection(p) }
+            self.blePeers = [:]
+            self.linking = [:]
         }
         queue.async {
             self.stopLan()
@@ -122,7 +152,53 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
     }
 
     public func peripheralManagerDidUpdateState(_ p: CBPeripheralManager) {
-        if p.state == .poweredOn { advertise() }
+        guard p.state == .poweredOn else { return }
+        if !serviceAdded { // the service an Android reads and writes: my channel, her hotspot as an invitation
+            serviceAdded = true
+            let svc = CBMutableService(type: NearbyPlugin.service, primary: true)
+            svc.characteristics = [
+                CBMutableCharacteristic(type: NearbyPlugin.psmUUID, properties: [.read], value: nil, permissions: [.readable]),
+                CBMutableCharacteristic(type: NearbyPlugin.inviteUUID, properties: [.write], value: nil, permissions: [.writeable])
+            ]
+            p.add(svc)
+            p.publishL2CAPChannel(withEncryption: false)
+        }
+        advertise()
+    }
+
+    public func peripheralManager(_ p: CBPeripheralManager, didPublishL2CAPChannel PSM: CBL2CAPPSM, error: Error?) {
+        if error == nil { psm = PSM }
+    }
+
+    public func peripheralManager(_ p: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
+        guard request.characteristic.uuid == NearbyPlugin.psmUUID else { p.respond(to: request, withResult: .attributeNotFound); return }
+        let value = Data("\(psm)\n\(tag)".utf8)
+        if request.offset > value.count { p.respond(to: request, withResult: .invalidOffset); return }
+        request.value = value.subdata(in: request.offset..<value.count)
+        p.respond(to: request, withResult: .success)
+    }
+
+    /** An Android tapped me and wrote her hotspot: join it, dial her – she asked. */
+    public func peripheralManager(_ p: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
+        guard let first = requests.first else { return }
+        for r in requests where r.characteristic.uuid == NearbyPlugin.inviteUUID {
+            var d = invites[r.central.identifier] ?? Data()
+            if r.offset == 0 { d = Data() }
+            if let v = r.value { if d.count < r.offset { d.append(Data(count: r.offset - d.count)) }; d.replaceSubrange(r.offset..<min(d.count, r.offset + v.count), with: v) }
+            invites[r.central.identifier] = d
+        }
+        p.respond(to: first, withResult: .success)
+        for r in requests {
+            guard let d = invites[r.central.identifier], let hot = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { continue }
+            invites[r.central.identifier] = nil
+            hotspot(hot, asked: true)
+        }
+    }
+
+    /** Her Bluetooth link to me (an Android tapped me): her first frame says who. */
+    public func peripheralManager(_ p: CBPeripheralManager, didOpen channel: CBL2CAPChannel?, error: Error?) {
+        guard let ch = channel, error == nil else { return }
+        linked(ch, asked: true, herTag: nil)
     }
 
     public func centralManager(_ c: CBCentralManager, didDiscover p: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
@@ -133,7 +209,116 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
             found = String(name.dropFirst(2))
         }
         guard let t = found, t != tag else { return }
+        blePeers[t] = p
         notifyListeners("found", data: ["id": "ble:" + t, "tag": t, "via": "ble", "rssi": RSSI.intValue])
+    }
+
+    // ---------- Android ↔ iPhone: the Bluetooth link, then her hotspot. Compiled only – see the head of this file ----------
+    /** A tap on someone found by Bluetooth only: connect to her, read her channel and her hotspot. */
+    @objc func link(_ call: CAPPluginCall) {
+        let id = call.getString("id") ?? "", t = String(id.dropFirst(4))
+        DispatchQueue.main.async {
+            guard id.hasPrefix("ble:"), let p = self.blePeers[t], let c = self.central, c.state == .poweredOn else { call.reject("not reachable"); return }
+            if self.links[id] != nil { call.resolve(); return }
+            self.linking[p.identifier] = t
+            p.delegate = self
+            c.connect(p, options: nil)
+            call.resolve()
+        }
+    }
+
+    public func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
+        guard linking[p.identifier] != nil else { return }
+        p.discoverServices([NearbyPlugin.service])
+    }
+
+    public func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
+        if linking.removeValue(forKey: p.identifier) != nil { notifyListeners("problem", data: ["what": "link"]) }
+    }
+
+    public func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
+        guard let svc = p.services?.first(where: { $0.uuid == NearbyPlugin.service }) else { notifyListeners("problem", data: ["what": "link"]); return }
+        p.discoverCharacteristics([NearbyPlugin.psmUUID, NearbyPlugin.hotUUID], for: svc)
+    }
+
+    public func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor svc: CBService, error: Error?) {
+        if let ch = svc.characteristics?.first(where: { $0.uuid == NearbyPlugin.psmUUID }) { p.readValue(for: ch) }
+    }
+
+    public func peripheral(_ p: CBPeripheral, didUpdateValueFor ch: CBCharacteristic, error: Error?) {
+        guard let v = ch.value, error == nil, let t = linking[p.identifier] else { return }
+        if ch.uuid == NearbyPlugin.psmUUID {
+            let parts = String(decoding: v, as: UTF8.self).split(separator: "\n")
+            if let n = parts.first.flatMap({ UInt16($0) }), n > 0 { p.openL2CAPChannel(CBL2CAPPSM(n)) }
+            if let hot = p.services?.first(where: { $0.uuid == NearbyPlugin.service })?.characteristics?.first(where: { $0.uuid == NearbyPlugin.hotUUID }) { p.readValue(for: hot) } // the Android opens her hotspot now
+            _ = t
+        } else if ch.uuid == NearbyPlugin.hotUUID {
+            linking[p.identifier] = nil
+            if let hot = (try? JSONSerialization.jsonObject(with: v)) as? [String: Any] { hotspot(hot, asked: false) }
+        }
+    }
+
+    public func peripheral(_ p: CBPeripheral, didOpen channel: CBL2CAPChannel?, error: Error?) {
+        guard let ch = channel, error == nil else { notifyListeners("problem", data: ["what": "link"]); return }
+        linked(ch, asked: false, herTag: linking[p.identifier] ?? blePeers.first(where: { $0.value === p })?.key)
+    }
+
+    /** A Bluetooth link stands: I say who I am; if I do not know her yet, her first frame says it. */
+    private func linked(_ ch: CBL2CAPChannel, asked: Bool, herTag: String?) {
+        let l = StreamLink(ch)
+        var id = herTag.map { "ble:" + $0 } ?? ""
+        l.onFrame = { [weak self, weak l] kind, body in
+            guard let self = self, let l = l else { return }
+            if kind == 2 {
+                let her = String(String(decoding: body, as: UTF8.self).split(separator: "\n", maxSplits: 1).first ?? "")
+                if her.count != 16 || her == self.tag { l.close(); return }
+                if id.isEmpty || id == "ble:" + her {
+                    id = "ble:" + her
+                    if self.links[id] != nil && self.links[id] !== l { l.close(); return }
+                    self.links[id] = l
+                    self.notifyListeners("open", data: ["id": id, "tag": her, "label": "", "asked": asked, "via": "ble"])
+                }
+                return
+            }
+            if id.isEmpty { return }
+            if kind == 0 { self.notifyListeners("message", data: ["id": id, "text": String(decoding: body, as: UTF8.self)]) }
+            else if kind == 1 { self.notifyListeners("message", data: ["id": id, "b64": body.base64EncodedString()]) }
+        }
+        l.onClose = { [weak self, weak l] in
+            guard let self = self, !id.isEmpty, self.links[id] === l else { return }
+            self.links[id] = nil
+            self.notifyListeners("closed", data: ["id": id])
+        }
+        l.open()
+        l.send(NearbyPlugin.framed(kind: 2, Data((tag + "\n" + label).utf8)))
+    }
+
+    /** Her hotspot: join it (or say how by hand), then dial her port until it stands or DIAL_MS are over. */
+    private func hotspot(_ hot: [String: Any], asked: Bool) {
+        guard let ssid = hot["s"] as? String, let pass = hot["p"] as? String, let ip = hot["i"] as? String, let port = (hot["o"] as? NSNumber)?.intValue, let her = hot["t"] as? String, !ssid.isEmpty else {
+            notifyListeners("problem", data: ["what": "hotspot"]); return
+        }
+        let conf = NEHotspotConfiguration(ssid: ssid, passphrase: pass, isWEP: false)
+        conf.joinOnce = true
+        NEHotspotConfigurationManager.shared.apply(conf) { [weak self] error in
+            guard let self = self else { return }
+            let code = (error as NSError?)?.code
+            if error != nil && code != 13 { // 13: already joined (NEHotspotConfigurationError.alreadyAssociated)
+                self.notifyListeners("problem", data: ["what": "join", "ssid": ssid, "pass": pass])
+            }
+            self.queue.async { self.dialHost(ip, port, her: her, asked: asked, until: Date().addingTimeInterval(NearbyPlugin.dialMs)) }
+        }
+    }
+
+    private func dialHost(_ ip: String, _ port: Int, her: String, asked: Bool, until: Date) {
+        let id = "lan:" + her
+        guard conns[id] == nil, Date() < until, let p = Network.NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return }
+        let params = NWParameters.tcp
+        params.requiredInterfaceType = .wifi // her hotspot has no internet: iOS must not take the mobile network instead
+        dial(Network.NWEndpoint.hostPort(host: Network.NWEndpoint.Host(ip), port: p), id: id, asked: asked, using: params) { [weak self] (ok: Bool) in
+            guard !ok, let self = self else { return }
+            self.queue.asyncAfter(deadline: .now() + 3, execute: { [weak self] in self?.dialHost(ip, port, her: her, asked: asked, until: until) })
+        }
     }
 
     // ---------- Bonjour: the same Wi-Fi, a hotspot, or Apple's own link between two of its devices ----------
@@ -179,7 +364,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
 
     /** Who is there now. A result seen only on Apple's own link is "p2p", one in a shared network "lan". */
     private func browsed(_ results: Set<NWBrowser.Result>) {
-        var now: [String: NWEndpoint] = [:]
+        var now: [String: Network.NWEndpoint] = [:]
         var labels: [String: String] = [:]
         var how: [String: String] = [:]
         for r in results {
@@ -210,28 +395,35 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         queue.async {
             if self.conns[id] != nil { call.resolve(); return }
             guard let e = self.endpoints[id] else { call.reject("not reachable"); return }
-            let c = NWConnection(to: e, using: self.parameters())
-            self.conns[id] = c
-            var answered = false
-            c.stateUpdateHandler = { [weak self] s in
-                guard let self = self else { return }
-                switch s {
-                case .ready:
-                    if answered { return }
-                    answered = true
-                    self.write(c, kind: 2, Data((self.tag + "\n" + self.label).utf8), done: nil) // who asks: she learns my tag before anything else
-                    call.resolve()
-                    self.notifyListeners("open", data: ["id": id, "tag": String(id.dropFirst(4)), "label": "", "asked": false, "via": self.viaOf(c)])
-                    self.read(c, id: id)
-                case .failed, .cancelled:
-                    if !answered { answered = true; call.reject("not reachable") }
-                    self.drop(c, id: id)
-                default:
-                    break
-                }
-            }
-            c.start(queue: self.queue)
+            self.dial(e, id: id, asked: false, using: self.parameters()) { ok in if ok { call.resolve() } else { call.reject("not reachable") } }
         }
+    }
+
+    /** A TCP connection to her; I say who I am first. done(true) once it stands, done(false) if it never did. */
+    private func dial(_ e: Network.NWEndpoint, id: String, asked: Bool, using params: NWParameters, done: @escaping (Bool) -> Void) {
+        let c = NWConnection(to: e, using: params)
+        conns[id] = c
+        var answered = false
+        c.stateUpdateHandler = { [weak self] s in
+            guard let self = self else { return }
+            switch s {
+            case .ready:
+                if answered { return }
+                answered = true
+                self.write(c, kind: 2, Data((self.tag + "\n" + self.label).utf8), done: nil) // who asks: she learns my tag before anything else
+                done(true)
+                self.notifyListeners("open", data: ["id": id, "tag": String(id.dropFirst(4)), "label": "", "asked": asked, "via": self.viaOf(c)])
+                self.read(c, id: id)
+            case .failed, .cancelled:
+                if !answered { answered = true; if self.conns[id] === c { self.conns[id] = nil }; done(false); return }
+                self.drop(c, id: id)
+            case .waiting:
+                if !answered { answered = true; c.cancel(); if self.conns[id] === c { self.conns[id] = nil }; done(false) } // not reachable now (not joined yet): tried again later
+            default:
+                break
+            }
+        }
+        c.start(queue: queue)
     }
 
     /** Someone connected to my listener: her first frame says who (kind 2: tag, name). */
@@ -308,6 +500,11 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         let body: Data
         if let t = text { body = Data(t.utf8) } else { body = Data(base64Encoded: call.getString("b64") ?? "") ?? Data() }
         queue.async {
+            if id.hasPrefix("ble:") { // the Bluetooth link (main thread)
+                let framed = NearbyPlugin.framed(kind: text != nil ? 0 : 1, body)
+                DispatchQueue.main.async { if let l = self.links[id] { l.send(framed); call.resolve() } else { call.reject("not open") } }
+                return
+            }
             if let out = self.awareOut[id] { // someone paired over Wi-Fi Aware
                 let framed = NearbyPlugin.framed(kind: text != nil ? 0 : 1, body)
                 Task { do { try await out(framed); call.resolve() } catch { call.reject("send failed") } }
@@ -328,6 +525,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
                 c.cancel()
             }
             if let t = self.awareTasks[id] { self.awareTasks[id] = nil; self.awareOut[id] = nil; t.cancel() }
+            if id.hasPrefix("ble:") { DispatchQueue.main.async { if let l = self.links.removeValue(forKey: id) { l.close() } } }
             call.resolve()
         }
     }
@@ -476,3 +674,66 @@ struct PairSheet: View {
     }
 }
 #endif
+
+/** An L2CAP channel as frames: 4 bytes length, 1 byte kind, payload – read and written on the main run loop. */
+final class StreamLink: NSObject, StreamDelegate {
+    let channel: CBL2CAPChannel
+    var onFrame: (UInt8, Data) -> Void = { _, _ in }
+    var onClose: () -> Void = {}
+    private var inbox = Data(), outbox = Data(), closed = false
+    init(_ channel: CBL2CAPChannel) { self.channel = channel }
+
+    func open() {
+        for st in [channel.inputStream as InputStream as Stream, channel.outputStream as OutputStream as Stream] {
+            st.delegate = self
+            st.schedule(in: .main, forMode: .default)
+            st.open()
+        }
+    }
+
+    func send(_ d: Data) { outbox.append(d); flush() }
+
+    func close() {
+        if closed { return }
+        closed = true
+        for st in [channel.inputStream as InputStream as Stream, channel.outputStream as OutputStream as Stream] { st.close(); st.remove(from: .main, forMode: .default) }
+        onClose()
+    }
+
+    private func flush() {
+        let o: OutputStream = channel.outputStream
+        while !outbox.isEmpty && o.hasSpaceAvailable {
+            let n = outbox.withUnsafeBytes { o.write($0.bindMemory(to: UInt8.self).baseAddress!, maxLength: outbox.count) }
+            if n <= 0 { break }
+            outbox.removeFirst(n)
+        }
+    }
+
+    func stream(_ st: Stream, handle event: Stream.Event) {
+        switch event {
+        case .hasBytesAvailable:
+            var buf = [UInt8](repeating: 0, count: 8192)
+            let input: InputStream = channel.inputStream
+            while input.hasBytesAvailable {
+                let n = input.read(&buf, maxLength: buf.count)
+                if n <= 0 { break }
+                inbox.append(buf, count: n)
+            }
+            while inbox.count >= 5 {
+                let h = [UInt8](inbox.prefix(5))
+                let n = Int(h[0]) << 24 | Int(h[1]) << 16 | Int(h[2]) << 8 | Int(h[3])
+                if n < 0 || n > NearbyPlugin.maxFrame { close(); return }
+                if inbox.count < 5 + n { break }
+                let body = inbox.subdata(in: inbox.startIndex + 5 ..< inbox.startIndex + 5 + n)
+                inbox.removeFirst(5 + n)
+                onFrame(h[4], body)
+            }
+        case .hasSpaceAvailable:
+            flush()
+        case .errorOccurred, .endEncountered:
+            close()
+        default:
+            break
+        }
+    }
+}
