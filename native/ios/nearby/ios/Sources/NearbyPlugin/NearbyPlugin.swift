@@ -44,7 +44,8 @@ import Foundation
 import Capacitor
 import CoreBluetooth
 import Network
-import NetworkExtension
+import class NetworkExtension.NEHotspotConfiguration // only these two: NetworkExtension also has an older NWEndpoint
+import class NetworkExtension.NEHotspotConfigurationManager
 #if canImport(WiFiAware)
 import WiFiAware
 import DeviceDiscoveryUI
@@ -88,7 +89,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
     private let queue = DispatchQueue(label: "org.signclip.signapp.nearby")
     private var listener: NWListener?
     private var browser: NWBrowser?
-    private var endpoints: [String: NWEndpoint] = [:] // id → where her service is
+    private var endpoints: [String: Network.NWEndpoint] = [:] // id → where her service is
     private var vias: [String: String] = [:] // id → "lan" or "p2p", as last said
     private var conns: [String: NWConnection] = [:] // id → the open connection
     private var awareOut: [String: (Data) async throws -> Void] = [:] // id → how to send to someone paired over Wi-Fi Aware
@@ -302,7 +303,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         NEHotspotConfigurationManager.shared.apply(conf) { [weak self] error in
             guard let self = self else { return }
             let code = (error as NSError?)?.code
-            if error != nil && code != NEHotspotConfigurationError.alreadyAssociated.rawValue {
+            if error != nil && code != 13 { // 13: already joined (NEHotspotConfigurationError.alreadyAssociated)
                 self.notifyListeners("problem", data: ["what": "join", "ssid": ssid, "pass": pass])
             }
             self.queue.async { self.dialHost(ip, port, her: her, asked: asked, until: Date().addingTimeInterval(NearbyPlugin.dialMs)) }
@@ -311,11 +312,12 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
 
     private func dialHost(_ ip: String, _ port: Int, her: String, asked: Bool, until: Date) {
         let id = "lan:" + her
-        guard conns[id] == nil, Date() < until, let p = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return }
+        guard conns[id] == nil, Date() < until, let p = Network.NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return }
         let params = NWParameters.tcp
         params.requiredInterfaceType = .wifi // her hotspot has no internet: iOS must not take the mobile network instead
-        dial(.hostPort(host: NWEndpoint.Host(ip), port: p), id: id, asked: asked, using: params) { [weak self] ok in
-            if !ok { self?.queue.asyncAfter(deadline: .now() + 3) { self?.dialHost(ip, port, her: her, asked: asked, until: until) } }
+        dial(Network.NWEndpoint.hostPort(host: Network.NWEndpoint.Host(ip), port: p), id: id, asked: asked, using: params) { [weak self] (ok: Bool) in
+            guard !ok, let self = self else { return }
+            self.queue.asyncAfter(deadline: .now() + 3, execute: { [weak self] in self?.dialHost(ip, port, her: her, asked: asked, until: until) })
         }
     }
 
@@ -362,7 +364,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
 
     /** Who is there now. A result seen only on Apple's own link is "p2p", one in a shared network "lan". */
     private func browsed(_ results: Set<NWBrowser.Result>) {
-        var now: [String: NWEndpoint] = [:]
+        var now: [String: Network.NWEndpoint] = [:]
         var labels: [String: String] = [:]
         var how: [String: String] = [:]
         for r in results {
@@ -398,7 +400,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
     }
 
     /** A TCP connection to her; I say who I am first. done(true) once it stands, done(false) if it never did. */
-    private func dial(_ e: NWEndpoint, id: String, asked: Bool, using params: NWParameters, done: @escaping (Bool) -> Void) {
+    private func dial(_ e: Network.NWEndpoint, id: String, asked: Bool, using params: NWParameters, done: @escaping (Bool) -> Void) {
         let c = NWConnection(to: e, using: params)
         conns[id] = c
         var answered = false
@@ -682,7 +684,7 @@ final class StreamLink: NSObject, StreamDelegate {
     init(_ channel: CBL2CAPChannel) { self.channel = channel }
 
     func open() {
-        for st in [channel.inputStream as Stream, channel.outputStream as Stream] {
+        for st in [channel.inputStream as InputStream as Stream, channel.outputStream as OutputStream as Stream] {
             st.delegate = self
             st.schedule(in: .main, forMode: .default)
             st.open()
@@ -694,12 +696,12 @@ final class StreamLink: NSObject, StreamDelegate {
     func close() {
         if closed { return }
         closed = true
-        for st in [channel.inputStream as Stream, channel.outputStream as Stream] { st.close(); st.remove(from: .main, forMode: .default) }
+        for st in [channel.inputStream as InputStream as Stream, channel.outputStream as OutputStream as Stream] { st.close(); st.remove(from: .main, forMode: .default) }
         onClose()
     }
 
     private func flush() {
-        let o = channel.outputStream
+        let o: OutputStream = channel.outputStream
         while !outbox.isEmpty && o.hasSpaceAvailable {
             let n = outbox.withUnsafeBytes { o.write($0.bindMemory(to: UInt8.self).baseAddress!, maxLength: outbox.count) }
             if n <= 0 { break }
@@ -711,8 +713,9 @@ final class StreamLink: NSObject, StreamDelegate {
         switch event {
         case .hasBytesAvailable:
             var buf = [UInt8](repeating: 0, count: 8192)
-            while channel.inputStream.hasBytesAvailable {
-                let n = channel.inputStream.read(&buf, maxLength: buf.count)
+            let input: InputStream = channel.inputStream
+            while input.hasBytesAvailable {
+                let n = input.read(&buf, maxLength: buf.count)
                 if n <= 0 { break }
                 inbox.append(buf, count: n)
             }
