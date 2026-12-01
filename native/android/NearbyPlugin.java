@@ -191,7 +191,9 @@ public class NearbyPlugin extends Plugin {
         r.put("aware", startAware());
         r.put("lan", startLan());
         r.put("ble", startBle());
-        r.put("nfc", startNfc());
+        boolean nfc = startNfc();
+        r.put("nfc", nfc);
+        r.put("nearcard", nfc); // this phone can be read: near.js lets the smaller tag connect first after a touch
         r.put("pair", canPair());
         r.put("link", startLink());
         call.resolve(r);
