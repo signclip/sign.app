@@ -576,7 +576,7 @@ export function gesturesOf(A) {
         // the lower edge = who (it has no rail); else the rail touched last – a view open: zooming anywhere = its steps (22.11.);
         // no rail open = the zone under the fingers
         const back = ev.scale < 0.88 ? (f.value.cell ? f.group?.by ?? null : f.value.bundle?.by ?? null) : null;
-        const zone = (edge && (rails.includes(edge) || (edge === 'who' && ev.scale < 1) || (edge !== 'who' && ev.scale > 1)) ? edge : null) ?? active ?? edge ?? back; // spread at the edge of a closed rail = that one opens (02.12.: the signs open only by zooming)
+        const zone = (edge && (rails.includes(edge) || (edge === 'who' && ev.scale < 1) || (edge !== 'who' && ev.scale > 1)) ? edge : null) ?? active ?? (ev.scale > 1 ? edge : null) ?? back; // spread at the edge of a closed rail = that one opens (02.12.: the signs open only by zooming); squeezed, no rail opens (02.12., user: „nur beim Aufzoomen öffnen“)
         if (zone === 'who' && ev.scale > 1) return null; // who only at the button (28.11., user); squeezed at the lower edge = the cloud bundled by who, as before
         if (zone) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, zone, ev.scale), f, A.data.entries ?? []) }); } // a step with everything in one bundle is passed over (29.11.)
       }
@@ -593,9 +593,9 @@ export function gesturesOf(A) {
       const fly = document.querySelector('#fly');
       if (ev.phase !== 'end') { peek(fly, L, ev.scale); return null; } // the button stretches along the fingers, what opens shows (30.11.)
       const opens = ev.scale > OPEN_AT;
+      if (opens) openFrom(document.querySelector('#sharing'), L); // before it shows: one movement out of the button, not its rise and then this (01.12.); from the capsule's size, so it is read before the capsule goes (02.12.)
       peekEnd(fly, opens);
       if (!opens) return null;
-      openFrom(document.querySelector('#sharing'), L); // before it shows: one movement out of the button, not its rise and then this (01.12.)
       return openWho(whoMeaning());
       return r;
     }

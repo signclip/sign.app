@@ -186,21 +186,22 @@ export function takeSvg(st, L, data = {}) {
     out.push(`<g class="kind-dot" data-role="kinds:series"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(rr)}"/><text x="${f1(x)}" y="${f1(y - 3 * L.k)}">—</text><text class="n" x="${f1(x)}" y="${f1(y + 7 * L.k)}">${data.series}</text></g>`);
   } // only the inside is seen (20.11., user): the picture itself is clipped to the window (app.js)
   // chosen = a slightly tinted ground, one colour for all (22.11., user): a band behind the line, as wide as its takes
-  const band = (d, w) => `<path class="chosen-band" d="${d}" stroke-width="${f1(w)}"/>`;
-  const sc = L.scale || 1;
+  const bands = [], band = (d, w) => bands.push(`<path class="chosen-band" d="${d}" stroke-width="${f1(w)}"/>`); // behind the arcs, never over them (02.12., user)
+  const sc = L.scale || 1, at0 = out.length;
   for (const a of arcsOf(L, older)) {
     if (a.kind) {
       const on = st.strands[a.kind];
       out.push(`<path class="strand ${on ? 'on' : 'off'}${st.rec === 'recording' && on ? ' live' : ''}" d="${a.d}"/><path class="hit" data-role="${a.id}" d="${a.d}"/>`);
     } else if (a.id === 'line') {
-      if (st.chosenLine === older) out.push(band(a.d, 2 * 15 * L.k * sc + 18));
+      if (st.chosenLine === older) band(a.d, (2 * 15 * L.k + 18) * sc); // shrinks with the window (02.12.)
       out.push(`<path class="line" d="${a.d}"/><path class="hit" data-role="line" d="${a.d}"/>`);
     } else {
       const i = Number(a.id.split(':')[1]), n = older - 1 - i;
-      if (st.chosenLine === n) out.push(band(a.d, 10 * L.k * sc + 12));
+      if (st.chosenLine === n) band(a.d, (10 * L.k + 12) * sc);
       out.push(`<path class="old" d="${a.d}"/><path class="hit thin" data-role="old:${n}" d="${a.d}"/>`);
     }
   }
+  out.splice(at0, 0, ...bands);
   if (st.strands.a && L.scale) out.push(soundSvg(L)); // the level on the audio arc (21.11.), its pieces set by level.js
   if (data.flow?.on && !L.full) out.push(flowSvg(L, data.flow)); // sound → context by Whisper (26.11.)
 
@@ -333,8 +334,8 @@ export function rowHtml(row, { caret = null, typing = '', offers = [], owned = [
     const mine = here(at, how) && !atOpen;
     return `${mine && typing ? typed : ''}<i class="gap${mine ? ' caret' : ''}" data-role="gap:${how}:${(at ?? []).join('.')}"></i>`;
   };
-  const hidden = (n) => !all && (n.take ? n.i === 0 : n.children.every(hidden)); // the take now shows inside the window; the row: what comes
-  const chip = (w) => `<span class="chip ${w.tone}${offers.includes(w.text) ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${known && !known(w.text) ? ' new' : ''}">${esc(w.text)}</span>`; // new = no take with it yet (27.11.)
+  const hidden = (n) => !all && !n.keep && (n.take ? n.i === 0 : n.children.every(hidden)); // the take now shows inside the window; the row: what comes. keep: onboarding's name nest and its empty chip stay (02.12.)
+  const chip = (w) => w.wait ? `<span class="chip offer wait" data-role="context"></span>` : `<span class="chip ${w.tone}${offers.includes(w.text) ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${known && !known(w.text) ? ' new' : ''}">${esc(w.text)}</span>`; // new = no take with it yet (27.11.)
   const edge = (c) => (c == null ? '' : ` style="--nc:${c}"`); // the edge says which main nesting, darker inside (20.11., 27.11.)
   /** A level's elements, each with its gap behind; the open bracket wraps the rest of its level. */
   const list = (nodes, path) => {

@@ -66,16 +66,23 @@ export function onboardingSeries({ name = '', dropped = false, nameSign = false,
 export function onboardingRow(o, live = '', slot = null) {
   const name = slot === 'name' && live ? live : o.name, own = slot === 'own' && live ? live : o.own ?? '';
   if (!name && !o.nameSign) return [];
-  const rest = [...(o.words ?? []).slice(0, PASSWORD_PARTS.length - 1).slice(o.nameSign ? o.gestures : 0), ...(o.gestures < PASSWORD_PARTS.length && own ? [own] : [])];
-  const row = seriesRow(fromField(rest.length ? `${name || 'Name'} (${rest.join(' ')})` : name || 'Name'));
-  const TONE = ['now', 'next', 'later'], first = o.nameSign ? 0 : 1; // before the name sign the name itself is the take now
+  // 02.12. (user: „der Name soll nicht die Farbe ändern … als Schachtelung dauerhaft davor stehen bleiben, auch bei den
+  // Passwortgesten – jetzt ist er mal da und mal weg“ · „das freie Feld taucht random auf“): the name always heads the
+  // nest in one colour; the nest stays until the end – what is still to take, then one's own word, or its empty chip
+  // (FREE, dashed, breathing) from the start, not only while the keyboard is open; all taken = all three, in the name's colour
+  const preset = (o.words ?? []).slice(0, PASSWORD_PARTS.length - 1), g = o.nameSign ? o.gestures ?? 0 : 0, all = g >= PASSWORD_PARTS.length;
+  const rest = all ? [...preset, own].filter(Boolean) : [...preset.slice(g), own || FREE];
+  const row = seriesRow(fromField(`${name || 'Name'} (${rest.join(' ')})`));
+  const TONE = ['now', 'next', 'later'], first = o.nameSign ? 0 : 1; // before the name sign the name sign itself is the take now
   const walk = (node) => {
-    if (node.bubble) return { ...node, head: node.head.map((w) => ({ ...w, tone: o.nameSign ? 'sticky' : 'now' })), children: node.children.map(walk) };
-    const i = (node.i ?? 0) + (rest.length ? first : 0), tone = rest.length ? TONE[Math.min(i, 2)] : o.nameSign ? 'sticky' : 'now';
-    return { ...node, i: rest.length ? i : node.i, tone, words: node.words.map((w) => ({ ...w, tone })) }; // i: which take it is, counted with the name sign – the take now lies in the window, not in the row
+    if (node.bubble) return { ...node, keep: true, head: node.head.map((w) => ({ ...w, tone: 'sticky' })), children: node.children.map(walk) }; // keep: the nest stays drawn even when only the take now is in it
+    const i = (node.i ?? 0) + first, tone = all ? 'sticky' : TONE[Math.min(i, 2)];
+    const free = node.words.some((w) => w.text === FREE);
+    return { ...node, i, tone, ...(free || all ? { keep: true } : {}), words: node.words.map((w) => (w.text === FREE ? { text: '', tone, wait: true } : { ...w, tone })) }; // i: which take it is, counted from the take now (0)
   };
   return row.map(walk);
 }
+const FREE = '＿'; // stands for one's own word while it is not typed (only inside onboardingRow)
 
 /** The green spot typed into while onboarding: the name (while there is no name sign) or one's own password word. */
 export function typingSlot(o) {
@@ -92,7 +99,7 @@ export function typingSlot(o) {
 export function onboardingView(o, typing = '') {
   const slot = typingSlot(o), live = slot ? typing.trim() : '';
   const series = live ? onboardingSeries({ ...o, ...(slot === 'name' ? { name: live } : { own: live }) }) : null;
-  const name = o.nameSign ? null : o.name;
+  const name = o.name; // green the whole time, also after the name sign (02.12., user: „der Name soll nicht die Farbe ändern“)
   // owned (30.11., user): one's own name and own password word, once taken over – their edge is drawn through, not dashed
   return { slot, series, green: ['Name', ...(o.words ?? []), o.own, name, live].filter(Boolean), owned: [o.own, name].filter((w) => w && w !== live) };
 }

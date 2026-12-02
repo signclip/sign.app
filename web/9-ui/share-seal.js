@@ -28,7 +28,7 @@
 //                        password, unless it has one of its own (a newer sheet printed here): then only the keys come.
 //              forMoons(n, moons, on)  sealed AND consented (30.11., user: „das Gerät gibt den Schlüssel an den moon,
 //                        atlas öffnet ihn“): my newest key for a storage I sign, sealed for every moon the tide's
-//                        description names (8-join/key-for.js); on = false: consent taken back, what this device gave
+//                        description names, as one more line of my key note (8-join/key-for.js, 01.12.); on = false: consent taken back, what this device gave
 //                        there is removed. Asked after every load, so a moon named later gets it then, and a key
 //                        renewed since replaces the one given.
 //              paperAll  a new paper sheet: one key note more in every storage I seal and sign (the backups too:
@@ -201,18 +201,18 @@ export function sealPart(ctx, { keys, kept, keep, reopen, twins = () => [], desc
   async function forMoons(n, moons = [], on = true) {
     const sp = s.open.get(n), id = idOf(n);
     if (!id || !sealedAt(sp) || sp.store.view || !(await signs(sp))) return null; // only my own key for what I sign: a member gives views, never a group's view all
-    const all = kept(GIVEN) ?? {}, { device } = await keys(), store = backing(sp);
+    const all = kept(GIVEN) ?? {}, store = backing(sp);
     if (!on) {
       if (!all[id]) return { wrote: 0, moons: 0, more: 0 };
-      await takeBackAll({ store, deviceKey: device, given: all[id] });
+      await takeBackAll({ store, given: all[id] });
       const { [id]: gone, ...rest } = all;
       keep(GIVEN, rest);
       return { wrote: 0, moons: 0, more: 0, back: Object.keys(gone).length };
     }
     const list = await kc(id);
     if (!list.length) return null;
-    const newest = list.reduce((a, b) => (b.at > a.at ? b : a)).key;
-    const r = await giveToMoons({ store, key: keyBytes(newest), name: await keyName(newest), moons, deviceKey: device, group: s.entries[n - 1]?.label ?? '', given: all[id] ?? {}, now: now() });
+    const newest = list.reduce((a, b) => (b.at > a.at ? b : a));
+    const r = await giveToMoons({ store, key: keyBytes(newest.key), name: await keyName(newest.key), at: newest.at, moons, signer: await signer(), given: all[id] ?? {}, now: now() });
     if (r.wrote) keep(GIVEN, { ...(kept(GIVEN) ?? {}), [id]: r.given });
     return { wrote: r.wrote, moons: Math.min(moons.length, MOONS), more: r.more };
   }

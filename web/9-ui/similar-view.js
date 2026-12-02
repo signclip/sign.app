@@ -146,7 +146,7 @@ export function spotNear(entries, chosen, middleOf = () => null) {
 }
 
 /** Px at k = 1: the row of the four respects at the top (quick), the gap at the other edges (side) and how much of its edge each open rail takes. */
-export const RAIL = Object.freeze({ quick: 34, side: 8, initial: 40, date: 36, spotShare: 0.42, spotMin: 110, tilesMin: 96 }); // who has no rail (28.11.): its sign opens the view of the button
+export const RAIL = Object.freeze({ quick: 34, side: 8, initial: 26, date: 26, spotShare: 0.42, spotMin: 110, tilesMin: 96 }); // who has no rail (28.11.): its sign opens the view of the button
 
 /**
  * Where Similar's parts lie. At the top one row with the four respects (27.11., user: "Metadaten-Auswahl als

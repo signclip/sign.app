@@ -1,14 +1,14 @@
-// key-for.js — a view all given to the moon, by a member, with her consent (27.11., user).
+// key-for.js — the moons of a tide, and a view all given to them by a person, with her consent (27.11., user).
 //
 // Purpose:   end to end means the moon and every server see sizes and months only. For what needs reading — building
-//            the index of a sealed group on a server, helping after a lost device — a member can give the view all:
-//            her device seals it for the moon's pickup key and signs what it did. Nothing else can produce this file.
-//              e2e/for/<moon key, 26>/<device key, 26>.json   { group, for, z, at, sealed, sig }
-//              sealed   the view all, readable only with the private half of `for` (crypto.js seal: ECDH P-256 + AES-GCM)
-//              sig      her device key over all other fields: who gave the view all of which sharing point to whom, and when
-//            The moon opens it with takeKey, which first checks the signature and that the file is meant for this key.
-//            Taking it back: remove the file — but a key once opened is known. To really end it the group gets a new
-//            key (renewGroup) and the old files stay readable to whoever had the old one.
+//            the index of a sealed sharing point on a server, counting for atlas, helping after a lost device — a
+//            person can give her view all to the moons: her device writes it as one more holder line in her key note
+//            (2-storage/sealed-keys.js), like her own devices and the paper (01.12., user: „der Schlüssel für den moon
+//            ist eine Schlüssel-Notiz“ – one form for every holder, no file of its own):
+//              e2e/key/(key)'t(…)!(u_…).chain.sign   ((key <name>) (q_<moon device>) (sealed …))'t(<since>)
+//            sealed for the moon's pickup key (crypto.js seal: ECDH P-256 + AES-GCM), the note sealed (y_) by her
+//            device as a signer of her sharing point. Taking it back: the note goes – but a key once opened is known;
+//            to really end it she renews her key (renewKey) and the moon keeps only what it could open before.
 //            Whom she gives it to, and who opens (30.11., user: „das Gerät gibt den Schlüssel an den moon, atlas
 //            öffnet ihn“; the pickup key stands in the description of the tide – „jeder Speicher hat seine eigene tide
 //            und damit seine eigene Beschreibung mit eigenen moons“):
@@ -17,21 +17,24 @@
 //                           computes for atlas. Believed only when a signer the project trusts sealed that description
 //                           (project.json's anchors and whoever they certified): the storage or a link cannot add a reader.
 //              nameMoon     the moon's device writes such a line: a new version of the description, the copy in join/ anew
-//              giveToMoons  her device, when her sealed sharing point is also consented (←): one file per moon
-//              openGiven    a moon reads her sharing point: the keys given to its pickup key open it sealed
+//              giveToMoons  her device, when her sealed sharing point is also consented (←): one key note for the moons
+//                           that lack her newest key
+//              takeBackAll  consent taken back: the notes this device wrote for the moons go
+//              openGiven    a moon reads her sharing point: the key lines for its device open it sealed
 //            A moon gets the view all of her own sharing point – all of it, as her consent says. What one person may
 //            see of it is a view instead (sealed-keys.js giveView): a key of its own that names chosen files.
-// Depends:   1-model/crypto.js, 1-model/sealed.js, 2-storage (sharing-point, signer, sealed-beside, layout)
+// Depends:   2-storage (sealed-keys, sharing-point, signer, sealed-beside, layout)
 // Test:      tests/e2e-on.test.mjs
 // Limits:    a moon added later reads nothing until her device has run once more (it gives at every load) · a moon
 //            taken out of the description keeps what it opened: to end it she renews her key (↑) · ≤ MOONS = 12 moons
 //            per tide are given to (a description that names more: the first 12, said in the result) ·
-//            one file ≈ 0.6 KB per member and moon key · the moon's pickup key must be one that stays (kept in the
-//            Keystore of the moon device); a lost moon key opens nothing given before · known: without the list of
-//            the group's device keys takeKey can only say the signature fits the key named in the file, not whose it is.
+//            one note ≈ 0.3 KB + 324 B per moon (sealed-keys.js) · the moon's pickup key must be one that stays (kept
+//            in the Keystore of the moon device; a gateway service: its key file) – a new pickup key opens nothing
+//            given before, until her device runs again and gives to the new line in the description · the signers
+//            openGiven believes are those her sharing point's own description names (a moon has no other list of her
+//            devices): a note sealed by another key counts for nothing.
 
-import { seal, unseal, sign, verify } from '../1-model/crypto.js';
-import { keyText, keyBytes } from '../1-model/sealed.js';
+import { giveKeys, openKeys } from '../2-storage/sealed-keys.js';
 import { readDescription, signerKeys, trusted } from '../2-storage/sharing-point.js';
 import { newVersion } from '../2-storage/signer.js';
 import { SealedBeside } from '../2-storage/sealed-beside.js';
@@ -39,40 +42,7 @@ import { SELF } from '../2-storage/layout.js';
 
 export const MOONS = 12;
 
-export const KEYS_FOR = 'e2e/for/';
-const said = (b) => ['sign key for 1', b.group, b.for, b.z, b.at, b.sealed].join('\n');
 const enc = new TextEncoder(), dec = new TextDecoder();
-
-/** Where the file lies inside the group's sharing point (outside the sealed part: the moon has no view all yet). */
-export const keyPath = (to, z) => `${KEYS_FOR}${to.slice(0, 26)}/${z.slice(0, 26)}.json`;
-
-/**
- * Member: give the view all to `to` (the moon's pickup public key). store: the group's backing store (not the
- * sealed one) · deviceKey: her device key · group: its label. → path
- */
-export async function giveKey({ store, key, to, deviceKey, group, now = Date.now() }) {
-  const body = { group, for: to, z: deviceKey.public, at: new Date(now).toISOString(), sealed: await seal(to, keyText(typeof key === 'string' ? keyBytes(key) : key)) };
-  const path = keyPath(to, deviceKey.public);
-  await store.write(path, enc.encode(JSON.stringify({ ...body, sig: await sign(deviceKey.privateKey, said(body)) })));
-  return path;
-}
-
-/**
- * Moon: open what was given. pickup: { privateKey, public } · known: device keys of the group's members (z without
- * z_), if at hand. → { key (32 bytes), group, by (her device key), at, known (true | false | null = not checked) }
- */
-export async function takeKey({ store, path, pickup, known = null }) {
-  const b = JSON.parse(dec.decode(await store.read(path)));
-  if (b.for !== pickup.public) throw new Error('this key was given to another key');
-  if (!(await verify(b.z, said(b), b.sig))) throw new Error('not signed by the device it names');
-  return { key: keyBytes(await unseal(pickup.privateKey, b.sealed)), group: b.group, by: b.z, at: b.at, known: known ? known.includes(b.z) : null };
-}
-
-/** Every key given to this moon key in a sharing point. → [path] */
-export const givenKeys = async (store, to) => (await store.list(`${KEYS_FOR}${to.slice(0, 26)}/`)).map((f) => f.path);
-
-/** Member: take it back (see Purpose: this stops new readers, not one who already opened it). */
-export const takeBack = (store, to, deviceKey) => store.remove(keyPath(to, deviceKey.public));
 
 /**
  * The moons of a tide. text: its sharing-point.sign · signers: { q_: key } the project trusts (project.json's anchors
@@ -105,48 +75,43 @@ export async function nameMoon({ store, signer, moon, now = Date.now(), time }) 
 }
 
 /**
- * Member: her view all for every moon of the tide (her sharing point is sealed and she consented). store: the backing
- * store of her sharing point · moons: moonsOf() · given: { pickup 26: name of the key given } what this device gave
- * before (kept on the device) – the same key again writes nothing, another key replaces the file.
- * → { given: the record to keep, wrote: files written, more: moons beyond MOONS that got nothing }
+ * Her device: her view all for every moon of the tide (her sharing point is sealed, she signs it and consented).
+ * store: the backing store of her sharing point · key, name, at: her newest view all · moons: moonsOf() · signer: her
+ * device { person: { id }, device (q_), deviceKey } · given: { pickup 26: { name, paths } } what this device gave before
+ * (kept on the device) – the same key again writes nothing, a newer key one note more (the note before stays: a service
+ * keeps no key between starts and needs it for what that key sealed). → { given: the record to keep, wrote: moons given to now, more: moons beyond MOONS that got nothing }
  */
-export async function giveToMoons({ store, key, name, moons, deviceKey, group, given = {}, now = Date.now() }) {
+export async function giveToMoons({ store, key, name, at = null, moons, signer, given = {}, now = Date.now() }) {
   const out = { ...given };
-  let wrote = 0;
-  for (const m of moons.slice(0, MOONS)) {
-    const id = m.pickup.slice(0, 26);
-    if (out[id] === name) continue;
-    await store.remove(keyPath(m.pickup, deviceKey.public)).catch(() => {}); // a key given before (she renewed hers since)
-    await giveKey({ store, key, to: m.pickup, deviceKey, group, now });
-    out[id] = name; wrote += 1;
+  const lack = moons.slice(0, MOONS).filter((m) => out[m.pickup.slice(0, 26)]?.name !== name);
+  if (lack.length) {
+    const { path } = await giveKeys({ store, signer, keys: [{ key, at: at ?? now }], devices: lack.map((m) => ({ id: m.id, pickup: m.pickup })), now });
+    for (const m of lack) { const id = m.pickup.slice(0, 26); out[id] = { name, paths: [...(out[id]?.paths ?? []), path] }; }
   }
-  return { given: out, wrote, more: Math.max(0, moons.length - MOONS) };
+  return { given: out, wrote: lack.length, more: Math.max(0, moons.length - MOONS) };
 }
 
-/** Member: consent taken back – what this device gave is removed (see Purpose: who opened it already knows that key). → files removed */
-export async function takeBackAll({ store, deviceKey, given = {} }) {
-  let gone = 0;
-  for (const id of Object.keys(given)) { try { await store.remove(`${KEYS_FOR}${id}/${deviceKey.public.slice(0, 26)}.json`); gone += 1; } catch { /* not there */ } }
-  return gone;
+/** Her device: consent taken back – the notes this device wrote for the moons go (who opened one already knows that key). → moons taken back */
+export async function takeBackAll({ store, given = {} }) {
+  for (const path of new Set(Object.values(given).flatMap((g) => g.paths ?? []))) await store.remove(path).catch(() => {}); // not there: gone already
+  return Object.keys(given).length;
 }
 
 /**
- * A sharing point as a moon reads it: every key given to its pickup key there opens it sealed (join and description
- * stay in the open, sealed-beside.js); none given = the store as it lies – readable content, or sealed and closed to
- * this reader. pickup: { privateKey, public } · known: device keys of its person, if at hand.
- * → { store, given: keys taken, keys: [{ key, at }] oldest first, by: [device keys that gave], refused: files that did not open }
+ * A sharing point as a moon reads it: every key line for its device there opens it sealed (join and description stay
+ * in the open, sealed-beside.js); none = the store as it lies – readable content, or sealed and closed to this reader.
+ * moon: { device (q_), privateKey (its pickup key) } · signers: { q_: z_ } whose notes count (default: the signers her
+ * sharing point's description names). → { store, given: keys taken, keys: [{ key, at }] oldest first }
  */
-export async function openGiven(store, pickup, { known = null } = {}) {
-  const keys = new Map(), by = [];
-  let refused = 0;
-  for (const path of await givenKeys(store, pickup.public).catch(() => [])) {
-    try {
-      const got = await takeKey({ store, path, pickup, known });
-      if (got.known === false) { refused += 1; continue; } // signed, but by no device of hers
-      keys.set(keyText(got.key), { key: got.key, at: Date.parse(got.at) || 0 }); by.push(got.by);
-    } catch { refused += 1; }
+export async function openGiven(store, moon, { signers = null } = {}) {
+  if (!moon?.device || !moon?.privateKey) return { store, given: 0, keys: [] };
+  let by = signers;
+  if (!by) {
+    try { const text = dec.decode(await store.read(SELF)), d = readDescription(text); by = signerKeys(d); if (!(await trusted(text, by))) by = null; } catch { by = null; }
   }
-  if (!keys.size) return { store, given: 0, keys: [], by, refused };
-  const list = [...keys.values()].sort((a, b) => a.at - b.at);
-  return { store: await new SealedBeside({ store, keys: list, name: store.name }).load(), given: list.length, keys: list, by, refused };
+  if (!by || !Object.keys(by).length) return { store, given: 0, keys: [] };
+  const got = await openKeys({ store, signers: by, device: moon.device, pickupKey: moon.privateKey }).catch(() => ({ keys: [] }));
+  if (!got.keys.length) return { store, given: 0, keys: [] };
+  const list = got.keys.map((k) => ({ key: k.key, at: k.at }));
+  return { store: await new SealedBeside({ store, keys: list, name: store.name }).load(), given: list.length, keys: list };
 }

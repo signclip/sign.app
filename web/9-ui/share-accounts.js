@@ -53,7 +53,7 @@ export function accountPart(ctx, { words, onLookAll, project }) {
     if (!now && Date.now() - last < EVERY_MS) return; // → on index: count now (15.11.)
     const root = (folder = '') => new WebDavStore({ base: webdavUrl(login.server, login.user, folder), user: login.user, password: login.password, name: 'atlas' });
     const pickup = (await deviceKeys().catch(() => null))?.pickup ?? null; // a sealed Sign/ whose person consented gave this device her key (30.11., 8-join/key-for.js): counted like a readable one
-    const shares = await Promise.all((await sharedWithMe(login)).filter((x) => x.folder !== 'summary').map(async (x) => ({ ...x, store: (pickup ? await openGiven(root(x.folder), pickup).catch(() => null) : null)?.store ?? root(x.folder) })));
+    const shares = await Promise.all((await sharedWithMe(login)).filter((x) => x.folder !== 'summary').map(async (x) => ({ ...x, store: (pickup ? await openGiven(root(x.folder), { device: ctx.device, privateKey: pickup.privateKey }).catch(() => null) : null)?.store ?? root(x.folder) })));
     await makeFolder(login, 'summary');
     const store = root();
     try { await store.remove?.(SUMMARY); } catch { /* first time */ }
@@ -264,7 +264,7 @@ export function accountPart(ctx, { words, onLookAll, project }) {
     const share = (await sharedWithMe(login)).find((x) => x.folder !== 'summary' && String(x.owner).toLowerCase() === String(user).toLowerCase());
     if (!share) return null;
     const store = new WebDavStore({ base: webdavUrl(login.server, login.user, share.folder), user: login.user, password: login.password, name: 'atlas' });
-    return (await openGiven(store, pickup)).keys.at(-1)?.key ?? null; // the newest she gave
+    return (await openGiven(store, { device: ctx.device, privateKey: pickup.privateKey })).keys.at(-1)?.key ?? null; // the newest she gave
   }
 
   return { keyOfAccount, atlasCount, newGroup, showIndex, indexTiles, showAccounts, accountTiles, lookAccount, openAccount, showGroups, groupTiles, addToGroup, givenCount, given: () => givenSeen?.n ?? null };

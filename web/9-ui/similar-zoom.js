@@ -36,8 +36,9 @@ export const ZONES = ['initial', 'date', 'spot', 'who']; // template: spread on 
 /** Which zone of the cloud a point is in (box: Similar's box): 15 % of each side, at least 44 / 36 px. → zone or null */
 export function zoneOf(box, pt, k = 1) {
   if (!box || !pt) return null;
-  const x = pt.x - box.x, y = pt.y - box.y, side = Math.max(44 * k, box.w * 0.15), band = Math.max(36 * k, box.h * 0.15);
+  const x = pt.x - box.x, y = pt.y - box.y, side = Math.max(44 * k, box.w * 0.15), band = Math.max(36 * k, box.h * 0.15), top = Math.max(90 * k, box.h * 0.45);
   if (x < 0 || y < 0 || x > box.w || y > box.h) return null;
+  if (y < top && Math.abs(x - box.w / 2) < box.w * 0.3) return 'spot'; // the map: the upper third under ◎ (02.12., user: „die Karte lässt sich nicht aufzoomen“ – the band was 15 %, ≈ 60 px)
   if (x < side) return 'initial';
   if (x > box.w - side) return 'date';
   if (y < band) return 'spot';

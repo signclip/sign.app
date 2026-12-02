@@ -5,7 +5,9 @@
 //            capsule along the fingers – no words in it (01.12., user: „kein Text, sondern smooth zum sharing point
 //            aufweiten“). Past the threshold the capsule is drawn solid (let go = it opens); let go before = it shrinks
 //            back. Opening, the view of wer grows out of the capsule in one movement (look.css #sharing.from-button,
-//            set in the same frame the view shows – so its usual rise does not run first: it ran twice).
+//            set in the same frame the view shows – so its usual rise does not run first: it ran twice). The circle begins
+//            at the capsule's size and the class stays until the view is hidden (02.12.: taken away after 500 ms, the view
+//            rose a second time).
 // In/out:    peekOf(scale) → { p, ready } (pure, tested) · peek(root, L, scale) draws or updates · peekEnd(root, opened)
 //            ends it · openFrom(el, L) lets the view grow out of the button.
 // Depends:   browser (DOM, Element.animate) except peekOf.
@@ -38,15 +40,23 @@ export function peek(root, L, scale) {
 export function peekEnd(root, opened) {
   const el = root?.querySelector('.who-peek');
   if (!el) return;
-  const a = el.animate?.(opened ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1 }, { opacity: 0, transform: 'scaleY(.4)' }], { duration: opened ? 160 : 200, easing: 'ease-in', fill: 'forwards' }); // opened: the view grows out of it, the capsule only fades under it
+  if (opened) { el.remove(); return; } // the view grows on from the capsule's size (openFrom): nothing of it stays over it (02.12.)
+  const a = el.animate?.([{ opacity: 1 }, { opacity: 0, transform: 'scaleY(.4)' }], { duration: 200, easing: 'ease-in', fill: 'forwards' }); // opened: the view grows out of it, the capsule only fades under it
   if (a) a.onfinish = () => el.remove(); else el.remove();
 }
 
 /** The view of wer grows out of the button: a circle from its centre to the whole screen. */
 export function openFrom(el, L) {
   if (!el || !L?.button) return;
+  const cap = el.ownerDocument.querySelector('.who-peek')?.getBoundingClientRect(); // the circle begins as large as the capsule was: no stop between (02.12.)
   el.style.setProperty('--ox', `${L.button.x}px`);
   el.style.setProperty('--oy', `${L.button.y}px`);
+  const W = el.ownerDocument.defaultView?.innerWidth ?? 400, H = el.ownerDocument.defaultView?.innerHeight ?? 800, x = L.button.x, y = L.button.y;
+  el.style.setProperty('--or', `${cap ? Math.round(Math.max(cap.width, cap.height) / 2) : L.button.r}px`);
+  el.style.setProperty('--rr', `${Math.ceil(Math.hypot(Math.max(x, W - x), Math.max(y, H - y)))}px`); // just to the farthest corner: the growth is seen the whole time
   el.classList.add('from-button'); // in the frame it shows: its usual rise (sheet-up) never starts
-  setTimeout(() => el.classList.remove('from-button'), 500);
+  // kept while it is open: taken away earlier (until 02.12. after 500 ms) the animation changed back to sheet-up and the
+  // view rose a second time (user: „öffnet sich noch mal, lädt doppelt nach“); away once it is hidden again
+  const watch = new (el.ownerDocument.defaultView?.MutationObserver ?? Object)((_, o) => { if (el.hidden) { el.classList.remove('from-button'); o.disconnect(); } });
+  watch.observe?.(el, { attributes: true, attributeFilter: ['hidden'] });
 }
