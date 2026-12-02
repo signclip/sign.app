@@ -45,5 +45,6 @@ export function listen(root, onEvent) {
   };
   root.addEventListener('pointerup', end);
   root.addEventListener('pointercancel', () => { release(); sw.cancel(); clearInterval(timer); timer = null; });
+  root.addEventListener('contextmenu', (e) => e.preventDefault()); // a long press is the app's hold: Android's own menu for it could cancel the finger (02.12.: held and drawn over the map did nothing on the phone)
   return sw;
 }

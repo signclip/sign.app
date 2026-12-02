@@ -81,7 +81,8 @@ export function gesturesOf(A) {
     Promise.resolve(A.similar.chooseWritten?.(text)).then((ok) => { if (ok) { el.value = ''; el.blur(); navigator.vibrate?.(8); } else A.shake?.('context'); });
   });
   let shutByPinch = false;
-  const SHUT = 0.75; // a squeeze below this in one go closes (sharing menu, the map)
+  const SHUT = 0.75; // a squeeze below this in one go closes the sharing menu
+  const MAP_SHUT = 0.4; // the map: only a squeeze this far in one go closes it, less zooms (02.12., user: „die Spanne größer … erst wenn ich ganz weit zusammenzoome“)
   function onEvent(ev, e) {
     if (/^(direct|dword|dsign):/.test(ev.role ?? '')) return A.direct?.gesture(ev) ?? null; // a bubble of a direct connection at the top, or one of her words (30.11.)
     if (shutByPinch) { if (ev.type === 'pinch') { if (ev.phase === 'end') shutByPinch = false; return null; } shutByPinch = false; } // the rest of the squeeze that closed the menu zooms nothing behind it
@@ -541,18 +542,28 @@ export function gesturesOf(A) {
     const L = A.L, [a, b] = ev.roles ?? [];
     const upright = ev.at?.length === 2 && Math.abs(ev.at[0].y - ev.at[1].y) > Math.abs(ev.at[0].x - ev.at[1].x);
     const byLine = L && Math.abs(ev.centre.y - L.button.y) < 50 * L.k && !inside(L, ev.centre.x, ev.centre.y);
-    if (A.st.lines.length > 1 && A.st.rec === 'idle' && upright && (A.data.fan || byLine || [a, b].some((x) => x && onLine(x)))) { // the lines fanned out, or folded again (22.11.)
+    const atButton = L && (a === 'button' || b === 'button' || Math.hypot(ev.centre.x - L.button.x, ev.centre.y - L.button.y) < 90 * L.k); // round the button: free for wer (02.12., user: „um den Button soll der Bereich frei bleiben“)
+    if (A.st.lines.length > 1 && A.st.rec === 'idle' && upright && !(atButton && !A.data.fan) && (A.data.fan || byLine || [a, b].some((x) => x && onLine(x)))) { // the lines fanned out, or folded again (22.11.)
       if (ev.phase !== 'end') return null;
       if (ev.scale > 1.15 && !A.data.fan) { A.data.fan = true; A.data.fanOff = 0; A.data.fanShift = null; navigator.vibrate?.(8); return A.paint(); }
       if (ev.scale < 0.87 && A.data.fan) { A.data.fan = false; return A.paint(); }
       return null;
     }
-    if (upright && [a, b].every((x) => x && inRow(x))) return ev.phase === 'end' && ev.scale > 1.15 ? similarByDate() : null; // the row spread upright = its earlier contexts (26.11., 27.11.)
+    if ([a, b].every((x) => x && inRow(x))) return ev.phase === 'end' && ev.scale > 1.15 ? similarByDate() : null; // the row spread – upright (26.11., 27.11.) or across (02.12., user: „den Kontext durch horizontal aufziehen frühere Kontexte durchsuchen“) – = its earlier contexts
+    // the outermost 32 px left and right with Similar open (02.12., user: „am äußeren Rand vertikal aufziehen = die Leiste,
+    // auch weiter unten“): the letters' and the date's rail, before the arcs, whose wide hit reaches there
+    const outer = (A.st.similar === 'many' || A.st.similar === 'full') && L && upright ? (ev.centre.x < 32 * L.k ? 'initial' : ev.centre.x > innerWidth - 32 * L.k ? 'date' : null) : null;
+    if (outer) {
+      if (ev.phase !== 'end') return null;
+      const f = A.st.filters;
+      if (ev.scale > 1.12 || (ev.scale < 0.88 && railsOpen(f).includes(outer))) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, outer, ev.scale), f, A.data.entries ?? []) }); }
+      return null;
+    }
     const arcRole = [a, b].find((x) => x?.startsWith('strand:'));
     if (arcRole && ['v', 'x', 'a'].includes(arcRole.slice(7)) && !A.st.onboard.on) return ev.phase === 'end' && ev.scale > 1.15 ? earlierOf(arcRole.slice(7)) : null; // an arc spread = the earlier ones of that strand (27.11.)
     const kindRole = [a, b].find((x) => x?.startsWith('kinds:'));
     if (kindRole) return ev.phase === 'end' && ev.scale > 1.12 ? A.similar.openKind(kindRole.slice(6)) : null; // spread on a bubble = its cloud
-    const nearButton = L && Math.hypot(ev.centre.x - L.button.x, ev.centre.y - L.button.y) < 70 * L.k;
+    const nearButton = L && Math.hypot(ev.centre.x - L.button.x, ev.centre.y - L.button.y) < 90 * L.k; // 70 until 02.12.
     // both fingers began off the take (20.11.): above, below, beside it on a tablet, on Similar — that zooms Similar open and shut
     const free = !shaping && !wide && Boolean(ev.at) && ev.at.every((pt, i) => !onTake(L, pt, ev.roles?.[i]));
     if (free) {
@@ -567,7 +578,8 @@ export function gesturesOf(A) {
         const f = A.st.filters, rails = railsOpen(f), active = f.open && f.open !== 'template' ? f.open : null;
         const onRail = [a, b].map((x) => railOf(x ?? '')).find((z) => z && rails.includes(z));
         if (onRail && ev.scale > 1.12) { navigator.vibrate?.(10); return A.dispatch({ type: 'filters', filters: { ...f, open: onRail, opened: [...rails.filter((z) => z !== onRail), onRail], full: onRail } }); } // spread on an open rail = over everything (26.11.)
-        const edge = zoneOf(L.similarBox, ev.centre, L.k);
+        const sb = L.similarBox, sideW = Math.max(44 * L.k, sb.w * 0.15), lowSide = ev.centre.y > sb.y + sb.h && ev.centre.y < (L.bottom ?? innerHeight) ? (ev.centre.x < sb.x + sideW ? 'initial' : ev.centre.x > sb.x + sb.w - sideW ? 'date' : null) : null;
+        const edge = zoneOf(sb, ev.centre, L.k) ?? lowSide; // at the outer edge further down too, beside the take (02.12., user: „auch wenn ich weiter unten aufzoome“)
         if (ev.scale > 1.12 && spreadAcross(ev.at, ev.now)) { // spread with a part across = the respect over everything; upright = its rail, as before (27.11.)
           const z = edge ?? active;
           if (z) return gripFull(z);
@@ -747,12 +759,14 @@ export function gesturesOf(A) {
    * picture, the sound arc = with sound – one's own takes with that strand, newest first, in Similar's cloud: the date
    * rail open, the other rails at its edges, bundled by zooming (similar-flow.js earlier). What is typed narrows it;
    * a tile's words tapped = into the take; squeezed shut = the earlier ones end. kind: 'x' | 'v' | 'a'
+   * Which rail opens (02.12., user: „je nach Metadaten-Auswahl nach Datum oder Anfangsbuchstaben“): the letters when they
+   * were chosen last (their rail open, or a letter chosen and no date), else the date, newest first.
    */
   function earlierOf(kind = 'x') {
-    const f = A.st.filters;
+    const f = A.st.filters, by = f.open === 'initial' || (f.on?.initial && !f.on?.date) ? 'initial' : 'date';
     navigator.vibrate?.(8);
     if (A.st.similar === 'closed' || A.st.similar === 'single') { location.hash = 'many'; A.dispatch({ type: 'similar', level: 'many' }); }
-    return A.dispatch({ type: 'filters', filters: { ...f, earlier: kind, value: { ...f.value, bundle: null, cell: null }, group: null, cross: null, open: 'date', opened: ['date'], full: null, order: { ...f.order, date: 'new' } } });
+    return A.dispatch({ type: 'filters', filters: { ...f, earlier: kind, value: { ...f.value, bundle: null, cell: null }, group: null, cross: null, open: by, opened: [by], full: null, order: { ...f.order, ...(by === 'date' ? { date: 'new' } : {}) } } });
   }
   const similarByDate = () => earlierOf('x'); // the row pushed up a little, or spread upright (26.11.): its earlier contexts
   /** Where a tap in the row writes: a gap, a take (behind it), a bubble (into it, as its last), the row itself (the end). */
@@ -1011,8 +1025,8 @@ export function gesturesOf(A) {
    * A respect in the row at the top tapped (27.11.): its rail opens (the cloud one by one, sorted by it); tapped again
    * = closed, as by pushing the rail out or squeezing it. What was chosen stays chosen and stays written in the row.
    */
-  function grip(z) { // tapped (02.12., user: „nur durch Zoomen öffnen … kein Antippen“): opens and closes nothing; only ◎ with its map shown = the own position on/off
-    return z === 'spot' && railsOpen(A.st.filters).includes('spot') ? toggleHere() : null;
+  function grip(z) { // tapped (02.12., user: „nur durch Zoomen öffnen … kein Antippen“): opens and closes nothing; ◎ = the own position on/off (searched, shown on the map; tapped again = off)
+    return z === 'spot' ? toggleHere() : null;
   }
 
   /** The arranged cloud as it is drawn (similar-arrange.js), to know what a cell, a row or an area holds. */
@@ -1241,7 +1255,25 @@ export function gesturesOf(A) {
     });
   }
   /** The own position on the map on/off (29.11.; 02.12.: by tapping ◎ while its map is shown), kept in the settings. */
-  function toggleHere() { A.settings.showHere = A.settings.showHere === false; A.keepSettings(); navigator.vibrate?.(6); if (A.settings.showHere) Promise.resolve(A.take?.hereAgain?.()).then(() => { A.similar?.refresh(); A.paint(); }, () => {}); return A.paint(); }
+  function toggleHere() {
+    A.settings.showHere = A.settings.showHere === false; A.keepSettings(); navigator.vibrate?.(6);
+    if (A.settings.showHere) Promise.resolve(A.take?.hereAgain?.()).then(() => { A.similar?.refresh(); A.paint(); requestAnimationFrame(() => requestAnimationFrame(centreOnHere)); }, () => {});
+    return A.paint();
+  }
+  /** The own position in the middle of every map shown (02.12., user: „Location automatisch gesucht und gefunden und auf der Karte angezeigt“): only moved, its size kept. */
+  function centreOnHere() {
+    const p = A.take?.herePoint?.();
+    if (!p) return;
+    for (const el of document.querySelectorAll('svg.spot-map')) {
+      const id = el.dataset.map, v = shownView(id);
+      if (!v || id === 'cloud-map') continue;
+      const W = el.viewBox.baseVal.width, H = el.viewBox.baseVal.height, look = A.data.looks?.[id] ?? { zoom: 1, dx: 0, dy: 0 };
+      const x = ((p.lon - v.lon0) / (v.lon1 - v.lon0)) * W, y = ((v.lat1 - p.lat) / (v.lat1 - v.lat0)) * H;
+      A.data.looks = { ...A.data.looks, [id]: { zoom: look.zoom, dx: Math.round(look.dx + W / 2 - x), dy: Math.round(look.dy + H / 2 - y) } };
+      A.similar.landFor?.(id);
+    }
+    A.paint();
+  }
   let mapGrab = null; // { id, el, rect, base, c0, twist }
   function mapPinch(ev) {
     if (!mapGrab) {
@@ -1256,10 +1288,10 @@ export function gesturesOf(A) {
       A.st.space = { ...A.st.space, turn: g.space.turn + twist };
       const plane = document.querySelector('.map-plane');
       if (plane) plane.style.transform = `rotateX(${A.st.space.tilt ?? SPACE.tilt}deg) rotateZ(${A.st.space.turn}deg)`;
-      if (ev.phase === 'end') { mapGrab = null; A.paint(); }
+      if (ev.phase === 'end') { const id = mapGrab.id; mapGrab = null; A.paint(); requestAnimationFrame(() => requestAnimationFrame(() => A.similar.landFor?.(id))); }
       return null;
     }
-    if (ev.phase !== 'end' && (ev.scale < SHUT || (g.id === 'rail-map' && ev.scale > 1 / SHUT))) { // one squeeze below 75 % = closed, one spread past 133 % on the rail = large (02.12., user: „mehrfach bis 75 % verkleinern, einmal mehr – dann schließt“); less = the map zooms, as often as wanted
+    if (ev.phase !== 'end' && (ev.scale < MAP_SHUT || (g.id === 'rail-map' && ev.scale > 1 / SHUT))) { // one squeeze below 75 % = closed, one spread past 133 % on the rail = large (02.12., user: „mehrfach bis 75 % verkleinern, einmal mehr – dann schließt“); less = the map zooms, as often as wanted
       g.el.style.transform = ''; mapGrab = null; shutByPinch = true; navigator.vibrate?.(8);
       const f = A.st.filters;
       if (ev.scale > 1) return gripFull('spot');
@@ -1275,7 +1307,7 @@ export function gesturesOf(A) {
     const C = { x: g.el.viewBox.baseVal.width / 2, y: g.el.viewBox.baseVal.height / 2 };
     const look = { zoom, dx: Math.round(cNow.x - C.x + s * (C.x + g.base.dx - g.c0.x)), dy: Math.round(cNow.y - C.y + s * (C.y + g.base.dy - g.c0.y)) };
     A.data.looks = { ...(A.data.looks ?? {}), [g.id]: look };
-    A.similar.landFor?.(g.id); // the land where the map lies now
+    requestAnimationFrame(() => requestAnimationFrame(() => A.similar.landFor?.(g.id))); // the land where the map lies now – after it is drawn there (02.12.: read before, it loaded the old view: tiles missing round it)
     g.el.style.transform = '';
     mapGrab = null;
     navigator.vibrate?.(4);

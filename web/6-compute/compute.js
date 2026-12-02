@@ -39,10 +39,10 @@ const typeOf = (path) => TYPES[path.slice(path.lastIndexOf('.') + 1).toLowerCase
  * may({ person, store, chain, visual: { store, path } }) → false leaves a take out (visual.store: where the visual lies –
  * a consent counts where its owner wrote it, 2-storage/list.js consentAt).
  */
-export function pendingLandmarks(index, { method, may = () => true } = {}) {
+export function pendingLandmarks(index, { method, may = () => true, kind = 'l' } = {}) { // kind: 'k' = likeness (02.12.), the same walk
   const T = index.tables, done = new Set(), out = new Map();
   for (const c of T.chains.values()) for (const d of c.defs.values()) {
-    if (d.kind !== 'l' || labelOf(d.echo) !== method) continue;
+    if (d.kind !== kind || labelOf(d.echo) !== method) continue;
     for (const name of refs(d.echo)) { const src = c.defs.get(name)?.id; if (src) done.add(idKey(src)); }
   }
   for (const c of T.chains.values()) { // every chain that names a visual: a take, a template, something brought in

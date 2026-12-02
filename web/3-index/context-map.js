@@ -23,7 +23,7 @@ const ANCHORS = 2000, PULLS = 30, STEPS = 160;
 
 function hash(text) { let h = 2166136261; for (const c of text) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; }
 
-/** list: takes → { dots: [{ x, y, ms, at, n }], labels: [{ word, x, y, n }], merged: takes per point or 1, links: [[dot, dot]] (series) } in [0, 1]². */
+/** list: takes → { dots: [{ x, y, ms, at, n, text (its words, for the heaps of 7-similar/alike.js) }], labels: [{ word, x, y, n }], merged: takes per point or 1, links: [[dot, dot]] (series) } in [0, 1]². */
 export function contextMap(list, { most = 20000 } = {}) {
   const freq = new Map();
   for (const t of list) for (const w of t.words) freq.set(w, (freq.get(w) ?? 0) + 1);
@@ -85,7 +85,7 @@ export function contextMap(list, { most = 20000 } = {}) {
     let x = 0, y = 0, wsum = 0;
     for (const w of ws) { const g = 1 / Math.sqrt(freq.get(w)); x += pos.get(w).x * g; y += pos.get(w).y * g; wsum += g; }
     x /= wsum; y /= wsum;
-    takes.sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).forEach((t, i) => { const r = gap * Math.sqrt(i), a = i * 2.39996; dotOf.set(t, dots.length); dots.push({ x: x + r * Math.cos(a), y: y + r * Math.sin(a), ms: t.ms, at: t.at ?? null, n: 1 }); });
+    takes.sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).forEach((t, i) => { const r = gap * Math.sqrt(i), a = i * 2.39996; dotOf.set(t, dots.length); dots.push({ x: x + r * Math.cos(a), y: y + r * Math.sin(a), ms: t.ms, at: t.at ?? null, n: 1, text: t.words.join(' ') }); });
   }
   ring.forEach((t, i) => { const a = (i / Math.max(1, ring.length)) * 2 * Math.PI; dots.push({ x: 0.5 + 9 * Math.cos(a), y: 0.5 + 9 * Math.sin(a), ms: t.ms, at: t.at ?? null, n: 1 }); }); // far out: they land on the edge
   // into [0, 1]²
@@ -101,7 +101,7 @@ export function contextMap(list, { most = 20000 } = {}) {
   let out = dots, merged = 1, cellOf = dots.map((_, i) => i);
   for (let side = 1024; out.length > most && side >= 16; side = Math.floor(side / 1.4)) { // the finest squares that bring it under `most`
     const cells = new Map(), index = [];
-    cellOf = dots.map((d) => { const g = Math.floor(d.x * side) * 100003 + Math.floor(d.y * side); let c = cells.get(g); if (!c) { c = { ...d, i: index.length }; cells.set(g, c); index.push(c); } else { c.n += 1; c.ms += d.ms; c.at = Math.max(c.at ?? 0, d.at ?? 0); } return c.i; });
+    cellOf = dots.map((d) => { const g = Math.floor(d.x * side) * 100003 + Math.floor(d.y * side); let c = cells.get(g); if (!c) { c = { ...d, i: index.length }; cells.set(g, c); index.push(c); } else { c.n += 1; c.ms += d.ms; if (d.text && (c.text ?? '').length < 400) c.text = `${c.text ?? ''} ${d.text}`; c.at = Math.max(c.at ?? 0, d.at ?? 0); } return c.i; });
     out = index.map(({ i, ...d }) => d);
     merged = dots.length / out.length;
   }

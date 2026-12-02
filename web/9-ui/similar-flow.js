@@ -16,6 +16,7 @@
 import { idKey } from '../1-model/ids.js';
 import { similar } from '../7-similar/filter.js';
 import { passes, ordered, byPerson, EARLIER_MAX, cloudSpots, planeSpots, panWithin, seenOn, spotNear, changedSince } from './similar-view.js';
+import { placeAlike } from './similar-alike.js';
 import { middleNow } from '../5-take/where.js';
 import { layoutOf } from './similar-arrange.js';
 import { inBundle, inCell, sortedBy, railsOpen, bundled, autoGroup, bundlesOf } from './similar-zoom.js';
@@ -186,6 +187,7 @@ export function similarFlow(A) {
   /** Results now, as view entries (pictures and chips fill in later). */
   function compute() {
     const f = A.st.filters;
+    A.likeness?.apply(A.index); // a named face is a word of the takes it is seen in (likeness-flow.js, 02.12.)
     if (s.look) { choices(s.look); const shown = s.look.filter((e) => passes(e, f) && inBundle(e, f.value.bundle, f)); for (const e of shown) e.near = null; return bySpots(shown, f); }
     const range = { ...wideOpen(), ...f.range }; // how far it looks in each respect (21.11., similar-range.js)
     // the earlier ones of a strand (27.11., user: zoomed open on the context, the picture, the sound = what came before,
@@ -215,6 +217,16 @@ export function similarFlow(A) {
     const ws = weights ? [...weights.keys()] : written, nearOf = new Map();
     for (const [w, k] of weights ?? []) for (const key of A.index.tables.context.get(w) ?? []) if ((nearOf.get(key) ?? -1) < k) nearOf.set(key, k);
     const hits = similar(A.index, { words: ws, limit: back ? EARLIER_MAX : Infinity }); // all takes (29.11., user): the cloud bundles or pages what does not fit
+    { // the same person as in the take in the button (02.12., user: „ein Bild von der Person … alle finden“): the takes a face of it is seen in again, named or not
+      const inButton = A.st.at < (A.st.lines.at(-1)?.takes.length ?? 0) ? A.st.lines.at(-1).takes[A.st.at] : null;
+      let vKey = null; // its visual's key, from the chain it was kept as (take.id = the chain's path)
+      if (inButton) for (const c of A.index.tables.chains.values()) if (c.from?.path === inButton.id) { const v = [...c.defs.values()].find((d) => d.kind === 'v' && d.id && !d.echo); vKey = v ? idKey(v.id) : null; break; }
+      const have = new Set(hits.map((h) => h.key));
+      for (const a of vKey && !back ? A.likeness?.alikeOf(vKey) ?? [] : []) {
+        const entry = A.index.tables.strands.get(a.key);
+        if (entry && !have.has(a.key)) { hits.push({ key: a.key, score: 1 - a.d, entry }); have.add(a.key); if (weights) nearOf.set(a.key, Math.max(nearOf.get(a.key) ?? 0, 1 - a.d)); }
+      }
+    }
     const before = new Map((s.all ?? s.entries).map((e) => [e.key, e]));
     const list = hits.map((h) => {
       let chain = chainOf(h.key), heardBy = false;
@@ -452,7 +464,7 @@ export function similarFlow(A) {
     if (!L?.similarBox || !n || bundled(f.group) || A.st.similar === 'single' || A.st.similar === 'closed') return null;
     const box = layoutOf(L.similarBox, f, L.k, A.data.spotMap ?? null, L.bottom).parts.inner, opts = { beside: L.wide && !L.full, k: L.k };
     if (cloudSpots(n, box, opts).length >= n) return null;
-    return { ...planeSpots(n, box, opts), box };
+    return { ...placeAlike(planeSpots(n, box, opts), s.entries, A.data.alike?.map ?? null), box }; // with a map of likeness: alike together (similar-alike.js, 02.12.)
   }
   /** After the plane moved (and after a refresh): pictures for what is in sight; at its far edge a far sharing point gives its next takes of that time. */
   function seen() {
@@ -478,7 +490,7 @@ export function similarFlow(A) {
     A.data.entries = s.entries;
     if (A.data.planeOf !== planeKey(f)) { A.data.planeOf = planeKey(f); A.data.pan = { x: 0, y: 0 }; } // another set: the plane starts unmoved
     if (bundled(eff.group)) fill((bundlesOf(all, eff) ?? []).flatMap((g) => g.entries.slice(0, 4))); // pictures only for what is seen: ≤ 4 per bundle
-    else if (plane()) seen(); // on the plane: what is in sight
+    else if (plane()) { A.alike?.ask(s.entries); seen(); } // on the plane: what is in sight; its map of likeness is asked for (similar-alike.js)
     else fill(s.entries);
     clearTimeout(s.aheadTimer); // the first results are read once they stay for 0.6 s (not at every typed letter), so a tap plays at once (21.11.)
     s.aheadTimer = setTimeout(() => A.media.ahead?.(firstOf(s.entries)), 600);

@@ -95,5 +95,5 @@ export function seenOf(A, { load = loadNative, native = hasNative, stills = stil
     return (await (await vectors()).near(s.label, v, { limit: 200 })).filter((h) => h.key !== key && h.part === 0);
   }
 
-  return { fill, near, get state() { return { status: s.status, vectors: s.own.size, label: s.label, failed: s.failed.size }; } };
+  return { fill, near, vectorOf: (key) => s.own.get(key) ?? null, get state() { return { status: s.status, vectors: s.own.size, label: s.label, failed: s.failed.size }; } };
 }

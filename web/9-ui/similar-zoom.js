@@ -106,6 +106,7 @@ export function zoomZone(f, zone, scale) {
   if (g && g.by !== zone && g.by !== 'template' && zone !== 'template' && bundled(g)) return { ...f, value, cross: { by: zone, level: out ? ladder.length - 1 : 0 }, ...rails }; // a second respect
   const own = g?.by === zone ? g : null;
   let level = own ? own.level + (out ? 1 : -1) : out ? ladder.length : 0;
+  if (level < 0 && scale > 0.5) level = 0; // only squeezed far (below 50 % in one go) does the rail close (02.12., user: „erst wenn ich ganz weit zusammenziehe“)
   if (level < 0) { // below the coarsest: closed; the second respect, if any, is the first now
     const left = railsOpen(f).filter((z) => z !== zone);
     return { ...f, value, group: c, cross: more[0] ?? null, ...shifted, open: f.open === zone ? left.at(-1) ?? null : f.open, opened: left };

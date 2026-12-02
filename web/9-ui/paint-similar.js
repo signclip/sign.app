@@ -14,6 +14,8 @@
 //            bubble; ≤ 16 spots in the strip that stands in for the map.
 
 import { cloudSpots, cloudParts, fadeOf, planeSpots, panWithin, seenOn } from './similar-view.js';
+import { placeAlike, heapsOn } from './similar-alike.js';
+import { ageInk } from './age.js';
 import { LADDERS, railValues, periodLabel, inSpan, shortLabel, railsOpen, periodRange } from './similar-zoom.js';
 import { arrange, layoutOf } from './similar-arrange.js';
 import { spotMapSvg, quickHtml, noSpotHex, noSpotCount, NO_SPOT_STRIP, shapesNow, nowIn, writeField, SIGN } from './paint-over.js';
@@ -46,7 +48,7 @@ export function tileForm(s, L) {
 const fitFont = (word, w) => Math.max(9.5, Math.min(11.5, w / (0.66 * Math.max(1, word.length)))).toFixed(1);
 const wordsOf = (list) => (list ?? []).flatMap((w) => String(w).split(/\s+/)).filter((w, i, ws) => w && ws.indexOf(w) === i);
 
-export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindCloud = null, searches = 0, asks = 0, spotMap = null, spotBase = null, spots = [], here = null, marks = [], opened = null, looks = {}, marked: markedList = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, cloud = null, pan = null } = {}) {
+export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindCloud = null, searches = 0, asks = 0, spotMap = null, spotBase = null, spots = [], here = null, marks = [], opened = null, looks = {}, marked: markedList = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, cloud = null, pan = null, alike = null, heaps = null, now = Date.now() } = {}) {
   if (st.similar === 'closed' || !L.similarBox) return '';
   const box = L.similarBox, f = cloud?.of === st.filters ? cloud.eff : st.filters, extra = cloud?.of === st.filters ? cloud.extra : null, /* all takes (29.11.): bundled by date when more than fit (similar-zoom.js autoGroup) */ out = [], k = L.k, single = st.similar === 'single' && L.singleBox;
   const lay = single ? { parts: cloudParts(box, [], k), rails: [] } : layoutOf(box, f, k, spotMap, L.bottom), rails = lay.rails; // several rails at once (28.11.); the map that fills the cloud is not drawn a second time as a band
@@ -61,7 +63,8 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
   } else {
     // how the cloud is arranged (28.11., similar-arrange.js): as found · by one respect (bubbles as large as they hold takes) · by two (a grid) · on the map
     const marked = new Set(markedList); // marked by a finger drawn over them (30.11.): grey behind them
-    const tileAt = (e, i, x, y, s) => { const t = tileForm(s, L); return `<div class="tile${s < 60 * k ? ' small' : ''}${e.key === st.pick ? ' picked' : ''}${marked.has(e.key) ? ' marked' : ''}${e.kind ? ` chain-${e.kind}` : ''}" data-key="tile:${esc(e.key)}" data-role="tile:${i}" style="left:${px(x - t.w / 2)};top:${px(y - t.h / 2)};width:${px(t.w)};height:${px(t.h)};clip-path:path('${t.d}');--r:${(L.round ?? 1).toFixed(2)};opacity:${fadeOf(e.near).toFixed(2)}">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}${e.kind ? `<em class="sign">${KIND_SIGN[e.kind] ?? ''}</em>` : ''}<div class="tags">${wordsOf(e.words).slice(0, s < 60 * k ? 1 : 4).map((w) => `<span class="chip tag" data-role="tword:${i}" style="font-size:${fitFont(w, s < 60 * k ? t.w - 4 : t.w * (1 - 0.28 * (L.round ?? 0)) - 18)}px">${esc(w)}</span>`).join('')}${(e.words?.length ? [] : e.heard ?? []).slice(0, 3).map((w) => `<span class="chip tag heard">${esc(w)}</span>`).join('')}</div><svg class="tile-edge" viewBox="0 0 ${t.w.toFixed(1)} ${t.h.toFixed(1)}"><path d="${t.d}"/></svg></div>`; }; // a take's tile in the window's form (21.11.): its aspect and its corners
+    const heapTone = new Map(); // a tile in a heap: the heap's tone as its ground (02.12., similar-alike.js)
+    const tileAt = (e, i, x, y, s) => { const t = tileForm(s, L); return `<div class="tile${s < 60 * k ? ' small' : ''}${e.key === st.pick ? ' picked' : ''}${marked.has(e.key) ? ' marked' : ''}${e.kind ? ` chain-${e.kind}` : ''}" data-key="tile:${esc(e.key)}" data-role="tile:${i}" style="left:${px(x - t.w / 2)};top:${px(y - t.h / 2)};width:${px(t.w)};height:${px(t.h)};clip-path:path('${t.d}');--r:${(L.round ?? 1).toFixed(2)};opacity:${fadeOf(e.near).toFixed(2)};--age:${ageInk(e.t, now)}${heapTone.has(e.key) ? `;--heap:${heapTone.get(e.key)}` : ''}">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}${e.kind ? `<em class="sign">${KIND_SIGN[e.kind] ?? ''}</em>` : ''}<div class="tags">${wordsOf(e.words).slice(0, s < 60 * k ? 1 : 4).map((w) => `<span class="chip tag" data-role="tword:${i}" style="font-size:${fitFont(w, s < 60 * k ? t.w - 4 : t.w * (1 - 0.28 * (L.round ?? 0)) - 18)}px">${esc(w)}</span>`).join('')}${(e.words?.length ? [] : e.heard ?? []).slice(0, 3).map((w) => `<span class="chip tag heard">${esc(w)}</span>`).join('')}</div><svg class="tile-edge" viewBox="0 0 ${t.w.toFixed(1)} ${t.h.toFixed(1)}"><path d="${t.d}"/></svg></div>`; }; // a take's tile in the window's form (21.11.): its aspect and its corners
     const arr = arranged ?? arrange(entries, f, inner, { k, shapes: spotMap, near, turn: st.turn3 ?? null, linksOf, extra }), step = f.group ? LADDERS[f.group.by]?.[f.group.level] : null;
     const title = (g) => (f.group?.by === 'date' ? periodLabel(g.key, lang, { year: step !== 'day' }) + (step === 'day' ? ` ${periodLabel(g.key.slice(0, 7), lang)}` : '') : g.label);
     const named = (part, key, prev = null) => (key === '…' || key === '–' ? key : part.by === 'date' ? shortLabel(key, lang) + (part.step === 'month' && prev?.slice(0, 4) !== key.slice(0, 4) ? ` ’${key.slice(2, 4)}` : '') : part.by === 'spot' ? '◎' : key === 'own' ? me || '●' : key); // own = my own takes: my name
@@ -103,12 +106,16 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
       // more than the box holds: all of them on a larger plane that moves (29.11., user: „statt +n weiter scrollen oder mich
       // bewegen wie in einer größeren Ebene“) – drawn are only the tiles in sight, cut at the box's edge
       const opts = { beside: L.wide && !L.full, k }, few = cloudSpots(entries.length, inner, opts);
-      const P = few.length < entries.length ? planeSpots(entries.length, inner, opts) : null, at = P ? panWithin(pan, P.range) : null;
+      const P = few.length < entries.length ? placeAlike(planeSpots(entries.length, inner, opts), entries, alike) : null, at = P ? panWithin(pan, P.range) : null; // alike: takes alike together (similar-alike.js, 02.12.)
       const spots = P ? seenOn(P, inner, at).map((p) => ({ ...p, x: p.x + at.x, y: p.y + at.y })) : few;
       if (P) out.push(`<div class="plane" data-key="plane" style="clip-path:polygon(${px(inner.x)} ${px(inner.y)},${px(inner.x + inner.w)} ${px(inner.y)},${px(inner.x + inner.w)} ${px(inner.y + inner.h)},${px(inner.x)} ${px(inner.y + inner.h)})">`);
+      const piles = P ? heapsOn(P, entries, heaps, k) : []; // the heaps of Embedding Atlas (02.12.): a soft ground under their tiles, their name on top
+      for (const h of piles) for (const key of h.keys) heapTone.set(key, h.tone);
+      for (const h of piles) out.push(`<svg class="heap" data-key="heap:${esc(h.tone)}:${Math.round(h.x)}"><g fill="${h.tone}">${h.cells.map((c) => `<circle cx="${(c.x + at.x).toFixed(1)}" cy="${(c.y + at.y).toFixed(1)}" r="${(c.s * 0.8).toFixed(1)}"/>`).join('')}</g></svg>`);
       for (const sp of spots) {
       out.push(tileAt(entries[sp.i], sp.i, sp.x, sp.y, sp.s));
       }
+      for (const h of piles) if (h.name) out.push(`<span class="chip heap-name" data-role="heap-name" style="left:${px(h.x + at.x)};top:${px(h.y + at.y)}">${esc(h.name)}</span>`);
       if (P) out.push('</div>');
     }
     // nothing found: the cloud stays empty, no sign in its middle (27.11., user)
@@ -168,13 +175,14 @@ function railHtml(z, r, f, all, { k, lang, reach, spotMap, spotBase, spots, here
     // Leistenlänge normieren“): a day, a month or a year lies where it lies in time and is as long as it lasts (at least
     // 3 px, so a finger finds it); between them the bar stays empty where no take was made; a month begins at a thin
     // line. Drawn along = from … to (27.11.), what is marked grabbed and drawn = it moves (29.11.), tapped = that one.
-    const { values } = railValues(all, f, 'date'), span = f.on.date ? f.value.date : null;
+    // Each bar in the colour of its age (02.12., user: „die Leiste auch diesen farbigen Touch“): age.js, as the tiles' edge.
+    const { values } = railValues(all, f, 'date'), span = f.on.date ? f.value.date : null, now = Date.now();
     const keys = values.filter((v) => !v.head), at = keys.map((v) => [v, periodRange(v.key)]).filter(([, r]) => r);
     const marked = keys.filter((v) => inSpan(v.key, span)).map((v) => v.key), ends = new Set([marked[0], marked[marked.length - 1]].filter(Boolean));
     const t0 = Math.min(...at.map(([, r]) => r[0])), t1 = Math.max(...at.map(([, r]) => r[1])), len = Math.max(1, r.h - 74 * k), turnedT = at.length > 1 && at[0][1][0] > at.at(-1)[1][0]; // the same direction as the rail lists them (its arrow): newest at the top, or oldest
     const y = (t) => { const f0 = (t - t0) / Math.max(1, t1 - t0); return (turnedT ? 1 - f0 : f0) * len; };
     const rows = at.map(([v, [a, b]]) => { const ya = y(a), yb = y(b), top = Math.min(ya, yb), h = Math.max(3 * k, Math.abs(yb - ya));
-      return `<span class="${inSpan(v.key, span) ? 'on' : ''}${ends.has(v.key) ? ' end' : ''}" data-role="period:${esc(v.key)}" style="top:${px(top - (h > Math.abs(yb - ya) ? (h - Math.abs(yb - ya)) / 2 : 0))};height:${px(h)}"><i></i>${ends.has(v.key) ? `<b>${esc(shortLabel(v.key, lang))}</b>` : ''}</span>`; }).join('');
+      return `<span class="${inSpan(v.key, span) ? 'on' : ''}${ends.has(v.key) ? ' end' : ''}" data-role="period:${esc(v.key)}" style="top:${px(top - (h > Math.abs(yb - ya) ? (h - Math.abs(yb - ya)) / 2 : 0))};height:${px(h)}"><i${inSpan(v.key, span) ? '' : ` style="background:${ageInk(Math.min(b, now), now)}"`}></i>${ends.has(v.key) ? `<b>${esc(shortLabel(v.key, lang))}</b>` : ''}</span>`; }).join('');
     const months = []; // a thin line where a month begins, when the bar shows days
     if (keys[0]?.key.split('.').length === 3 && Number.isFinite(t0)) for (let d = new Date(new Date(t0).getFullYear(), new Date(t0).getMonth() + 1, 1); d.getTime() < t1 && months.length < 40; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push(`<em class="month-at" style="top:${px(y(d.getTime()))}"></em>`);
     return `<div class="rail upright span slim" data-key="rail:date" data-role="rail:date" style="${box}">${order}<div class="rail-list scaled">${months.join('')}${rows}</div></div>`;

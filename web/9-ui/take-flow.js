@@ -166,6 +166,7 @@ export function takeFlow(A) {
       const out = await save({ video: r.video, audio: r.audio, lengthMs: r.lengthMs, began, wake, fixed });
       if (heard && r.audio && fixed.strands.a) A.heard.finish(heard, r.audio, out); // the rest of its words, then the echo – the next take need not wait
       A.computed?.after(out); // its landmarks and mask, once nothing records (computed.js)
+      A.likeness?.after(out); // its faces (likeness-flow.js)
       return out;
     });
     saving = run.catch(() => {});
