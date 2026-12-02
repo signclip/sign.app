@@ -32,10 +32,10 @@ jobs:
         run: sh native/android/nearby.sh
       - name: version = run number (each APK newer than the last, installs over it)
         run: sed -i -E 's/versionCode [0-9]+/versionCode ${{ github.run_number }}/; s/versionName "[^"]*"/versionName "1.${{ github.run_number }}"/' android/app/build.gradle
-      - name: own plugins DavHttp (WebDAV verbs, refused through CapacitorHttp), ShareTargets (apps in the sharing menu), SignKeys (Android Keystore), Nearby (no network), Whisper (whisper.cpp)
+      - name: own plugins DavHttp (WebDAV verbs, refused through CapacitorHttp), ShareTargets (apps in the sharing menu), SignKeys (Android Keystore), Nearby (no network), Whisper (whisper.cpp), Embed (EmbeddingGemma 2)
         run: |
           d=android/app/src/main/java/org/signclip/signapp
-          cp native/android/DavHttpPlugin.java native/android/ShareTargetsPlugin.java native/android/SignKeysPlugin.java native/android/NearbyPlugin.java native/android/SignTagService.java native/android/WhisperPlugin.java native/android/MainActivity.java "$d"/
+          cp native/android/DavHttpPlugin.java native/android/ShareTargetsPlugin.java native/android/SignKeysPlugin.java native/android/NearbyPlugin.java native/android/SignTagService.java native/android/WhisperPlugin.java native/android/EmbedPlugin.java native/android/MainActivity.java "$d"/
           mkdir -p android/app/src/main/res/xml && cp native/android/file_paths.xml android/app/src/main/res/xml/file_paths.xml
           sed -i 's#<application#<queries><intent><action android:name="android.intent.action.SEND" /><data android:mimeType="*/*" /></intent></queries>\n    <application#' android/app/src/main/AndroidManifest.xml
           printf '\ndependencies {\n    implementation "com.squareup.okhttp3:okhttp:4.12.0"\n}\n' >> android/app/build.gradle
@@ -49,6 +49,10 @@ jobs:
           sh native/whisper.sh android/app/src/main/cpp
           cat native/android/whisper/app.gradle >> android/app/build.gradle
           tail -6 android/app/build.gradle
+      # 01.12. (user: „Baue natives Plugin“): EmbeddingGemma 2 through LiteRT-LM's Android library 0.19.1 (pinned in
+      # native/android/embed.sh). The model (≈ 485 MB) is not in the APK: the app fetches it once (EmbedPlugin.java).
+      - name: native EmbeddingGemma 2 (LiteRT-LM 0.19.1; native/android/embed.sh)
+        run: sh native/android/embed.sh
       - name: the app's own link org.signclip.signapp:// (20.11.; back from the browser with the Admin password, confirm.html)
         run: |
           sed -i 's#</activity>#    <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="org.signclip.signapp" /></intent-filter>\n        </activity>#' android/app/src/main/AndroidManifest.xml

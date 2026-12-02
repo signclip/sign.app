@@ -32,6 +32,8 @@ jobs:
         run: |
           sh native/whisper.sh android/app/src/main/cpp
           cat native/android/whisper/app.gradle >> android/app/build.gradle
+      - name: native EmbeddingGemma 2 (LiteRT-LM 0.19.1; native/android/embed.sh, 01.12.)
+        run: sh native/android/embed.sh
       - name: a key for this run only
         run: |
           keytool -genkeypair -keystore "$RUNNER_TEMP/check.keystore" -storepass "$KS_PASS" -keypass "$KEY_PASS" -alias check -keyalg RSA -keysize 2048 -validity 2 -dname "CN=check"
@@ -41,3 +43,5 @@ jobs:
           sh native/android/signed.sh android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/check.keystore"
           sh native/android/signed.sh android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/check.keystore"
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep 'lib/arm64-v8a/libsignwhisper.so'
+          unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep 'lib/arm64-v8a/.*litert' # LiteRT-LM's own library is in
+          ls -l android/app/build/outputs/apk/debug/app-debug.apk
