@@ -36,6 +36,7 @@ export const KINDS = {
   l: { ext: 'parquet', folder: 'echo', what: 'landmarks', computed: true },
   m: { ext: 'mp4', folder: 'echo', what: 'mask: where the person is, picture by picture, from its :v', computed: true, follows: 'v' }, // 28.11.: it shows less than its :v, so it goes where that goes
   w: { ext: 'jpg', folder: 'echo', what: 'wake: the small picture of a take, 96 × 96 JPEG from its :v', computed: true, follows: 'v' },
+  k: { ext: 'sign', folder: 'echo', what: 'likeness: the faces its :v shows, each as 128 numbers (6-compute/likeness.js)', computed: true, follows: 'v' }, // 02.12.: it says who is seen, so it goes only where its :v goes
   chain: { ext: 'sign', folder: 'chain', what: 'lines on top of each other, newest on top; at the bottom the chain it builds on', json: true },
   'sharing-point': { ext: 'sign', folder: '', what: 'a sharing point describes itself; a device is one with a key z_' },
 };

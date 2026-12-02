@@ -171,7 +171,7 @@ export function cloudParts(box, open = null, k = 1, bottom = null) {
   // over the take window's edge; the map lies between them, its arrow right under ◎ (spot.mid: the sign's middle)
   // (30.11., then: „achte auf Zentrierung · kann der Pfeil und das Symbol direkt zusammen mit einem Hintergrund“): the
   // rail holds its sign at its top, the arrow under it, one background – centred on where the sign stands in the row
-  const down = Math.max(box.y + box.h, bottom ?? 0), top = quick.y - 2 * k, sign = 15 * k; // the sign: 30 px round, its middle 15 px in from the row's end
+  const top = quick.y - 2 * k, down = bottom != null ? Math.max(top + 120 * k, bottom) : box.y + box.h, sign = 15 * k; // the sign: 30 px round, its middle 15 px in from the row's end · down: where they end with the keyboard open (layout.js takeLayout bottom, 02.12.), at least 120 px long
   const left = list.includes('initial'), right = list.includes('date');
   if (left) rails.initial = { x: quick.x + sign - (RAIL.initial * k) / 2, y: top, w: RAIL.initial * k, h: down - top, mid: quick.x + sign };
   if (right) rails.date = { x: quick.x + quick.w - sign - (RAIL.date * k) / 2, y: top, w: RAIL.date * k, h: down - top, mid: quick.x + quick.w - sign };

@@ -134,6 +134,7 @@ export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGE
 
   return {
     fill, focus, focusKey, words, wordsOf,
+    vectorOf: (key) => s.own.get(key) ?? null, // for Similar laid by likeness (similar-alike.js, 02.12.)
     get state() { return { vectors: s.done.size, left: s.budget, failed: s.failed.size, learned: s.learned }; },
   };
 }

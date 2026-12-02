@@ -58,10 +58,20 @@ export function similarShare(t) {
  * → { k, cx, cy, rx, ry, R (= ry), n, button: { x, y, r }, lineOff, nowOff, queueY, lift, scale, media,
  *     similarBox, singleBox, single (the result's form in the single view) }
  */
-/** The take's layout, and where the screen ends for what reaches down to it (30.11., user: „die Leisten bis ganz nach unten, gesamte Bildschirmlänge“): bottom = the screen's lower edge less the keyboard and 8 px. */
+/**
+ * The take's layout, and where what reaches down from the top ends (the letters' and the date's rails): bottom = as far as
+ * they reach with the keyboard open, so that under them the row of the context runs the full width (02.12., user: „die
+ * Leisten maximal so lang wie wenn die Tastatur ausgeklappt ist, darunter die Schachtelung für context in der vollen
+ * Breite“; before, 30.11.: down to the screen's edge). The keyboard: as it is now, else as high as it was last seen
+ * (size.keyboardSeen), else KEYBOARD_GUESS of the screen's height. Above it the row of the context (#row, look.css: 64 px
+ * high, the full width): while typing its middle sits ROW_LIFT = 26 px above the keyboard (lift below), so it begins
+ * 26 + 32 px above it; the rails end ROW_GAP = 4 px higher.
+ */
+export const KEYBOARD_GUESS = 0.4, ROW_HEIGHT = 64, ROW_LIFT = 26, ROW_GAP = 4; // a phone upright: 0.4 × 844 ≈ 338 px, iOS and Gboard ≈ 290–340 px with their suggestions
 export function takeLayout(size, similar = 'closed', form = { round: 1, aspect: 1 }, picture = 1, full = similar === 'full' ? 1 : 0) {
-  const L = takeLayoutOf(size, similar, form, picture, full);
-  return { ...L, bottom: (size.h ?? 0) - (size.keyboard ?? 0) - 8 * (L.k ?? 1) };
+  const L = takeLayoutOf(size, similar, form, picture, full), h = size.h ?? 0;
+  const keyboard = size.keyboard || size.keyboardSeen || Math.round(KEYBOARD_GUESS * h);
+  return { ...L, bottom: h - keyboard - ROW_LIFT * (L.k ?? 1) - ROW_HEIGHT / 2 - ROW_GAP }; // #row is 64 CSS px whatever k is
 }
 function takeLayoutOf(size, similar = 'closed', form = { round: 1, aspect: 1 }, picture = 1, full = similar === 'full' ? 1 : 0) {
   if (full > 0) return fullOf(size, similar === 'full' ? 'many' : similar, form, picture, Math.min(1, full));
@@ -135,10 +145,13 @@ function takeLayoutOf(size, similar = 'closed', form = { round: 1, aspect: 1 }, 
   }
   const s = scale || 1, rx = rx0 * scale, ry = ry0 * scale, n = exponent(form.round);
   const queueY0 = cy + ry + 34 * k;
-  const lift = keyboard ? Math.max(0, queueY0 + 26 * k - (h - keyboard)) : 0; // the typing row sits right above the keyboard
+  const lift = keyboard ? Math.max(0, queueY0 + ROW_LIFT * k - (h - keyboard)) : 0; // the typing row sits right above the keyboard
   const F = { cx, cy: cy - lift, rx, ry, n };
   const lineOff = ring * 0.8 * s; // through the button: it overlaps the window a little (08.11.)
   const [bx, by] = edge(F, 0, lineOff);
+  // the cloud ends above the button (02.12., user: with Similar open and the keyboard up the cloud lay on the take): its box
+  // never reaches below the button's top less 6 px, whatever the keyboard and the rails did to the take
+  if (similar === 'many' && !wide && similarBox) similarBox = { ...similarBox, h: Math.max(40 * k, Math.min(similarBox.h, by - stack - 31 * k * s - 6 * k - similarBox.y)) };
   return { k, cx, cy: F.cy, rx, ry, R: ry, n, aspect: clampAspect(form.aspect), round: form.round ?? 1, ring: ring * s, scale, wide, lift,
     button: { x: bx, y: by - stack, r: 31 * k * s }, lineOff, stack, stackRows, lineDy: -stack,
     nowOff: -24 * k * s, queueY: queueY0 - lift, media: cover(F, picture), similarBox, singleBox, single };

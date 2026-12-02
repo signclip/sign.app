@@ -757,6 +757,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     const onPaper = moon && moonStore() ? await paperForTide(choice !== 'keep').catch(() => null) : null; // moon: the paper becomes a signer too
     const sheet = sheetData({ person, device, key, paper, signerCode: onPaper?.code ?? null, signerPaper: onPaper && !onPaper.code ? { id: onPaper.id, day: onPaper.at ? shown(onPaper.at, 'day') : null } : null, last: s.last ?? {}, joins: await sheetJoins(), services: { moon: s.moonN, atlas: s.atlasN }, date: shown(Date.now(), 'day'), entries: s.entries, rules: s.rules, open: s.open, index: index(), moon, accounts, project, nameSign: Boolean(await nameSign().catch(() => null)) });
     sheet.spots = await spotsOf(sheet.stats.cells); // where the takes were: o_ cells → their middle (h3, loaded once)
+    sheet.context.heaps = await import('../7-similar/alike.js').then(({ heapsInWorker }) => heapsInWorker(sheet.context.dots.map((d) => ({ x: Math.min(1, Math.max(0, d.x)), y: Math.min(1, Math.max(0, d.y)), text: d.text ?? '' })))).catch(() => null); // the heaps of Embedding Atlas on the context page (02.12.); none: as before
     const pages = sheetPages(sheet), name = sheetName(sheet);
     const pdf = makePages(pages, { title: name.slice(0, -4) }); // (Sign Overview)@(Name)'t(…)!(u_…).pdf, as every file name
     const paperKey = onPaper ? `${onPaper.id} z_${onPaper.key}` : null; // the paper's public half, kept without its code

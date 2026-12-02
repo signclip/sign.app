@@ -44,6 +44,7 @@ import { listen } from './touch.js';
 import { takeFlow } from './take-flow.js';
 import { motionOf } from './motion.js';
 import { seenOf } from './seen.js';
+import { alikeOf } from './similar-alike.js';
 import { liveWords } from './live-words.js';
 import { channelsOf } from './channels.js';
 import { insets, within, noPageZoom } from './safe.js';
@@ -60,6 +61,7 @@ import { calmOf } from './calm.js';
 import { levelMeter } from './level.js';
 import { heardOf } from './heard.js';
 import { computedOf } from './computed.js';
+import { likenessOf } from './likeness-flow.js';
 import { mountSharing } from './sharing-engine.js';
 import { PASSWORD_PARTS } from '../8-join/flow.js';
 import { hintSvg, firstHint } from './hint.js';
@@ -240,8 +242,10 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.heard = heardOf(A); // words from the sound by Whisper (26.11.): the audio arc dragged onto the context arc
   if (A.heard.on()) A.heard.ensure(); // switched on before: the model comes from the browser's cache
   A.computed = computedOf(A); // landmarks and mask of one's own takes, after the take, on this device (27.11.)
+  A.likeness = likenessOf(A); // the faces of one's own takes, and finding a person by them (02.12.)
   A.motion = motionOf(A); // the Weite of the picture: a movement vector per take with landmarks (28.11.)
   A.seen = seenOf(A); // what a take shows, EmbeddingGemma 2 in the APK's plugin (01.12.); nothing in a browser
+  A.alike = alikeOf(A); // the plane of Similar laid by likeness, UMAP of Embedding Atlas in a worker (02.12.)
   let live = null; // in a direct connection my signing is read all the time and its words go to everyone in it (live-words.js, 01.12.)
   setInterval(() => { const open = (A.direct?.open().length ?? 0) > 0; if (open && !live) live = liveWords(A); else if (!open && live) { live.stop(); live = null; } }, 1500);
   A.pass = passFlow(A); // passing on others' takes: free, or a request to the author (21.11.)
@@ -350,7 +354,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   const nativeKeyboard = (px) => { A.data.nativeKeyboard = px; keyboardNow(); };
   globalThis.Capacitor?.Plugins?.Keyboard?.addListener?.('keyboardWillShow', (e) => nativeKeyboard(e?.keyboardHeight ?? 0));
   globalThis.Capacitor?.Plugins?.Keyboard?.addListener?.('keyboardWillHide', () => { nativeKeyboard(0); if (A.st.typing) $('#say').blur(); }); // closed by Android (back, swipe): done writing
-  const size = () => within({ w: innerWidth, h: full.h || innerHeight, keyboard: A.st.keyboard }, edges); // above the home bar, clear of the notch (safe.js, 28.11.)
+  const size = () => { if (A.st.keyboard) A.data.keyboardSeen = A.st.keyboard; return within({ w: innerWidth, h: full.h || innerHeight, keyboard: A.st.keyboard, keyboardSeen: A.data.keyboardSeen ?? 0 }, edges); }; // above the home bar, clear of the notch (safe.js, 28.11.); the keyboard as last seen: where the rails end (layout.js takeLayout, 02.12.)
   /** A take's own context in the row: every word in the colour of the take now (it is one take, 21.11.). */
   const asNow = (n) => (n.take ? { ...n, tone: 'now', words: n.words.map((w) => ({ ...w, tone: 'now' })) } : { ...n, head: (n.head ?? []).map((w) => ({ ...w, tone: 'now' })), children: n.children.map(asNow) });
   /**
@@ -464,7 +468,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const nTemplates = A.data.kindCounts?.template ?? 0; // the templates' bubble at the end of the row (21.11.): spread or tap = their cloud
     const rowAll = rowText + (!earlier && !ob && !st.typing && nTemplates ? `<span class="kind-bubble" data-role="kinds:template"><em>_</em><b>${nTemplates}</b></span>` : '');
     if (rowEl.dataset.html !== rowAll) { rowEl.innerHTML = rowAll; rowEl.dataset.html = rowAll; }
-    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), looks: A.data.looks ?? {}, marked: [...(A.data.marked ?? [])], linksOf: graphLinks, picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', cloud: A.data.cloud ?? null, pan: A.data.pan ?? null });
+    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), looks: A.data.looks ?? {}, marked: [...(A.data.marked ?? [])], linksOf: graphLinks, picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', cloud: A.data.cloud ?? null, pan: A.data.pan ?? null, alike: A.data.alike?.map ?? null, heaps: A.data.alike?.heaps ?? null });
     const cloud = $('#similar'), cloudOpen = st.similar !== 'closed';
     if (cloudOpen !== Boolean(A.data.cloudOpen)) { // Similar appears and goes moving (26.11., user): it comes in while the take glides down, fades while it glides back
       A.data.cloudOpen = cloudOpen;
