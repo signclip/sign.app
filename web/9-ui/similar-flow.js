@@ -354,12 +354,20 @@ export function similarFlow(A) {
     const before = JSON.stringify(A.engine.whereAll?.() ?? []);
     Promise.resolve(A.engine.lookWhere()).then(() => { if (JSON.stringify(A.engine.whereAll?.() ?? []) !== before) { mapKey = ''; refresh(); } }, () => {});
   }
+  /** The map made ready ahead (02.12., user: „das Karten laden dauert sehr lange“): the h3 library (≈ 550 kB) and every tile of the
+   *  base map (12 tiles, ≈ 170 kB) are loaded in idle time a few seconds after the start – opening the map then only draws. */
+  function warmMap() {
+    if (!towns) townsOf().then((t) => { towns = t; }, () => {});
+    import('../5-take/where.js').then((w) => w.warm?.(), () => {});
+  }
+  let askedHere = 0;
   function mapOf(spots) {
     const f = A.st.filters;
     const by = [f.group, f.cross, ...(f.more ?? [])].find((g) => g?.by === 'spot' && bundled(g)) ?? null; // the spot arranges the cloud (28.11.): the map fills it, at that step
     if (!by && !railsOpen(f).includes('spot')) return;
     const level = by ? by.level : f.group?.by === 'spot' ? f.group.level : 2, taken = areasOf(spots, level);
     lookWhere();
+    if (A.settings?.showHere !== false && !A.take?.herePoint?.() && Date.now() - askedHere > 60_000) { askedHere = Date.now(); Promise.resolve(A.take?.hereAgain?.()).then(() => { if (A.take?.herePoint?.()) A.paint(); }, () => {}); } // the own position for the map, once a minute at most while it is shown (02.12.)
     if (!towns) townsOf().then((t) => { towns = t; }, () => {}); // for a town written by its name (compute)
     // where groups took someone in, at any time (29.11.): their areas belong to the map too, so it need not move when a group's bubble appears with the time
     const met = [...new Set(swarmMarks(A.engine?.whereAll?.() ?? []).map((m) => parentCell(m.cell, MAP_RES[Math.max(0, Math.min(2, level))])).filter(Boolean).map((id) => `o_${id}`))].filter((id) => !taken.some((a) => a.id === id));
@@ -371,7 +379,7 @@ export function similarFlow(A) {
     import('../5-take/where.js').then(async ({ outlineOf, centre }) => {
       const shapes = [], began = Date.now();
       let lost = null;
-      for (const a of areas) { const poly = await outlineOf(a.id).catch((err) => { lost ??= err; return null; }); if (poly) shapes.push({ ...a, poly }); }
+      for (const [a, poly] of await Promise.all(areas.map(async (a) => [a, await outlineOf(a.id).catch((err) => { lost ??= err; return null; })]))) if (poly) shapes.push({ ...a, poly }); // all at once (02.12.)
       logStep('map', `areas ${areas.length} drawn ${shapes.length}`, areas.length && !shapes.length ? lost ?? 'no outline' : null, Date.now() - began); // 30.11.: in the APK the map stayed empty – the log says where it stopped
       if (!shapes.length) { // no take carries a spot (29.11., user: in the APK the map stayed empty): the land all the same – round where this device is, else the middle of the base map – with no hexagon on it
         const c = here ? await centre(here).then((x) => [x.lat, x.lon], () => null) : await middleOf().catch(() => null);
@@ -704,5 +712,5 @@ export function similarFlow(A) {
   }
 
   const close = () => { if (s.carried) return; s.look = null; s.playing = null; s.cmp = null; A.data.picked = null; stopBelow(); tell(); }; // someone lies in the window: her pile stays until she is decided
-  return { toLineMany, chooseWritten, landFor, refresh, plane, seen, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareCloud, shareElement, saveSearch: (...a) => shareCloud(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, get comparing() { return Boolean(s.cmp); } };
+  return { warmMap, toLineMany, chooseWritten, landFor, refresh, plane, seen, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareCloud, shareElement, saveSearch: (...a) => shareCloud(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, get comparing() { return Boolean(s.cmp); } };
 }

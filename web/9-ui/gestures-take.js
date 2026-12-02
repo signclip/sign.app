@@ -37,7 +37,8 @@ import { peek, peekEnd, openFrom, OPEN_AT } from './who-peek.js';
 import { lineSlots, slotPx, onTake, similarSide, onArc, timeline, wideButton, STACK, stackReach } from './layout.js';
 import { zoomed, tapFilter, turnOrder, setFilter, panWithin } from './similar-view.js';
 import { towards } from './connections.js';
-import { SPACE } from './paint-over.js';
+import { SPACE, shownView } from './paint-over.js';
+import { MAP_RES } from './spot-map.js';
 import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, railsOpen, openRail, closeZone, openCell, LADDERS } from './similar-zoom.js';
 import { arrange, layoutOf, arrangementOf, TURN, LINES_FIRST, withAskFar } from './similar-arrange.js';
 import { dragTurn, snap as snapFace, twistOf } from './graph-space.js';
@@ -80,18 +81,25 @@ export function gesturesOf(A) {
     Promise.resolve(A.similar.chooseWritten?.(text)).then((ok) => { if (ok) { el.value = ''; el.blur(); navigator.vibrate?.(8); } else A.shake?.('context'); });
   });
   let shutByPinch = false;
+  const SHUT = 0.75; // a squeeze below this in one go closes (sharing menu, the map)
   function onEvent(ev, e) {
     if (/^(direct|dword|dsign):/.test(ev.role ?? '')) return A.direct?.gesture(ev) ?? null; // a bubble of a direct connection at the top, or one of her words (30.11.)
-    if (shutByPinch) { if (ev.type === 'pinch' && ev.phase !== 'end') return null; shutByPinch = false; } // the rest of the squeeze that closed the menu zooms nothing behind it
+    if (shutByPinch) { if (ev.type === 'pinch') { if (ev.phase === 'end') shutByPinch = false; return null; } shutByPinch = false; } // the rest of the squeeze that closed the menu zooms nothing behind it
     if (A.st.share) return sharing(ev, e);
     if (ev.type === 'drag' && inRow(ev.role ?? '')) rowAt = { x: ev.x, y: ev.y }; else if (ev.type === 'tap' || ev.type === 'drag-end') rowAt = null;
     if (inGraph(ev)) { const done = graphTurn(ev); if (done !== undefined) return done; } // the graph in space turned (28.11.)
     if (/^(swarm|someone|way):/.test(ev.role ?? '')) return onMapWho(ev); // a group's bubble on the map, its someones, the ring of a someone's connections (29.11.)
     if (ev.type === 'pinch') { const done = mapPinch(ev); if (done !== undefined) return done; } // two fingers on a map: it moves and grows (30.11.)
-    if (ev.role === 'map:3d' && ev.type === 'tap') return toggleSpace();
-    // held on ◎ = the map large, as on A and ◷ (01.12., user: „konsistente UI“); the own position switches with its small sign on the map (role 'here')
+    // held on ◎ = the map large, as on A and ◷ (01.12., user: „konsistente UI“); the own position shows by itself, no switch on the map (02.12.)
     if (ev.role === 'map:write') { if (ev.type === 'tap') { const el = document.elementFromPoint(ev.x, ev.y)?.closest?.('.map-write'); el?.focus(); } return null; } // the line under the map: the phone's keyboard (30.11.)
-    if (ev.type === 'hold' && /^(over$|rail:spot$)/.test(ev.role ?? '') && (A.st.filters.full === 'spot' || ev.role === 'rail:spot')) { const id = ev.role === 'rail:spot' ? 'rail-map' : 'over-map', was = A.data.looks?.[id]; if (was && (was.zoom !== 1 || was.dx || was.dy)) { A.data.looks = { ...A.data.looks, [id]: { zoom: 1, dx: 0, dy: 0 } }; navigator.vibrate?.(8); return A.paint(); } } // held on the empty map: fitted again (30.11.)
+    if (ev.type === 'hold' && onMapRole(ev.role) && (A.st.filters.full === 'spot' || ev.role !== 'over')) { areaStroke = strokeOn(ev); if (areaStroke) { navigator.vibrate?.(8); return null; } } // held on the map: a finger drawn from here marks areas (02.12.)
+    if (areaStroke && ev.type === 'drag') { if (!areaStroke.moved) { areaStroke.moved = true; markArea(areaStroke.at); } return markArea(ev); }
+    if (areaStroke && ev.type === 'release') { // held and let go without moving: the map fitted again (30.11.)
+      const s = areaStroke, id = s.el.dataset.map, was = A.data.looks?.[id];
+      strokeOff();
+      if (s.moved || !was || (was.zoom === 1 && !was.dx && !was.dy)) return null;
+      A.data.looks = { ...A.data.looks, [id]: { zoom: 1, dx: 0, dy: 0 } }; navigator.vibrate?.(8); return A.paint();
+    }
     if (A.st.space?.on && A.st.filters.full === 'spot' && /^(over$|rail:spot$)/.test(ev.role ?? '') && ['drag', 'drag-end', 'swipe'].includes(ev.type)) return spaceTurn(ev); // in space: one finger on the empty map turns and tilts it
     if (A.st.filters.full && railsOpen(A.st.filters).includes(A.st.filters.full) && (A.st.similar === 'many' || A.st.similar === 'full')) return over(ev); // a respect over everything (26.11.)
     if (A.data.ranging) return ranging(ev);
@@ -137,7 +145,6 @@ export function gesturesOf(A) {
       if (/^(cell|axis|area|part|node):/.test(r)) return openPart(r); // a cell, a row, a column, an area of the arranged cloud: only what is in it, one by one (28.11.)
       if (r.startsWith('grip:')) return grip(r.slice(5));
       if (r.startsWith('period:')) return period(r.slice(7)); // a year, month or day on the calendar's rail = only that; again = all (26.11.)
-      if (r === 'here') return toggleHere(); // this device's own position on its map: on, off (29.11., user)
       if (r.startsWith('order:')) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: turnOrder(A.st.filters, r.slice(6)) }); } // the arrow: the other way round, the cloud sorts so
       if (r.startsWith('initial:')) return toggleValue('initial', r.slice(8));
       if (r.startsWith('value:')) { const [, name, id] = r.split(':'); return toggleValue(name, id); }
@@ -181,7 +188,7 @@ export function gesturesOf(A) {
       }
     }
     if (ev.type === 'hold' && r.startsWith('filter:')) return A.dispatch({ type: 'filters', filters: turnOrder(A.st.filters, r.slice(7)) });
-    if (ev.type === 'hold' && r.startsWith('grip:') && (A.st.similar === 'many' || A.st.similar === 'full')) return gripFull(r.slice(5));
+    if (ev.type === 'hold' && r.startsWith('grip:')) return null; // A, ◎, ▮ open only by zooming (02.12., user: „die Symbole sollen sich nur durch Zoomen öffnen lassen … kein Antippen“): spread at their edge = the rail, again = large; squeezed = back
     const mine = railOf(r); // a rail pushed out over its own edge = closed (26.11.), as everything goes that is pushed over an edge
     if (ev.type === 'swipe' && mine && railsOpen(A.st.filters).includes(mine) && ev.dir === OUT[mine]) return closeRail(mine);
     if (ev.type === 'swipe') {
@@ -569,7 +576,7 @@ export function gesturesOf(A) {
         // the lower edge = who (it has no rail); else the rail touched last – a view open: zooming anywhere = its steps (22.11.);
         // no rail open = the zone under the fingers
         const back = ev.scale < 0.88 ? (f.value.cell ? f.group?.by ?? null : f.value.bundle?.by ?? null) : null;
-        const zone = (edge && (rails.includes(edge) || (edge === 'who' && ev.scale < 1)) ? edge : null) ?? active ?? edge ?? back;
+        const zone = (edge && (rails.includes(edge) || (edge === 'who' && ev.scale < 1) || (edge !== 'who' && ev.scale > 1)) ? edge : null) ?? active ?? edge ?? back; // spread at the edge of a closed rail = that one opens (02.12.: the signs open only by zooming)
         if (zone === 'who' && ev.scale > 1) return null; // who only at the button (28.11., user); squeezed at the lower edge = the cloud bundled by who, as before
         if (zone) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, zone, ev.scale), f, A.data.entries ?? []) }); } // a step with everything in one bundle is passed over (29.11.)
       }
@@ -1004,12 +1011,10 @@ export function gesturesOf(A) {
    * A respect in the row at the top tapped (27.11.): its rail opens (the cloud one by one, sorted by it); tapped again
    * = closed, as by pushing the rail out or squeezing it. What was chosen stays chosen and stays written in the row.
    */
-  function grip(z) {
-    if (z === 'who') return null; // who has no sign, no rail: only the button opens it (28.11., user)
-    if (railsOpen(A.st.filters).includes(z)) return closeRail(z);
-    navigator.vibrate?.(6);
-    return A.dispatch({ type: 'filters', filters: openRail(A.st.filters, z) }); // beside the rails that are open (28.11., user: several at once)
+  function grip(z) { // tapped (02.12., user: „nur durch Zoomen öffnen … kein Antippen“): opens and closes nothing; only ◎ with its map shown = the own position on/off
+    return z === 'spot' && railsOpen(A.st.filters).includes('spot') ? toggleHere() : null;
   }
+
   /** The arranged cloud as it is drawn (similar-arrange.js), to know what a cell, a row or an area holds. */
   function arrangedNow() {
     const L = A.L, c = cloudNow(), f = c.eff, shapes = A.data.spotMap ?? null;
@@ -1138,15 +1143,8 @@ export function gesturesOf(A) {
     }
     if (z === 'spot' && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) { drawSpots(ev); return null; } // a finger drawn over the hexagons marks them (29.11.), as on the rail
     if (ev.type !== 'tap') return null;
-    if (r === 'here') return toggleHere();
     if (r === 'full-off') return back();
-    if (r.startsWith('grip:')) { // the row at the top (27.11.): its own respect = back to its rail, another = that one over everything
-      const to = r.slice(5);
-      if (to === z) return back();
-      if (to === 'who') { A.dispatch({ type: 'filters', filters: { ...f, full: null } }); return openWho('choose'); }
-      navigator.vibrate?.(6);
-      return A.dispatch({ type: 'filters', filters: { ...zoomZone({ ...f, full: null }, to, 1.2), open: to, full: to } });
-    }
+    if (r.startsWith('grip:')) return r === 'grip:spot' && z === 'spot' ? toggleHere() : null; // the row at the top: tapped opens nothing (02.12.); ◎ on the large map = the own position on/off
     if (r.startsWith('period:')) return period(r.slice(7));
     if (r.startsWith('initial:')) return toggleValue('initial', r.slice(8));
     if (r.startsWith('value:')) { const [, name, id] = r.split(':'); return toggleValue(name, id); }
@@ -1183,7 +1181,6 @@ export function gesturesOf(A) {
     navigator.vibrate?.(3);
     return setSpan(span);
   }
-  function toggleHere() { A.settings.showHere = A.settings.showHere === false; A.keepSettings(); navigator.vibrate?.(6); if (A.settings.showHere) Promise.resolve(A.take?.hereAgain?.()).then(() => { A.similar?.refresh(); A.paint(); }, () => {}); return A.paint(); }
   /**
    * A finger drawn over the map (29.11., user: „wählen durch drüber wischen statt tippen – wo ich entlang wische,
    * werden automatisch die Sechsecke markiert oder wieder demarkiert“): the first hexagon it meets decides – it was not
@@ -1200,6 +1197,51 @@ export function gesturesOf(A) {
    * turned two fingers (> 12°) turn the map round its middle instead.
    * → undefined = not on a map
    */
+  /**
+   * Held, then drawn over the map (02.12., user: „Halten und drüber wischen auf Bereich soll dieser markiert werden“):
+   * every area the finger passes is marked – with takes in it or none – at the map's step (MAP_RES: 3 · 4 · 5); begun on
+   * a marked one, they are unmarked. Where a hexagon lies under the finger, that one (it may lie shifted off its true spot);
+   * elsewhere the spot under the finger in the view drawn when the finger was held (shownView, kept for the stroke, so
+   * the map holds still) → its cell (where.js cellAt, h3 loaded ahead). A pale line follows the finger; let go = all at once.
+   */
+  let areaStroke = null; // { el, view, rect, ids, to, busy, at, moved, trail }
+  const onMapRole = (r) => /^(over$|rail:spot$|value:spot:)/.test(r ?? '');
+  const mapUnder = (p) => document.elementFromPoint(p.x, p.y)?.closest?.('svg.spot-map') ?? null;
+  function strokeOn(ev) {
+    const el = mapUnder(ev);
+    if (!el || el.dataset.map === 'cloud-map') return null;
+    const trail = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    trail.setAttribute('class', 'area-trail'); trail.innerHTML = '<polyline points=""/>';
+    document.body.append(trail);
+    return { el, view: shownView(el.dataset.map), rect: el.getBoundingClientRect(), ids: [], to: null, busy: Promise.resolve(), at: ev, moved: false, trail };
+  }
+  function markArea(ev) {
+    const s = areaStroke, v = s?.view, hex = roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '';
+    if (!s) return null;
+    const line = s.trail.firstChild; line.setAttribute('points', `${line.getAttribute('points')} ${ev.x.toFixed(0)},${ev.y.toFixed(0)}`);
+    const fx = (ev.x - s.rect.left) / s.rect.width, fy = (ev.y - s.rect.top) / s.rect.height;
+    if (fx < 0 || fx > 1 || fy < 0 || fy > 1 || (!v && !hex.startsWith('value:spot:'))) return null;
+    const f0 = A.st.filters, level = f0.group?.by === 'spot' ? f0.group.level : 2, res = MAP_RES[Math.max(0, Math.min(2, level))];
+    const cell = hex.startsWith('value:spot:') ? Promise.resolve(hex.slice(11)) : import('../5-take/where.js').then((w) => w.cellAt(v.lat1 - fy * (v.lat1 - v.lat0), v.lon0 + fx * (v.lon1 - v.lon0), res));
+    s.busy = s.busy.then(() => cell).then((id) => {
+      if (!id || s.ids.includes(id)) return;
+      s.to ??= !(A.st.filters.value.spot ?? []).includes(id);
+      s.ids.push(id); navigator.vibrate?.(4);
+    }, () => {});
+    return null;
+  }
+  function strokeOff() {
+    const s = areaStroke;
+    areaStroke = null;
+    s.trail.remove();
+    return s.busy.then(() => {
+      if (!s.ids.length) return;
+      const f = A.st.filters, now = f.value.spot ?? [], next = s.to ? [...new Set([...now, ...s.ids])] : now.filter((x) => !s.ids.includes(x));
+      A.dispatch({ type: 'filters', filters: { ...setFilter(f, 'spot', next), on: { ...f.on, spot: next.length > 0 } } });
+    });
+  }
+  /** The own position on the map on/off (29.11.; 02.12.: by tapping ◎ while its map is shown), kept in the settings. */
+  function toggleHere() { A.settings.showHere = A.settings.showHere === false; A.keepSettings(); navigator.vibrate?.(6); if (A.settings.showHere) Promise.resolve(A.take?.hereAgain?.()).then(() => { A.similar?.refresh(); A.paint(); }, () => {}); return A.paint(); }
   let mapGrab = null; // { id, el, rect, base, c0, twist }
   function mapPinch(ev) {
     if (!mapGrab) {
@@ -1217,6 +1259,12 @@ export function gesturesOf(A) {
       if (ev.phase === 'end') { mapGrab = null; A.paint(); }
       return null;
     }
+    if (ev.phase !== 'end' && (ev.scale < SHUT || (g.id === 'rail-map' && ev.scale > 1 / SHUT))) { // one squeeze below 75 % = closed, one spread past 133 % on the rail = large (02.12., user: „mehrfach bis 75 % verkleinern, einmal mehr – dann schließt“); less = the map zooms, as often as wanted
+      g.el.style.transform = ''; mapGrab = null; shutByPinch = true; navigator.vibrate?.(8);
+      const f = A.st.filters;
+      if (ev.scale > 1) return gripFull('spot');
+      return g.id === 'rail-map' ? closeRail('spot') : A.dispatch({ type: 'filters', filters: { ...f, full: null } });
+    }
     const sx = g.el.viewBox.baseVal.width / g.rect.width || 1, cNow = { x: (ev.centre.x - g.rect.left) * sx, y: (ev.centre.y - g.rect.top) * sx };
     const zoom = g.base.zoom * ev.scale, s = zoom / g.base.zoom; // free (30.11., user: „viel Bewegung frei, keine Limitierungen“): as large or as small as the fingers make it
     if (ev.phase !== 'end') {
@@ -1231,16 +1279,10 @@ export function gesturesOf(A) {
     g.el.style.transform = '';
     mapGrab = null;
     navigator.vibrate?.(4);
-    return A.paint();
+    A.paint();
+    return null; // handled: not also a step of the map's level (until 02.12. A.paint()'s undefined let the pinch fall through to over(), each zoom changed the level too)
   }
-  /** The map into space and back (30.11., user: „drehen lassen in 3D und Datum obendrüber“): over everything, tilted, time above it. */
-  function toggleSpace() {
-    const on = !A.st.space?.on, f = A.st.filters;
-    A.st.space = { tilt: SPACE.tilt, turn: 0, ...(A.st.space ?? {}), on };
-    if (on && f.full !== 'spot') A.dispatch({ type: 'filters', filters: { ...f, full: 'spot', open: 'spot', opened: [...new Set([...(f.opened ?? []), 'spot'])] } });
-    navigator.vibrate?.(8);
-    return A.paint();
-  }
+
   /** In space, one finger on the empty map: across = turned (½° per px), up and down = tilted (0.4° per px, no end). Only a CSS transform while it moves. */
   let spaceFrom = null;
   function spaceTurn(ev) {
@@ -1363,7 +1405,7 @@ export function gesturesOf(A) {
     if (ev.type === 'hold' && r) { on(deviceRole(r)); return H.holdLong?.(); }
     // squeezed shut (01.12., user: „das Sharing point Menü soll sich auch durch Zusammenzoomen wieder schließen lassen“): two fingers
     // together below 75 % close it – not in an open swarm (there it gives the tiles back), not on an account tile (it shrinks)
-    if (ev.type === 'pinch' && ev.phase !== 'end' && ev.scale < 0.75 && !A.data.snap?.swarm && !/^(browse|person):/.test(r ?? '')) { shutByPinch = true; navigator.vibrate?.(6); return A.engine.show(false); }
+    if (ev.type === 'pinch' && ev.phase !== 'end' && ev.scale < SHUT && !A.data.snap?.swarm && !/^(browse|person):/.test(r ?? '')) { shutByPinch = true; navigator.vibrate?.(6); return A.engine.show(false); }
     if (ev.type === 'pinch' && r) { on(r); return ev.phase === 'end' ? H.pinchEnd?.() : H.pinch?.(ev.scale); }
     return null;
   }

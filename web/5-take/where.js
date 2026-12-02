@@ -57,6 +57,8 @@ export function middleNow(o) {
 export async function outlineOf(o, { load = null } = {}) {
   return (await h3(load)).cellToBoundary(String(o).replace(/^o_/, ''));
 }
+/** The library loaded ahead (02.12., user: „das Karten laden dauert sehr lange“): ≈ 550 kB parsed once in idle time, so the first map does not wait for it. */
+export const warm = ({ load = null } = {}) => h3(load).then(() => true, () => false);
 /** The middle of a cell: 'o_851fa19bfffffff' → { lat, lon }. */
 export async function centre(o, { load = null } = {}) {
   const [lat, lon] = (await h3(load)).cellToLatLng(String(o).replace(/^o_/, ''));

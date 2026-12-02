@@ -54,7 +54,7 @@ export class Swipe {
       return [pinchOf(this.pinch, a, b, 'move')];
     }
     if (!f.moved && Math.hypot(x - f.x0, y - f.y0) >= TAP_PX) f.moved = true;
-    return f.moved && !this.pinch ? [{ type: 'drag', role: f.role, dx: x - f.x0, dy: y - f.y0, x, y, t }] : [];
+    return f.moved && !this.pinch ? [{ type: 'drag', role: f.role, dx: x - f.x0, dy: y - f.y0, x, y, t, held: f.held }] : []; // held: it was held before it moved (02.12., an area marked on the map)
   }
 
   /** Called by a timer while fingers are down: a still finger becomes a hold, once. → [event] */

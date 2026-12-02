@@ -232,7 +232,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.shake = (role) => { const el = document.querySelector(`[data-role="${role}"]`); el?.classList.add('shake'); setTimeout(() => el?.classList.remove('shake'), 400); navigator.vibrate?.([40, 40, 40]); };
   A.say = (text) => { A.data.note = text; A.paint(); setTimeout(() => { if (A.data.note === text) { A.data.note = ''; A.paint(); } }, 2600); };
   A.keepSettings = () => keep('sign.settings', settings);
-  const hereNow = () => ({ on: settings.showHere !== false, point: settings.showHere !== false ? A.take?.herePoint?.() ?? null : null }); // this device's own position on its map (29.11.)
+  const hereNow = () => ({ on: settings.showHere !== false, point: settings.showHere !== false ? A.take?.herePoint?.() ?? null : null }); // this device's own position on its map (29.11.); on/off by tapping ◎ while the map is shown (02.12.)
   A.lang = lang;
   A.t = t; // the texts of the line below, for parts that say something (29.11.)
   A.take = takeFlow(A);
@@ -606,7 +606,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   up = true;
   paint();
   requestAnimationFrame(() => document.body.classList.add('ready'));
-  setTimeout(() => Promise.resolve(A.take.openCamera()).catch(() => {}).finally(() => setTimeout(() => A.startNear?.(), 1500)), 350); // Nearby after the camera's question was answered (01.12.)
+  setTimeout(() => Promise.resolve(A.take.openCamera()).catch(() => {}).finally(() => setTimeout(() => A.startNear?.(), 1500)), 350);
+  (globalThis.requestIdleCallback ?? ((f) => setTimeout(f, 1)))(() => setTimeout(() => A.similar?.warmMap?.(), 4000)); // the map's library and tiles ahead (02.12.) // Nearby after the camera's question was answered (01.12.)
   A.engine?.runRules?.().catch(() => {});
   globalThis.SIGN = A; // for the debugging console only
 }
