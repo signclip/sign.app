@@ -8,6 +8,7 @@
 #   <target>/sqlite/        SQLite as WebAssembly                          ≈ 1.6 MB
 #   <target>/h3/            H3 cells for o_                                ≈ 0.5 MB
 #   <target>/mediapipe/     MediaPipe's vision tasks (landmarks :~l)       ≈ 15 MB, its model ≈ 14 MB (see model below)
+#   <target>/face-api/      faces → likeness :~k (02.12.), library and nets ≈ 13.4 MB (MIT)
 # The app (signclip/sign, 5-take/whisper-engine.js, 3-index/sqlite.js, 5-take/where.js) asks for exactly these paths.
 # With `server` as second word, for the server that computes for atlas (signclip/sign gateway/compute.mjs) – never for
 # the web app or the APK, it is far too large for a phone:
@@ -44,6 +45,11 @@ get https://registry.npmjs.org/h3-js/-/h3-js-4.5.0.tgz \
 get https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-1.2.3.tgz \
   'sxJyfhbN+EamexhaaCmUlw7v8vWWMum7VDsORe6d4c8Dk/xlI4qiIgoSw9cE9hpvYhVRRVLIA8y605FbqWkNeQ==' mediapipe \
   vision_bundle.mjs wasm/vision_wasm_module_internal.js wasm/vision_wasm_module_internal.wasm
+get https://registry.npmjs.org/@vladmandic/face-api/-/face-api-1.7.15.tgz \
+  'WDMmK3CfNLo8jylWqMoQgf4nIst3M0fzx1dnac96wv/dvMTN4DxC/Pq1DGtduDk1lktCamQ3MIDXFnvrdHTXDw==' face-api \
+  dist/face-api.esm.js model/ssd_mobilenetv1_model-weights_manifest.json model/ssd_mobilenetv1_model.bin \
+  model/face_landmark_68_model-weights_manifest.json model/face_landmark_68_model.bin \
+  model/face_recognition_model-weights_manifest.json model/face_recognition_model.bin
 
 tree() { # tree <tarball address> <sha512, Base64> <folder> <folders of the package…>: whole folders, as they are
   url=$1; want=$2; dir=$3; shift 3
