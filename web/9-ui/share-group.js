@@ -108,7 +108,10 @@ export async function moonsOfTide(ctx, { now = Date.now(), again = false } = {})
 }
 
 /** Moon: the view all a known person gave this device (she consented at her sealed folder), for the hello back of her next device; null when there is none or it cannot be read now. */
-const herKey = (ctx, user) => Promise.resolve(ctx.keyOfAccount?.(user)).catch(() => null).then((k) => k ?? null);
+// The moon gives a known person's next device the access to her account, never her keys (05.12., user: „sollte direkt von
+// Gerät zu Gerät sein“): her keys come from a device of hers (share-seal.js giveDevice) or her paper. Her choice to be
+// helped by the moon as well lands here, when it is built (TODO sharing point: restore by the moon).
+const herKey = async () => null;
 
 /**
  * Moon: this device stands in the tide's description with its pickup key (30.11.) – before every welcome, so whoever

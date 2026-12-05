@@ -20,7 +20,7 @@ import { lagoonPlane } from './similar-lagoon.js';
 import { middleNow } from '../5-take/where.js';
 import { layoutOf } from './similar-arrange.js';
 import { inBundle, inCell, sortedBy, railsOpen, bundled, autoGroup, bundlesOf } from './similar-zoom.js';
-import { areasOf, aroundOf, NO_SPOT, swarmMarks, nestOf, MAP_RES } from './dune-map.js';
+import { areasOf, aroundOf, NO_SPOT, swarmMarks, pointMarks, withSwarms, nestOf, MAP_RES } from './dune-map.js';
 import { baseOf, middleOf, townsOf, townNamed } from './basemap.js';
 import { step as logStep } from './debug.js';
 import { dunesIn, duneOf } from '../1-model/dune-text.js';
@@ -353,7 +353,11 @@ export function similarFlow(A) {
   }
   function marksNow() {
     const f = A.st.filters, wheres = A.engine?.whereAll?.() ?? [];
-    const marks = wheres.length ? swarmMarks(wheres, { span: f.on.date ? f.value.date : null, chosen: f.on.sharing ? f.value.sharing ?? [] : [] }).map((m) => ({ ...m, at: middleNow(m.cell) })).filter((m) => m.at) : [];
+    const span = f.on.date ? f.value.date : null, chosen = f.on.sharing ? f.value.sharing ?? [] : [];
+    const swarms = wheres.length ? swarmMarks(wheres, { span, chosen }) : [];
+    // every sharing point where its takes were made (05.12., user: „Sharing points und swarm auf der map“): a card beside the groups' bubbles; a group that shows as a swarm keeps its bubble
+    const points = withSwarms(pointMarks(A.data.similarLists?.all ?? [], { span, chosen, skip: [...new Set(swarms.map((m) => m.label))], texts: { own: A.person?.label || 'own' } }), wheres, { span, chosen }); // a group without a dune of its own: there, with its swarm
+    const marks = [...swarms, ...points].map((m) => ({ ...m, at: middleNow(m.cell) })).filter((m) => m.at);
     // the bubble that is open (gestures-take.js onMapWho): still there in this time? its someone still among them? her connections for the ring
     const was = A.data.mapWho ?? null, i = was ? marks.findIndex((m) => m.label === was.label && m.cell === was.cell) : -1;
     const one = i >= 0 && was.someone ? marks[i].who.findIndex((p) => (p.id ?? p.label) === was.someone) : -1;
@@ -386,9 +390,9 @@ export function similarFlow(A) {
     if (!towns) townsOf().then((t) => { towns = t; }, () => {}); // for a town written by its name (compute)
     // where groups took someone in, at any time (29.11.): their areas belong to the map too, so it need not move when a group's bubble appears with the time
     const met = [...new Set(swarmMarks(A.engine?.whereAll?.() ?? []).map((m) => parentCell(m.cell, MAP_RES[Math.max(0, Math.min(2, level))])).filter(Boolean).map((id) => `o_${id}`))].filter((id) => !taken.some((a) => a.id === id));
-    const areas = [...taken, ...met.map((id) => ({ id, n: 0 })), ...(f.value.spot ?? []).filter((id) => /^o_[0-9a-f]{15,16}$/i.test(id) && !taken.some((a) => a.id === id) && !met.includes(id)).map((id) => ({ id, n: 0 }))]; // a chosen area without takes (a spot written as text, 29.11.): its outline on the map all the same
+    const areas = [...taken, ...met.map((id) => ({ id, n: 0 })), ...(f.value.spot ?? []).filter((id) => /^o_[0-9a-f]{15,16}$/i.test(id) && !taken.some((a) => a.id === id) && !met.includes(id)).map((id) => ({ id, n: 0, exact: true }))]; // a chosen area without takes (a spot written as text, 29.11.; marked by a finger, 02.12.): its outline on the map all the same – as it lies, never drawn larger or moved (exact, 05.12.), so what a finger marked stays one piece
     const here = areas.length ? null : A.take?.here?.() ?? null;
-    const key = areas.length ? areas.map((a) => a.id + a.n).join() : `none:${here ?? ''}`;
+    const key = areas.length ? areas.map((a) => a.id + a.n + (a.exact ? 'x' : '')).join() : `none:${here ?? ''}`;
     if (key === mapKey) return;
     mapKey = key;
     import('../5-take/where.js').then(async ({ outlineOf, centre }) => {
@@ -525,6 +529,7 @@ export function similarFlow(A) {
     A.dispatch({ type: 'pick', key });
     const e = s.entries.find((x) => x.key === key);
     A.data.picked = e ?? null; // the single view keeps its result while the results change (20.11.)
+    A.notePage?.open(e ?? null); // a note: read and shown whole in its window (note-view.js, 05.12.)
     const mine = e?.pieces ? e.pieces.map((p) => ({ store: p.from, path: p.path })) : e?.at ? [e.at] : [];
     const folders = e?.pieces?.[0]?.pile === 'hello' ? e.pieces[0].candidates ?? [] : [];
     s.cmp = folders.length ? { key, folders, i: 0, from: e.pieces[0].from, mine } : null;
@@ -730,6 +735,6 @@ export function similarFlow(A) {
     if (!v.paused) a.play().catch((err) => debugNote({ method: 'play', where: e.sound.path, error: String(err?.message ?? err).slice(0, 200), ms: 0 }));
   }
 
-  const close = () => { if (s.carried) return; s.look = null; s.playing = null; s.cmp = null; A.data.picked = null; stopBelow(); tell(); }; // someone lies in the window: her pile stays until she is decided
+  const close = () => { if (s.carried) return; s.look = null; s.playing = null; s.cmp = null; A.data.picked = null; A.notePage?.close(); stopBelow(); tell(); }; // someone lies in the window: her pile stays until she is decided
   return { warmMap, toLineMany, chooseWritten, landFor, refresh, plane, seen, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareLagoon, shareElement, saveSearch: (...a) => shareLagoon(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, get comparing() { return Boolean(s.cmp); } };
 }

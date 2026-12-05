@@ -10,6 +10,9 @@
 //                       26.11.: also at a moment inside the video (picOf(where, ms): the right half of a cut), kept
 //                       as index/wake/<u_>.<ms>.jpg; a dark frame is shown but not kept, so it is drawn anew next
 //                       time; a folder's listing is asked again when a wake is missing (≥ LIST_AGAIN_MS later).
+//              note     a note's own file (05.12.): the :x strand that came as .x.md (.markdown, .txt), found through the
+//                       chain or the chains it builds on (a changed context keeps the note below it), read when it is
+//                       shown – its first NOTE_READ = 1 MiB (a note of 100 KB ≈ 60–150 ms to read on a phone).
 // Depends:   1-model (ids, filename, file), 9-ui/frame.js, 9-ui/debug.js
 // Test:      needs a browser (pictures); the index it reads is tested in tests/index.test.mjs.
 //            26.11. (user: the app hung, waiting before a take plays): a file of this device is no longer read to be
@@ -48,6 +51,7 @@ export const isEcho = (c) => Boolean(c?.defs?.has('chain.1')) && [...c.defs.valu
 const LIST_AGAIN_MS = 30_000;
 export const WAKE_FIRST = 3 * 512 * 1024;
 export const KEPT = LIMITS['far.kept'].value; // the preselection, 96 MiB; what counts: limit('far.kept')
+export const NOTE_READ = 2 ** 20; // of a note's own file: what is read to show it
 const typeOf = (path) => (path.endsWith('.png') ? 'image/png' : path.endsWith('.wav') ? 'audio/wav' : path.endsWith('.webm') ? 'video/webm' : 'video/mp4'); // as recorded (settings.js pickVideoType)
 /** A file of this device as the browser holds it (nothing read), under the type its name says; null where the store has none. */
 const onDisk = async (p) => { const b = p.store.blob ? await p.store.blob(p.path).catch(() => null) : null; return b && b.type !== typeOf(p.path) ? b.slice(0, b.size, typeOf(p.path)) : b; };
@@ -90,6 +94,29 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
     const where = x && at(index.sharingPoints(writeId(x.id)).find((p) => /\.x\.sign$/.test(p)));
     if (!where) return '';
     return readFile(dec.decode(await where.store.read(where.path))).rows.map((r) => r.text ?? '').join(' ').trim();
+  }
+  /**
+   * A note's own file (05.12.): the :x strand of this chain – or of the chains it builds on, at most 32 steps down –
+   * that lies as .x.md, .x.markdown or .x.txt. A line (only references to takes) has none of its own.
+   * → { store, path, name (as it stands at the strand) } or null
+   */
+  function noteOf(chain) {
+    const { index } = now();
+    if (!chain?.defs || !index || [...chain.defs.values()].every((d) => d.kind === 'chain')) return null;
+    for (let c = chain, n = 0; c && n < 32; c = c.below ? index.tables.chains.get(c.below) : null, n++) {
+      for (const d of c.defs.values()) {
+        if (d.kind !== 'x' || !d.id || d.echo) continue;
+        const where = at(index.sharingPoints(writeId(d.id)).find((p) => /\.x\.(md|markdown|txt)$/.test(p)));
+        if (where) return { ...where, name: d.label ?? '' };
+      }
+    }
+    return null;
+  }
+  /** The text of a note's own file, its first NOTE_READ bytes (a sign cut in two at the end is left out). */
+  async function noteText(where, most = NOTE_READ) {
+    const piece = where.store.readPiece ? await where.store.readPiece(where.path, 0, most).catch(() => null) : null;
+    const bytes = piece ?? (await where.store.read(where.path)).subarray(0, most);
+    return dec.decode(bytes).replace(/\uFFFD+$/, '');
   }
   /** The playable file of a picture or video: { url, picture } — read once, kept among the last few (ahead.js). */
   const files = filesOf(async (p) => {
@@ -205,5 +232,5 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
       else files.ahead([w]);
     }
   };
-  return { visualOf, soundOf, contextTextOf, heardOf, picOf, playable, ahead, at };
+  return { visualOf, soundOf, contextTextOf, heardOf, noteOf, noteText, picOf, playable, ahead, at };
 }

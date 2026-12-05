@@ -27,13 +27,14 @@
 // In / out:  peopleFromRow(text, { group, found }) → { text, people, groups } ·
 //            logseqPeople(files: [{ name, text }]) → { text (vCard 3.0), people, groups: [labels] } ·
 //            instagramPeople(files: [{ name, text }]) → same · isPeopleFile(name) → 'instagram' | 'logseq?' | null
-// Depends:   1-model/vcard.js (writeCards)
+// Depends:   1-model/vcard.js (writeCards), markdown.js (pageName)
 // Test:      tests/people.test.mjs
 // Limits:    reads only the page properties at the top (the first block); journals stay notes (markdown.js: their
 //            [[links]] are words, Similar finds them by her name) · Instagram: what the export lists (no pictures, no
 //            numbers – an account is only its name and when) · no network is asked (a name is not checked to exist).
 
 import { writeCards } from './vcard.js';
+import { pageName } from './markdown.js'; // a page's name from its file's name: one reading for cards and for notes (05.12.)
 import { contextTree } from './context.js';
 
 const PERSON = /^(person|people|personen|kontakt|kontakte|contact|contacts|someone|mensch)$/i;
@@ -54,7 +55,6 @@ const REACH = new Set([...MAIL, ...PHONE, ...WEB, ...ADDRESS, ...Object.keys(SOC
 
 const clean = (v) => String(v ?? '').replace(/\[\[([^\]]+)\]\]/g, '$1').replace(/(^|\s)#(\S+)/g, '$1$2').trim();
 const many = (v) => String(v ?? '').split(/,(?![^[]*\]\])/).map(clean).filter(Boolean);
-const pageName = (name) => { let n = String(name).split('/').pop().replace(/\.(md|markdown|org)$/i, '').replace(/___/g, '/'); try { n = decodeURIComponent(n); } catch { /* as it is */ } return n.replace(/%2F/gi, '/').trim(); };
 const shortName = (page) => page.split('/').pop().trim();
 
 /** The properties at the top of a Logseq page: key → value (lower-case keys). */

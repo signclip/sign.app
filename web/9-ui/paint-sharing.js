@@ -2,7 +2,7 @@
 // sharing-view.js, and turns the new gestures into the engine's roles.
 //
 // Purpose:   accounts top left (roles square, persons round, the current one ringed) · + top right · this device as
-//            the first tile with the person's name in a round bubble (front: from now on · behind it: what is stored)
+//            my own as one circle with my name (05.12.; ↑ from it away from hello = the paper rises)
 //            · beside it the way in: hello → join → sign (sharing-view.js JOIN_LOOKS) · the moon's piles hello · join
 //            · within · quiet with their counts · every sharing point as a tile with its small strand arcs (a group:
 //            below its name how many are within, the number as on the piles) · lines from
@@ -36,7 +36,7 @@ export function tideOf(snap) {
 }
 
 /** Everything of the menu: { html, svg, layout }. snap: engine snapshot · size { w, h } · drag: { from, x, y } while carrying */
-export function sharingView(snap, size, { drag = null } = {}) {
+export function sharingView(snap, size, { drag = null, rise = false } = {}) {
   const tide = tideOf(snap);
   const hiddenTide = tide.tile && ['offer', 'sending', 'sent', 'accepted', 'loading'].includes(tide.look);
   const mark = (role) => `${snap.pulse === role ? ' breathe' : ''}${snap.flash === role ? ' flash' : ''}${snap.shake === role ? ' shake' : ''}${snap.fresh?.has?.(role) ? ' appear' : ''}`;
@@ -47,6 +47,7 @@ export function sharingView(snap, size, { drag = null } = {}) {
     : snap.browse ? snap.browse.map((b, i) => ({ ...b, role: `browse:${i}`, choice: true }))
     : [...real.map((t) => ({ ...t, role: `sp:${t.n}` })), ...(snap.incoming ?? []).map((x, i) => ({ ...x, role: `incoming:${i}`, waitsForMe: true })),
       ...(snap.acceptThere ? [{ label: snap.acceptThere.label, role: 'accept-there', waitsForMe: true }] : []),
+      ...(snap.found ?? []).map((x, i) => ({ label: x.label, role: `found:${i}`, waitsForMe: true })), // found by itself (05.12., share-found.js): a drive plugged into the phone, a store in the network
       ...(snap.contacts != null ? [{ label: '', role: 'contacts', contacts: snap.contacts }] : []),
       ...(snap.near != null ? [{ label: '', role: 'near', near: snap.near }] : [])]; // who is here (30.11., share-near.js): after my contacts; 0 = faint // my contacts (29.11., share-contacts.js): after the sharing points; 0 = faint, a tap chooses a .vcf
   const self = snap.self ?? { id: 'me', label: snap.own };
@@ -61,9 +62,8 @@ export function sharingView(snap, size, { drag = null } = {}) {
   for (const a of L.accounts) html.push(`<span class="acc${a.square ? ' square' : ''}${a.current ? ' current' : ''}${a.joined === 'waiting' ? ' waiting' : ''}${mark(a.roleKey)}" data-role="${a.roleKey}" style="left:${f1(a.x - a.s / 2)}px;top:${f1(a.y - a.s / 2)}px;width:${f1(a.s)}px;height:${f1(a.s)}px">${esc(String(a.label ?? '?').charAt(0).toUpperCase())}${a.count ? `<sup>${Number(a.count)}</sup>` : ''}</span>`);
   html.push(`<span class="plus${snap.clip === 'ready' ? ' ready' : ''}${mark('add:new')}" data-role="add:new" style="left:${f1(L.plus.x - L.plus.s / 2)}px;top:${f1(L.plus.y - L.plus.s / 2)}px;width:${f1(L.plus.s)}px;height:${f1(L.plus.s)}px">+</span>`);
   const d = L.device;
-  html.push(`<div class="tile device${chosen('own')}${mark('sp:0')}" data-role="sp:0" style="left:${f1(d.x)}px;top:${f1(d.y)}px;width:${f1(d.s)}px;height:${f1(d.s)}px"></div>`);
-  html.push(`<span class="bubble-acc back" data-role="dev:all" style="left:${f1(d.back.x - d.back.r)}px;top:${f1(d.back.y - d.back.r)}px;width:${f1(2 * d.back.r)}px;height:${f1(2 * d.back.r)}px"></span>`);
-  html.push(`<span class="bubble-acc front" data-role="dev:new" style="left:${f1(d.front.x - d.front.r)}px;top:${f1(d.front.y - d.front.r)}px;width:${f1(2 * d.front.r)}px;height:${f1(2 * d.front.r)}px">${esc(cut(self.label, 9))}</span>`);
+  // my own (05.12., user): one circle with my name – carried = from now on, held and carried = all stored too; ↑ away from hello = the paper rises
+  html.push(`<span class="bubble-acc self${chosen('own')}${mark('sp:0')}${rise ? ' rise' : ''}" data-role="sp:0" style="left:${f1(d.front.x - d.front.r)}px;top:${f1(d.front.y - d.front.r)}px;width:${f1(2 * d.front.r)}px;height:${f1(2 * d.front.r)}px">${esc(cut(self.label, 9))}</span>`);
   if (tide.tile && tide.look !== 'none' && tide.look !== 'joined') {
     const h = L.hello, j = L.join, look = tide.look;
     svg.push(`<path class="way ${look}" d="${bridge(d.front, h, 0.1)}"/>`);
@@ -99,7 +99,7 @@ export function sharingView(snap, size, { drag = null } = {}) {
   if (snap.apps?.length) html.push(appRow(snap.apps, L.k)); // the native app: every app that takes a share, side by side, sliding (as until 16.11.)
   if (snap.confirm) html.push(confirmHtml(snap.confirm, size, L.k));
   if (snap.note) html.push(`<div class="menu-note" data-role="note">${esc(snap.note)}</div>`);
-  if (drag) svg.push(`<path class="carry ${drag.from === 'dev:all' ? 'all' : 'new'}" d="M${f1(drag.x0)} ${f1(drag.y0)}L${f1(drag.x)} ${f1(drag.y)}"/>`);
+  if (drag && !drag.rise) svg.push(`<path class="carry ${drag.all ? 'all' : 'new'}" d="M${f1(drag.x0)} ${f1(drag.y0)}L${f1(drag.x)} ${f1(drag.y)}"/>`);
   return { html: html.join(''), svg: svg.join(''), layout: L, tide };
 }
 

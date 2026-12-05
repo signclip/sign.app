@@ -18,20 +18,33 @@
 //            The browser never says from which folder a dropped or shared file came (name, size, type, date only):
 //            then there is no such line. The file stays an original (no ~).
 //            sortFile decides, takeFromFile saves; both know no screen.
-// Depends:   4-save/save-take.js, 1-model/markdown.js
-// Test:      tests/intake.test.mjs
-// Limits:    a file is read whole into memory: ≈ 2 × its size for a moment, so a phone takes ≈ 200–500 MB at once;
+//            05.12. (user: „Import von Logseq … mit eigenständigen Videodateien eingebettet … vollständig anzeigen“):
+//              a note keeps its own file beside its context (:x.2(Name.md), save-take.js note) – so it is shown whole;
+//              its time is the day it is from, where the note says it (a journal's name, date::), else now;
+//              a file a note embeds (![…](../assets/clip.mp4)) stays a Take of its own – its context: the words of
+//              its name, the note's title and the words of the block that embeds it (besideOf);
+//              the note and the files it embeds are joined by a line on top of the note (linePages, add-line.js):
+//                :chain.1!(the note)  :chain.2!(clip one)  :chain.3!(clip two)
+//                {:chain.2} {:chain.3}'t(…)      in the order the note embeds them
+//                {:chain.1}
+//              a file that came in earlier is found by its name at its strand and joined the same way.
+// Depends:   4-save/save-take.js, 4-save/add-line.js, 1-model/markdown.js
+// Test:      tests/intake.test.mjs, tests/outline.test.mjs
+// Limits:    a note up to OUTLINE_MOST = 4 MiB is read for what it embeds and for its day, a longer one by its words ·
+//            a file is read whole into memory: ≈ 2 × its size for a moment, so a phone takes ≈ 200–500 MB at once;
 //            larger files need reading in pieces (the sealed pieces of 8 MiB are there, the stores still take a file
 //            whole) · the length of a video is given by the caller (the browser reads it from the file) ·
 //            at most 12 words of a file name go into the context.
 
 import { saveTake } from '../4-save/save-take.js';
-import { readMarkdown, noteContext } from '../1-model/markdown.js';
+import { addLine } from '../4-save/add-line.js';
+import { readMarkdown, noteContext, readOutline, whenOf, besideWords } from '../1-model/markdown.js';
 import { limit, LIMITS } from '../1-model/limits.js';
 
 const WORD = /[\p{L}\p{N}][\p{L}\p{N}\-]*/gu;
 const dec = new TextDecoder();
 export const MOST_AT_ONCE = LIMITS.intake.value; // the preselection, 500 MiB; what counts: limit('intake')
+export const OUTLINE_MOST = 4 * 2 ** 20; // a note up to 4 MiB is read block by block when it comes in (≈ 0.3 s, a phone ≈ 1 s); a longer one comes in by its words alone
 
 /** The words of a file name, without its ending: 'Urlaub_Ostsee 2024.mp4' → '(Urlaub Ostsee 2024)'. */
 export function nameContext(name) {
@@ -75,20 +88,70 @@ export function sortFile({ name = '', type = '', size = 0 }) {
   return { refused: `no strand for .${ext || type || '?'} yet` };
 }
 
+/** A file's name as notes and strands are compared by it: its last part, as it stands at a strand, small letters. */
+export const nameKey = (name) => nameLabel(String(name).split(/[\\/]/).pop()).toLowerCase();
+const noteEnding = (name) => { const end = /\.([A-Za-z0-9]{1,8})$/.exec(name)?.[1]?.toLowerCase(); return ['md', 'markdown', 'txt'].includes(end) ? end : 'md'; };
+
+/**
+ * What the notes of one intake say about the files beside them (05.12.). notes: [{ name, text }] →
+ * { outlines: [outline] (one per note, in their order) · words: Map(nameKey → words) · made: Map(nameKey → ms) · wanted: Set(nameKey) }
+ * – per embedded file the words of the first note that embeds it and that note's day; wanted = every file a note embeds.
+ */
+export function besideOf(notes) {
+  const outlines = [], words = new Map(), made = new Map(), wanted = new Set();
+  for (const n of notes) {
+    const outline = n.text.length <= OUTLINE_MOST ? readOutline(n.text, n.name) : { title: '', properties: [], blocks: [], embeds: [], lines: 0 }, when = whenOf(outline, n.name);
+    outlines.push(outline);
+    for (const e of outline.embeds) {
+      const key = nameKey(e.file);
+      wanted.add(key);
+      if (!words.has(key)) words.set(key, besideWords(outline, e.file));
+      if (when != null && !made.has(key)) made.set(key, when);
+    }
+  }
+  return { outlines, words, made, wanted };
+}
+
 /**
  * Save one file as a Take. file: { name, type, size, bytes } · lengthMs: of a video · from: where it came from
  * ({ label, path, id }: a folder brought in by Plus, later a sending app or a link) – missing = not known (the browser
- * names no folder for a dropped or shared file) · the rest as saveTake.
- * → { saved (what saveTake gives), as } or { refused }
+ * names no folder for a dropped or shared file) · made: when it was made, if known (ms) · beside: words a note says
+ * about this file (besideOf) – they join the words of its name · outline: the note read already (else it is read here) ·
+ * the rest as saveTake.
+ * → { saved (what saveTake gives), as, embeds: [nameKey] (a note: the files it embeds) } or { refused }
  */
-export async function takeFromFile(file, { store, device, person, deviceKey = null, now = Date.now(), lengthMs = 0, cell = null, from = null }) {
+export async function takeFromFile(file, { store, device, person, deviceKey = null, now = Date.now(), lengthMs = 0, cell = null, from = null, made = null, beside = [], outline = null }) {
   const sorted = sortFile(file);
   if (sorted.refused) return sorted;
-  const context = sorted.as === 'note' ? noteContext(readMarkdown(dec.decode(file.bytes), file.name)) : sorted.as === 'page' ? noteContext(readPage(dec.decode(file.bytes), file.name)) : nameContext(file.name);
+  const text = sorted.as === 'v' ? null : dec.decode(file.bytes);
+  const seen = new Set(), own = [...nameContext(file.name).slice(1, -1).split(' '), ...beside].filter((w) => w && !seen.has(w.toLowerCase()) && seen.add(w.toLowerCase())); // a video: the words of its name, then what a note says about it – each once, however it is written
+  const context = sorted.as === 'note' ? noteContext(readMarkdown(text, file.name)) : sorted.as === 'page' ? noteContext(readPage(text, file.name)) : own.length ? `(${own.join(' ')})` : '';
   if (sorted.as !== 'v' && context === '()') return { refused: 'no words in this note' };
   // its name stands at its strand (:v.1(name)); where it came from is the from → to line of sharing (G4a), only when known
   const kind = sorted.as === 'v' ? 'v' : 'x'; // a page, a post: words, like a note
-  const origin = from ? { label: from.label ?? null, path: from.path ?? null, id: from.id ?? null, what: [`${kind}.1`] } : null;
-  const saved = await saveTake({ store, device, person, deviceKey, now, cell, lengthMs, context, video: kind === 'v' ? file.bytes : null, from: origin, names: { [kind]: nameLabel(file.name) } });
-  return { saved, as: sorted.as };
+  const read = sorted.as !== 'note' ? null : outline ?? (file.bytes.length <= OUTLINE_MOST ? readOutline(text, file.name) : null);
+  const note = sorted.as === 'note' ? { bytes: file.bytes, name: nameLabel(file.name), ext: noteEnding(file.name) } : null; // the note's own file, kept as it came (05.12.): :x.2(name)
+  const origin = from ? { label: from.label ?? null, path: from.path ?? null, id: from.id ?? null, what: [note ? 'x.2' : `${kind}.1`] } : null; // what came from there: the file itself
+  const saved = await saveTake({ store, device, person, deviceKey, now, made: made ?? (note ? whenOf(read, file.name) : null), cell, lengthMs, context, video: kind === 'v' ? file.bytes : null, from: origin, names: note ? {} : { [kind]: nameLabel(file.name) }, note });
+  return { saved, as: sorted.as, embeds: (read?.embeds ?? []).map((e) => nameKey(e.file)) };
+}
+
+/**
+ * Notes and the files they embed, joined (05.12.): for every note a line on top of it, its embedded Takes in the
+ * note's order (add-line.js). pages: [{ chain: path in own, embeds: [nameKey] }] · takes: Map(nameKey → { store, path })
+ * – the chains of the files that are Takes (this intake's, and earlier ones found by their name) · own: where the
+ * notes lie and the lines go. A note none of whose files is a Take gets no line.
+ * → [{ page, chain (the line's path), joined: how many }]
+ */
+export async function linePages({ own, pages, takes, device, person, deviceKey = null, now = Date.now() }) {
+  const out = [];
+  for (const page of pages) {
+    const found = [...new Set(page.embeds)].map((key) => takes.get(key)).filter(Boolean);
+    if (!found.length) continue;
+    const elements = [];
+    for (const t of found) elements.push({ bytes: await (t.store ?? own).read(t.path) });
+    const { chain } = await addLine({ own, chainPath: page.chain, elements, together: false, device, person, deviceKey, now });
+    out.push({ page: page.chain, chain, joined: elements.length });
+  }
+  return out;
 }

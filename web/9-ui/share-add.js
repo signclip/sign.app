@@ -274,12 +274,12 @@ export async function addMoon(ctx, text) {
   return ctx.say(ctx.t('copied')); // done: the tile flashes
 }
 
-/** Ordner wählen: a folder or disk, read and write, brought into Similar. */
-export async function pickFolder(ctx) {
+/** Ordner wählen: a folder or disk, read and write, brought into Similar. volume (05.12.): a drive plugged into the phone – the picker opens there. */
+export async function pickFolder(ctx, { volume = null } = {}) {
   if (!canPick()) return ctx.say(ctx.t('menu.native'));
   const id = newSource();
   try {
-    const { name } = await folders.pick(id);
+    const { name } = await folders.pick(id, { volume });
     await ctx.edit({ add: { label: name, path: `folder:${name}`, id }, marks: ['show', 'write'] });
     await makeSharingPoint(ctx, id);
   } catch { /* the person closed the picker */ }

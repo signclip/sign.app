@@ -22,6 +22,15 @@
 //            (names = { v: … }). Where it came from – the source, the earlier folder or path – is the first step, so the
 //            lowest line, written as G4a writes sharing: {:v.1} {:sharing-point.1} {:sharing-point.2}'t(…) with
 //            :sharing-point.1^(source)=(path)!(q_…) and :sharing-point.2!(q_ this device). No known source, no line.
+// A note's own file (05.12., user: „vollständig anzeigen können, md und wie in Logseq“): a note brought in keeps the file
+//            it came as beside its context, as LOOM.md B5 says of every import – the bytes as they came, the ending
+//            as it came, no head inside (the hash in the chain covers it), its name as Bezeichnung:
+//              :x.1!(…)             its context, made here from the note (title, [[pages]], #tags)   take/x/… .x.sign
+//              :x.2(Reise.md)!(…)   the note itself                                                  take/x/… .x.md
+//              _({:x.1 :x.2})'t(…)
+//            The index opens .sign files only, so the note is found by its name and read when it is shown.
+//            made: when what came in was made, if that is known (a journal's day, a post's date) – it is the time
+//            in 't( ) and in the names; the IDs keep the moment it came in (as 4-save/import-take.js does).
 // EXTEND(S5, landmarks): :~l .l.parquet and :~m .m.mp4 come as echo in a new chain on top of this one (add-echo.js).
 
 import { relationLine } from '../2-storage/relations.js';
@@ -46,11 +55,12 @@ const enc = new TextEncoder();
  * wake: JPEG bytes of the first picture (96 × 96) or null · onto: path of the chain it adds to · keep: kinds taken over from there by reference (state.toKeep)
  * ontoStore: where that chain lies, if not in store (21.11.: a take of someone else – the new chain is one's own, with a reference)
  * waiting: a template (21.11.) – the context with an empty take _() beside it, waiting for takes
+ * note: { bytes, name, ext } – a note's own file, kept as it came beside its context (05.12.) · made: ms, when it was made if known
  * Returns { chain: { path, id }, paths }.
  */
-export async function saveTake({ device, person, cell = null, where = null, now = Date.now(), lengthMs = 0, context = '', video = null, picture = null, audio = null, store, deviceKey = null, onto = null, ontoStore = null, keep = [], wake = null, waiting = false, from = null, names = {} }) {
+export async function saveTake({ device, person, cell = null, where = null, now = Date.now(), lengthMs = 0, context = '', video = null, picture = null, audio = null, store, deviceKey = null, onto = null, ontoStore = null, keep = [], wake = null, waiting = false, from = null, names = {}, note = null, made = null }) {
   if (from && onto) throw new Error('an import is an original: from and onto never together');
-  const time = timeLabel(now, lengthMs);
+  const time = timeLabel(made ?? now, lengthMs);
   const words = context ? flatWords(context) : [];
   const base = { words, person: person.label, time };
   const make = () => newId({ q: device, n: person.id, o: cell, now });
@@ -60,11 +70,11 @@ export async function saveTake({ device, person, cell = null, where = null, now 
   const used = [];
   const echoes = []; // the wake: in the line, in front, but not recorded (outside _( ))
 
-  const add = async (kind, id, bytes, { ext, echo } = {}) => {
+  const add = async (kind, id, bytes, { ext, echo, label } = {}) => {
     const path = pathOf({ ...base, kind, u: uOf(id), ...(ext ? { ext } : {}), ...(echo ? { echo: echo.split(' ')[0] } : {}) });
     files.push({ path, bytes });
     const n = defs.filter((d) => d.startsWith(`:${artOf(kind, Boolean(echo))}.`)).length + 1;
-    defs.push(defLine(strandName(kind, n, Boolean(echo)), { label: echo ? undefined : names[kind], id: writeId(id, await hashBytes(bytes)), ...(echo ? { echo } : {}) })); // names: the file's own name, as Bezeichnung
+    defs.push(defLine(strandName(kind, n, Boolean(echo)), { label: echo ? undefined : label ?? names[kind], id: writeId(id, await hashBytes(bytes)), ...(echo ? { echo } : {}) })); // names: the file's own name, as Bezeichnung
     (echo ? echoes : used).push(strandName(kind, n, Boolean(echo)));
   };
 
@@ -83,6 +93,7 @@ export async function saveTake({ device, person, cell = null, where = null, now 
     const text = await signed(deviceKey, fileText(head('x', id), [], [storedText(context).replace(/\s*\n\s*/g, ' ').trim()]));
     await add('x', id, enc.encode(text));
   }
+  if (note?.bytes) await add('x', make(), note.bytes, { ext: note.ext ?? 'md', label: note.name ?? undefined }); // the note's own file, as it came (05.12.)
   if (!used.length && !(onto && keep.length)) throw new Error('a Take needs at least one strand'); // on top of a take: keeping it without its context is a change too (21.11.)
   if (wake && video) await add('w', make(), wake, { echo: 'wake :v.1' }); // the small picture, as echo of the video
 

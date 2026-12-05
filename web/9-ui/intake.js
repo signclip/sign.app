@@ -7,13 +7,21 @@
 //            30.11.: a .zip is opened (only what names people, notes and .vcf inside); an Instagram export's lists and
 //            Logseq pages that are someones or groups become my contacts (1-model/people-import.js); a Logseq page stays a
 //            note too.
-// Depends:   browser; 5-take/intake.js, device-keys.js
-// Test:      the logic in tests/intake.test.mjs; drop and share on a device.
+//            05.12. (user: „Import von Logseq … mit eigenständigen Videodateien eingebettet“): a note and the videos it
+//            embeds come in together – dropped together, or in one .zip (a Logseq folder: pages/, journals/, assets/).
+//            Each video is a Take of its own (its words: its name, the note's title, the block that embeds it; its
+//            day: the note's, where the note says it); the note keeps its own file and gets a line on top that names
+//            its videos in their order (5-take/intake.js besideOf, linePages). Out of a .zip only the videos a note
+//            embeds are read, one at a time; a video that came in before is found by its name.
+// Depends:   browser; 5-take/intake.js, note-view.js (takesBeside), device-keys.js
+// Test:      the logic in tests/intake.test.mjs and tests/outline.test.mjs; drop and share on a device.
 // Limits:    files one after the other · a video's length is read from the file by the browser (≤ 3 s wait, else 0) ·
+//            a video out of a .zip lies whole in memory while it is saved (≤ 500 MiB, 5-take/intake.js sortFile) ·
 //            sharing into the app needs the installed web app on Android (Chrome); iOS has no share target for web
 //            apps — there the way is the native app · a dropped folder is not walked: folders come in by Plus.
 
-import { takeFromFile, sortFile } from '../5-take/intake.js';
+import { takeFromFile, sortFile, besideOf, linePages, nameKey } from '../5-take/intake.js';
+import { takesBeside } from './note-view.js';
 import { entriesOf, bytesOf } from '../1-model/zip.js';
 import { logseqPeople, instagramPeople, isPeopleFile, propertiesOf, pageKind } from '../1-model/people-import.js';
 import { deviceKeys } from './device-keys.js';
@@ -35,17 +43,19 @@ export function intakeOf(A) {
   async function take(given) {
     if (!A.store || !A.person) { A.say?.('noch nicht bereit'); return 0; }
     const deviceKey = (await deviceKeys().catch(() => null))?.device ?? null;
-    let came = 0, people = 0;
+    let came = 0, people = 0, joined = 0;
     const refused = [];
     // a .zip (30.11.: an Instagram export, a Logseq graph): what is inside that names people or is a note or a contacts file
-    const files = [];
+    const files = [], packed = []; // packed (05.12.): the videos inside a .zip – read only when a note embeds them
     for (const f of given) {
       if (!/\.zip$/i.test(f.name ?? '') && f.type !== 'application/zip') { files.push(f); continue; }
       try {
         for (const e of await entriesOf(f)) {
-          if (!(isPeopleFile(e.name) || /\.(vcf|md|markdown)$/i.test(e.name)) || /(^|\/)(\.|__MACOSX|logseq\/bak|logseq\/\.recycle)/.test(e.name)) continue;
+          if (/(^|\/)(\.|__MACOSX|logseq\/bak|logseq\/\.recycle)/.test(e.name)) continue;
+          if (/\.mp4$/i.test(e.name)) { packed.push({ zip: f, entry: e }); continue; }
+          if (!(isPeopleFile(e.name) || /\.(vcf|md|markdown)$/i.test(e.name))) continue;
           const bytes = await bytesOf(f, e);
-          files.push(Object.assign(new Blob([bytes]), { name: e.name, type: /\.vcf$/i.test(e.name) ? 'text/vcard' : /\.json$/i.test(e.name) ? 'application/json' : 'text/markdown' }));
+          files.push(Object.assign(new Blob([bytes], { type: /\.vcf$/i.test(e.name) ? 'text/vcard' : /\.json$/i.test(e.name) ? 'application/json' : 'text/markdown' }), { name: e.name })); // its kind when it is made: a Blob's type cannot be set afterwards (05.12., seen in Chrome: every .zip was refused)
         }
       } catch (err) { console.warn('zip', err); refused.push(f.name); }
     }
@@ -61,6 +71,14 @@ export function intakeOf(A) {
       const r = read(list);
       if (r.people) people += (await A.engine?.importContacts(r.text, { name: label })) ?? 0;
     }
+    // notes and what they embed (05.12.): each note read once – the words and the day it gives the files beside it, and which videos of a .zip it wants
+    const leaf = (name) => String(name ?? 'file').split(/[\\/]/).pop() || 'file'; // a name without the folders of its .zip: they say where it lay, the name is its own
+    const notes = files.filter((f) => sortFile({ name: f.name ?? '', type: f.type ?? '', size: f.size ?? 0 }).as === 'note');
+    for (const f of notes) f.page ??= await f.text().catch(() => '');
+    const about = besideOf(notes.map((f) => ({ name: leaf(f.name), text: f.page })));
+    notes.forEach((f, i) => { f.outline = about.outlines[i]; });
+    for (const p of packed) if (about.wanted.has(nameKey(p.entry.name))) files.push({ name: p.entry.name, type: 'video/mp4', size: p.entry.size, bytes: () => bytesOf(p.zip, p.entry) });
+    const takesNow = new Map(), embedding = []; // nameKey → where this intake's video lies as a Take · the notes with what they embed
     for (const f of files) {
       if (isPeopleFile(f.name ?? '') === 'instagram') continue; // a list of accounts: no Take
       const file = { name: f.name ?? 'file', type: f.type ?? '', size: f.size ?? 0 };
@@ -75,18 +93,27 @@ export function intakeOf(A) {
           if (r.came) people += r.came; else refused.push(file.name);
           continue;
         }
-        if (sortFile(file).refused) { refused.push(file.name); continue; } // sorted before reading: a refused file is never loaded
-        const bytes = new Uint8Array(await f.arrayBuffer());
-        const got = await takeFromFile({ ...file, bytes }, { store: A.store, device: A.device, person: A.person, deviceKey, now: Date.now(), lengthMs: sortFile(file).as === 'v' ? await lengthOf(f) : 0 });
+        const as = sortFile(file).as;
+        if (!as) { refused.push(file.name); continue; } // sorted before reading: a refused file is never loaded
+        const bytes = f.bytes ? await f.bytes() : new Uint8Array(await f.arrayBuffer()), key = nameKey(file.name);
+        const got = await takeFromFile({ ...file, name: leaf(file.name), bytes }, { store: A.store, device: A.device, person: A.person, deviceKey, now: Date.now(), outline: f.outline ?? null,
+          lengthMs: as === 'v' ? await lengthOf(f.bytes ? new Blob([bytes], { type: 'video/mp4' }) : f) : 0, ...(as === 'v' ? { beside: about.words.get(key) ?? [], made: about.made.get(key) ?? null } : {}) });
         if (got.refused) { refused.push(file.name); continue; }
         came += 1;
+        if (as === 'v') takesNow.set(key, { store: A.store, path: got.saved.chain.path });
+        else if (got.embeds?.length) embedding.push({ chain: got.saved.chain.path, embeds: got.embeds });
         A.engine?.afterTake(got.saved.paths).catch(() => {});
         A.computed?.after(got); // a visual brought in gets its landmarks and mask like a take of one's own (computed.js)
         A.likeness?.after(got); // and its faces: an imported picture with one face and one name gives that name (likeness-flow.js)
       } catch (err) { console.warn('intake', err); refused.push(file.name); }
     }
+    if (embedding.length) { // a note and the files it embeds: a line on top of the note; a file that came in before is found by the name at its strand
+      const takes = new Map(takesNow), missing = [...new Set(embedding.flatMap((p) => p.embeds))].filter((k) => !takes.has(k));
+      if (missing.length && A.index) for (const [k, c] of takesBeside(null, A.index.tables, missing)) { const src = (A.sources ?? []).find((x) => x.name === c.from?.store); if (src && c.from?.path) takes.set(k, { store: src.store, path: c.from.path }); }
+      try { joined = (await linePages({ own: A.store, pages: embedding, takes, device: A.device, person: A.person, deviceKey })).reduce((n, l) => n + l.joined, 0); } catch (err) { console.warn('line of a note', err); }
+    }
     if (came) A.reindex?.();
-    A.say?.([came ? `${came} herein` : '', people ? `${people} Kontakte herein` : '', refused.length ? `nicht: ${refused.slice(0, 2).join(', ')}${refused.length > 2 ? ' …' : ''}` : ''].filter(Boolean).join(' · '));
+    A.say?.([came ? `${came} herein` : '', joined ? `${joined} eingebettet` : '', people ? `${people} Kontakte herein` : '', refused.length ? `nicht: ${refused.slice(0, 2).join(', ')}${refused.length > 2 ? ' …' : ''}` : ''].filter(Boolean).join(' · '));
     return came + people;
   }
 

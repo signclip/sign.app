@@ -53,6 +53,7 @@ import { insets, within, noPageZoom } from './safe.js';
 import { intakeOf } from './intake.js';
 import { similarFlow } from './similar-flow.js';
 import { coveOf } from './cove-app.js';
+import { notePageOf } from './note-view.js';
 import { lanternOf } from './lantern.js';
 import { passFlow } from './pass-flow.js';
 import { mediaOf } from './media.js';
@@ -267,6 +268,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.showAt = (play = true) => { const s = A.st; if (isLive(s)) { A.player.stop(); return A.take.liveAgain?.(); } const take = s.lines.at(-1).takes[Math.min(s.at, takesOn(s) - 1)]; return take ? A.player.show(take, 0, play && !take.saving ? { play: true, muted: s.rec === 'recording', onEnd: () => { A.paint(); const next = A.data.afterTake; A.data.afterTake = null; if (next && next.at === A.st.at) next(); } } : {}) : A.player.stop(); }; // afterTake: a chosen line plays on (gestures-take.js playLine, 28.11.)
   A.similar = similarFlow(A);
   A.cove = coveOf(A); // cove (05.12.): similar over sharing points and streams
+  A.notePage = notePageOf(A); // a note shown whole in the single view, as Logseq shows it and as written (05.12.)
 
   // ---------- onboarding: the app teaches itself (onboarding-steps.js) ----------
   A.onboardTook = async (paths) => {
@@ -476,7 +478,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const nTemplates = A.data.kindCounts?.template ?? 0; // the templates' bubble at the end of the row (21.11.): spread or tap = their lagoon
     const rowAll = rowText + (!earlier && !ob && !st.typing && nTemplates ? `<span class="kind-bubble" data-role="kinds:template"><em>_</em><b>${nTemplates}</b></span>` : '');
     if (rowEl.dataset.html !== rowAll) { rowEl.innerHTML = rowAll; rowEl.dataset.html = rowAll; }
-    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), looks: A.data.looks ?? {}, marked: [...(A.data.marked ?? [])], linksOf: graphLinks, picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindLagoon: A.data.kindLagoon ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', lagoon: A.data.lagoon ?? null, pan: A.data.pan ?? null, scene: A.similar?.plane?.() ?? null });
+    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), looks: A.data.looks ?? {}, marked: [...(A.data.marked ?? [])], linksOf: graphLinks, picked: A.data.picked ?? null, reads: A.notePage?.shown() ?? false, search: A.data.search ?? null, lang, kindLagoon: A.data.kindLagoon ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', lagoon: A.data.lagoon ?? null, pan: A.data.pan ?? null, scene: A.similar?.plane?.() ?? null });
     const lagoon = $('#similar'), lagoonOpen = st.similar !== 'closed';
     if (lagoonOpen !== Boolean(A.data.lagoonOpen)) { // Similar appears and goes moving (26.11., user): it comes in while the take glides down, fades while it glides back
       A.data.lagoonOpen = lagoonOpen;
@@ -515,6 +517,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     pv.style.visibility = st.dstrands?.v === false ? 'hidden' : ''; // the picture strand of the single view off: only context and sound (20.11.)
     if (db) { Object.assign(pv.style, { left: `${db.x}px`, top: `${db.y}px`, width: `${db.w}px`, height: `${db.h}px`, clipPath: `path('${outline(L.single, 0, db.x, db.y)}')` }); const e = (A.data.picked?.key === st.pick ? A.data.picked : null) ?? (A.data.entries ?? []).find((x) => x.key === st.pick); if (e?.thumb && pv.poster !== e.thumb) pv.poster = e.thumb; }
     else if (pv.src) { pv.pause(); pv.removeAttribute('src'); pv.poster = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; pv.load(); } // transparent: never the WebView's grey placeholder
+    A.notePage?.paint(L); // the note of the result shown single lies where its window is (note-view.js, 05.12.)
     $('#note').textContent = A.data.note ?? '';
     const o = st.onboard;
     let h = o.on ? hintOf({ ...o, takeNow: st.rec !== 'idle', shareOpen: st.share, join: A.data.sharing?.tide?.look }) : null;
@@ -546,7 +549,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   }
   function paintSharing() {
     if (!A.data.snap) return;
-    const v = sharingView(A.data.snap, { w: innerWidth, h: innerHeight }, { drag: A.data.drag });
+    const v = sharingView(A.data.snap, { w: innerWidth, h: innerHeight }, { drag: A.data.drag, rise: A.data.rise });
     A.data.sharing = v;
     $('#sharing').classList.toggle('choose', A.data.snap.meaning === 'choose');
     if ($('#sharing-svg').dataset.text !== v.svg) { $('#sharing-svg').innerHTML = v.svg; $('#sharing-svg').dataset.text = v.svg; }

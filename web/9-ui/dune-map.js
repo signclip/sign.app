@@ -7,15 +7,32 @@
 //            map (26.11., basemap.js: land, lakes, borders, rivers, towns from tiles inside the app – nothing leaves the
 //            phone); mapView gives the projection both share.
 // In / out:  areasOf(spots, level) → [{ id, n }] · fitMap(shapes, box) → [{ id, n, d, x, y }] (svg paths) ·
+//            swarmMarks(wheres) · pointMarks(entries) → groups with their swarms and sharing points, each where it lands ·
 //            mapView(shapes, box) → { hexes, at, view, scale } · aroundOf(shapes) → the stretch to load the base map for
 // Depends:   similar-range.js (parentCell); the outlines come from where.js outlineOf (h3-js, loaded once)
 // Test:      tests/ui.test.mjs
+//            05.12. (user: „die Sechsecke lagen … entfernt voneinander und ließen sich nicht smooth drüber wischen“):
+//            areas that lie side by side belong together: drawn larger round their common middle and moved only
+//            as one – they stay a honeycomb, edge on edge; an area marked by a finger and holding no take (exact) is
+//            drawn as it lies, never larger, never moved; resSeen says which step a finger marks at: the finest whose
+//            cell the eye sees at least 17 px large.
 // Limits:    ≤ 60 areas drawn; equirectangular with cos(latitude) – fine for the few hundred km a person moves;
 //            an area is drawn at least 17 px from its middle to a corner (a finger finds it), then no longer to scale.
 
 import { parentCell } from './similar-range.js';
 
 export const MAP_RES = [3, 4, 5];
+/** H3's mean edge per resolution 0 … 5 in km: about what a cell measures from its middle to a corner. */
+export const EDGE_KM = [1107.71, 418.68, 158.24, 59.81, 22.61, 8.54];
+/**
+ * The step a finger marks at (05.12.): the finest resolution, at most `most`, whose cell is drawn at least `min` px
+ * from its middle to a corner at this scale (px per degree of latitude) – what the eye sees as one area; the
+ * coarsest (0) when even that is smaller.
+ */
+export function resSeen(scale, min = 17, most = 5) {
+  for (let r = Math.max(0, Math.min(5, most)); r > 0; r--) if ((EDGE_KM[r] / 111.32) * scale >= min) return r;
+  return 0;
+}
 export const NO_SPOT = 'none'; // the id of the shape that only says where the map looks, when no take carries a spot (29.11.)
 
 /** The areas at a level (0 coarse … 2 cell) with how many takes lie in each. */
@@ -135,6 +152,52 @@ export function swarmMarks(wheres, { span = null, chosen = [], max = Infinity } 
   return out.sort((a, b) => b.n - a.n || a.label.localeCompare(b.label, 'de')).slice(0, max);
 }
 
+/**
+ * Sharing points on the map (05.12., user: „Sharing points und swarm auf der map“; 29.11.: „auf der Karte someones und
+ * sharing points“): a sharing point lands where its takes were made. One card per sharing point, at the cell that holds
+ * most of its takes in the time chosen (even: where its newest take was made). A group that shows as a swarm keeps that
+ * bubble (skip) – one mark per sharing point.
+ * entries: [{ sharing: [labels], spot, t }] (what Similar holds) · span: [from, to] ms, null = every time · chosen:
+ * what is chosen at wer · skip: labels drawn already · texts: { label: the name to show } (this device: the person)
+ * → [{ label, text, cell, n (its takes there), takes (all its takes with a dune in that time), dunes (in how many cells),
+ *      point: true, on, who: [], ways: {}, edges: [], extra: 0, api: null, rule: false }] – in the form of swarmMarks,
+ *   so the map draws and takes a tap on both alike; the fullest first.
+ * Cost: one pass over the takes, one entry per sharing point and cell.
+ */
+export function pointMarks(entries, { span = null, chosen = [], skip = [], texts = {} } = {}) {
+  const by = new Map();
+  for (const e of entries ?? []) {
+    const hex = parentCell(e.spot, 15); // the cell as it is, in one writing
+    if (!hex || (span && !(e.t >= span[0] && e.t <= span[1]))) continue;
+    for (const label of e.sharing ?? []) {
+      if (!label || skip.includes(label)) continue;
+      const cells = by.get(label) ?? by.set(label, new Map()).get(label), c = cells.get(hex) ?? cells.set(hex, { n: 0, newest: 0 }).get(hex);
+      c.n += 1; c.newest = Math.max(c.newest, e.t ?? 0);
+    }
+  }
+  const out = [];
+  for (const [label, cells] of by) {
+    const [hex, most] = [...cells].sort((a, b) => b[1].n - a[1].n || b[1].newest - a[1].newest || (a[0] < b[0] ? -1 : 1))[0];
+    out.push({ label, text: texts[label] ?? label, cell: `o_${hex}`, n: most.n, takes: [...cells.values()].reduce((a, c) => a + c.n, 0), dunes: cells.size, point: true, on: chosen.includes(label), who: [], ways: {}, edges: [], extra: 0, api: null, rule: false });
+  }
+  return out.sort((a, b) => b.takes - a.takes || a.label.localeCompare(b.label, 'de'));
+}
+
+/**
+ * A group whose rule names no dune stands where its takes were made – with its swarm (05.12.): the card of such a
+ * group gets the someones its touches name, as swarmMarks sets them at a group's own spot.
+ * points: pointMarks · wheres: as for swarmMarks · → the points, those of groups with who, ways, edges, extra
+ */
+export function withSwarms(points, wheres, { span = null, chosen = [] } = {}) {
+  const groups = new Map((wheres ?? []).map((g) => [g.label, g]));
+  return (points ?? []).map((p) => {
+    const g = groups.get(p.label);
+    if (!g) return p;
+    const m = swarmMarks([{ ...g, rule: { where: p.cell, window: null } }], { span, chosen }).find((x) => x.cell === p.cell);
+    return m ? { ...p, who: m.who, ways: m.ways, edges: m.edges, extra: m.extra, api: m.api } : p;
+  });
+}
+
 /** Does a spot lie in a chosen area (the same cell or a finer one inside it)? */
 export function inArea(spot, area) {
   if (!spot || !area) return false;
@@ -154,6 +217,8 @@ export function fitMap(shapes, box, pad = 14, min = 17) {
   return mapView(shapes, box, pad, min).hexes;
 }
 
+/** Two areas lie side by side when their middles are at most this far apart, in units of their two radii: neighbours in a honeycomb stand √3 / 2 = 0.87, a quarter more allows for the map's stretch. */
+export const BESIDE = (Math.sqrt(3) / 2) * 1.25;
 /** The narrowest stretch the map shows (projected degrees, ≈ 25–40 km): closer in, the base map has nothing to say. */
 export const MIN_SPAN = 0.35;
 
@@ -176,36 +241,60 @@ export function mapView(shapes, box, pad = 14, min = 17, room = 0, look = null, 
   if (shifted) { const cx = box.x + box.w / 2, cy = box.y + box.h / 2, z = look.zoom ?? 1; ox = cx + z * (ox - cx) + (look.dx ?? 0); oy = cy + z * (oy - cy) + (look.dy ?? 0); scale *= z; }
   const at = ([lat, lon]) => [ox + lon * kx * scale, oy - lat * scale];
   const view = { lon0: (box.x - ox) / (kx * scale), lon1: (box.x + box.w - ox) / (kx * scale), lat1: (oy - box.y) / scale, lat0: (oy - box.y - box.h) / scale };
+  // each area where it lies: p its corners, c its middle, r from the middle to its farthest corner
   const drawn = shapes.map((s) => {
-    let p = s.poly.map(at);
+    const p = s.poly.map(at);
     const c = p.reduce((a, q) => [a[0] + q[0] / p.length, a[1] + q[1] / p.length], [0, 0]);
-    let r = Math.max(...p.map((q) => Math.hypot(q[0] - c[0], q[1] - c[1])));
-    if (min > 0 && r < min) { const f = min / Math.max(r, 1e-6); p = p.map((q) => [c[0] + (q[0] - c[0]) * f, c[1] + (q[1] - c[1]) * f]); r = min; }
-    return { s, p, c: [...c], r: Math.max(r, room), dx: 0, dy: 0 };
+    return { s, p, c: [...c], r: Math.max(...p.map((q) => Math.hypot(q[0] - c[0], q[1] - c[1]))) };
   });
-  for (let round = 0; (min > 0 || room > 0 || clear.length) && round < 12; round++) { // apart until they only touch
+  // areas side by side belong together (05.12.): one body per group of neighbours – drawn larger round its common
+  // middle when one of them is smaller than min, and moved only as a whole. So they stay a honeycomb: edge on edge,
+  // nothing between them, nothing over one another. With room asked (a bubble round every middle) each stays alone.
+  const body = drawn.map((_, i) => i), top = (i) => { while (body[i] !== i) i = body[i] = body[body[i]]; return i; };
+  if (!room) for (let i = 0; i < drawn.length; i++) for (let j = i + 1; j < drawn.length; j++) {
+    const a = drawn[i], b = drawn[j];
+    if (!a.s.exact && !b.s.exact && Math.hypot(a.c[0] - b.c[0], a.c[1] - b.c[1]) <= (a.r + b.r) * BESIDE) body[top(i)] = top(j);
+  }
+  const bodies = new Map();
+  for (const [i, a] of drawn.entries()) { if (a.s.exact) continue; const t = top(i); (bodies.get(t) ?? bodies.set(t, []).get(t)).push(a); }
+  const lumps = [...bodies.values()].map((of) => {
+    const c = [of.reduce((n, a) => n + a.c[0], 0) / of.length, of.reduce((n, a) => n + a.c[1], 0) / of.length];
+    const f = min > 0 ? Math.max(1, min / Math.max(Math.min(...of.map((a) => a.r)), 1e-6)) : 1; // every one of them at least min
+    for (const a of of) {
+      a.p = a.p.map((q) => [c[0] + (q[0] - c[0]) * f, c[1] + (q[1] - c[1]) * f]); a.c = [c[0] + (a.c[0] - c[0]) * f, c[1] + (a.c[1] - c[1]) * f];
+      a.r *= f; a.q = Math.max(a.r, room); // q: what it keeps free round its middle
+    }
+    return { of, dx: 0, dy: 0, x0: Math.min(...of.map((a) => a.c[0] - a.q)), x1: Math.max(...of.map((a) => a.c[0] + a.q)), y0: Math.min(...of.map((a) => a.c[1] - a.q)), y1: Math.max(...of.map((a) => a.c[1] + a.q)) };
+  });
+  for (let round = 0; (min > 0 || room > 0 || clear.length) && round < 12; round++) { // bodies apart until they only touch
     let moved = false;
-    for (let i = 0; i < drawn.length; i++) for (let j = i + 1; j < drawn.length; j++) {
-      const a = drawn[i], b = drawn[j], ax = a.c[0] + a.dx, ay = a.c[1] + a.dy, bx = b.c[0] + b.dx, by = b.c[1] + b.dy;
-      const d = Math.hypot(bx - ax, by - ay), need = (a.r + b.r) * 0.9;
-      if (d >= need) continue;
-      const ux = d > 1e-6 ? (bx - ax) / d : 1, uy = d > 1e-6 ? (by - ay) / d : 0, push = (need - d) / 2;
-      a.dx -= ux * push; a.dy -= uy * push; b.dx += ux * push; b.dy += uy * push;
+    for (let i = 0; i < lumps.length; i++) for (let j = i + 1; j < lumps.length; j++) {
+      const A = lumps[i], B = lumps[j];
+      if (A.x1 + A.dx < B.x0 + B.dx || B.x1 + B.dx < A.x0 + A.dx || A.y1 + A.dy < B.y0 + B.dy || B.y1 + B.dy < A.y0 + A.dy) continue;
+      let over = 0, ux = 1, uy = 0; // the two of them that lie over one another most say how far and which way
+      for (const a of A.of) for (const b of B.of) {
+        const vx = b.c[0] + B.dx - a.c[0] - A.dx, vy = b.c[1] + B.dy - a.c[1] - A.dy, d = Math.hypot(vx, vy), o = (a.q + b.q) * 0.9 - d;
+        if (o > over) { over = o; ux = d > 1e-6 ? vx / d : 1; uy = d > 1e-6 ? vy / d : 0; }
+      }
+      if (over <= 0) continue;
+      A.dx -= (ux * over) / 2; A.dy -= (uy * over) / 2; B.dx += (ux * over) / 2; B.dy += (uy * over) / 2;
       moved = true;
     }
-    for (const a of drawn) for (const o of clear) { // off what must stay free
-      const ax = a.c[0] + a.dx, ay = a.c[1] + a.dy, d = Math.hypot(ax - o.x, ay - o.y), need = a.r * 0.9 + o.r;
+    for (const A of lumps) for (const a of A.of) for (const o of clear) { // off what must stay free
+      const ax = a.c[0] + A.dx, ay = a.c[1] + A.dy, d = Math.hypot(ax - o.x, ay - o.y), need = a.q * 0.9 + o.r;
       if (d >= need) continue;
       const ux = d > 1e-6 ? (ax - o.x) / d : 0, uy = d > 1e-6 ? (ay - o.y) / d : 1;
-      a.dx += ux * (need - d); a.dy += uy * (need - d); moved = true;
+      A.dx += ux * (need - d); A.dy += uy * (need - d); moved = true;
     }
-    if (!shifted) for (const a of drawn) { // inside the box (moved by the fingers: where they lie, also outside)
-      a.dx = Math.max(box.x + a.r - a.c[0], Math.min(box.x + box.w - a.r - a.c[0], a.dx));
-      a.dy = Math.max(box.y + a.r - a.c[1], Math.min(box.y + box.h - a.r - a.c[1], a.dy));
+    if (!shifted) for (const A of lumps) { // inside the box (moved by the fingers: where they lie, also outside); a body wider than the box: its middle in the box's
+      A.dx = A.x1 - A.x0 > box.w ? box.x + box.w / 2 - (A.x0 + A.x1) / 2 : Math.max(box.x - A.x0, Math.min(box.x + box.w - A.x1, A.dx));
+      A.dy = A.y1 - A.y0 > box.h ? box.y + box.h / 2 - (A.y0 + A.y1) / 2 : Math.max(box.y - A.y0, Math.min(box.y + box.h - A.y1, A.dy));
     }
     if (!moved) break;
   }
-  const hexes = drawn.map(({ s, p, c, dx, dy }) => ({ id: s.id, n: s.n, d: `M${p.map((q) => `${(q[0] + dx).toFixed(1)} ${(q[1] + dy).toFixed(1)}`).join('L')}Z`, x: c[0] + dx, y: c[1] + dy }));
+  for (const l of lumps) for (const a of l.of) { a.dx = l.dx; a.dy = l.dy; }
+  const order = [...drawn.filter((a) => a.s.exact), ...drawn.filter((a) => !a.s.exact)]; // what a finger marked lies under the areas that hold takes: those stay to be tapped
+  const hexes = order.map(({ s, p, c, dx = 0, dy = 0 }) => ({ id: s.id, n: s.n, d: `M${p.map((q) => `${(q[0] + dx).toFixed(1)} ${(q[1] + dy).toFixed(1)}`).join('L')}Z`, x: c[0] + dx, y: c[1] + dy }));
   return { hexes, at, view, scale };
 }
 

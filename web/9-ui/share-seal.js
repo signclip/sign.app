@@ -53,7 +53,7 @@ import { signerKeys } from '../2-storage/sharing-point.js';
 import { PAPER_ID } from '../2-storage/upkeep.js';
 import { newKey, keyText, keyBytes, keyName } from '../1-model/sealed.js';
 import { giveToMoons, takeBackAll, MOONS } from '../8-join/key-for.js';
-import { answerFor } from '../8-join/join.js';
+import { answerFor, sayHello, helloBack } from '../8-join/join.js';
 import { hellosIn } from './share-swarm.js';
 
 export const RUNS = 64; // more runs than this at a look: the signer's device makes one of them
@@ -243,6 +243,63 @@ export function sealPart(ctx, { keys, kept, keep, reopen, twins = () => [], desc
     return { opened, kept, tried };
   }
 
+  // ---------- device to device (05.12., user: „sollte direkt von Gerät zu Gerät sein“) ----------
+  // A new device of mine finds key notes and none for it ('locked'): it says hello into that sharing point (no takes,
+  // target "keys"). A device of mine that signs there sees that hello as a card that waits, with a short check code
+  // that the new device shows too; ↑ = my keys go to it as one more line of my key note, and the hello is answered,
+  // so every later renewal gives to it by itself (within). ↓ = not now (this device remembers it).
+  const ASKS = 'sign.asks.quiet';
+  /** The check code of a device's pickup key: 4 characters, the same on both devices (Crockford Base32 of SHA-256, 20 bits). */
+  async function codeOf(pickup) {
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(pickup))));
+    const A = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', bits = (h[0] << 12) | (h[1] << 4) | (h[2] >> 4);
+    return [15, 10, 5, 0].map((sh) => A[(bits >> sh) & 31]).join('');
+  }
+  /** New device: a hello into every sharing point that keeps notes but none for me. → [{ n, code }] */
+  async function askKeys() {
+    const out = [], { device, pickup } = await keys(), code = await codeOf(pickup.public);
+    for (const [n, sp] of [...s.open]) {
+      const id = idOf(n);
+      if (!locked.has(id) || !sp?.store || sp.store.dropOnly || sp.store.readOnly || twinOf(n)) continue;
+      const store = backing(sp);
+      if ((await hellosIn(store)).some((h) => h.id === ctx.device)) { out.push({ n, code }); continue; } // asked already
+      await sayHello({ store, device: { id: ctx.device, label: ctx.person.label, key: device.public }, deviceKey: device, person: ctx.person, target: 'keys', pickup: pickup.public, now: now() }).catch(() => null);
+      out.push({ n, code });
+    }
+    return out;
+  }
+  /** A device of mine that signs: my other devices asking for my keys. → [{ id, label, pickup, code, at: [{ n, path }] }] */
+  async function asked() {
+    const quietList = () => { const q = kept(ASKS); return Array.isArray(q) ? q : []; };
+    const quiet = new Set(quietList()), by = new Map();
+    for (const [n, sp] of [...s.open]) {
+      if (!sealedAt(sp) || sp.store.view || twinOf(n) || !(await signs(sp))) continue;
+      const store = backing(sp), paths = (await store.list('join/').catch(() => [])).map((f) => f.path);
+      for (const h of await hellosIn(store)) {
+        if (h.id === ctx.device || h.person?.id !== ctx.person.id || !h.pickup || answerFor(paths, h.path) || quiet.has(h.path)) continue;
+        const x = by.get(h.id) ?? { id: h.id, label: h.label, pickup: h.pickup, code: await codeOf(h.pickup), at: [] };
+        x.at.push({ n, path: h.path }); by.set(h.id, x);
+      }
+    }
+    return [...by.values()];
+  }
+  /** ↑ on the card: my keys of each of those sharing points as a line for that device, and its hello answered. → sharing points given */
+  async function giveDevice(x) {
+    const me = await signer();
+    let given = 0;
+    for (const { n, path } of x.at) {
+      const sp = s.open.get(n), id = idOf(n), list = await kc(id);
+      if (!sp?.store || !list.length) continue;
+      const store = backing(sp);
+      await giveKeys({ store, signer: me, keys: list.map((k) => ({ key: keyBytes(k.key), at: k.at })), devices: [{ id: x.id, pickup: x.pickup }], now: now() });
+      await helloBack({ store, helloPath: path, secret: 'keys', signer: me, now: now() }).catch(() => null); // answered: within from now on, so a renewal gives to it as well
+      given += 1;
+    }
+    return given;
+  }
+  /** ↓ on the card: not now – this device does not show those hellos again. */
+  function quietDevice(x) { const q = kept(ASKS); keep(ASKS, [...new Set([...(Array.isArray(q) ? q : []), ...x.at.map((a) => a.path)])].slice(-500)); }
+
   /** Did this device give its key for n to any moon? */
   const given = (n) => Object.keys((kept(GIVEN) ?? {})[idOf(n)] ?? {}).length;
 
@@ -252,5 +309,5 @@ export function sealPart(ctx, { keys, kept, keep, reopen, twins = () => [], desc
     return { sealed: sealedAt(sp), view: Boolean(sealedAt(sp) && sp.store.view), closed: sealedAt(sp) ? sp.store.closed : 0, locked: locked.has(id), readable: readable.get(id) ?? null };
   };
 
-  return { on, look, lookAll, step, renew, paperAll, keyOf, marks, forMoons, given, withPaper, signs: (n) => signs(s.open.get(n)) };
+  return { on, look, lookAll, step, renew, paperAll, keyOf, marks, forMoons, given, withPaper, askKeys, asked, giveDevice, quietDevice, codeOf, signs: (n) => signs(s.open.get(n)) };
 }

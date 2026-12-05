@@ -65,6 +65,7 @@ import { forPerson, linkOf, groupLink, towards, bornText } from './connections.j
 import { apiPart } from './share-api.js';
 import { contactsPart } from './share-contacts.js';
 import { nearSwarm } from './share-near.js';
+import { foundPart } from './share-found.js';
 import { tagOf } from '../1-model/near-wire.js';
 import { addPoint, pointsIn, takeKnown } from '../8-join/group-points.js';
 import { knownDevices } from '../8-join/sealed-drop.js';
@@ -387,6 +388,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   const viaApi = apiPart(ctx, { own, person }); // records of other systems as arrivals at a project's sharing points (29.11., share-api.js)
   const mine = contactsPart(ctx, { own, person, words, row: context, clipboard, say, t }); // my contacts (29.11., share-contacts.js): in LocalStorage, their groups where the tiles are
   const here = nearSwarm(ctx, { direct, near, person }); // who is here with me now (30.11., share-near.js): found nearby and connected directly, a swarm beside my contacts
+  const byItself = foundPart(ctx, { folders, pick: (more) => pickFolder(ctx, more), bring: (text) => bringIn(ctx, text) }); // what shows up by itself (05.12., share-found.js): a drive plugged into the phone, storage in the network – a waiting card, a tap takes it in
   mine.loaded();
   // a group without a chain (28.11., share-give.js): a tap on a person = this take now, a hold = always; what waits for me at the tides
   // what each may see of my files (28.11., share-views.js): hold on her = always – her own view in my sealed folder
@@ -510,11 +512,14 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     return r.state === 'on' || r.state === 'in' ? r.state : null;
   }
   /** Keys that lie in the storages for this device, and the signer's upkeep; after every load, in the background. */
-  let sealLook = null;
+  let sealLook = null, askedOnce = false;
   const lookSealed = () => (sealLook ??= seal.lookAll().then(async (changed) => {
     for (const [n] of s.open) await seal.step(n).catch(() => null);
     if (await sealOwn().catch(() => null)) changed.push(0);
     await giveDue().catch(() => {});
+    const asks = await seal.askKeys().catch(() => []); // a new device of mine: a hello where my notes lack me (05.12.)
+    if (asks.length && !askedOnce) { askedOnce = true; say(t('seal.askedKeys', { code: asks[0].code })); }
+    s.devicesWaiting = await seal.asked().catch(() => s.devicesWaiting ?? []); // the other side: my devices asking
     await takeKnownDrops().catch(() => {}); // what came into my sharing points from people I know (29.11.)
     await views?.applyAlso().catch(() => {}); // the store was opened again: whoever gets every new file, gets it
     await refreshSeen();
@@ -652,6 +657,8 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   const movesWaiting = () => [...(s.movesWaiting?.values() ?? [])]; // moves she is asked about (move.js (ask), share-group followJoins)
   const pinsWaiting = () => [...(s.pinsWaiting?.values() ?? [])]; // keys the moon gave past her, waiting in her folder (29.11., pins.mjs): tap = yes, ↓ = no
   const pinAt = (a) => givenAt(a) - give.waiting().length - movesWaiting().length; // after the moves
+  const devicesWaiting = () => s.devicesWaiting ?? []; // my other devices asking for my keys (05.12., share-seal.js asked): ↑ = give, ↓ = not now
+  const devAt = (a) => pinAt(a) - pinsWaiting().length; // after the pins
   const givenAt = (a) => Number(a) - s.incoming.length - (s.signersWaiting?.length ?? 0); // tiles that wait: shares, new signers, then what lies at the tides
   const { coveOf, keyOfAccount, atlasCount, newGroup, showIndex, indexTiles, showAccounts, accountTiles, showGroups, groupTiles, addToGroup, givenCount, given: givenN } = accountPart(ctx, { words, onLookAll, project });
   // cove (05.12., cove-app.js): a card zoomed together = cove where similar lies – every sharing point I reach; the moon on its tide's card = every account of its coves
@@ -879,10 +886,11 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     if (role === 'swarm' || role.startsWith('swarm:')) return swarm.tap(role); // an open swarm: a waiting bubble = my touch
     if (role === 'contacts') return mine.open();
     const [what, a, b] = role.split(':');
+    if (what === 'found') { navigator.vibrate?.(5); return byItself.tap(Number(a)).then(() => draw(), () => say(t('notReachable'))); } // a drive plugged in, a store in the network (05.12.): one tap = in
     if (what === 'sp' && a === '0' && s.meaning === 'choose') { navigator.vibrate?.(5); await onChoose('own'); return draw(); } // opened from Similar: my own takes are who
     if (what === 'sp' && a === '0') { // this device (14.11.): a tap chooses a new folder or disk on it
       if (canPick()) return pickFolder(ctx);
-      s.shake = 'sp:0'; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return null; // the phone: with the native app (S4)
+      s.shake = 'sp:0'; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return null; // where nothing can pick a folder (Safari, an iPhone): the card shakes
     }
     if (what === 'account') { // an account upper left (16.11.): what its role does; my own: its Sign/ tile lights up
       const acc = logins()[Number(a)];
@@ -972,6 +980,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     if (what === 'out') return outside(); // the share sign: the last take to other apps (the system sheet)
     if (what === 'app') { const app = rowApps()[Number(a)]; if (!app) return null; if (!app.glyph) usedApp(app); return outside(app); } // one app of the row: straight there
     if (what === 'browse') { const x = (s.index ? indexTiles() : s.accounts ? accountTiles() : s.groupList ? groupTiles() : browseChips(ctx))[Number(a)]; return x?.go ? x.go() : x?.look ? x.look() : null; } // an account: tap = look at it
+    if (what === 'incoming' && devAt(a) >= 0) { const x = devicesWaiting()[devAt(a)]; return x ? say(t('seal.deviceAsks', { label: x.label, code: x.code })) : null; } // tap: what ↑ would do, with the code to compare
     if (what === 'incoming' && pinAt(a) >= 0) { const x = pinsWaiting()[pinAt(a)]; return x ? answerPin(ctx, x, true).then(() => draw(), () => say(t('notReachable'))) : null; } // a device for my folder (29.11.): tap = yes, it counts now
     if (what === 'incoming' && givenAt(a) >= give.waiting().length) { const m = movesWaiting()[givenAt(a) - give.waiting().length]; return m ? takeMove(ctx, m, { tide: m.tide }).then(() => draw(), () => say(t('notReachable'))) : null; } // a move she is asked about (28.11.): tap = the new sharing point, connected
     if (what === 'incoming' && givenAt(a) >= 0) return takeWaiting(givenAt(a), role);
@@ -1228,7 +1237,8 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     const incoming = [...s.incoming.map((x) => ({ label: x.groupFolder ? x.folder.split('/').pop() : x.share.name })), ...(s.signersWaiting ?? []).map((p) => ({ label: `signer: ${p.signer.label}` })),
       ...give.waiting().map((x) => ({ label: x.label, given: x.kind })), // what was left for this device at the tides of my groups (28.11.): a grant (always) or a take (now)
       ...movesWaiting().map((m) => ({ label: `→ ${m.to.label}`, given: 'always' })), // her sharing point goes elsewhere and she is asked (move.js (ask)): tap = take it
-      ...pinsWaiting().map((x) => ({ label: `+ ${x.by || x.key.slice(0, 6)}`, given: 'now' }))]; // a device for my folder, given by the moon (pins.mjs): tap = yes, ↓ = no
+      ...pinsWaiting().map((x) => ({ label: `+ ${x.by || x.key.slice(0, 6)}`, given: 'now' })),
+      ...devicesWaiting().map((x) => ({ label: `+ ${x.label} · ${x.code}`, given: 'device' }))]; // a device of mine asks for my keys: the code is the one it shows // a device for my folder, given by the moon (pins.mjs): tap = yes, ↓ = no
     const ws = words().map((w) => w.toLowerCase());
     const found = (x) => ws.every((w) => x.name.toLowerCase().includes(w)); // context words find persons in the piles too
     const count = (p) => pileList(p).filter(found).length;
@@ -1236,7 +1246,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       : s.hellos.length ? pilesOf({ hello: count('hello') }).slice(0, 1) : []; // a group's signer: its hellos
     s.piles = s.piles.map((p) => ({ ...p, n: s.moonN, label: p.count == null ? p.pile : `${p.pile} ${p.count}` }));
     const hellos = s.piles;
-    onDraw({ tiles: all().map((t) => (t.group ? { ...t, count: swarm.count(t.label) } : t)), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, moon: s.moonN ?? null, pulse: s.pulse ?? null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, apps: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view() ?? mine.view() ?? here.view(), contacts: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? null : mine.count(), near: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' || !here.shown() ? null : here.count(), meaning: s.meaning, chosen: s.meaning === 'choose' ? [...chosen()] : [] });
+    onDraw({ tiles: all().map((t) => (t.group ? { ...t, count: swarm.count(t.label) } : t)), found: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : byItself.list(), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, moon: s.moonN ?? null, pulse: s.pulse ?? null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, apps: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view() ?? mine.view() ?? here.view(), contacts: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? null : mine.count(), near: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' || !here.shown() ? null : here.count(), meaning: s.meaning, chosen: s.meaning === 'choose' ? [...chosen()] : [] });
 
     s.appear = false; // only the first drawing after opening builds up
     s.fresh.clear();
@@ -1293,6 +1303,14 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       if (role?.startsWith('hello:') && dir === 'right' && s.piles?.[Number(role.split(':')[1])]?.pile === 'index') { say(t('menu.wait')); return atlasCount(ctx.atlas, { now: true }).then(showIndex, () => say(t('notReachable'))); } // → on index: atlas counts now
       if (role?.startsWith('hello:') && dir === 'right') return refreshTide(); // → look again; deciding is in the tiles (15.11.)
       if (role?.startsWith('browse:') && s.accounts && dir === 'right') return back(); // → in the accounts: one step back
+      if (role?.startsWith('incoming:') && devAt(role.split(':')[1]) >= 0) { // my other device asking for my keys (05.12.): ↑ = give, ↓ = not now
+        const x = devicesWaiting()[devAt(role.split(':')[1])];
+        if (!x) return null;
+        s.devicesWaiting = devicesWaiting().filter((y) => y !== x);
+        if (dir === 'down' || dir === 'down-out') { seal.quietDevice(x); navigator.vibrate?.(8); return draw(); }
+        if (dir === 'up') return seal.giveDevice(x).then((n) => { navigator.vibrate?.(12); say(t('seal.deviceGiven', { label: x.label, n })); draw(); }, () => say(t('notReachable')));
+        return null;
+      }
       if (role?.startsWith('incoming:') && (dir === 'down' || dir === 'down-out') && pinAt(role.split(':')[1]) >= 0) { const x = pinsWaiting()[pinAt(role.split(':')[1])]; if (x) answerPin(ctx, x, false).then(() => draw(), () => say(t('notReachable'))); navigator.vibrate?.(8); return draw(); } // ↓ = no: this key never counts in my folder (until a yes)
       if (role?.startsWith('incoming:') && (dir === 'down' || dir === 'down-out') && givenAt(role.split(':')[1]) >= give.waiting().length) { const m = movesWaiting()[givenAt(role.split(':')[1]) - give.waiting().length]; if (m) s.movesWaiting.delete(m.path); navigator.vibrate?.(8); return draw(); } // ↓ = not now: asked again at the next look
       if (role?.startsWith('incoming:') && (dir === 'down' || dir === 'down-out') && givenAt(role.split(':')[1]) >= 0) { give.quiet(givenAt(role.split(':')[1])); navigator.vibrate?.(8); return draw(); } // ↓ = not now: this device does not show it again
@@ -1451,7 +1469,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     s.meaning = on ? meaning : 'share';
     panel.hidden = !on;
     if (!on) { sheet_?.close(); sheet_ = null; s.pending = null; s.held = null; if (s.carry) { s.carry = null; s.pulse = null; } swarm.close({ silent: true }); mine.close(); here.close(); } // closed: nothing prepared waits, nobody carried, no swarm read on
-    if (on) { s.appear = true; draw(); look(); loadApps().catch(() => {}); swarm.lookAll().catch(() => {}); lookGiven(); if (ctx.role === 'moon' || ctx.moon) givenCount().catch(() => {}); }
+    if (on) { s.appear = true; draw(); look(); byItself.start(); byItself.refresh().then(() => { if (!panel.hidden) draw(); }, () => {}); loadApps().catch(() => {}); swarm.lookAll().catch(() => {}); lookGiven(); if (ctx.role === 'moon' || ctx.moon) givenCount().catch(() => {}); }
   }
   /** One step back (Android back, → in the accounts): an account → the accounts → closed. → true if it stepped */
   function back() {

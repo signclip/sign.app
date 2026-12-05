@@ -3,8 +3,8 @@
 // Purpose:   top left the accounts on this device as small bubbles (Moon, Atlas, Groups square: they come straight from
 //            our Nextcloud; every other account round), the current one ringed; top right the + (takes the clipboard:
 //            a folder, a federated id, a local folder; empty clipboard = a new account on this device = onboarding).
-//            Below the tiles: first this device with the current account's name in a round bubble (in front: what is
-//            taken from now on; behind it a second bubble: what is stored already). Then every sharing point. At the
+//            Below the tiles: first this device as one circle with the current account's name (05.12., user: „die
+//            Kachel von meiner eigenen Person soll nur wie ein Kreis aussehen“). Then every sharing point. At the
 //            bottom what the system offers: save, print (only if possible), the preferred messenger, mail, more.
 //            The way into Sign shows as bubbles beside the device, never as text (JOIN_LOOKS):
 //              offer     hello bubble, right of the device and a little above (like the sharing sign)
@@ -12,8 +12,8 @@
 //              sent      hello dashed, the line solid                accepted  hello thick, a join bubble under it
 //              loading   the line from join runs dashed towards me    joined    join solid, its word becomes sign;
 //                                                                              hello goes, my own Nextcloud folder comes
-//            Connections: a line from a device bubble to a tile. From the front bubble (dashed) = from now on; from the
-//            back bubble (solid, thick) = all stored is copied too, and from now on. Which strands flow: the small arcs
+//            Connections: a line from my circle to a tile. Dashed = from now on; solid, thick = all stored is copied
+//            too, and from now on (carried after a hold on the circle). Which strands flow: the small arcs
 //            around a tile, tapped one by one. A dark inner edge = encrypted (double tap on a local bubble).
 // Depends:   nothing
 // Test:      tests/ui.test.mjs
@@ -57,8 +57,8 @@ export function menuLayout(menu, { w, h }) {
   const ts = Math.min(112 * k, (w - 2 * pad - gap * (cols - 1)) / cols);
   const dy = top + 44 * k;
   const device = { x: pad, y: dy + 22 * k, s: ts * 1.15 };
-  device.front = { x: device.x + device.s * 0.58, y: device.y + device.s * 0.5, r: device.s * 0.27 };
-  device.back = { x: device.x + device.s * 0.3, y: device.y + device.s * 0.42, r: device.s * 0.2 };
+  device.front = { x: device.x + device.s * 0.5, y: device.y + device.s * 0.5, r: device.s * 0.42 }; // my own: one circle (05.12., user: „nur wie ein Kreis“)
+  device.back = device.front; // everything stored and from now on start at the same circle; the line's look tells them apart
   const hello = { x: device.x + device.s + 54 * k, y: device.y - 4 * k, r: 24 * k };
   const join = { x: hello.x, y: hello.y + 66 * k, r: 24 * k };
   let y = device.y + device.s + 36 * k;

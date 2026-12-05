@@ -39,7 +39,7 @@ import { zoomed, tapFilter, turnOrder, setFilter, panWithin } from './similar-vi
 import { underStroke, twisted, ZOOM_MAX, TWIST, BRUSH } from './similar-lagoon.js';
 import { towards } from './connections.js';
 import { SPACE, shownView } from './paint-over.js';
-import { MAP_RES } from './dune-map.js';
+import { MAP_RES, resSeen } from './dune-map.js';
 import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, railsOpen, openRail, closeZone, openCell, LADDERS } from './similar-zoom.js';
 import { arrange, layoutOf, arrangementOf, TURN, LINES_FIRST, withLantern } from './similar-arrange.js';
 import { dragTurn, snap as snapFace, twistOf } from './graph-space.js';
@@ -117,14 +117,16 @@ export function gesturesOf(A) {
     if (planeGlide && ['tap', 'hold', 'drag', 'pinch'].includes(ev.type)) { const wasTap = ev.type === 'tap'; stopGlide(); if (wasTap) return null; } // a touch stops the gliding plane; a tap only stops it
     if (ev.type === 'pinch' && panning(ev)) return panBy(ev, 'pinch');
     if (ev.type === 'pinch') return pinch(ev);
-    const r = ev.role ?? '';
+    const r = /^n(link|embed):/.test(ev.role ?? '') && ev.type !== 'tap' && ev.type !== 'double' ? 'single' : ev.role ?? ''; // inside a note (05.12.): only a tap means the link or the embedded take – a swipe begun on it means the note, as anywhere on it
     if (panning(ev)) return panBy(ev, 'drag');
     if (onLine(r) && (ev.type === 'drag' || ev.type === 'swipe' || ev.type === 'drag-end')) return pull(ev); // the line follows the finger (17.11.)
     const endsTyping = A.st.typing && ev.type === 'tap' && !inRow(r);
     if (endsTyping) say.blur(); // a tap anywhere else takes over what is written (blur commits), then does what it does
     if (r === 'strand:a' && (ev.type === 'drag' || ev.type === 'swipe' || ev.type === 'drag-end')) return flowDrag(ev); // the audio arc dragged onto the context arc = Whisper on/off (26.11.)
     if (r === 'button') return button(ev);
+    if (ev.type === 'double' && r === 'single' && A.notePage?.shown()) return A.notePage.turn(); // a note shown single, tapped twice: its outline ↔ as written (05.12.)
     if (ev.type === 'tap') {
+      if (r.startsWith('nlink:') || r.startsWith('nembed:')) return A.notePage?.tap(r); // inside a note (note-view.js, 05.12.): a page or tag = its words into the take · a link opens · an embedded take plays
       if (r === 'flow:a>x') return A.heard?.toggle(); // its wave tapped: off (26.11.)
       if (r.startsWith('strand:') && !live(A.st) && A.st.rec === 'idle' && A.take.addStrand(r.slice(7))) return null; // an earlier take without it: only this strand is taken, onto it (21.11.)
       if (r.startsWith('strand:')) return A.dispatch({ type: 'strand', kind: r.slice(7) });
@@ -1223,8 +1225,12 @@ export function gesturesOf(A) {
    * a marked one, they are unmarked. Where a hexagon lies under the finger, that one (it may lie shifted off its true spot);
    * elsewhere the spot under the finger in the view drawn when the finger was held (shownView, kept for the stroke, so
    * the map holds still) → its cell (where.js cellAt, h3 loaded ahead). A pale line follows the finger; let go = all at once.
+   * 05.12. (user: „die Sechsecke lagen … entfernt voneinander und ließen sich nicht smooth drüber wischen und auswählen“):
+   * the step follows what the eye sees – the finest whose cell is at least 17 px large in this view (dune-map.js resSeen),
+   * never finer than the map's own – so the areas marked lie edge on edge; and each shows under the finger at once (its
+   * outline in the trail), before the finger lets go.
    */
-  let areaStroke = null; // { el, view, rect, ids, to, busy, at, moved, trail }
+  let areaStroke = null; // { el, view, rect, ids, to, busy, at, moved, trail, line }
   const onMapRole = (r) => /^(over$|rail:spot$|value:spot:)/.test(r ?? '');
   const mapUnder = (p) => document.elementFromPoint(p.x, p.y)?.closest?.('svg.dune-map') ?? null;
   function strokeOn(ev) {
@@ -1233,20 +1239,29 @@ export function gesturesOf(A) {
     const trail = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     trail.setAttribute('class', 'area-trail'); trail.innerHTML = '<polyline points=""/>';
     document.body.append(trail);
-    return { el, view: shownView(el.dataset.map), rect: el.getBoundingClientRect(), ids: [], to: null, busy: Promise.resolve(), at: ev, moved: false, trail };
+    return { el, view: shownView(el.dataset.map), rect: el.getBoundingClientRect(), ids: [], to: null, busy: Promise.resolve(), at: ev, moved: false, trail, line: trail.firstChild };
   }
   function markArea(ev) {
     const s = areaStroke, v = s?.view, hex = roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '';
     if (!s) return null;
-    const line = s.trail.firstChild; line.setAttribute('points', `${line.getAttribute('points')} ${ev.x.toFixed(0)},${ev.y.toFixed(0)}`);
+    const line = s.line; line.setAttribute('points', `${line.getAttribute('points')} ${ev.x.toFixed(0)},${ev.y.toFixed(0)}`);
     const fx = (ev.x - s.rect.left) / s.rect.width, fy = (ev.y - s.rect.top) / s.rect.height;
     if (fx < 0 || fx > 1 || fy < 0 || fy > 1 || (!v && !hex.startsWith('value:spot:'))) return null;
-    const f0 = A.st.filters, level = f0.group?.by === 'spot' ? f0.group.level : 2, res = MAP_RES[Math.max(0, Math.min(2, level))];
-    const cell = hex.startsWith('value:spot:') ? Promise.resolve(hex.slice(11)) : import('../5-take/where.js').then((w) => w.cellAt(v.lat1 - fy * (v.lat1 - v.lat0), v.lon0 + fx * (v.lon1 - v.lon0), res));
-    s.busy = s.busy.then(() => cell).then((id) => {
+    const f0 = A.st.filters, level = f0.group?.by === 'spot' ? f0.group.level : 2;
+    const res = v ? resSeen(s.rect.height / Math.max(v.lat1 - v.lat0, 1e-9), 17 * (A.L?.k ?? 1), MAP_RES[Math.max(0, Math.min(2, level))]) : MAP_RES[Math.max(0, Math.min(2, level))];
+    const where = import('../5-take/where.js');
+    const cell = hex.startsWith('value:spot:') ? Promise.resolve(hex.slice(11)) : where.then((w) => w.cellAt(v.lat1 - fy * (v.lat1 - v.lat0), v.lon0 + fx * (v.lon1 - v.lon0), res));
+    s.busy = s.busy.then(() => cell).then(async (id) => {
       if (!id || s.ids.includes(id)) return;
       s.to ??= !(A.st.filters.value.spot ?? []).includes(id);
       s.ids.push(id); navigator.vibrate?.(4);
+      if (!v) return;
+      const poly = await where.then((w) => w.outlineOf(id)).catch(() => null); // its outline under the finger at once, in the view the stroke holds still
+      if (!poly || areaStroke !== s) return;
+      const area = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+      area.setAttribute('class', s.to ? 'on' : 'off');
+      area.setAttribute('points', poly.map(([lat, lon]) => `${(s.rect.left + ((lon - v.lon0) / (v.lon1 - v.lon0)) * s.rect.width).toFixed(1)},${(s.rect.top + ((v.lat1 - lat) / (v.lat1 - v.lat0)) * s.rect.height).toFixed(1)}`).join(' '));
+      s.trail.insertBefore(area, s.line); // under the finger's way, which stays the one line
     }, () => {});
     return null;
   }
@@ -1398,9 +1413,18 @@ export function gesturesOf(A) {
     if (ev.type !== 'drag') markTo = null;
     return A.paint();
   }
+  /** The hexagon whose middle lies nearest to the finger, at most 1.3 × its own reach away (≥ 22 px) → its role or ''. */
+  function hexNear(ev) {
+    let best = '', far = Infinity;
+    for (const g of mapUnder(ev)?.querySelectorAll('[data-role^="value:spot:"]') ?? []) {
+      const r = g.getBoundingClientRect(), d = Math.hypot(ev.x - (r.left + r.width / 2), ev.y - (r.top + r.height / 2));
+      if (d < far && d <= Math.max(22, 0.65 * Math.max(r.width, r.height))) { far = d; best = g.dataset.role; }
+    }
+    return best;
+  }
   function drawSpots(ev) {
     if (ev.type !== 'drag') { const had = duneStroke; duneStroke = null; return had?.done.size ? null : undefined; } // lifted: what was marked stays
-    const at = roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '';
+    const under = roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '', at = under.startsWith('value:spot:') ? under : hexNear(ev); // beside a hexagon or between two (05.12.): the one whose middle the finger is nearest to, within a hexagon's reach – a stroke begins and goes on smoothly
     const met = [...(!duneStroke && (ev.role ?? '').startsWith('value:spot:') ? [ev.role] : []), ...(at.startsWith('value:spot:') ? [at] : [])].map((r) => r.slice(11)); // the hexagon the finger came down on counts, even when it has left it already
     if (!met.length) return duneStroke ? null : undefined;
     const f = A.st.filters, now = f.value.spot ?? [];
@@ -1455,6 +1479,22 @@ export function gesturesOf(A) {
   }
 
   // ---------- the sharing menu: the engine's roles ----------
+  let heldSelf = false; // my circle held before it is carried: all stored too
+  /** ↑ from my circle that does not head for the hello bubble (05.12., user): ≥ 24 px up, more up than sideways, and
+   *  either no hello bubble shown or the way points ≥ 25° beside it. → true = the paper rises instead of a line */
+  function rises(x0, y0, dx, dy) {
+    if (dy > -24 || Math.abs(dy) < Math.abs(dx)) return false;
+    const h = document.querySelector('#sharing-html .way-bubble.hello')?.getBoundingClientRect();
+    if (!h) return true;
+    const a = Math.atan2(dy, dx), b = Math.atan2(h.top + h.height / 2 - y0, h.left + h.width / 2 - x0);
+    return Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) > (25 * Math.PI) / 180;
+  }
+  /** The circle lifts (look.css .rise, 0.32 s), then the emergency sheet opens from it (sharing-engine.js ↑ on my own = emergency). */
+  function paperRises() {
+    A.data.rise = true; A.paintSharing(); navigator.vibrate?.(12);
+    setTimeout(() => { A.data.rise = false; A.engine?.handlers?.down(fake('sp:0')); A.engine?.handlers?.swipe('up'); A.paintSharing(); }, 320);
+    return null;
+  }
   function sharing(ev, e) {
     const H = A.engine?.handlers, r = ev.role ?? ev.roles?.[0] ?? null;
     if (!H) return null;
@@ -1470,7 +1510,8 @@ export function gesturesOf(A) {
     }
     if (ev.type === 'double' && r) { on(deviceRole(r)); return H.doubleTap(); }
     if (ev.type === 'drag' && (r?.startsWith('dev:') || r?.startsWith('sp:') || (r === 'add:new' && A.data.snap?.swarm))) { // + carried in an open group: onto a bubble = her connection from the clipboard (29.11.)
-      A.data.drag = { from: r, x0: ev.x - ev.dx, y0: ev.y - ev.dy, x: ev.x, y: ev.y };
+      const x0 = ev.x - ev.dx, y0 = ev.y - ev.dy;
+      A.data.drag = { from: r, x0, y0, x: ev.x, y: ev.y, all: r === 'sp:0' && heldSelf, rise: r === 'sp:0' && rises(x0, y0, ev.dx, ev.dy) };
       return A.paintSharing();
     }
     if (ev.type === 'drag' && r?.startsWith('swarm:') && r !== 'swarm:me') { // her bubble carried out of an open group (28.11.): past 36 px the tiles come back, a group tile takes her
@@ -1483,16 +1524,20 @@ export function gesturesOf(A) {
       const drag = A.data.drag;
       A.data.drag = null;
       const el = e && document.elementFromPoint(e.clientX, e.clientY), onto = el?.closest?.('[data-role]')?.dataset.role;
+      heldSelf = false;
+      if (drag?.rise && !onto?.startsWith('sp:')) return paperRises(); // ↑ from my circle, away from hello (05.12.): no line – the circle lifts, the paper opens
       if (drag?.from === 'add:new') { A.paintSharing(); return onto?.startsWith('swarm:') ? A.engine.addConnection(onto.slice(6)) : null; } // onto my bubble in my contacts: new someones from the row (30.11.)
       const bubble = drag?.from?.startsWith('swarm:') ? drag.from : r?.startsWith('swarm:') ? r : null; // a swipe from a bubble towards one of its connections: that app opens (from mine: everyone in the group)
       if (bubble && !drag?.carried) { const way = A.engine.connectionAt(bubble.slice(6), ev.dx ?? 0, ev.dy ?? 0); if (way) { A.paintSharing(); return A.engine.connect(bubble.slice(6), way); } }
-      if (drag && onto && onto !== drag.from && (onto.startsWith('sp:') || onto === 'add:new')) { on(deviceRole(drag.from)); H.dragEnd(el, true, null, { long: drag.from === 'dev:all' }); return A.paintSharing(); }
+      if (drag && onto && onto !== drag.from && (onto.startsWith('sp:') || onto === 'add:new')) { on(deviceRole(drag.from)); H.dragEnd(el, true, null, { long: Boolean(drag.all) }); return A.paintSharing(); }
       if (drag?.carried) { on(drag.from); H.dragEnd(el, true, null); return A.paintSharing(); } // carried, dropped beside a tile: nothing, the tiles stay
       A.paintSharing();
+      if (ev.type === 'swipe' && r === 'sp:0' && ev.dir === 'up' && rises(ev.x - (ev.dx ?? 0), ev.y - (ev.dy ?? -40), ev.dx ?? 0, ev.dy ?? -40)) return paperRises(); // a quick ↑ too (05.12.)
       if (ev.type === 'swipe' && r) { on(deviceRole(r)); return H.swipe(ev.dir === 'down' && ev.far ? 'down-out' : ev.dir); }
       return null;
     }
-    if (ev.type === 'release' && r) { on(deviceRole(r)); return H.dragEnd(e && document.elementFromPoint(e.clientX, e.clientY), false); }
+    if (ev.type === 'release' && r) { heldSelf = false; on(deviceRole(r)); return H.dragEnd(e && document.elementFromPoint(e.clientX, e.clientY), false); }
+    if (ev.type === 'hold' && r === 'sp:0') heldSelf = true; // my circle held: what is carried from it now takes all stored too (05.12., one circle instead of two bubbles)
     if (ev.type === 'hold' && r) { on(deviceRole(r)); return H.holdLong?.(); }
     // squeezed shut (01.12., user: „das Sharing point Menü soll sich auch durch Zusammenzoomen wieder schließen lassen“): two fingers
     // together below 75 % close it – not in an open swarm (there it gives the tiles back), not on an account tile (it shrinks)
