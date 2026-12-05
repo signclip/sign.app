@@ -3,6 +3,8 @@
 #   repository variable APK_BUILD = release → a release build (not debuggable); unset → the debug build, as before
 #   secret RELEASE_KEYSTORE (Base64) with RELEASE_STORE_PASSWORD and RELEASE_KEY_PASSWORD → signed with that key;
 #   without it → DEBUG_KEYSTORE, as before. A new key makes a new app: it does not install over the old one.
+# The job runs in the environment "release" (05.12., user): its secrets reach a run from main only, so a workflow
+#   changed on any other branch never sees the signing key (Settings → Environments → release → deployment branches).
 # Actions are named by their commit, packages come from package-lock.json (npm ci): the same bytes every run (M7).
 name: android
 on:
@@ -11,6 +13,7 @@ on:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    environment: release # the signing key's secrets live here, for main only
     permissions: { contents: write } # the release "apk": a direct download, not a zip
     env:
       BUILD: ${{ vars.APK_BUILD == 'release' && 'release' || 'debug' }}
