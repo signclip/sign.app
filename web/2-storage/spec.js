@@ -1,6 +1,6 @@
 // spec.js — where a sharing point lies, read from its =(full path); and what pasted text means.
 //
-// Purpose:   one notation for every kind (SCHEMA.md B8):
+// Purpose:   one notation for every kind (LOOM.md B8):
 //              local:                                  this device (OPFS / app folder)
 //              folder:Name                             a picked folder or disk (9-ui/folders.js)
 //              cloud:name@uni-koeln.de@uni-koeln.sciebo.de   an account (Sciebo, Nextcloud) whose shares to

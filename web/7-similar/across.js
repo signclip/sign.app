@@ -16,7 +16,7 @@
 // Test:      tests/vectors.test.mjs
 // Limits:    across() = one near() (≈ 3–13 ms over 20,000 vectors, ≈ 40 ms over 10⁶) plus Map reads for ≤ 20 × limit Takes ·
 //            visual → text can only say words that some Take in the index already holds: with one example per sign the
-//            first word is right for about 6 of 10 among 100 signs (INFRASTRUCTURE „Modelle“) — hence the list ·
+//            first word is right for about 6 of 10 among 100 signs (done/infrastructure-until-2026-12-04.md „Modelle“) — hence the list ·
 //            pairs() = one pass over the chains (~2 µs each, 10⁵ Takes ≈ 0.2 s) ·
 //            sameStretch() = one near() per stretch: 30 stretches against 10⁶ ≈ 1.2 s; a cut is found from `min`
 //            stretches in a row, shorter ones not · someones() = one near() per own Take, at most `sample` (200).

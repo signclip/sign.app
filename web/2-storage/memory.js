@@ -1,6 +1,6 @@
 // memory.js — storage adapter in RAM. Reference for every other adapter.
 //
-// Purpose:   the storage contract in its simplest form (SCHEMA.md B6):
+// Purpose:   the storage contract in its simplest form (LOOM.md B6):
 //              list(prefix) → [{ path, size }]   read(path) → Uint8Array
 //              write(path, bytes) → never overwrites (ExistsError)   remove(path)
 //              move(from, to) → rename only (content and hash stay; nothing points to paths)

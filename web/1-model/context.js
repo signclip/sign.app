@@ -1,6 +1,6 @@
 // context.js — what a context text means: gestures and chips.
 //
-// Purpose:   turn the tree from notation.js into gestures with their chips (SCHEMA.md §4).
+// Purpose:   turn the tree from notation.js into gestures with their chips (LOOM.md §4).
 //            Only the original text is stored (row of an :x file); this is computed.
 // Depends:   notation.js
 // Origin:    context model v1 (28.10.), v2 without commas, 07.11. without outer bracket.

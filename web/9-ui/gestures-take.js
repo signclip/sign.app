@@ -36,6 +36,7 @@ import { flyPlan, flyWords } from './fly.js';
 import { peek, peekEnd, openFrom, OPEN_AT } from './who-peek.js';
 import { lineSlots, slotPx, onTake, similarSide, onArc, timeline, wideButton, STACK, stackReach } from './layout.js';
 import { zoomed, tapFilter, turnOrder, setFilter, panWithin } from './similar-view.js';
+import { underStroke, twisted, ZOOM_MAX, TWIST, BRUSH } from './similar-cloud.js';
 import { towards } from './connections.js';
 import { SPACE, shownView } from './paint-over.js';
 import { MAP_RES } from './spot-map.js';
@@ -110,6 +111,8 @@ export function gesturesOf(A) {
     if (ev.type === 'hold' && ev.role === 'window' && (A.st.similar === 'many' || A.st.similar === 'single')) { A.data.ranging = true; navigator.vibrate?.(10); return A.paint(); } // how far Similar looks: the rings with sectors (21.11.)
     const inStack = (e) => A.L.stackRows > 0 && e.y > A.L.button.y && e.y < A.L.cy - A.L.ry; // the band between the button and the window
     if (A.data.fan && ev.type !== 'pinch' && (A.st.similar === 'closed' || (ev.role ?? '').startsWith('fan:') || inStack(ev))) return fan(ev); // the stacked lines: a take = that line, elsewhere = closed; with the cloud open its rails and tiles stay its own (27.11.)
+    if (lasso && ['drag', 'drag-end', 'swipe', 'tap'].includes(ev.type)) return drawLasso(ev); // drawn round in the cloud (04.12.)
+    if (ev.type === 'hold' && cloudHere(ev) && ['screen', 'plane', ''].includes(ev.role ?? '')) { stopGlide(); lasso = [{ x: ev.x, y: ev.y }]; lassoTo = null; A.data.lasso = lasso; brushOver(lasso[0], lasso[0]); navigator.vibrate?.(8); return A.paint(); } // held on the cloud's ground: what the finger then swipes over is marked (04.12., user: „Bei Lasso halten und drüber wischen ist markieren“ – as on the map)
     if (planeGlide && ['tap', 'hold', 'drag', 'pinch'].includes(ev.type)) { const wasTap = ev.type === 'tap'; stopGlide(); if (wasTap) return null; } // a touch stops the gliding plane; a tap only stops it
     if (ev.type === 'pinch' && panning(ev)) return panBy(ev, 'pinch');
     if (ev.type === 'pinch') return pinch(ev);
@@ -218,7 +221,7 @@ export function gesturesOf(A) {
     return null;
   }
 
-  /** ← → on a result in the single view: the next / the one before (FLOWS „Similar“). */
+  /** ← → on a result in the single view: the next / the one before (done/flows-until-2026-12-04.md „Similar“). */
   function nextResult(dir) {
     const list = A.data.entries ?? [], i = list.findIndex((e) => e.key === A.st.pick);
     if (i < 0 || list.length < 2) return null;
@@ -567,6 +570,8 @@ export function gesturesOf(A) {
     // both fingers began off the take (20.11.): above, below, beside it on a tablet, on Similar — that zooms Similar open and shut
     const free = !shaping && !wide && Boolean(ev.at) && ev.at.every((pt, i) => !onTake(L, pt, ev.roles?.[i]));
     if (free) {
+      const zoomedCloud = cloudZoom(ev, a, b); // in the cloud of likeness: the cloud itself zooms (04.12., user: „In der Wolke zoomen“)
+      if (zoomedCloud !== undefined) return zoomedCloud;
       if (ev.phase !== 'end') return null;
       if (A.st.similar === 'many' || A.st.similar === 'full') { // where it was zoomed: which metadata, how far: how fine (21.11., similar-zoom.js)
         const bundle = [a, b].find((x) => x?.startsWith('bundle:'));
@@ -1325,6 +1330,59 @@ export function gesturesOf(A) {
     if (ev.type !== 'drag') { spaceFrom = null; return A.paint(); }
     return null;
   }
+  /**
+   * The cloud of likeness (04.12., similar-cloud.js; user: „Wolkenansicht entwickeln vollständig“ – chosen: zoom in the
+   * cloud · hold, then draw round · three dimensions):
+   *   spread / squeeze in the cloud = it zooms round the fingers' middle, 1 … ZOOM_MAX; squeezed further at 1 = Similar
+   *     closes as before · at the edges, on a rail, a bundle or a cell = as before (the rails and their steps)
+   *   two fingers moved together = it turns: across = round the upright axis, up and down = round the lying one
+   *   held on its ground, then swiped over = the takes under the finger are marked; the first one met decides: unmarked =
+   *     marking, marked = unmarking (as on the map: hold, then swipe)
+   */
+  let cloudFrom = null, lasso = null, lassoTo = null;
+  const cloudHere = (ev) => { const C = (A.st.similar === 'many' || A.st.similar === 'full') ? A.similar.plane?.() : null, b = C?.cloud ? C.box : null, at = ev.type === 'pinch' ? ev.centre : ev; return Boolean(b && at && at.x >= b.x && at.x <= b.x + b.w && at.y >= b.y && at.y <= b.y + b.h); };
+  function cloudZoom(ev, a, b) {
+    if (!cloudFrom && !cloudHere(ev)) return undefined;
+    const L = A.L, C = A.similar.plane?.();
+    if (!C?.cloud) { cloudFrom = null; return undefined; }
+    if (!cloudFrom && ([a, b].some((x) => /^(bundle:|tile:|cell:|area:|part:|rail:|value:|period:|initial:)/.test(x ?? '')) || zoneOf(L.similarBox, ev.centre, L.k))) return undefined; // the rails and what is held keep their zoom
+    const view = A.data.cloudView ?? { zoom: 1, yaw: 0, pitch: 0 };
+    cloudFrom ??= { zoom: view.zoom ?? 1, pan: { ...(A.data.pan ?? { x: 0, y: 0 }) } };
+    const z0 = cloudFrom.zoom, z = Math.max(1, Math.min(ZOOM_MAX, z0 * ev.scale)), twist = twistOf(ev.at, ev.now);
+    if (!cloudFrom.yaw0 && Math.abs(twist) >= TWIST) cloudFrom.yaw0 = { yaw: view.yaw ?? 0 }; // turned round each other: from now on the cloud turns with them (04.12.)
+    if (ev.phase === 'end') {
+      const closing = z0 <= 1.001 && ev.scale < 0.88; // squeezed further when it is whole: Similar closes, as before
+      cloudFrom = null;
+      if (closing) return undefined;
+      A.similar.seen?.(); navigator.vibrate?.(4);
+      return A.paint();
+    }
+    const c = ev.centre, mid = { x: C.box.x + C.box.w / 2, y: C.box.y + C.box.h / 2 }, f = z / z0; // the point under the fingers stays under them
+    A.data.cloudView = cloudFrom.yaw0 ? { ...twisted(view, cloudFrom.yaw0.yaw, twist), zoom: z } : { ...view, zoom: z };
+    const next = A.similar.plane?.();
+    A.data.pan = panWithin({ x: (c.x - mid.x) * (1 - f) + cloudFrom.pan.x * f, y: (c.y - mid.y) * (1 - f) + cloudFrom.pan.y * f }, next?.range ?? C.range);
+    return A.paint();
+  }
+  /** The takes under the finger between two points marked (or unmarked, as the first one met decided). */
+  function brushOver(from, to) {
+    const C = A.similar.plane?.();
+    if (!C?.cloud) return;
+    A.data.marked ??= new Set();
+    for (const i of underStroke(C, panWithin(A.data.pan, C.range), from, to, BRUSH * (A.L?.k ?? 1))) {
+      const key = A.data.entries?.[i]?.key;
+      if (!key) continue;
+      lassoTo ??= !A.data.marked.has(key);
+      if (A.data.marked.has(key) !== lassoTo) { if (lassoTo) A.data.marked.add(key); else A.data.marked.delete(key); navigator.vibrate?.(3); }
+    }
+  }
+  function drawLasso(ev) {
+    if (ev.type === 'tap') { lasso = null; lassoTo = null; A.data.lasso = null; return A.paint(); }
+    if (Number.isFinite(ev.x) && Number.isFinite(ev.y)) { const last = lasso.at(-1), now = { x: ev.x, y: ev.y }; brushOver(last, now); lasso.push(now); }
+    if (ev.type === 'drag') { A.data.lasso = lasso; return A.paint(); }
+    lasso = null; lassoTo = null; A.data.lasso = null; // lifted: what was marked stays
+    return A.paint();
+  }
+
   /**
    * Results marked by a finger drawn over them in the cloud (30.11.): the first one met decides – unmarked = marking,
    * marked = unmarking – as on the map; grey behind them; carried, they go together. Similar closed = none marked.

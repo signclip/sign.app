@@ -3,7 +3,7 @@
 // Purpose:   a video, a picture or a sound that was made elsewhere – picked on the device, sent from another app, lying
 //            in a sharing point, a track of a package like a DCP – becomes a Take like any other: it lies in take/v/ or
 //            take/a/, a chain says "taken into this Take", context can stand beside it, it is found, shared and built on.
-//            Three things differ from a Take that was recorded here (SCHEMA.md B5, proposal of 27.11.):
+//            Three things differ from a Take that was recorded here (LOOM.md B5, proposal of 27.11.):
 //              1 the bytes stay as they came – no head is written into them; the hash in the chain covers the file (as
 //                with the wake). The same file gets the same hash on every device and outside of Sign.
 //              2 its definition carries its name from outside and says where it came from – a sharing point, as

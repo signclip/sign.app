@@ -443,3 +443,7 @@ video::-webkit-media-controls { display: none !important; }
 /* the heaps of Embedding Atlas on the plane (02.12., similar-alike.js): one circle per cell, merged by the group's opacity; the name as a chip on top */
 .heap { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; } .heap g { opacity: .7; }
 .chip.heap-name { position: absolute; transform: translate(-50%, -50%); pointer-events: none; z-index: 2; background: var(--paper); border: 1.5px solid var(--sc-stroke); color: var(--ink); font: 600 11px Inter, system-ui, sans-serif; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+/* marked in the cloud: how many of them lie at a letter or a day (04.12., similar-cloud.js lasso) */
+.rail-list span u.mk { position: absolute; right: 1px; top: 50%; transform: translateY(-50%); z-index: 2; text-decoration: none; background: #D85A30; color: #fff; font: 600 9px Inter, system-ui, sans-serif; line-height: 13px; min-width: 13px; text-align: center; border-radius: 7px; padding: 0 3px; pointer-events: none; }
+.letters .rail-list span { position: relative; }
+canvas.cloud-dots { position: absolute; pointer-events: none; }

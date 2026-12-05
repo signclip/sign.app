@@ -14,7 +14,6 @@
 //            bubble; ≤ 16 spots in the strip that stands in for the map.
 
 import { cloudSpots, cloudParts, fadeOf, planeSpots, panWithin, seenOn } from './similar-view.js';
-import { placeAlike, heapsOn } from './similar-alike.js';
 import { ageInk } from './age.js';
 import { LADDERS, railValues, periodLabel, inSpan, shortLabel, railsOpen, periodRange } from './similar-zoom.js';
 import { arrange, layoutOf } from './similar-arrange.js';
@@ -48,7 +47,7 @@ export function tileForm(s, L) {
 const fitFont = (word, w) => Math.max(9.5, Math.min(11.5, w / (0.66 * Math.max(1, word.length)))).toFixed(1);
 const wordsOf = (list) => (list ?? []).flatMap((w) => String(w).split(/\s+/)).filter((w, i, ws) => w && ws.indexOf(w) === i);
 
-export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindCloud = null, searches = 0, asks = 0, spotMap = null, spotBase = null, spots = [], here = null, marks = [], opened = null, looks = {}, marked: markedList = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, cloud = null, pan = null, alike = null, heaps = null, now = Date.now() } = {}) {
+export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindCloud = null, searches = 0, asks = 0, spotMap = null, spotBase = null, spots = [], here = null, marks = [], opened = null, looks = {}, marked: markedList = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, cloud = null, pan = null, scene = null, now = Date.now() } = {}) {
   if (st.similar === 'closed' || !L.similarBox) return '';
   const box = L.similarBox, f = cloud?.of === st.filters ? cloud.eff : st.filters, extra = cloud?.of === st.filters ? cloud.extra : null, /* all takes (29.11.): bundled by date when more than fit (similar-zoom.js autoGroup) */ out = [], k = L.k, single = st.similar === 'single' && L.singleBox;
   const lay = single ? { parts: cloudParts(box, [], k), rails: [] } : layoutOf(box, f, k, spotMap, L.bottom), rails = lay.rails; // several rails at once (28.11.); the map that fills the cloud is not drawn a second time as a band
@@ -106,16 +105,18 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
       // more than the box holds: all of them on a larger plane that moves (29.11., user: „statt +n weiter scrollen oder mich
       // bewegen wie in einer größeren Ebene“) – drawn are only the tiles in sight, cut at the box's edge
       const opts = { beside: L.wide && !L.full, k }, few = cloudSpots(entries.length, inner, opts);
-      const P = few.length < entries.length ? placeAlike(planeSpots(entries.length, inner, opts), entries, alike) : null, at = P ? panWithin(pan, P.range) : null; // alike: takes alike together (similar-alike.js, 02.12.)
+      const C = few.length < entries.length && scene?.cloud ? scene : null; // the cloud of likeness (04.12., similar-cloud.js): points, tiles where there is room
+      const P = C ?? (few.length < entries.length ? planeSpots(entries.length, inner, opts) : null), at = P ? panWithin(pan, P.range) : null;
       const spots = P ? seenOn(P, inner, at).map((p) => ({ ...p, x: p.x + at.x, y: p.y + at.y })) : few;
       if (P) out.push(`<div class="plane" data-key="plane" style="clip-path:polygon(${px(inner.x)} ${px(inner.y)},${px(inner.x + inner.w)} ${px(inner.y)},${px(inner.x + inner.w)} ${px(inner.y + inner.h)},${px(inner.x)} ${px(inner.y + inner.h)})">`);
-      const piles = P ? heapsOn(P, entries, heaps, k) : []; // the heaps of Embedding Atlas (02.12.): a soft ground under their tiles, their name on top
-      for (const h of piles) for (const key of h.keys) heapTone.set(key, h.tone);
-      for (const h of piles) out.push(`<svg class="heap" data-key="heap:${esc(h.tone)}:${Math.round(h.x)}"><g fill="${h.tone}">${h.cells.map((c) => `<circle cx="${(c.x + at.x).toFixed(1)}" cy="${(c.y + at.y).toFixed(1)}" r="${(c.s * 0.8).toFixed(1)}"/>`).join('')}</g></svg>`);
+      if (C) { // the points and the glows of the heaps on one canvas (app.js draws it after this paint); a tile takes its heap's tone
+        out.push(`<canvas class="cloud-dots" data-key="cloud-dots" data-role="plane" style="left:${px(inner.x)};top:${px(inner.y)};width:${px(inner.w)};height:${px(inner.h)}"></canvas>`);
+        C.tones.forEach((t, i) => { if (t) heapTone.set(entries[i]?.key, t); });
+      }
       for (const sp of spots) {
       out.push(tileAt(entries[sp.i], sp.i, sp.x, sp.y, sp.s));
       }
-      for (const h of piles) if (h.name) out.push(`<span class="chip heap-name" data-role="heap-name" style="left:${px(h.x + at.x)};top:${px(h.y + at.y)}">${esc(h.name)}</span>`);
+      for (const l of C?.labels ?? []) { const x = l.x + at.x, y = l.y + at.y; if (x > inner.x && x < inner.x + inner.w && y > inner.y && y < inner.y + inner.h) out.push(`<span class="chip heap-name" data-role="heap-name" style="left:${px(x)};top:${px(y)}">${esc(l.name)}</span>`); } // a heap's name where its takes are, in sight
       if (P) out.push('</div>');
     }
     // nothing found: the cloud stays empty, no sign in its middle (27.11., user)
@@ -141,7 +142,8 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
   else if (kindCloud) out.push(`<span class="chip pick on search-on" data-role="kinds-off" style="position:absolute;left:${px(corner.x)};top:${px(corner.y)}">${KIND_SIGN[kindCloud] ?? ''} · ${entries.length}</span>`); // a kind's own cloud; pulled down = the takes again
   else if (searches) out.push(`<span class="kind-bubble in-similar" data-role="kinds:search" style="position:absolute;left:${px(corner.x)};top:${px(corner.y)}"><em>?</em><b>${searches}</b></span>`); // the saved similar: a bubble at the top, spread or tap = their cloud
   if (asks && !search && !kindCloud) out.push(`<span class="kind-bubble in-similar ask" data-role="kinds:ask" style="position:absolute;left:${px(corner.x + (searches ? 56 : 0) * k)};top:${px(corner.y)}"><em>↗</em><b>${asks}</b></span>`); // requests to pass on my takes: their own cloud, ↑ / ↓ on the button decides (21.11.)
-  for (const z of rails) if (parts.rails[z]) out.push(railHtml(z, parts.rails[z], f, all ?? entries, { k, lang, reach, spotMap, spotBase, spots, here, marks, opened, look: looks['rail-map'] ?? null })); // every open rail at its own edge
+  const markedSet = new Set(markedList ?? []), chosenTakes = markedSet.size ? (all ?? entries).filter((e) => markedSet.has(e.key)) : []; // marked in the cloud: their numbers on the rails (04.12.)
+  for (const z of rails) if (parts.rails[z]) out.push(railHtml(z, parts.rails[z], f, all ?? entries, { chosenTakes, k, lang, reach, spotMap, spotBase, spots, here, marks, opened, look: looks['rail-map'] ?? null })); // every open rail at its own edge
   return out.join('');
 }
 
@@ -151,7 +153,8 @@ const ALPHABET = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
  * The rail of the open respect (26.11.). Upright bars: letters (left) and the calendar (right), the arrow on top;
  * lying: the spot's map (top), the arrow at the left end. What is chosen is filled. who has none (28.11.).
  */
-function railHtml(z, r, f, all, { k, lang, reach, spotMap, spotBase, spots, here = null, marks = [], opened = null, look = null }) {
+function railHtml(z, r, f, all, { chosenTakes = [], k, lang, reach, spotMap, spotBase, spots, here = null, marks = [], opened = null, look = null }) {
+  const mark = (n) => (n ? `<u class="mk">${n}</u>` : ''); // how many of what is marked in the cloud lie here (04.12., cross-filter as in Embedding Atlas)
   const box = `left:${px(r.x)};top:${px(r.y)};width:${px(r.w)};height:${px(r.h)}`, turned = z === 'date' ? f.order.date === 'old' : (f.order[z] ?? 'az') === 'za';
   const upright = z === 'initial' || z === 'date';
   const order = `${upright ? `<span class="q open rail-sign" data-key="grip:${z}" data-role="grip:${z}"><i>${SIGN[z]}</i></span>` : ''}<em class="rail-order" data-role="order:${z}">${upright ? (turned ? ARROW.up : ARROW.down) : (turned ? ARROW.left : ARROW.right)}</em>`; // 30.11.: the sign at the rail's top, its arrow right under it, one background
@@ -162,10 +165,11 @@ function railHtml(z, r, f, all, { k, lang, reach, spotMap, spotBase, spots, here
     const { step, values } = railValues(all, f, 'initial'), on = f.value.initial ?? [], has = new Set(values.map((v) => v.key));
     const keys = step === 'letter' ? [...new Set([...ALPHABET, ...has])].sort((a, b) => (turned ? -1 : 1) * a.localeCompare(b, 'de', { numeric: true })) : values.map((v) => v.key);
     const rowH = Math.max(1, r.h - 66 * k) / keys.length, every = Math.max(1, Math.ceil((11 * k) / rowH)); // phone upright: ≈ 9.6 px a row → every second written
+    const mv = chosenTakes.length ? railValues(chosenTakes, f, 'initial') : null, mk = mv?.step === step ? new Map(mv.values.map((v) => [v.key, v.n])) : new Map();
     const row = (key, i) => {
       if (on.includes(key)) return `<span class="on" data-role="initial:${esc(key)}"><b>${esc(key)}</b></span>`; // chosen: a pill of 16 px over its row, as the ends on the date's rail
       const shown = i % every === 0 ? esc(key) : '·';
-      return has.has(key) ? `<span data-role="initial:${esc(key)}">${shown}</span>` : `<span class="none">${shown}</span>`;
+      return has.has(key) ? `<span data-role="initial:${esc(key)}">${shown}${mark(mk.get(key))}</span>` : `<span class="none">${shown}</span>`;
     };
     return `<div class="rail upright span letters${rowH < 14 * k ? ' tight' : ''}" data-key="rail:initial" data-role="rail:initial" style="${box}">${order}<div class="rail-list">${keys.map(row).join('')}</div></div>`;
   }
@@ -182,7 +186,7 @@ function railHtml(z, r, f, all, { k, lang, reach, spotMap, spotBase, spots, here
     const t0 = Math.min(...at.map(([, r]) => r[0])), t1 = Math.max(...at.map(([, r]) => r[1])), len = Math.max(1, r.h - 74 * k), turnedT = at.length > 1 && at[0][1][0] > at.at(-1)[1][0]; // the same direction as the rail lists them (its arrow): newest at the top, or oldest
     const y = (t) => { const f0 = (t - t0) / Math.max(1, t1 - t0); return (turnedT ? 1 - f0 : f0) * len; };
     const rows = at.map(([v, [a, b]]) => { const ya = y(a), yb = y(b), top = Math.min(ya, yb), h = Math.max(3 * k, Math.abs(yb - ya));
-      return `<span class="${inSpan(v.key, span) ? 'on' : ''}${ends.has(v.key) ? ' end' : ''}" data-role="period:${esc(v.key)}" style="top:${px(top - (h > Math.abs(yb - ya) ? (h - Math.abs(yb - ya)) / 2 : 0))};height:${px(h)}"><i${inSpan(v.key, span) ? '' : ` style="background:${ageInk(Math.min(b, now), now)}"`}></i>${ends.has(v.key) ? `<b>${esc(shortLabel(v.key, lang))}</b>` : ''}</span>`; }).join('');
+      return `<span class="${inSpan(v.key, span) ? 'on' : ''}${ends.has(v.key) ? ' end' : ''}" data-role="period:${esc(v.key)}" style="top:${px(top - (h > Math.abs(yb - ya) ? (h - Math.abs(yb - ya)) / 2 : 0))};height:${px(h)}"><i${inSpan(v.key, span) ? '' : ` style="background:${ageInk(Math.min(b, now), now)}"`}></i>${mark(chosenTakes.filter((e) => e.t >= a && e.t < b).length)}${ends.has(v.key) ? `<b>${esc(shortLabel(v.key, lang))}</b>` : ''}</span>`; }).join('');
     const months = []; // a thin line where a month begins, when the bar shows days
     if (keys[0]?.key.split('.').length === 3 && Number.isFinite(t0)) for (let d = new Date(new Date(t0).getFullYear(), new Date(t0).getMonth() + 1, 1); d.getTime() < t1 && months.length < 40; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push(`<em class="month-at" style="top:${px(y(d.getTime()))}"></em>`);
     return `<div class="rail upright span slim" data-key="rail:date" data-role="rail:date" style="${box}">${order}<div class="rail-list scaled">${months.join('')}${rows}</div></div>`;

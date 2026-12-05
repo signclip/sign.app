@@ -1,7 +1,7 @@
 // ids.js — identities !(q_ n_ o_ t_ u_), made on the device without a server.
 //
 // Purpose:   one identity per file: source (device or sharing point), person, H3 cell,
-//            time, random (SCHEMA.md B2). Coarse to fine. Written as text, never one long string.
+//            time, random (LOOM.md B2). Coarse to fine. Written as text, never one long string.
 // Depends:   nothing (Web Crypto random from the platform).
 // Origin:    Crockford Base32 alphabet; time part like UUIDv7 (RFC 9562), 48-bit milliseconds.
 // Test:      tests/model.test.mjs

@@ -16,7 +16,7 @@
 import { idKey } from '../1-model/ids.js';
 import { similar } from '../7-similar/filter.js';
 import { passes, ordered, byPerson, EARLIER_MAX, cloudSpots, planeSpots, panWithin, seenOn, spotNear, changedSince } from './similar-view.js';
-import { placeAlike } from './similar-alike.js';
+import { cloudPlane } from './similar-cloud.js';
 import { middleNow } from '../5-take/where.js';
 import { layoutOf } from './similar-arrange.js';
 import { inBundle, inCell, sortedBy, railsOpen, bundled, autoGroup, bundlesOf } from './similar-zoom.js';
@@ -211,6 +211,7 @@ export function similarFlow(A) {
     const typing = Boolean(A.st.typing); // the last word is still being typed: its beginning counts (28.11., Textsuche ①)
     if (A.st.similar !== 'closed') A.askFar?.ask(written, { typing }); // large sharing points are asked for these words from far (29.11., ask-far.js)
     if (A.st.similar !== 'closed' && A.askFar?.names.length) A.askFar.chosen(f).catch(() => {}); // … and for the spot or person chosen (30.11.: their takes come from the shards by spot and by who)
+    if (A.st.similar !== 'closed' && A.askFar?.names.length && !written.length) { A.askFar.span?.(f).catch(() => {}); A.askFar.letters?.(f).catch(() => {}); } // every search shows takes, never only numbers (04.12., user): a time span, letters – their takes, all of them
     s.written = written;
     // every word with how near it is to what was written (29.11., user: „von direkt langsam abfaden“): the tile fades by it
     const weights = written.length ? wordWeights(written, range.x, A.index.tables.context, { typing, lang: A.lang ?? 'de' }) : null;
@@ -246,7 +247,9 @@ export function similarFlow(A) {
     const mine = (e) => (e.sharing ?? []).includes('own');
     const want = !back && range.v > 0 && A.motion ? `${range.v} ${A.motion.focusKey()}` : null; // the Weite of the picture: the nearest movements of the take in the button (motion.js, 28.11.)
     if (want !== s.motionAsked) { s.motionAsked = want; (want ? A.motion.focus(range.v) : Promise.resolve(A.data.motion = null)).then(() => refresh(), () => {}); }
-    const found = (back ? one.filter((e) => own(e.chain) && now(e) && mine(e) && strandOf(e, back)) : withinMotion(applyRange(one.filter((e) => own(e.chain) && now(e)), range, focus, reach), range.v > 0 ? A.data.motion : null)).map((e) => { const k = kindOf(e.chain); if (k) e.kind = k; return e; });
+    const hear = !back && range.a > 0 && A.cutsMusic ? `${range.a} ${A.motion?.focusKey?.()}` : null; // the Weite of Ton: alike music (cuts-music.js, 04.12.)
+    if (hear !== s.soundAsked) { s.soundAsked = hear; (hear ? A.cutsMusic.focus(range.a) : Promise.resolve(A.data.sound = null)).then(() => refresh(), () => {}); }
+    const found = (back ? one.filter((e) => own(e.chain) && now(e) && mine(e) && strandOf(e, back)) : withinMotion(withinMotion(applyRange(one.filter((e) => own(e.chain) && now(e)), range, focus, reach), range.v > 0 ? A.data.motion : null), range.a > 0 ? A.data.sound : null)).map((e) => { const k = kindOf(e.chain); if (k) e.kind = k; return e; });
     const beside = chainsBeside(found, ws);
     // 21.11. (user): the cloud holds takes only; templates, series and saved similar lie as a bubble where they are used
     // (the row, the line, the top of Similar) – spread on it = their own cloud, to choose from
@@ -458,13 +461,16 @@ export function similarFlow(A) {
   /**
    * The cloud one by one as a larger plane (29.11., user: „statt +n weiter scrollen oder mich bewegen wie in einer größeren
    * Ebene“): null while all tiles fit the box (cloudSpots), else { spots, range, box } (similar-view.js planeSpots).
+   * With a map of likeness (similar-alike.js) the cloud of Embedding Atlas instead (04.12., similar-cloud.js): every take
+   * a point where alike lies near, tiles where there is room, turned and zoomed by A.data.cloudView.
    */
   function plane() {
     const L = A.L, c = A.data.cloud, f = c?.of === A.st.filters ? c.eff : A.st.filters, n = s.entries.length;
     if (!L?.similarBox || !n || bundled(f.group) || A.st.similar === 'single' || A.st.similar === 'closed') return null;
     const box = layoutOf(L.similarBox, f, L.k, A.data.spotMap ?? null, L.bottom).parts.inner, opts = { beside: L.wide && !L.full, k: L.k };
     if (cloudSpots(n, box, opts).length >= n) return null;
-    return { ...placeAlike(planeSpots(n, box, opts), s.entries, A.data.alike?.map ?? null), box }; // with a map of likeness: alike together (similar-alike.js, 02.12.)
+    const C = cloudPlane(s.entries, A.data.alike?.map ?? null, { box, view: A.data.cloudView ?? {}, s: 52 * L.k, heaps: A.data.alike?.heaps ?? null, k: L.k });
+    return C ?? { ...planeSpots(n, box, opts), box };
   }
   /** After the plane moved (and after a refresh): pictures for what is in sight; at its far edge a far sharing point gives its next takes of that time. */
   function seen() {
@@ -484,13 +490,14 @@ export function similarFlow(A) {
     s.all = all;
     // all takes (29.11., user: „alle verfügbaren Takes, gegebenenfalls geclustert oder scrollbar, zoombar“): bundled by date
     // when more than fit (a far sharing point's takes counted in), else one by one – more than the box holds lie on a plane that moves
-    const extra = s.look ? null : askFarCounts(f), eff = s.look ? f : autoGroup(f, all, { extra });
+    if (!s.look) A.alike?.ask(all); // the map of likeness for all of them (similar-alike.js): with it the cloud (similar-cloud.js)
+    const cloud = !s.look && A.alike?.covers?.(all), extra = s.look ? null : askFarCounts(f), eff = s.look || cloud ? f : autoGroup(f, all, { extra }); // a cloud of likeness shows every take as a point: no bundles by date (04.12.)
     A.data.cloud = { of: f, eff, extra }; // what paint-similar.js draws and gestures-take.js opens
     s.entries = all;
     A.data.entries = s.entries;
-    if (A.data.planeOf !== planeKey(f)) { A.data.planeOf = planeKey(f); A.data.pan = { x: 0, y: 0 }; } // another set: the plane starts unmoved
+    if (A.data.planeOf !== planeKey(f)) { A.data.planeOf = planeKey(f); A.data.pan = { x: 0, y: 0 }; A.data.cloudView = { zoom: 1, yaw: A.data.cloudView?.yaw ?? 0, pitch: A.data.cloudView?.pitch ?? 0 }; } // another set: the plane starts unmoved, the cloud whole (its turn stays)
     if (bundled(eff.group)) fill((bundlesOf(all, eff) ?? []).flatMap((g) => g.entries.slice(0, 4))); // pictures only for what is seen: ≤ 4 per bundle
-    else if (plane()) { A.alike?.ask(s.entries); seen(); } // on the plane: what is in sight; its map of likeness is asked for (similar-alike.js)
+    else if (plane()) seen(); // on the plane or the cloud: what is in sight
     else fill(s.entries);
     clearTimeout(s.aheadTimer); // the first results are read once they stay for 0.6 s (not at every typed letter), so a tap plays at once (21.11.)
     s.aheadTimer = setTimeout(() => A.media.ahead?.(firstOf(s.entries)), 600);

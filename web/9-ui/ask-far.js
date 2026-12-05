@@ -17,16 +17,22 @@
 //              open(key, { count })  → takes added     a year, month or day ('2026', '2026.11', '2026.11.03'); count:
 //                                                      only how many per day (a month opened into days)
 //            Kept on the device instead of asked from far (30.11., user: „was ist mit dem Index auf dem Gerät“): a
-//            sharing point that has no shards and whose index parts exceed index.parts (32 MiB ≈ 19,000 takes) would
-//            fill this device's memory if it were built into the index (≈ 8.6 KB per take, measured). kept(source)
-//            – app.js – fills it into the tables of the SQLite database on this device (≈ 5 KB per take, on storage)
-//            and gives their answers: the same surface, nothing read from the sharing point for an answer.
+//            sharing point that has no shards lands in the tables of the SQLite database on this device (≈ 5 KB per
+//            take, on storage) instead of the index in memory (≈ 8.6 KB per take, measured) – since 04.12. every one,
+//            the small ones too (user: „gerne überall SQL“; limit('index.memory') = 0, app.js keptOf). kept(source)
+//            fills it and gives the tables' answers: the same surface, nothing read from the sharing point for an answer.
 //              by(what)              → Map(key → takes) how many takes the far sharing points hold per spot (o_…), per
 //                                                      person (n_…) or per first letter – from their shards.json (30.11.)
 //              chosen(f)             → takes added     a spot or a person chosen in Similar: the next PAGE of the takes
 //                                                      of the far sharing points that lie there or are hers (30.11.,
 //                                                      user: the index split by the selections of Similar)
-// In / out:  askFarOf(A, { every, most, far, ask, time, times }) – A: { sources, index, lang, similar }
+//            Every search shows takes, all of them (04.12., user: „similar dauerhaft, sobald ich etwas suche, … die
+//            entsprechenden Takes … anzeigt“): with all, a search does not stop at its first page – words, a spot or a
+//            person, a time span, letters each bring their takes page after page in the background, `pause` ms apart,
+//            until every one came or the search changed (a new search stops the one before).
+//              span(f)               → takes added     a time span chosen without words: its months, page by page
+//              letters(f)            → takes added     letters chosen without words: words that begin with them
+// In / out:  askFarOf(A, { every, most, all, pause, far, ask, time, times }) – A: { sources, index, lang, similar }
 // Depends:   3-index/shards.js (isFar, askFar, askTime, timesOf), 3-index/index.js (addFiles, learnKeys)
 // Test:      tests/ui.test.mjs ("far")
 // Limits:    split: one small read per sharing point and 5 min (its shards.json; none there = read whole as before) ·
@@ -46,7 +52,7 @@ import { addFiles, learnKeys } from '../3-index/index.js';
 export const PAGE = 39;
 const STEPS = { year: 4, month: 7, day: 10 }; // a date key's length at each step
 
-export function askFarOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask: askOf = askFar, time: timeOf = askTime, times: timesOfStore = timesOf, bys: bysOfStore = bysOf, by: byOf = askBy, kept: keptOf = null } = {}) {
+export function askFarOf(A, { every = 250, most = 24, all = false, pause = 150, far: isFarOf = isFar, ask: askOf = askFar, time: timeOf = askTime, times: timesOfStore = timesOf, bys: bysOfStore = bysOf, by: byOf = askBy, kept: keptOf = null } = {}) {
   // who answers for a sharing point (30.11.): its shards, read from far – or, for one that has none and is too large
   // for this device's memory, the tables in SQLite on this device (3-index/tables.js asks; kept(source) gives them)
   const q = (s) => s.asks ?? { ask: (...a) => askOf(s.store, ...a), time: (...a) => timeOf(s.store, ...a), times: () => timesOfStore(s.store), bys: (what) => bysOfStore(s.store, what), by: (...a) => byOf(s.store, ...a) };
@@ -57,6 +63,18 @@ export function askFarOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask:
   const got = new Map(); // name → Map(day → takes of that day that came)
   const opened = new Map(); // name + key → { n, skip } how far a time was read
   let timer = null, last = '', asked = null; // asked: { words, typing, skip, n } the words asked last and how far their takes came
+  const rounds = { words: 0, chosen: 0, span: 0, letters: 0 }; // a new search of a kind stops the one before (04.12.)
+  const begun = { chosen: '', span: '', letters: '' }; // all: the search of each kind that runs – Similar asks at every refresh, only a new one starts
+  const fresh = (kind, key) => { if (!all) return true; if (begun[kind] === key) return false; begun[kind] = key; return true; };
+  /** all: the next page after this one, `pause` ms apart, while `more()` and the round is still this one. */
+  const onward = async (kind, my, more, page) => {
+    if (!all) return;
+    while (my === rounds[kind] && (await more())) {
+      await new Promise((go) => setTimeout(go, pause));
+      if (my !== rounds[kind]) return;
+      await page().catch(() => {});
+    }
+  };
 
   const into = async (index, name, files, keys) => {
     if (!index || !files.length) return 0;
@@ -114,11 +132,12 @@ export function askFarOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask:
       if (key === last) return;
       last = key;
       clearTimeout(timer);
-      timer = setTimeout(() => { api.now(ws, { typing }).catch(() => {}); }, every);
+      const my = ++rounds.words;
+      timer = setTimeout(() => { api.now(ws, { typing }).then(() => onward('words', my, async () => api.moreWords(), () => api.further()), () => {}); }, every);
     },
 
     /** Similar was closed (app.js, 29.11.: the call was there, the method was not – every closing threw before the screen was painted): what waits to be asked is dropped, the same words are asked anew when it opens again. */
-    closed() { clearTimeout(timer); timer = null; last = ''; },
+    closed() { clearTimeout(timer); timer = null; last = ''; for (const k of Object.keys(rounds)) rounds[k] += 1; for (const k of Object.keys(begun)) begun[k] = ''; },
 
     /** Ask now (ask() waits `every` ms first). → files added to the index */
     async now(words, { typing = false, skip = 0 } = {}) {
@@ -199,12 +218,56 @@ export function askFarOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask:
      * per choice and key; called again with the same choice it brings the next page. → takes added
      */
     async chosen(f) {
-      const v = f?.value ?? {}, areas = f?.on?.spot ? v.spot ?? [] : [], who = [...(f?.on?.sharing ? v.sharing ?? [] : []), ...(f?.on?.name ? v.name ?? [] : [])];
-      if (!far.size || (!areas.length && !who.length)) return 0;
+      if (!fresh('chosen', JSON.stringify(chosenTodo(f).map((x) => [x[0], x[2], x[3]])))) return 0;
+      const my = ++rounds.chosen, added = await chosenPage(f);
+      onward('chosen', my, async () => chosenLeft(f), () => chosenPage(f));
+      return added;
+    },
+
+    /** A time span chosen without words (04.12.): every month of the far sharing points that lies in it, page by page. → takes added */
+    async span(f) {
+      const keys = spanKeys(f);
+      if (!fresh('span', keys.join()) || !keys.length) return 0;
+      const my = ++rounds.span, page = async () => { let added = 0; for (const key of keys) if (api.more(key)) added += await api.open(key); return added; };
+      const added = await page();
+      onward('span', my, async () => keys.some((key) => api.more(key)), page);
+      return added;
+    },
+
+    /** Letters chosen without words (04.12.): the takes whose words begin with them, page by page. → takes added */
+    async letters(f) {
+      const ls = f?.on?.initial ? [...new Set((f.value?.initial ?? []).map((l) => String(l).toLowerCase()).filter(Boolean))] : [];
+      if (!fresh('letters', ls.join()) || !far.size || !ls.length) return 0;
+      const my = ++rounds.letters, page = () => lettersPage(ls);
+      const added = await page();
+      onward('letters', my, async () => lettersLeft(ls), page);
+      return added;
+    },
+
+    /** Has a far sharing point more takes in this time than came? */
+    more(key) { return [...far.keys()].some((name) => { const o = opened.get(`${name}\u001f${key}`); return !o || o.skip < o.n; }); },
+  };
+
+  /** What a choice of spots and persons asks at each far sharing point: [name, s, what, key]. */
+  const chosenTodo = (f) => {
+    const v = f?.value ?? {}, areas = f?.on?.spot ? v.spot ?? [] : [], who = [...(f?.on?.sharing ? v.sharing ?? [] : []), ...(f?.on?.name ? v.name ?? [] : [])];
+    if (!far.size || (!areas.length && !who.length)) return [];
+    const out = [];
+    for (const [name, s] of far) {
+      const k = kinds.get(name);
+      for (const cell of k?.spot.keys() ?? []) if (areas.some((a) => inArea(cell, a))) out.push([name, s, 'spot', cell]);
+      for (const n of k?.who.keys() ?? []) if (who.includes(n)) out.push([name, s, 'who', n]);
+    }
+    return out;
+  };
+  const left = (id) => { const o = opened.get(id); return !o || o.skip < o.n; };
+  const chosenLeft = (f) => chosenTodo(f).some(([name, , what, key]) => left(`${name}\u001f${what}\u001f${key}`));
+  async function chosenPage(f) {
+      const todo0 = chosenTodo(f);
+      if (!todo0.length) return 0;
       let added = 0;
       for (const [name, s] of far) {
-        const k = kinds.get(name);
-        const todo = [...[...(k?.spot.keys() ?? [])].filter((cell) => areas.some((a) => inArea(cell, a))).map((key) => ['spot', key]), ...[...(k?.who.keys() ?? [])].filter((n) => who.includes(n)).map((key) => ['who', key])];
+        const todo = todo0.filter((t) => t[0] === name).map((t) => [t[2], t[3]]);
         for (const [what, key] of todo) {
           const id = `${name}\u001f${what}\u001f${key}`, o = opened.get(id) ?? { n: Infinity, skip: 0 };
           if (o.skip >= o.n) continue;
@@ -213,10 +276,35 @@ export function askFarOf(A, { every = 250, most = 24, far: isFarOf = isFar, ask:
       }
       if (added) A.similar?.refresh();
       return added;
-    },
+  }
 
-    /** Has a far sharing point more takes in this time than came? */
-    more(key) { return [...far.keys()].some((name) => { const o = opened.get(`${name}\u001f${key}`); return !o || o.skip < o.n; }); },
+  /** The months (or days, once a month was read by day) of the far sharing points that lie in the chosen time span. */
+  const spanKeys = (f) => {
+    const span = f?.on?.date && f.value?.date ? f.value.date : null;
+    if (!span || !far.size) return [];
+    const keys = new Set();
+    for (const [name, list] of times) {
+      if (!far.has(name)) continue;
+      for (const { when } of list) {
+        const [y, m, d] = when.split('.').map(Number), t0 = Date.UTC(y, (m || 1) - 1, d || 1), t1 = d ? t0 + 864e5 : Date.UTC(y, m || 12, 1);
+        if (t1 > span[0] && t0 <= span[1]) keys.add(when);
+      }
+    }
+    return [...keys].sort().reverse(); // the newest first
   };
+
+  /** One page of the takes whose words begin with these letters, from every far sharing point. */
+  async function lettersPage(ls) {
+    let added = 0;
+    for (const [name, s] of far) for (const l of ls) {
+      const id = `${name}\u001fletter\u001f${l}`, o = opened.get(id) ?? { n: Infinity, skip: 0 };
+      if (o.skip >= o.n) continue;
+      try { const r = await q(s).ask([l], { typing: true, most, skip: o.skip, lang: A.lang ?? 'de' }); opened.set(id, { n: r.n ?? 0, skip: o.skip + most }); added += await take(name, r); } catch { /* the next choice tries again */ }
+    }
+    if (added) A.similar?.refresh();
+    return added;
+  }
+  const lettersLeft = (ls) => [...far.keys()].some((name) => ls.some((l) => left(`${name}\u001fletter\u001f${l}`)));
+
   return api;
 }

@@ -6,8 +6,9 @@
 //            file turns vectors of many numbers (motion.js: how the hands move, seen.js: what is seen) into two numbers
 //            per take, so that alike = near on the plane – one sign's takes in one heap, the next sign's beside it:
 //              in      rows [{ key, vector }] of one echo (only vectors of one echo are compared, as in vectors.js)
-//              out     Map key → [x, y], both in −1 … 1 with the middle of all at 0, as wide as high (each axis
-//                      stretched to the full −1 … 1); null for fewer than LEAST rows
+//              out     Map key → [x, y, z] (DIMS = 3, 04.12., user: „jetzt mit 3 Dimensionen“: the cloud turns and
+//                      shows another side), the middle of all at 0, the farthest at 1 – the same measure on every axis,
+//                      so a turn bends nothing; null for fewer than LEAST rows
 //              how     UMAP of Embedding Atlas (createUMAP from embedding-atlas/umap; WebAssembly inside the file):
 //                      neighbours by angle (cosine), NEIGHBOURS each, the whole anneal (run). It starts the same way
 //                      every time (spectral) but samples by chance: the same rows lie a little differently each run –
@@ -24,15 +25,16 @@
 //                        common German and English words left out (their list)
 //            The same for any points in 0 … 1 with their words: the plane of Similar (9-ui/similar-alike.js) and the
 //            context map of the emergency sheet (view/sheet-context.js).
-// In / out:  layoutOf(rows, { load }) → Promise<Map | null> · inWorker(rows, { url }) → Promise<Map | null> ·
-//            spread(keys, xy) → Map (−1 … 1) · densityOf(points, { grid }) → Float32Array ·
+// In / out:  layoutOf(rows, { load, dims }) → Promise<Map | null> · inWorker(rows, { url, dims }) → Promise<Map | null> ·
+//            spread(keys, xy, dims) → Map (each axis −1 … 1) · round(keys, xyz, dims) → Map (radius 1) · densityOf(points, { grid }) → Float32Array ·
 //            clusterWorker() → { call(name, …), close() } · clustersOf(points, { call }) → [{ x, y, outline, members, words }] ·
 //            heapsInWorker(points) → the same, its worker ended after
 // Depends:   the library in lib/embedding-atlas/ (embedding-atlas 0.26.0: umap.js and its one chunk ≈ 1.3 MB, clustering.worker.js
 //            ≈ 0.27 MB; IMPORTS.md) – loaded only when a layout or heaps are asked for
 // Test:      tests/alike.test.mjs (a library of the test's own; the real one when it lies in app/lib/)
 // Limits:    measured 02.12. in Node 22 on one core, 256 numbers per vector: 300 takes ≈ 0.85 s for the whole anneal
-//            (start 0.06 s), 1,000 ≈ 2.2 s (start 0.14 s), 3,000 ≈ 6 s (start 0.5 s); a phone ≈ 3–5 × that (estimate),
+//            (start 0.06 s), 1,000 ≈ 2.2 s (start 0.14 s), 3,000 ≈ 6 s (start 0.5 s); a phone ≈ 3–5 × that (estimate);
+//            three dimensions instead of two ≈ 10 % more,
 //            all of it in the worker · memory: 4 bytes per number, 1,000 takes × 256 = 1 MB sent to the worker ·
 //            fewer than LEAST = 8 takes with a vector: no layout (UMAP needs neighbours; the rings are as good) ·
 //            no upper number: every take with a vector comes in ·
@@ -42,17 +44,26 @@
 export const LIBRARY = new URL('../lib/embedding-atlas/umap.js', import.meta.url).href;
 export const WORKER = new URL('./alike-worker.js', import.meta.url).href;
 export const CLUSTERS = new URL('../lib/embedding-atlas/clustering.worker.js', import.meta.url).href;
-export const LEAST = 8, NEIGHBOURS = 15, GRID = 128, CALL_MS = 30_000;
+export const LEAST = 8, NEIGHBOURS = 15, GRID = 128, CALL_MS = 30_000, DIMS = 3;
 
 const loadLibrary = (url = LIBRARY) => import(/* @vite-ignore */ url);
 
-/** Two numbers per key, each axis stretched to −1 … 1 around the middle of all (a single spot stays at 0). */
-export function spread(keys, xy) {
-  const n = keys.length, out = new Map();
-  let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
-  for (let i = 0; i < n; i++) for (const a of [0, 1]) { lo[a] = Math.min(lo[a], xy[2 * i + a]); hi[a] = Math.max(hi[a], xy[2 * i + a]); }
-  const mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2], half = [(hi[0] - lo[0]) / 2 || 1, (hi[1] - lo[1]) / 2 || 1];
-  for (let i = 0; i < n; i++) out.set(keys[i], [(xy[2 * i] - mid[0]) / half[0], (xy[2 * i + 1] - mid[1]) / half[1]]);
+/** dims numbers per key, each axis stretched to −1 … 1 around the middle of all (a single spot stays at 0). */
+export function spread(keys, xy, dims = 2) {
+  const n = keys.length, out = new Map(), lo = Array(dims).fill(Infinity), hi = Array(dims).fill(-Infinity);
+  for (let i = 0; i < n; i++) for (let a = 0; a < dims; a++) { lo[a] = Math.min(lo[a], xy[dims * i + a]); hi[a] = Math.max(hi[a], xy[dims * i + a]); }
+  const mid = lo.map((l, a) => (l + hi[a]) / 2), half = lo.map((l, a) => (hi[a] - l) / 2 || 1);
+  for (let i = 0; i < n; i++) out.set(keys[i], mid.map((m, a) => (xy[dims * i + a] - m) / half[a]));
+  return out;
+}
+
+/** dims numbers per key around the middle of all, the farthest at 1 – one measure for every axis (a turn bends nothing). */
+export function round(keys, xyz, dims = DIMS) {
+  const n = keys.length, out = new Map(), mid = Array(dims).fill(0);
+  for (let i = 0; i < n; i++) for (let a = 0; a < dims; a++) mid[a] += xyz[dims * i + a] / n;
+  let far = 0;
+  for (let i = 0; i < n; i++) far = Math.max(far, Math.hypot(...mid.map((m, a) => xyz[dims * i + a] - m)));
+  for (let i = 0; i < n; i++) out.set(keys[i], mid.map((m, a) => (xyz[dims * i + a] - m) / (far || 1)));
   return out;
 }
 
@@ -67,26 +78,26 @@ export function packed(rows) {
 }
 
 /** Rows → Map key → [x, y] by UMAP, here and now. load: () → the library ({ createUMAP }). */
-export async function layoutOf(rows, { load = loadLibrary } = {}) {
+export async function layoutOf(rows, { load = loadLibrary, dims = DIMS } = {}) {
   if (!rows?.length || rows.length < LEAST) return null;
   const { dim, data } = packed(rows), lib = await load();
-  const u = await lib.createUMAP(rows.length, dim, 2, data, { metric: 'cosine', nNeighbors: Math.min(NEIGHBOURS, rows.length - 1) });
+  const u = await lib.createUMAP(rows.length, dim, dims, data, { metric: 'cosine', nNeighbors: Math.min(NEIGHBOURS, rows.length - 1) });
   try {
     await u.run();
-    return spread(rows.map((r) => r.key), new Float32Array(u.embedding));
+    return round(rows.map((r) => r.key), new Float32Array(u.embedding), dims);
   } finally { u.destroy(); }
 }
 
 /** The same in a worker (alike-worker.js): the screen goes on while UMAP works. Without Worker: here (layoutOf). */
-export function inWorker(rows, { url = WORKER, make = (u) => new Worker(u, { type: 'module' }) } = {}) {
+export function inWorker(rows, { url = WORKER, make = (u) => new Worker(u, { type: 'module' }), dims = DIMS } = {}) {
   if (!rows?.length || rows.length < LEAST) return Promise.resolve(null);
-  if (typeof Worker === 'undefined') return layoutOf(rows);
+  if (typeof Worker === 'undefined') return layoutOf(rows, { dims });
   return new Promise((resolve, reject) => {
     const w = make(url), { dim, data } = packed(rows), keys = rows.map((r) => r.key);
     const end = () => w.terminate();
-    w.onmessage = ({ data: m }) => { end(); if (m?.error) reject(new Error(m.error)); else resolve(spread(keys, m.xy)); };
+    w.onmessage = ({ data: m }) => { end(); if (m?.error) reject(new Error(m.error)); else resolve(round(keys, m.xy, dims)); };
     w.onerror = (e) => { end(); reject(new Error(e?.message ?? 'alike worker')); };
-    w.postMessage({ n: keys.length, dim, data, library: LIBRARY }, [data.buffer]);
+    w.postMessage({ n: keys.length, dim, dims, data, library: LIBRARY }, [data.buffer]);
   });
 }
 

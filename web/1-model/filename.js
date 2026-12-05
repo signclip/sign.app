@@ -3,7 +3,7 @@
 // Purpose:   ^(to)(context words)~(echo)@(person)°(where)'t(date time 0_length)!(u_ 16 chars)(part).kind.ext
 //            (part): one more piece of the same file group, e.g. (password gesture 1) beside a hello (15.11.):
 //            it sorts right after its group, so one hello and its gestures stand together.
-//            The name is never read to decide meaning; the content is the truth (SCHEMA.md B4).
+//            The name is never read to decide meaning; the content is the truth (LOOM.md B4).
 //            Renaming is allowed: nothing points to paths, only to !( ).
 // Depends:   symbols.js, notation.js
 // Test:      tests/model.test.mjs

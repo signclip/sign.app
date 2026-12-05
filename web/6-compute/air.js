@@ -48,7 +48,8 @@ export function grabOf(hand, { closeness = 0.3 } = {}) {
  *   grab    thumb and index together, resting: `rest` 0…1 of the hold (the cursor fills)
  *   down    rested long enough: the finger comes down here
  *   move    held and moved · up: let go · gone: the hand left the picture (a held one comes up first)
- *   turn    held and turned like a knob by ≥ 45° (by: +1 clockwise as seen, −1 back): the cloud turns one step through its
+ *   turn    held and turned like a knob by ≥ 45° (by: +1 clockwise as seen, −1 back; twist: degrees since the hold began,
+ *           also on each move while held): the cloud turns one step through its
  *           respects (28.11., user: „multidimensionale Drehung, durch Handdrehung“)
  * A grab that moves before it rested is a sign passing through: no down.
  */
@@ -93,14 +94,14 @@ export class AirPointer {
       s.at = at;
       if (s.state === 'held') {
         if (!grab) { out.push({ kind: 'up', hand: side, ...at }); s.state = 'hover'; continue; }
-        const angle = this.angleOf(hand), turnedBy = ((angle - s.angle + 540) % 360) - 180; // the hand turned since the last step, −180…180°
-        if (Math.abs(turnedBy) >= this.turnDeg) { s.angle = angle; out.push({ kind: 'turn', hand: side, by: turnedBy > 0 ? 1 : -1, ...at }); continue; } // turned like a knob: one step through the respects
-        out.push({ kind: 'move', hand: side, ...at });
+        const angle = this.angleOf(hand), turnedBy = ((angle - s.angle + 540) % 360) - 180, twist = ((angle - s.angle0 + 540) % 360) - 180; // turned since the last step · since the hold began, −180…180°
+        if (Math.abs(turnedBy) >= this.turnDeg) { s.angle = angle; out.push({ kind: 'turn', hand: side, by: turnedBy > 0 ? 1 : -1, twist, ...at }); continue; } // turned like a knob: one step through the respects
+        out.push({ kind: 'move', hand: side, twist, ...at });
         continue;
       }
       if (s.state === 'grab') {
         if (!grab || dist(tip, s.anchor) > this.still) { s.state = 'hover'; out.push({ kind: 'hover', hand: side, size: this.sizeOf(hand), ...at }); continue; } // opened, or moved before it rested: a sign
-        if (t - s.since >= this.holdMs) { s.state = 'held'; s.angle = this.angleOf(hand); out.push({ kind: 'down', hand: side, ...at }); continue; }
+        if (t - s.since >= this.holdMs) { s.state = 'held'; s.angle = s.angle0 = this.angleOf(hand); out.push({ kind: 'down', hand: side, ...at }); continue; }
         out.push({ kind: 'grab', hand: side, rest: (t - s.since) / this.holdMs, ...at });
         continue;
       }

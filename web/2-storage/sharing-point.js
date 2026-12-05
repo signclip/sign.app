@@ -1,6 +1,6 @@
 // sharing-point.js — a sharing point describes itself; a person keeps one list of all of them.
 //
-// Purpose:   consent = sharing point (SCHEMA.md B8). Two files, both in our grammar:
+// Purpose:   consent = sharing point (LOOM.md B8). Two files, both in our grammar:
 //              sharing-point.sign   in the root of the sharing point:
 //                                   :sharing-point^(name)=(full path)!(q_… z_…)@(n_ who wrote)'t(…)
 //                                   · row {:x :l :v} = which kinds may lie here · z_ only for a device

@@ -14,7 +14,9 @@
 //                      So Similar, its rails, the cloud arranged in one to four respects, its cells and the sharing
 //                      menu are steered by hand like by finger. Thumb and index apart show a bubble size: the ring takes
 //                      it, the bubbles of the cloud of about that size (that many takes) are outlined and pushed forward;
-//                      a hand turned like a knob while it holds turns the cloud through its respects. While a take
+//                      a hand turned like a knob while it holds turns the cloud through its respects – in the cloud of
+//                      likeness (similar-cloud.js) the cloud itself, as much as the hand turned, without steps once it
+//                      turned 45°. While a take
 //                      records, hands are the take.
 //              voice   for Similar first (voice-similar.js): its level, rails, arrangement, a letter, a time; else the
 //                      button.
@@ -35,6 +37,7 @@ import { Swipe } from './swipe.js';
 import { roleAt } from './touch.js';
 import { similarAct, applyAct } from './voice-similar.js';
 import { turned } from './similar-arrange.js';
+import { twisted } from './similar-cloud.js';
 import { loadHolistic } from '../6-compute/holistic.js';
 import { gestureFromWords } from './gesture-table.js';
 import { situation } from './take-state.js';
@@ -170,9 +173,14 @@ export function channelsOf(A, {
     if (p.kind === 'turn') { // turned like a knob while it holds: the cloud one step through its respects; this hold is no tap or drag any more
       if (!me.turning.has(p.hand)) { me.sw.cancel(); me.held = 0; me.turning.add(p.hand); }
       navigator.vibrate?.(8); A.say?.(p.by > 0 ? '⟳' : '⟲');
+      if (A.similar?.plane?.()?.cloud) { me.yaw0 ??= A.data.cloudView?.yaw ?? 0; A.data.cloudView = twisted(A.data.cloudView, me.yaw0, p.twist ?? 45 * p.by); return A.paint?.(); } // in the cloud: the cloud itself turns, as much as the hand (04.12.)
       return A.dispatch?.({ type: 'filters', filters: turned(A.st.filters, p.by) });
     }
-    if (me.turning.has(p.hand)) { if (p.kind === 'up' || p.kind === 'gone') me.turning.delete(p.hand); return null; }
+    if (me.turning.has(p.hand)) {
+      if (p.kind === 'up' || p.kind === 'gone') { me.turning.delete(p.hand); me.yaw0 = null; }
+      else if (p.kind === 'move' && me.yaw0 != null && A.similar?.plane?.()?.cloud) { A.data.cloudView = twisted(A.data.cloudView, me.yaw0, p.twist ?? 0); A.paint?.(); } // after the first 45°: without steps
+      return null;
+    }
     if (p.kind === 'down') { me.held += 1; emit(me.sw.down(id, x, y, t, roleOf(x, y))); }
     else if (p.kind === 'move') emit(me.sw.move(id, x, y, t));
     else if (p.kind === 'up') { me.held = Math.max(0, me.held - 1); emit(me.sw.up(id, x, y, t)); }

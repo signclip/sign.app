@@ -31,7 +31,7 @@ export function situationOf(s, live) {
   return { still: !live, lineChosen: s.chosenLine != null, rec, running, ready, chosen, picture: Boolean(s.strands?.v) && !s.onboard?.on, written: Boolean(s.context) };
 }
 
-/** The button (16.11.–28.11., FLOWS „Richtungen am Punkt“). The order is part of the meaning: the first row that fits. */
+/** The button (16.11.–28.11., md/DESIGN.md „button“). The order is part of the meaning: the first row that fits. */
 export const BUTTON = Object.freeze([
   // tap: ▶ another take · ▶ a chosen line through · ● start · ❚❚ pause · ● on
   { g: 'tap', if: { still: true }, do: 'play' },

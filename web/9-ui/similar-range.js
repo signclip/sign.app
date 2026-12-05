@@ -8,7 +8,7 @@
 //              t Zeit     ±1 hour · ±½ day · ±3½ days · ±15 days · ±½ year · always (round the take's time, or now)
 //              o Ort      the cell (o_) · around it (H3 parent, res 4) · region (res 3) · everywhere
 //              w wer      me · my own sharing point · where I write with others · all I can see
-//              v, a       same · similar · far – v acts once the device has movement vectors (motion.js, 28.11.), a waits for a sound model (pale)
+//              v, a       same · similar · far – v acts once the device has movement vectors (motion.js, 28.11.: hands; 04.12.: the whole body, the cutting, what is seen), a once it has music vectors (cuts-music.js, 04.12.)
 // Depends:   7-similar/words.js (word forms, slips, beginnings)
 // Test:      tests/ui.test.mjs
 // Limits:    word forms (28.11.): the same stem (German CISTEM, English plural) and one slip of a finger (two from 7

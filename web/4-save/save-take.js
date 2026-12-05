@@ -4,7 +4,7 @@
 //            .x.sign · one chain file with one line "recorded here": _({:v.1 :a.1 :x.1}), with a video
 //            {:~w.1 _({:v.1 :a.1 :x.1})} (its wake in front).
 //            Originals are written first, the chain last: if anything fails, nothing points into
-//            nothing (SCHEMA.md B5, decisions 06.–07.11.).
+//            nothing (LOOM.md B5, decisions 06.–07.11.).
 // Depends:   1-model (ids, hash, file, json, wav, filename), 2-storage/layout
 // Test:      tests/storage.test.mjs
 // Limits:    a 4.2 s Take = 4 files (+ its wake ≈ 3 KB): ≈ 8 MB video + 0.8 MB audio + 1 small text file + 1 chain file ·

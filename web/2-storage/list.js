@@ -5,7 +5,7 @@
 //            oldest line to the newest, a line sets one rule per pair "from → to" and mark; a newer line
 //            replaces it, (quiet) ends every rule of that pair. A change never edits the list: it writes
 //            a new chain file with all sharing points and all rules in force, :chain.1!(old id, hash)
-//            and the row {:chain.1} (like every other chain version, SCHEMA.md G4a).
+//            and the row {:chain.1} (like every other chain version, LOOM.md G4a).
 //              chain/JJJJ.MM/(sharing-points)@(Lena)'t(…)!(u_…).chain.sign       newest = in force
 //            consentAt: what a sharing point may also use, read where the list lies (atlas, 6-compute).
 // Depends:   1-model (file, ids, hash, filename), relations.js, sharing-point.js, layout.js

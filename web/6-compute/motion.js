@@ -21,9 +21,10 @@
 //            A first method, chosen to be simple and explainable; better ones (a trained model, sl2t) come as a new echo
 //            beside it – vectors of different methods are never compared (vectors.js). What counts how much – which
 //            hand, path, shape, where – a device learns from its takes with a word and applies when it asks (weigh.js).
-// In / out:  motionVector(frames) → Float32Array(256) or null (no hand in any picture) · METHOD = 'motion 2' (the echo
+// In / out:  motionVector(frames) → Float32Array(256) or null (no hand in any picture) · motionTrack(frames) →
+//            Float32Array or null (dtw.js: every moment with a hand, for the time fitted) · METHOD = 'motion 2' (the echo
 //            in the vector table) · doneLandmarks(index) → [{ key, l: { store, path } }]
-// Depends:   1-model/ids.js
+// Depends:   1-model/ids.js, dtw.js
 // Test:      tests/compute.test.mjs ("motion")
 // Limits:    reads only pose (shoulders) and both hands of each picture: 4 s at 30 pictures ≈ 120 pictures ≈ 1 ms ·
 //            needs the shoulders (pose 11, 12) in a picture, else that picture is left out · left and right hand as the
@@ -35,6 +36,7 @@
 //            off whenever both hands were seen (the same arc with a resting hand: 0.38); nothing was kept under it.
 
 import { idKey, uOf } from '../1-model/ids.js';
+import { trackOf, lengthOf, WIDTH } from './dtw.js';
 
 export const METHOD = 'motion 2', SIZE = 256, MOMENTS = 8; // 2 (30.11.): the second hand where it belongs – numbers of 1 and 2 are never compared
 const TIPS = [0, 4, 8, 12, 20]; // wrist, thumb, index, middle, little finger
@@ -87,6 +89,27 @@ export function motionVector(frames) {
   len = Math.sqrt(len) || 1;
   for (let i = 0; i < SIZE; i++) out[i] /= len; // one length for every take: near = the same direction (vectors.js alike)
   return out;
+}
+
+/**
+ * frames → the take's movement as every moment with a hand (dtw.js, 32 numbers each, as here: per hand the path without
+ * where it is on the whole, the shape at half weight; where the hand is left to the vector) → Float32Array or null.
+ */
+export function motionTrack(frames) {
+  const t = trackOf(frames.map(momentOf));
+  if (!t) return null;
+  const n = lengthOf(t);
+  for (let h = 0; h < 2; h++) {
+    const base = 16 * h;
+    for (let j = 0; j < 10; j++) {
+      let mean = 0;
+      for (let m = 0; m < n; m++) mean += t[m * WIDTH + base + j];
+      mean /= n;
+      for (let m = 0; m < n; m++) t[m * WIDTH + base + j] -= mean;
+    }
+    for (let m = 0; m < n; m++) for (let j = 10; j < 15; j++) t[m * WIDTH + base + j] *= SHAPE;
+  }
+  return t;
 }
 
 /**

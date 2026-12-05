@@ -16,7 +16,7 @@ import { LocalStorage, lasting } from '../2-storage/local-storage.js';
 import { buildIndex, Index } from '../3-index/index.js';
 import { followIndex } from '../3-index/follow.js';
 import { cachePrefix, partsSize } from '../3-index/parts.js';
-import { tablesOf, fillSource } from '../3-index/tables.js';
+import { tablesOf, fillSource, inTables } from '../3-index/tables.js';
 import { openDevice } from '../3-index/sqlite.js';
 import { mergedOf } from '../3-index/merged.js';
 import { newPerson, newSource } from '../1-model/ids.js';
@@ -38,14 +38,16 @@ import { sharingView } from './paint-sharing.js';
 import { seriesRow, nowWords } from './chips.js';
 import { takeWords } from '../1-model/context-edit.js';
 import { chipTexts } from '../1-model/context.js';
-import { stackOrder } from './similar-view.js';
+import { stackOrder, panWithin } from './similar-view.js';
 import { hintOf, onboardingSeries, onboardingView, onboardingRow } from './onboarding-steps.js';
 import { listen } from './touch.js';
 import { takeFlow } from './take-flow.js';
 import { motionOf } from './motion.js';
 import { seenOf } from './seen.js';
 import { alikeOf } from './similar-alike.js';
+import { drawCloud } from './similar-cloud.js';
 import { liveWords } from './live-words.js';
+import { cutsMusicOf } from './cuts-music.js';
 import { channelsOf } from './channels.js';
 import { insets, within, noPageZoom } from './safe.js';
 import { intakeOf } from './intake.js';
@@ -94,15 +96,17 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // no build after every take. A.reindex() after own writes only waits for those; A.reindex({ all: true }) reads every
   // sharing point again (start, every SYNC_MS, new sharing points, something written elsewhere), one build at a time.
   const asked = new Map(); // small pictures asked for (A.thumbOf below)
-  // A sharing point too large for this device's memory that has no shards is kept in the tables of the SQLite database
-  // instead (30.11., user: „was ist mit dem Index auf dem Gerät“; 3-index/tables.js fillSource, asks): filled folder by
-  // folder beside the app, asked like a far one – never built into the index in memory. Until the database is open,
-  // and for the LocalStorage of this device itself, everything is as before.
+  // A sharing point without shards lands in the tables of the SQLite database on this device (30.11. the large ones,
+  // user: „was ist mit dem Index auf dem Gerät“; since 04.12. every one, user: „gerne überall SQL“ – limit('index.memory'),
+  // 0 = all; 3-index/tables.js inTables, fillSource, asks): filled folder by folder beside the app, asked like a far
+  // one – never built into the index in memory. Until the database is open, and for the LocalStorage of this device
+  // itself (follow.js follows it take by take), everything is as before.
   const filling = new Map(); // name → the filling under way (one per sharing point)
   const keptOf = async (s) => {
     if (!A.tables || !A.merged) return null;
     const cache = { store: A.merged.store, prefix: cachePrefix(s.id ?? s.name) };
-    if ((await partsSize(s.store, cache)) <= limit('index.parts')) return null;
+    const memory = limit('index.memory');
+    if (!inTables(memory ? await partsSize(s.store, cache) : 0, memory)) return null; // 0: no size read, every one lands in the tables
     if (!filling.has(s.name)) {
       const began = Date.now();
       filling.set(s.name, fillSource(A.tables, s, { cache: A.merged.store, pause: () => new Promise((go) => setTimeout(go, 12)) })
@@ -112,7 +116,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     }
     return A.tables.asks(s.name, { keys: async () => [new TextDecoder().decode(await s.store.read('sharing-point.sign'))] });
   };
-  A.askFar = askFarOf(A, { kept: keptOf }); // a sharing point too large to read whole is asked word by word (29.11., ask-far.js)
+  A.askFar = askFarOf(A, { kept: keptOf, all: true }); // a sharing point not read whole is asked word by word (29.11., ask-far.js) · all: every take of a search comes, page after page (04.12., user: „similar dauerhaft, sobald ich etwas suche“)
   const follower = followIndex({
     first: new Index(), // empty until the first build is in: the start does not wait for it
     build: async () => { indexedAt = Date.now(); const { near } = await A.askFar.split(A.sources); return A.askFar.again(await buildIndex(near, { keys: ownKeys, cache: A.merged?.store ?? store })); },
@@ -123,7 +127,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     },
   });
   follower.follow(store);
-  A.reindex = (how) => { const r = follower.reindex(how); Promise.resolve(r).then(() => { A.motion?.fill(); A.seen?.fill(); }, () => {}); return r; }; // new landmarks in the index: their movement vectors follow (motion.js)
+  A.reindex = (how) => { const r = follower.reindex(how); Promise.resolve(r).then(() => { A.motion?.fill(); A.seen?.fill(); A.cutsMusic?.fill(); }, () => {}); return r; }; // new landmarks in the index: their movement vectors follow (motion.js)
   // All sharing points in one SQLite database on the device (21.11., user; 3-index/merged.js). Opened beside the start,
   // never in its way: until it is there (and if it cannot be: no OPFS, library not loadable) the parts stay as files.
   if (globalThis.Worker && navigator.storage?.getDirectory) {
@@ -245,6 +249,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.likeness = likenessOf(A); // the faces of one's own takes, and finding a person by them (02.12.)
   A.motion = motionOf(A); // the Weite of the picture: a movement vector per take with landmarks (28.11.)
   A.seen = seenOf(A); // what a take shows, EmbeddingGemma 2 in the APK's plugin (01.12.); nothing in a browser
+  A.cutsMusic = cutsMusicOf(A); // how a take is cut and what music it carries (04.12.)
   A.alike = alikeOf(A); // the plane of Similar laid by likeness, UMAP of Embedding Atlas in a worker (02.12.)
   let live = null; // in a direct connection my signing is read all the time and its words go to everyone in it (live-words.js, 01.12.)
   setInterval(() => { const open = (A.direct?.open().length ?? 0) > 0; if (open && !live) live = liveWords(A); else if (!open && live) { live.stop(); live = null; } }, 1500);
@@ -468,7 +473,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const nTemplates = A.data.kindCounts?.template ?? 0; // the templates' bubble at the end of the row (21.11.): spread or tap = their cloud
     const rowAll = rowText + (!earlier && !ob && !st.typing && nTemplates ? `<span class="kind-bubble" data-role="kinds:template"><em>_</em><b>${nTemplates}</b></span>` : '');
     if (rowEl.dataset.html !== rowAll) { rowEl.innerHTML = rowAll; rowEl.dataset.html = rowAll; }
-    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), looks: A.data.looks ?? {}, marked: [...(A.data.marked ?? [])], linksOf: graphLinks, picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', cloud: A.data.cloud ?? null, pan: A.data.pan ?? null, alike: A.data.alike?.map ?? null, heaps: A.data.alike?.heaps ?? null });
+    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), looks: A.data.looks ?? {}, marked: [...(A.data.marked ?? [])], linksOf: graphLinks, picked: A.data.picked ?? null, search: A.data.search ?? null, lang, kindCloud: A.data.kindCloud ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, spotMap: A.data.spotMap ?? null, spotBase: A.data.spotBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', cloud: A.data.cloud ?? null, pan: A.data.pan ?? null, scene: A.similar?.plane?.() ?? null });
     const cloud = $('#similar'), cloudOpen = st.similar !== 'closed';
     if (cloudOpen !== Boolean(A.data.cloudOpen)) { // Similar appears and goes moving (26.11., user): it comes in while the take glides down, fades while it glides back
       A.data.cloudOpen = cloudOpen;
@@ -482,6 +487,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const how = cloud.dataset.text !== sim && !cloud.classList.contains('leaving') && !matchMedia?.('(prefers-reduced-motion: reduce)').matches ? turnOf(A.data.arranged ?? null, arranged) : null;
     const ghosts = how ? leaving(cloud) : null;
     if (!cloud.classList.contains('leaving') && cloud.dataset.text !== sim) { morph(cloud, sim); cloud.dataset.text = sim; A.data.arranged = arranged; }
+    const scene = A.similar?.plane?.(), dots = cloud.querySelector('canvas.cloud-dots'); // the cloud of likeness: its points drawn after every paint (similar-cloud.js, 04.12.)
+    if (dots && scene?.cloud) drawCloud(dots, scene, { entries: A.data.entries ?? [], marked: A.data.marked ?? null, lasso: A.data.lasso ?? null, pan: panWithin(A.data.pan, scene.range), k: L.k });
     if (how) turn(cloud, ghosts, how, layoutOf(L.similarBox, st.filters, L.k, A.data.spotMap ?? null, L.bottom).parts.inner); // only what differs is changed (morph.js, 26.11.): a tile that stays keeps its element, nothing trembles
     if (opening && !matchMedia?.('(prefers-reduced-motion: reduce)').matches) { // the result opens out of its tile into the single view (27.11., user): 0.32 s, eased
       const one = cloud.querySelector('.single'), r = one?.getBoundingClientRect();

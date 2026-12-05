@@ -17,7 +17,7 @@
 // Limits:    32 bytes per passkey and app · one prompt (finger, face, code) per ask, twice when a new passkey gives its
 //            bytes only on the second ask · not in the APK: the Android WebView has no WebAuthn with prf – there it
 //            needs a plugin over the system's Credential Manager (passkeyReady says false) · iPhone from iOS 18.4,
-//            Android with Google Password Manager, Windows Hello from 25H2 (md/RESEARCH.md 9) · a passkey lives under
+//            Android with Google Password Manager, Windows Hello from 25H2 (md/SONAR.md 9) · a passkey lives under
 //            the web address it was made at: another address = another passkey · who has the account at Apple or
 //            Google and the device's code has this holder · a lost stick = this holder is gone.
 

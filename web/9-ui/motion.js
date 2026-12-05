@@ -20,20 +20,34 @@
 //                      used only when the nearest take is then more often one of the same word; the device asks
 //                      with these six weights, the vectors stay as they are. What it learned stands in
 //                      sign-debug.txt ('motion learned …') and in state.learned
+//              time    (04.12., user: „mehrere Takes vergleichen, Zeitanpassung DTW“) beside each vector a track of 32
+//                      as many moments as the take has (6-compute/dtw.js, from the same file read once): the hits of
+//                      the vectors within the Weite, all of them, are ordered anew by DTW – used only when this
+//                      person's takes with a word show it finds the same word first at least as often (retime,
+//                      measured with the weights, until RETIME_MS); per word with ≥ 2 takes a template from all of
+//                      them (byTemplates: the words whose template moves most like a take) – no fixed count (04.12.)
 //              words   visual → text at its simplest: the words of the takes that move the same (step 1), else
 //                      similar (2), else far (3), as shares (5 of them) – of every take this device reads; no
 //                      gesture shows them yet · wordsOf(v): the same for a movement that is no take – the camera
 //                      in a direct connection, read all the time (live-words.js, 01.12.)
-// Depends:   6-compute/motion.js, 6-compute/weigh.js, 6-compute/landmarks.js, 3-index/vectors.js, similar-range.js, debug.js
+// Depends:   6-compute/motion.js, 6-compute/dtw.js, 6-compute/mimic.js, 6-compute/weigh.js, 6-compute/landmarks.js, 3-index/vectors.js, similar-range.js, debug.js
 // Test:      tests/ui.test.mjs ("motion": index, store and vectors in memory)
 // Limits:    where the fade reaches the faintest per step: same 0.85, similar 0.7, far 0.5 (alike: 1 = the same direction) ·
 //            ≤ 1,000 nearest get a likeness (vectors.js near: the best 1,000 by bits, then the angle), the rest count 0
 //            · vectors in memory only (32 + 256 B each; 20,000 takes ≈ 6 MB), made anew after a restart, ≤ 200 per
 //            session (≈ 200 × 0.85 MB read once) · explainable, trained only in six weights: a take is near one of the
 //            same form and path of the hands, not yet of the same meaning · the weights apply to the vectors this
-//            device made in this session (≤ 200); learning ≈ 50 ms for 200 takes (a phone 3–5 ×), never while a take records.
+//            device made in this session (≤ 200); learning ≈ 50 ms for 200 takes (a phone 3–5 ×), never while a take records ·
+//            mimic (02.12.): from the same file read once, a second vector of face, head and upper body (6-compute/mimic.js,
+//            echo 'mimic 1', 384 B fine + 48 B bits); kept beside, asked by Similar's map (mimicOf), not yet by the Weite ·
+//            time: tracks in memory only (128 B a moment, a take of 3 s ≈ 6 KB, 200 ≈ 1.2 MB); ordering 1,000 hits anew
+//            ≈ 0.1 s (a phone 3–5 ×); measuring stops after 1 s once after learning; the camera's live words stay by
+//            the vectors.
 
-import { motionVector, doneLandmarks, METHOD } from '../6-compute/motion.js';
+import { motionVector, motionTrack, doneLandmarks, METHOD } from '../6-compute/motion.js';
+import { bodyVector, METHOD as BODY } from '../6-compute/body.js';
+import { reranked, averaged, distance, likenessOf } from '../6-compute/dtw.js';
+import { mimicVector, METHOD as MIMIC } from '../6-compute/mimic.js';
 import { labelsOf, learn, weigh, likeness, wordsNear, NAMES } from '../6-compute/weigh.js';
 import { readLandmarks } from '../6-compute/landmarks.js';
 import { vectorsOf } from '../3-index/vectors.js';
@@ -42,10 +56,10 @@ import { idKey } from '../1-model/ids.js';
 import { step as logStep } from './debug.js';
 
 export const FLOOR = Object.freeze({ 1: 0.85, 2: 0.7, 3: 0.5 });
-const MOST = 1000, BUDGET = 200;
+const MOST = 1000, BUDGET = 200, LEAST_ASKED = 6, RETIME_MS = 1000; // RETIME_MS: measuring the time fitted stops by time, not by a count (user 04.12.)
 
 export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGET } = {}) {
-  const s = { table, own: new Map(), done: new Set(), failed: new Set(), filling: null, asking: null, budget, learned: null, learnedFrom: '' };
+  const s = { table, own: new Map(), body: new Map(), face: new Map(), track: new Map(), timed: false, timedBy: null, templates: new Map(), done: new Set(), failed: new Set(), filling: null, asking: null, budget, learned: null, learnedFrom: '' };
   const calm = () => A.st.rec === 'idle';
   const vectors = async () => (s.table ??= await vectorsOf());
   const storeOf = (name) => (A.sources ?? []).find((x) => x.name === name)?.store ?? (name === 'own' ? A.store : null);
@@ -62,10 +76,14 @@ export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGE
         if (!store) { s.failed.add(d.key); continue; }
         s.budget -= 1;
         try {
-          const v = motionVector((await read(await store.read(d.l.path))).frames);
-          if (!v) { s.failed.add(d.key); continue; } // no hand in it: no vector
+          const file = await read(await store.read(d.l.path)), frames = file.frames, kept = file.vectors ?? {}; // the movement as the landmarks file holds it (04.12.), else computed here
+          const v = kept[METHOD] ?? motionVector(frames), b = kept[BODY] ?? bodyVector(frames), m = mimicVector(frames);
+          if (b) { await t.put([{ key: d.key, part: 0, echo: BODY, store: d.l.store, vector: b }]); s.body.set(d.key, b); }
+          if (m) { await t.put([{ key: d.key, part: 0, echo: MIMIC, store: d.l.store, vector: m }]); s.face.set(d.key, m); } // the face, head and body beside it (6-compute/mimic.js, 02.12.): also without hands
+          if (!v) { s.failed.add(d.key); continue; } // no hand in it: no movement vector
           await t.put([{ key: d.key, part: 0, echo: METHOD, store: d.l.store, vector: v }]);
           s.own.set(d.key, v); s.done.add(d.key);
+          const tr = motionTrack(frames); if (tr) s.track.set(d.key, tr); // the same moments, 32 of them, for the time fitted (dtw.js, 04.12.)
           if (s.done.size === 1) { readyNow('v', true); A.paint?.(); }
         } catch (err) { s.failed.add(d.key); console.warn('motion', err?.message ?? err); }
       }
@@ -84,14 +102,54 @@ export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGE
     s.learnedFrom = from;
     const start = Date.now(), r = learn(examples), pc = (x) => `${Math.round(100 * x)} %`;
     s.learned = r.weights ? { weights: r.used ? r.weights : null, fitted: r.weights, takes: r.takes, words: r.words, before: r.before, after: r.after } : null;
+    try { retime(examples); } catch (err) { console.warn('motion', err?.message ?? err); }
     if (r.weights) logStep('motion', `learned ${r.takes} takes ${r.words} words · first ${pc(r.before.first)} → ${pc(r.after.first)} · of 5 ${pc(r.before.among)} → ${pc(r.after.among)} · ${r.used ? '' : 'not used: '}${NAMES.map((n, k) => `${n} ${r.weights[k]}`).join(', ')}`, null, Date.now() - start);
     return s.learned;
+  }
+
+  /**
+   * The time fitted (dtw.js, 04.12.): whether ordering the Weite anew by DTW finds a take of the same word first at least
+   * as often as the vectors alone (the takes with a word asked against the others, newest first, until RETIME_MS) – only
+   * then it is used; and per word with ≥ 2 such takes a template from all of them (DBA).
+   */
+  function retime(examples) {
+    const timed = examples.filter((e) => s.track.has(e.key)), w = s.learned?.weights ?? null, q = (v) => (w ? weigh(v, w) : v);
+    s.templates = new Map();
+    for (const word of new Set(timed.flatMap((e) => e.words))) {
+      const of = timed.filter((e) => e.words.includes(word)).map((e) => s.track.get(e.key));
+      if (of.length >= 2) s.templates.set(word, averaged(of));
+    }
+    const same = (a, b) => a.words.some((x) => b.words.includes(x)), until = Date.now() + RETIME_MS;
+    let before = 0, after = 0, n = 0;
+    for (const e of timed) {
+      if (Date.now() > until) break;
+      const hits = withinWeite(timed.filter((o) => o !== e).map((o) => ({ key: o.key, o, score: likeness(q(e.v), q(o.v)) })).sort((a, b) => b.score - a.score));
+      if (!hits.some((h) => same(e, h.o))) continue;
+      n += 1; before += same(e, hits[0].o) ? 1 : 0;
+      after += same(e, reranked(hits, (k) => s.track.get(k), s.track.get(e.key))[0].o) ? 1 : 0;
+    }
+    s.timed = n >= LEAST_ASKED && after >= before;
+    s.timedBy = n ? { asked: n, before: before / n, after: after / n, templates: s.templates.size } : null;
+    if (n) logStep('motion', `time fitted ${n} takes · first ${Math.round((100 * before) / n)} % → ${Math.round((100 * after) / n)} % · ${s.timed ? 'used' : 'not used'} · ${s.templates.size} templates`);
+  }
+
+  /** The hits that the Weite shows (down to its faintest, FLOOR 3), best first. */
+  const withinWeite = (hits) => hits.filter((h) => h.score >= FLOOR[3]);
+
+  /** The words whose template moves most like a take, by the time fitted → [{ word, time 0…1 }], best first. */
+  function byTemplates(key) {
+    const t = s.track.get(key);
+    return t ? [...s.templates].map(([word, tpl]) => ({ word, time: likenessOf(distance(t, tpl)) })).sort((a, b) => b.time - a.time) : [];
   }
 
   /** The nearest takes of a take this device has a vector for (without itself): asked from the table, then weighed. */
   async function nearest(key) {
     const v = s.own.get(key);
-    return v ? nearestTo(v, key) : null;
+    if (!v) return null;
+    const hits = await nearestTo(v, key);
+    if (!s.timed || !s.track.has(key)) return hits;
+    const near = withinWeite(hits);
+    return [...reranked(near, (k) => s.track.get(k) ?? null, s.track.get(key)), ...hits.slice(near.length)]; // the Weite, all of it, by the time fitted, where it helped (retime)
   }
 
   /** The nearest takes of any movement vector (a take's, or the last 1.6 s of the camera), weighed as learned. */
@@ -123,19 +181,34 @@ export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGE
     return v ? idKey(v.id) : null;
   }
 
+  /**
+   * How alike other takes look, in every respect the device knows for this take (04.12., user: wie jemand sich bewegt,
+   * wie geschnitten ist): the hands (motion), the whole body (body.js), the cutting (cuts-music.js) and what is seen
+   * (seen.js). A take's likeness = the mean of the respects both takes have. → [{ key, score }] nearest first | null
+   */
+  async function together(key) {
+    const body = s.body.get(key);
+    const lists = [await nearest(key), body ? (await (await vectors()).near(BODY, body, { limit: MOST })).filter((h) => h.key !== key) : null, await A.cutsMusic?.near?.(key, 'cuts'), await A.seen?.near?.(key)].filter((l) => l?.length);
+    if (!lists.length) return null;
+    const all = new Map();
+    for (const l of lists) for (const h of l) (all.get(h.key) ?? all.set(h.key, []).get(h.key)).push(h.score);
+    return [...all].map(([k, xs]) => ({ key: k, score: xs.reduce((a, b) => a + b, 0) / xs.length })).sort((a, b) => b.score - a.score);
+  }
+
   /** The Weite of v set to step (0 = off): the nearest takes for the take in the button, into A.data.motion. */
   async function focus(step) {
     if (!step) { A.data.motion = null; return null; }
-    const key = focusKey(), hits = key ? (await nearest(key)) ?? (await A.seen?.near?.(key)) ?? null : null; // every likeness: the step says where the fade ends, it leaves nothing out; no hands in the picture: what is seen (seen.js, 01.12.)
+    const key = focusKey(), hits = key ? await together(key) : null; // every likeness: the step says where the fade ends, it leaves nothing out
     if (!hits) { A.data.motion = { key, step, keys: null }; return null; } // no movement known for it: nothing narrows
     A.data.motion = { key, step, keys: new Map([...hits.map((h) => [h.key, h.score]), [key, 1]]) };
     return A.data.motion;
   }
 
   return {
-    fill, focus, focusKey, words, wordsOf,
+    fill, focus, focusKey, words, wordsOf, byTemplates,
     vectorOf: (key) => s.own.get(key) ?? null, // for Similar laid by likeness (similar-alike.js, 02.12.)
-    get state() { return { vectors: s.done.size, left: s.budget, failed: s.failed.size, learned: s.learned }; },
+    mimicOf: (key) => s.face.get(key) ?? null, // face, head, upper body (6-compute/mimic.js): Similar's map takes both
+    get state() { return { vectors: s.done.size, left: s.budget, failed: s.failed.size, learned: s.learned, tracks: s.track.size, timed: s.timed, timedBy: s.timedBy }; },
   };
 }
 

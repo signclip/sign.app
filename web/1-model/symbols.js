@@ -1,9 +1,9 @@
-// symbols.js — the one list of symbols, kinds, ID parts and folders (SCHEMA.md §3).
+// symbols.js — the one list of symbols, kinds, ID parts and folders (LOOM.md §3).
 //
 // Purpose:   every other file reads its symbols from here; nothing is spelled twice.
 // Depends:   nothing.
 // Test:      tests/model.test.mjs
-// Limits:    adding a symbol or kind is an addition here plus a line in SCHEMA.md; existing
+// Limits:    adding a symbol or kind is an addition here plus a line in LOOM.md; existing
 //            files stay valid because no symbol changes its meaning.
 
 /** Meta symbols in the order they are written: ^ which sharing point (its name), = its full path, ~ came from, ! id, @ whose (person), ° where it was, 't time, ' part.

@@ -20,7 +20,7 @@
 // Test:      tests/limits.test.mjs
 // Limits:    a value counts for what starts after it was given: an upload under way keeps the piece it began with
 //            (2-storage/gateway-store.js, webdav.js) · a worker has its own table and reads the preselection ·
-//            23 adjustable and 6 fixed entries (29.11., user: "alle nacheinander" – what only cut off a count is gone:
+//            24 adjustable and 6 fixed entries (04.12.: index.memory, user: „gerne überall SQL“) (29.11., user: "alle nacheinander" – what only cut off a count is gone:
 //            hellos, drop notes and files, touches, key notes and tries, takes in a line, grants in a chain, takes per word, atlas,
 //            mirroring) · limit() ≈ two Map reads.
 
@@ -54,6 +54,7 @@ export const LIMITS = Object.freeze({
   'drop.hold': one(64 * MiB, 16 * MiB, 256 * MiB, B, '8-join/sealed-drop.js', 'sealed bytes held between checking a drop and taking it'),
   // the index on the device
   'index.parts': one(32 * MiB, 8 * MiB, 256 * MiB, B, '3-index/parts.js', 'parts of the index kept per store before all are read once more'),
+  'index.memory': one(0, 0, 256 * MiB, B, '9-ui/app.js', 'parts of a sharing point read whole into memory; a larger one lands in the SQLite tables (0 = every one but the LocalStorage of this device, 04.12.)'),
   'index.proven': one(64e6, 8e6, 512e6, CHARS, '3-index/index.js', 'texts whose seal was checked and is remembered'),
   // a large sharing point asked from far (29.11.)
   'index.shard': one(512 * KiB, 64 * KiB, 8 * MiB, B, '3-index/shards.js', 'a shard of words larger than this is cut by one more letter'),
@@ -63,6 +64,11 @@ export const LIMITS = Object.freeze({
   'voice.quiet': one(600, 300, 2000, 'ms', '5-take/voice.js', 'quiet before and after a spoken command: shorter = it is talk, the take\'s words'),
   'voice.most': one(2500, 1000, 5000, 'ms', '5-take/voice.js', 'the longest utterance that may be a command'),
   'air.hold': one(400, 200, 1500, 'ms', '6-compute/air.js', 'thumb and index tip held together and still before a movement in the air counts'),
+  // signs read in a direct connection (04.12., user: „die Gesten als einzelne Abschnitte betrachten“ · „mach es anpassbar“)
+  'live.every': one(160, 60, 500, 'ms', '9-ui/live-words.js', 'one picture of the camera read every this often (160 ms ≈ 6 a second; less = more often, warmer phone)'),
+  'live.rest': one(250, 100, 1000, 'ms', '9-ui/live-words.js', 'hands this long at rest (or gone) end a sign'),
+  'live.chips': one(6, 1, 12, N, '9-ui/direct.js', 'recognised signs shown at once in her picture'),
+  'live.shown': one(20000, 5000, 60000, 'ms', '9-ui/direct.js', 'how long a recognised sign stays in her picture'),
   // the gateway (gateway.env LIMITS=)
   'gateway.asks': one(3000, 300, 60000, 'per minute', 'gateway/gateway.mjs', 'asks one key may make, and all who hold one tide together'),
   'gateway.nonces': one(1e6, 1e5, 1e7, N, 'gateway/gateway.mjs', 'asks remembered so that none counts twice (≈ 100 B each)'),

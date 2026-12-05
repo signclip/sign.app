@@ -13,7 +13,8 @@
 //            filled again from the parts – 20,000 Takes ≈ 4.5 s in Node, a phone ≈ 14–23 s, once per such build.
 //            asks() (30.11.): one sharing point asked from the tables with the questions and answers of shards – what
 //            9-ui/ask-far.js needs to show a sharing point that is not in memory; fillSource() fills such a one folder
-//            by folder. On the device the database of merged.js holds both (parts and tables, each with its form).
+//            by folder. Since 04.12. (inTables, limit('index.memory') = 0) every sharing point but the device's own
+//            LocalStorage lands here, small ones too. On the device the database of merged.js holds both (parts and tables, each with its form).
 //            Every row carries its store and folder: a folder that changed is taken out and read in again, nothing
 //            else is touched; a sharing point whose access is gone leaves with one statement (forget).
 //            The rows come from the same reading as the tables in memory (Index.addText), so both say the same.
@@ -39,6 +40,13 @@ import { readName } from '../1-model/filename.js';
 import { readFile } from '../1-model/file.js';
 import { uOf } from '../1-model/ids.js';
 import { keepForm } from './sqlite.js';
+
+/**
+ * Does a sharing point land in these tables instead of the index in memory? (04.12., user: „gerne überall SQL“ – SQLite on
+ * the device for every sharing point it can reach, the small ones too.) size: the bytes of its parts · memory:
+ * limit('index.memory') – 0 = every one; above 0 only those whose parts are larger (as before 04.12. with 32 MiB).
+ */
+export const inTables = (size, memory) => memory === 0 || size > memory;
 
 /** The form of the tables below: raise it by one with every change to TABLES or COLUMNS (sqlite.js keepForm). */
 export const TABLES_FORM = 1;

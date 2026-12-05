@@ -11,7 +11,7 @@
 // Limits:    ≤ 3 gateways per entry · ≤ 8 s per gateway before the next · hyphen, not "_" (no "_" in host names) ·
 //            no fall back for IP addresses and names without a dot (localhost) · every gateway checks the same way:
 //            the same SIGNERS in its gateway.env, the same revocations, rooms and pins in the bucket (.gateway/) – no
-//            list and no file of its own (22.11.; see md/INFRASTRUCTURE.md).
+//            list and no file of its own (22.11.; see done/infrastructure-until-2026-12-04.md).
 
 import { sign } from '../1-model/crypto.js';
 

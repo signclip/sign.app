@@ -1,6 +1,6 @@
 // file.js — one file form for every text file: head, definitions, rows.
 //
-// Purpose:   read and write .sign files (SCHEMA.md, decisions 07.11.):
+// Purpose:   read and write .sign files (LOOM.md, decisions 07.11.):
 //              head         :art~(…)!(id)@(…)°(…)'t(…)          first line, the file itself
 //              definitions  :art.n(…)^(name)=(full path)~(…)!(id hash)@(person)'(part), one per line (~ before !: 26.11.)
 //              rows         { … } _( ) ^( ){ } ?( ) ( …)        steps, newest on top

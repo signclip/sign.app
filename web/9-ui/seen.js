@@ -45,7 +45,7 @@ export function ownVisuals(index, person) {
 }
 
 export function seenOf(A, { load = loadNative, native = hasNative, stills = stillsOfBlob, table = null, budget = BUDGET, net = () => globalThis.navigator?.connection?.type, wait = 30e3 } = {}) {
-  const s = { status: 'off', engine: null, table, own: new Map(), failed: new Set(), budget, filling: null, label: null };
+  const s = { status: 'off', engine: null, table, own: new Map(), words: new Map(), failed: new Set(), budget, filling: null, label: null };
   const on = () => !(A.settings?.flowsOff ?? []).includes(FLOW);
   const calm = () => A.st.rec === 'idle' && (globalThis.document?.visibilityState ?? 'visible') === 'visible';
   const vectors = async () => (s.table ??= await tableOf());
@@ -80,6 +80,7 @@ export function seenOf(A, { load = loadNative, native = hasNative, stills = stil
           const text = t.words ? await e.text(t.words) : null, visual = each.length ? [middle(each), ...each] : null;
           await (await vectors()).put(rowsOf({ label: e.label, keys: { v: t.key, x: text ? t.x : null }, vectors: { text, visual }, store: 'own' }));
           if (visual) s.own.set(t.key, visual[0]);
+          if (text) s.words.set(t.key, text); // what the words mean, for the cloud by words (similar-alike.js, 04.12.)
           logStep('embed', `take ${pics.length} pictures${text ? ' + words' : ''}`, null, Date.now() - began);
         } catch (err) { s.failed.add(t.key); console.warn('embed', err?.message ?? err); if (!s.engine) break; } // no engine: not again this session
       }
@@ -95,5 +96,5 @@ export function seenOf(A, { load = loadNative, native = hasNative, stills = stil
     return (await (await vectors()).near(s.label, v, { limit: 200 })).filter((h) => h.key !== key && h.part === 0);
   }
 
-  return { fill, near, vectorOf: (key) => s.own.get(key) ?? null, get state() { return { status: s.status, vectors: s.own.size, label: s.label, failed: s.failed.size }; } };
+  return { fill, near, vectorOf: (key) => s.own.get(key) ?? null, wordsOf: (key) => s.words.get(key) ?? null, get state() { return { status: s.status, vectors: s.own.size, label: s.label, failed: s.failed.size }; } };
 }

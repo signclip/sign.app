@@ -20,8 +20,8 @@
 //            phone recognises in her signing, all the time (01.12., user: „in Echtzeit die Gebärden erkannt … innerhalb
 //            des oberen double Feldes wie sonst unten die Chips … gestrichelt“; live-words.js on her phone): each
 //            recognised sign comes as its surest word and lies in her big picture (the upper field of Double) along
-//            its lower edge, as the chips lie under a take – dashed, so it shows it comes from the model; the last 6,
-//            each for 20 s (SEEN_MS); tapped = into my context like a word she wrote. Her bubble tapped = big over the take
+//            its lower edge, as the chips lie under a take – dashed, so it shows it comes from the model; the last
+//            `live.chips` (6), each for `live.shown` ms (20 s), both adjustable (04.12.); tapped = into my context like a word she wrote. Her bubble tapped = big over the take
 //            window, again = small · ↓ = gone (for both). A take or a line given to her (wer: tap on her bubble) and a
 //            grant (hold on her bubble) go through the connection when it stands – at once, nothing waits at a tide.
 //            What comes in: files go into my own sharing point as they are (their seals hold), Similar shows them;
@@ -48,9 +48,10 @@ import { directNote, sendNote, notesFor, EXPIRE_MS } from '../8-join/direct.js';
 import { chainFiles } from '../4-save/chain-files.js';
 import { canSend, canTake, takes, mediaOut, mediaIn, HIGH } from './near-media.js';
 import { short } from './swarm-view.js';
+import { limit } from '../1-model/limits.js';
 
 export const DEFAULT_ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
-export const VIDEO_PEERS = 4, LOOK_MS = 15_000, WAIT_LOOK_MS = 2_000, GATHER_MS = 3_000, LOW = 256 * 1024, RTC_OVER_MS = 6_000, OLD_MS = 10_000, SEEN_MS = 20_000;
+export const VIDEO_PEERS = 4, LOOK_MS = 15_000, WAIT_LOOK_MS = 2_000, GATHER_MS = 3_000, LOW = 256 * 1024, RTC_OVER_MS = 6_000, OLD_MS = 10_000;
 const rnd = () => [...globalThis.crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(36).padStart(2, '0')).join('').slice(0, 14);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -222,7 +223,7 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
     }
     if (m.t === 'seen') { // a sign her phone recognised (live-words.js): its surest word, dashed in her big picture
       const w = [].concat(m.words ?? [])[0];
-      if (w) p.signed = [...(p.signed ?? []).filter((x) => now() - x.at < SEEN_MS), { word: String(w.word ?? w), step: Number(w.step) || 3, at: now() }].slice(-6);
+      if (w) p.signed = [...(p.signed ?? []).filter((x) => now() - x.at < limit('live.shown')), { word: String(w.word ?? w), step: Number(w.step) || 3, at: now() }].slice(-limit('live.chips'));
       return paint();
     }
     if (m.t === 'words') { p.words = [...p.words, ...String(m.text ?? '').split(/\s+/).filter(Boolean)].slice(-6); navigator.vibrate?.(5); return paint(); }
@@ -351,10 +352,10 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
       node.querySelector('.dp-name').textContent = p.label;
       const ws = node.querySelector('.dp-words'), html = p.words.slice(-3).map((w, j) => `<span class="chip next" data-role="dword:${esc(p.id)}:${p.words.length - Math.min(3, p.words.length) + j}">${esc(w)}</span>`).join('');
       if (ws.dataset.html !== html) { ws.innerHTML = html; ws.dataset.html = html; }
-      const sg = node.querySelector('.dp-signed'), live = (p.signed ?? []).map((w, j) => ({ ...w, j })).filter((w) => now() - w.at < SEEN_MS);
+      const sg = node.querySelector('.dp-signed'), live = (p.signed ?? []).map((w, j) => ({ ...w, j })).filter((w) => now() - w.at < limit('live.shown')).slice(-limit('live.chips'));
       const sh = live.map((w) => `<span class="chip next model s${w.step}" data-role="dsign:${esc(p.id)}:${w.j}">${esc(w.word)}</span>`).join('');
       if (sg.dataset.html !== sh) { sg.innerHTML = sh; sg.dataset.html = sh; }
-      if (live.length && !p.signedTimer) p.signedTimer = setTimeout(() => { p.signedTimer = null; paint(); }, SEEN_MS + 50);
+      if (live.length && !p.signedTimer) p.signedTimer = setTimeout(() => { p.signedTimer = null; paint(); }, limit('live.shown') + 50);
     });
   }
   /** A touch on a bubble or one of its words (gestures-take.js passes everything with role direct:, dword: or dsign:). */

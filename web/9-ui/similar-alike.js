@@ -1,45 +1,42 @@
-// similar-alike.js — the plane of Similar laid by likeness (02.12., user: „Bau das in similar mal ein“ – Embedding Atlas).
+// similar-alike.js — which takes are alike, as a map: the vectors in, the map and its heaps out (02.12., user: „Bau das
+//            in similar mal ein“ – Embedding Atlas; drawn as the cloud since 04.12., similar-cloud.js).
 //
-// Purpose:   more takes than the box holds lie on a plane that moves (similar-view.js planeSpots): the best match at the
-//            take, the rest in rings by how alike each is to the take. Where the takes have vectors, the same cells are
-//            given out anew so that takes alike among themselves lie together – a heap per sign, heaps of related signs
-//            side by side, as a map seen from far (user, 15.11.: Similar „wie einen fernen Planeten“):
-//              which vectors   motion.js (how the hands move) or seen.js (what is seen) – of the two the one that knows
-//                              more of the takes on the plane; the two are never mixed (one echo per map)
-//              the map         7-similar/alike.js: UMAP in a worker, two numbers per take; asked once per set of takes,
-//                              kept until the set changes (alikeOf); while it is made, the rings stay
-//              its turn        of the eight ways to lay the map (four turns, each mirrored) the one that brings the take
-//                              in the button (motion.js focusKey, its vector comes in as ANCHOR) – without it the best
-//                              match – nearest the cell at the take: what is most alike still lies at the take
-//              the cells       the plane keeps its shape and its range (pan, seenOn, the pictures in sight stay as they
-//                              are): every take with a vector takes the free cell nearest its spot on the map, best match
-//                              first; takes without one take the cells left over, nearest the take first
-//              the heaps     (02.12., user: „die Clusterung, die Beschriftung, die Visualisierung“) on the map, Embedding
-//                            Atlas finds the heaps by density and names each by the words said more in it than elsewhere
-//                            (7-similar/alike.js clustersOf); on the plane a heap is a soft pastel ground under its
-//                            tiles and the tiles' own ground (one circle per cell, merged; four tones in turn: mint, the
-//                            nest's yellow, a deeper blue, sand – a tile in no heap keeps Similar's blue) and its name as
-//                            one chip at its middle; a name that would lie on another is left out,
-//                            the heap with more takes first (heapsOn)
-//            No new gesture: the plane looks like this as soon as a map is there; fewer than LEAST takes with a vector =
-//            the rings as before.
-// In / out:  placeAlike(P, entries, map) → { spots, range } (P itself when nothing changes) · heapsOn(P, entries, heaps, k)
-//            → [{ keys, cells, x, y, name, tone }] · vectorRows(entries, sources, anchor) → { name, rows } | null ·
-//            alikeOf(A, { run, heaps }) → { ask(entries) → map | null, state }
+// Purpose:   the cloud of Similar lays its takes by likeness (similar-cloud.js). Here what it needs:
+//              which vectors   the landmarks – motion.js (how the hands move) and mimic.js (face, head, upper body) of
+//                              one take side by side (joined) – or seen.js (what is seen): of the two the one that knows
+//                              more of the takes; landmarks and seen are never mixed (one kind per map)
+//              the map         7-similar/alike.js: UMAP in a worker, three numbers per take; asked for all takes of the
+//                              cloud (similar-flow.js refresh), the last KEEP maps kept, so a rail chosen and let go finds
+//                              its map again; while one is made, the cloud shows what it has
+//              respects        (04.12., user: „sowohl nach Anfangsbuchstaben bzw. Begriffsähnlichkeit und nach
+//                              Datumsähnlichkeit und kombiniert“) the rails that are open count in the map: the letters'
+//                              rail = the words (what they mean, EmbeddingGemma 2, else how they are spelled), the date's
+//                              rail = when – each beside the likeness, each part of length 1 (7-similar/respects.js);
+//                              no rail open = likeness alone; no likeness = the open rails alone (a cloud also without
+//                              landmarks)
+//              the take        the take in the button (motion.js focusKey) joins with its vector as ANCHOR: where it
+//                              lands in the cloud
+//              the heaps       (02.12., user: „die Clusterung, die Beschriftung, die Visualisierung“) Embedding Atlas
+//                              finds the heaps by density and names each by the words said more in it than elsewhere
+//                              (7-similar/alike.js clustersOf); four pastel tones in turn (TONES: mint, the nest's
+//                              yellow, a deeper blue, sand – a take in no heap keeps Similar's blue)
+// In / out:  vectorRows(entries, sources, anchor) → { name, rows } | null · respectRows(entries, sources, anchor, by,
+//            { wordsOf }) → { name, rows } | null · joined(hands, face) → vector ·
+//            alikeOf(A, { run, heaps }) → { ask(entries) → map | null, covers(entries), state }
 // Depends:   7-similar/alike.js, 1-model/ids.js, debug.js
 // Test:      tests/alike.test.mjs
-// Limits:    giving out the cells: every take looks at every cell, n × n steps – 1,000 takes ≈ 1 million (a few ms),
-//            3,000 ≈ 9 million (≈ 30 ms in Node, ≈ 0.1 s on a phone, estimate), once per map and box (kept per entries) ·
-//            one map at a time; asked again for another set while one is made = that set next, the ones between are
-//            left out · a map that failed (no library, no worker) is not asked again for the same takes this session ·
-//            the heaps follow the map in a worker of their own (≈ 0.1–0.5 s, alike.js); a heap holds ≥ HEAP_LEAST = 2 tiles on the plane.
+// Limits:    one map at a time; asked again for another set while one is made = that set next, the ones between are
+//            left out · KEEP = 6 maps kept (3 numbers × 8 B per take: 3,000 takes ≈ 72 KB each) · a map that failed (no
+//            library, no worker) is not asked again for the same takes this session · the heaps follow the map in a
+//            worker of their own (≈ 0.1–0.5 s, alike.js).
 
 import { idKey } from '../1-model/ids.js';
 import { LEAST, inWorker, heapsInWorker } from '../7-similar/alike.js';
+import { lettersVector, timeVector, combined, WORDS, DAYS } from '../7-similar/respects.js';
 import { step as logStep } from './debug.js';
+import { railsOpen } from './similar-zoom.js';
 
-export const ANCHOR = '·take', TONES = Object.freeze(['var(--mint)', 'var(--nest)', 'var(--heap-blue)', 'var(--heap-sand)']), HEAP_LEAST = 2;
-const WAYS = [[1, 0, 0, 1], [0, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, 0], [-1, 0, 0, 1], [1, 0, 0, -1], [0, 1, 1, 0], [0, -1, -1, 0]];
+export const ANCHOR = '·take', TONES = Object.freeze(['var(--mint)', 'var(--nest)', 'var(--heap-blue)', 'var(--heap-sand)']), KEEP = 6;
 
 /** The :v keys of a tile's take (a take may hold more than one visual). */
 const visualsOf = (e) => [...(e.chain?.defs?.values() ?? [])].filter((d) => d.kind === 'v' && !d.echo && d.id).map((d) => idKey(d.id));
@@ -63,6 +60,33 @@ export function vectorRows(entries, sources, anchor = null) {
   return { name: best.name, rows: best.rows };
 }
 
+/** The words of a take as they come: its chips (e.words) or its context. */
+const wordsIn = (e) => (e.words?.length ? e.words : String(e.context ?? '').split(/\s+/).filter(Boolean));
+
+/**
+ * The rows of the map by the respects chosen (see Purpose). by: { words, date } (open rails) · wordsOf(key): the
+ * meaning of a take's words (seen.js, EmbeddingGemma 2) → { name, rows } | null, the same form as vectorRows.
+ */
+export function respectRows(entries, sources, anchor = null, by = {}, { wordsOf = null } = {}) {
+  const like = vectorRows(entries, sources, anchor);
+  if (!by.words && !by.date) return like;
+  const likeOf = new Map(like?.rows.map((r) => [r.key, r.vector]) ?? []), likeSize = like?.rows[0]?.vector.length ?? 0;
+  const meant = by.words && wordsOf ? entries.map((e) => visualsOf(e).map((k) => wordsOf(k)).find(Boolean) ?? null) : null;
+  const worded = entries.filter((e) => wordsIn(e).length).length, useMeaning = Boolean(meant) && meant.filter(Boolean).length >= 0.8 * Math.max(1, worded); // meaning only when nearly every take with words has it: one kind for all
+  const wordSize = by.words ? (useMeaning ? meant.find(Boolean).length : WORDS) : 0, dateSize = by.date ? DAYS : 0;
+  const times = entries.map((e) => e.t).filter((t) => t > 0), t0 = Math.min(...times), t1 = Math.max(...times);
+  const sizes = [likeSize, wordSize, dateSize], weights = [likeSize ? 1 : 0, by.words ? 1 : 0, by.date ? 1 : 0], rows = [];
+  entries.forEach((e, i) => {
+    const words = by.words ? (useMeaning ? meant[i] : lettersVector(wordsIn(e))) : null, when = by.date && times.length ? timeVector(e.t, t0, t1) : null;
+    const v = combined([likeOf.get(e.key) ?? null, words, when], weights, sizes);
+    if (v) rows.push({ key: e.key, vector: v });
+  });
+  const a = likeOf.get(ANCHOR);
+  if (a) rows.push({ key: ANCHOR, vector: combined([a, null, null], weights, sizes) });
+  const name = [like?.name, by.words && (useMeaning ? 'meaning' : 'letters'), by.date && 'date'].filter(Boolean).join('+');
+  return rows.length ? { name, rows } : null;
+}
+
 /** One short name for a set of rows (FNV-1a over the keys in order): the same takes = the same map. */
 export function idOf({ name, rows }) {
   let h = 0x811c9dc5;
@@ -70,61 +94,17 @@ export function idOf({ name, rows }) {
   return `${name}:${rows.length}:${h.toString(36)}`;
 }
 
-const placed = new WeakMap(); // entries → { P, map, out }: a paint and a move ask for the same
-
-/** The plane's cells given out by the map (see Purpose). P: { spots, range } of planeSpots, one cell per entry. */
-export function placeAlike(P, entries, map) {
-  if (!P || !map || !entries?.length || P.spots.length !== entries.length) return P;
-  const kept = placed.get(entries);
-  if (kept && kept.P === P && kept.map === map) return kept.out;
-  const at = entries.map((e) => map.get(e.key) ?? null);
-  if (at.filter(Boolean).length < LEAST) return P;
-  const cells = P.spots, n = cells.length;
-  let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
-  for (const c of cells) { lo = [Math.min(lo[0], c.x), Math.min(lo[1], c.y)]; hi = [Math.max(hi[0], c.x), Math.max(hi[1], c.y)]; }
-  const mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2], half = [(hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2];
-  const onPlane = ([u, v], [a, b, c, d]) => [mid[0] + (a * u + b * v) * half[0], mid[1] - (c * u + d * v) * half[1]]; // up on the map = up on the screen
-  const anchor = map.get(ANCHOR) ?? at.find(Boolean), home = cells[0];
-  const far = (p, q) => (p[0] - q.x) ** 2 + (p[1] - q.y) ** 2;
-  const way = WAYS.reduce((w, x) => (far(onPlane(anchor, x), home) < far(onPlane(anchor, w), home) ? x : w), WAYS[0]);
-  const free = new Uint8Array(n).fill(1), cellOf = new Int32Array(n).fill(-1);
-  at.forEach((p, i) => {
-    if (!p) return;
-    const q = onPlane(p, way);
-    let j = -1, d = Infinity;
-    for (let c = 0; c < n; c++) if (free[c]) { const dc = far(q, cells[c]); if (dc < d) { d = dc; j = c; } }
-    free[j] = 0; cellOf[i] = j;
-  });
-  let c = 0;
-  for (let i = 0; i < n; i++) if (cellOf[i] < 0) { while (!free[c]) c++; free[c] = 0; cellOf[i] = c; }
-  const out = { spots: [...cellOf].map((j, i) => ({ i, x: cells[j].x, y: cells[j].y, s: cells[j].s })), range: P.range };
-  placed.set(entries, { P, map, out });
-  return out;
-}
-
-const named = new WeakMap(); // P (as placed) → { heaps, out }
-
 /**
- * The heaps on the plane: where their tiles lie now. heaps: [{ keys, words }] (alikeOf) → [{ cells: [{ x, y, s }], x, y,
- * name, tone }] – a name only where it lies clear of the names before it (the heap with more takes first).
+ * All the landmarks of a take as one vector (02.12., user: „Mimik als eigenen Vektor daneben, sodass wir alle landmarks
+ * nutzen“): the hands (motion.js, 256) and face, head, upper body (mimic.js, 384) one after the other, the face at FACE_WEIGHT;
+ * what a take lacks stays 0 (a take without hands: only its face). Both are of length 1, so the two parts keep their weight.
  */
-export function heapsOn(P, entries, heaps, k = 1) {
-  if (!P || !heaps?.length) return [];
-  const kept = named.get(P);
-  if (kept && kept.heaps === heaps) return kept.out;
-  const at = new Map(P.spots.map((p) => [entries[p.i]?.key, p])), boxes = [];
-  const out = heaps.map((h, j) => {
-    const keys = h.keys.filter((key) => at.has(key)), cells = keys.map((key) => at.get(key));
-    if (cells.length < HEAP_LEAST) return null;
-    const x = cells.reduce((a, c) => a + c.x, 0) / cells.length, y = cells.reduce((a, c) => a + c.y, 0) / cells.length;
-    let name = h.words?.slice(0, 2).join(' ') || null;
-    if (name) {
-      const w = (22 + name.length * 7.5) * k, b = { x0: x - w / 2, x1: x + w / 2, y0: y - 12 * k, y1: y + 12 * k };
-      if (boxes.some((o) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0)) name = null; else boxes.push(b);
-    }
-    return { keys, cells, x, y, name, tone: TONES[j % TONES.length] };
-  }).filter(Boolean);
-  named.set(P, { heaps, out });
+export const FACE_WEIGHT = 0.6, HANDS_SIZE = 256, FACE_SIZE = 384;
+export function joined(hands, face) {
+  if (!hands && !face) return null;
+  const out = new Float32Array(HANDS_SIZE + FACE_SIZE);
+  if (hands) out.set(hands.length === HANDS_SIZE ? hands : hands.slice(0, HANDS_SIZE), 0);
+  if (face) for (let i = 0; i < FACE_SIZE && i < face.length; i++) out[HANDS_SIZE + i] = FACE_WEIGHT * face[i];
   return out;
 }
 
@@ -136,7 +116,7 @@ const textOf = (e) => (e.words ?? []).join(' ');
  * worker; then A.data.alike = { id, name, map } and A.paint()). run: rows → Promise<Map | null> (tests give their own).
  */
 export function alikeOf(A, { run = inWorker, heaps = heapsInWorker } = {}) {
-  const s = { id: null, map: null, busy: null, next: null, failed: new Set() };
+  const s = { id: null, map: null, busy: null, next: null, failed: new Set(), kept: new Map() }; // kept: id → { name, map, heaps }
   /** The map's heaps, found and named by Embedding Atlas → [{ keys, words }] ([] when that fails: the map stays). */
   const heapsOf = async (map, texts) => {
     const keys = [...map.keys()].filter((key) => key !== ANCHOR);
@@ -145,7 +125,7 @@ export function alikeOf(A, { run = inWorker, heaps = heapsInWorker } = {}) {
       return found.map((h) => ({ keys: h.members.map((i) => keys[i]), words: h.words }));
     } catch (err) { logStep('alike', `heaps failed: ${err?.message ?? err}`); return []; }
   };
-  const sources = () => [['motion', A.motion], ['seen', A.seen]].filter(([, x]) => x?.vectorOf).map(([name, x]) => ({ name, vectorOf: x.vectorOf }));
+  const sources = () => [...(A.motion?.vectorOf ? [{ name: 'landmarks', vectorOf: (k) => joined(A.motion.vectorOf(k), A.motion.mimicOf?.(k) ?? null) }] : []), ...(A.seen?.vectorOf ? [{ name: 'seen', vectorOf: A.seen.vectorOf }] : [])];
 
   function start(got, id) {
     s.busy = id;
@@ -155,8 +135,9 @@ export function alikeOf(A, { run = inWorker, heaps = heapsInWorker } = {}) {
       s.id = id; s.map = map;
       A.data.alike = { id, name: got.name, map, heaps: [] };
       logStep('alike', `map ${got.name} · ${got.rows.length} takes`, null, Date.now() - began);
-      A.paint?.();
+      shown();
       const found = await heapsOf(map, got.texts);
+      keep(id, { name: got.name, map, heaps: found });
       if (s.id !== id) return; // another set came meanwhile
       A.data.alike = { ...A.data.alike, heaps: found };
       logStep('alike', `heaps ${found.length}: ${found.slice(0, 5).map((h) => h.words.join(' ') || '·').join(' | ')}`, null, Date.now() - began);
@@ -168,17 +149,27 @@ export function alikeOf(A, { run = inWorker, heaps = heapsInWorker } = {}) {
     });
   }
 
+  /** A map there: the cloud is laid anew (similar-flow.js: it no longer bundles by date) – or only painted. */
+  const shown = () => (A.similar?.refresh ? A.similar.refresh() : A.paint?.());
+  function keep(id, it) { s.kept.delete(id); s.kept.set(id, it); while (s.kept.size > KEEP) s.kept.delete(s.kept.keys().next().value); }
+
   function ask(entries) {
-    const got = vectorRows(entries, sources(), A.motion?.focusKey?.() ?? null);
+    const open = new Set(railsOpen(A.st?.filters));
+    const got = respectRows(entries, sources(), A.motion?.focusKey?.() ?? null, { words: open.has('initial'), date: open.has('date') }, { wordsOf: A.seen?.wordsOf ?? null }); // the open rails count in the map (04.12.)
     if (!got || got.rows.filter((r) => r.key !== ANCHOR).length < LEAST) return null;
     got.texts = new Map(entries.map((e) => [e.key, textOf(e)]));
     const id = idOf(got);
     if (id === s.id) return s.map;
+    const had = s.kept.get(id);
+    if (had) { s.id = id; s.map = had.map; A.data.alike = { id, ...had }; return had.map; } // a set seen before: its map again, at once
     if (s.failed.has(id) || s.busy === id) return null;
     if (s.busy) { s.next = { got, id }; return null; }
     start(got, id);
     return null;
   }
 
-  return { ask, get state() { return { id: s.id, busy: !!s.busy, failed: s.failed.size, takes: s.map ? s.map.size : 0 }; } };
+  /** Does the map there hold at least LEAST of these takes? */
+  const covers = (entries) => Boolean(s.map) && (entries ?? []).filter((e) => s.map.has(e.key)).length >= LEAST;
+
+  return { ask, covers, get state() { return { id: s.id, busy: !!s.busy, failed: s.failed.size, takes: s.map ? s.map.size : 0 }; } };
 }

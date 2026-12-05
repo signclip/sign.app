@@ -1,6 +1,6 @@
 // hash.js — content hashes: which exact bytes.
 //
-// Purpose:   same bytes → same hash, on every device (SCHEMA.md B2). A file never contains its
+// Purpose:   same bytes → same hash, on every device (LOOM.md B2). A file never contains its
 //            own hash; the hash stands where the file is used (definition in a line).
 // Depends:   ids.js (Base32), Web Crypto (browser and Node).
 // Origin:    SHA-256 (FIPS 180-4), written in Crockford Base32 without prefix (52 characters).

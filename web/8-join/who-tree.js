@@ -1,7 +1,7 @@
 // who-tree.js — "wer" as one model for both directions: from whom (Similar) and where to (sharing), with every
 //               sharing point, group, device and person as the same kind of node (Beyond · wer, 28.11.).
 //
-// Purpose:   the one wer view (28.11., FLOWS „Similar: wer am Button“) draws the sharing menu in two meanings. What it shows
+// Purpose:   the one wer view (28.11., md/SWARM.md „who“) draws the sharing menu in two meanings. What it shows
 //            came from four sources that did not know each other: my list (2-storage/list.js: sharing points and the
 //            always-arrows), the groups with their sharing-point.sign and join rule, their swarms (8-join/swarm.js)
 //            and my grants "immer" to single people (8-join/give.js). whoTree reads them into one net, nothing more:
