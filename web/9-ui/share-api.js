@@ -1,22 +1,22 @@
 // share-api.js — the module via-api.js on this device (29.11., user: „via API … ohne vorherige Anmeldung die
 //            connection zu anderen Systemen … als eine Anwendung, einzeln, separates module“): records of another
 //            system come in as a file (the built-in adapter `table`: CSV or JSON), each gets the cell of its spot, and
-//            the map shows them beside the swarms as arrivals at the project's sharing points (spot-map.js swarmMarks).
+//            the map shows them beside the swarms as arrivals at the project's sharing points (dune-map.js swarmMarks).
 //
 // Purpose:   kept as my description, on this device only: `connections/<person>/api.<ms>.json` in LocalStorage (the
 //            folder the index passes over, as the contacts), the newest file counts. Per source (the file's name) the
 //            newest import replaces the one before; other sources stay.
 //            The spot of a record: coordinates as they are · a written spot (coordinates, a map link, geo:) as
-//            1-model/spot-text.js reads it · a town's name among the base map's towns (basemap.js townNamed) · else
+//            1-model/dune-text.js reads it · a town's name among the base map's towns (basemap.js townNamed) · else
 //            none – the record is kept, but stays off the map.
 // In / out:  apiPart(ctx, { own, person }) → { take(text, { name }) → { came, placed, skipped }, wheres(), sources() }
-// Depends:   8-join/via-api.js, 1-model/spot-text.js, 9-ui/basemap.js, 5-take/where.js (cellAt)
+// Depends:   8-join/via-api.js, 1-model/dune-text.js, 9-ui/basemap.js, 5-take/where.js (cellAt)
 // Test:      tests/ui.test.mjs ("via API …")
 // Limits:    the cell at H3 resolution 5 (≈ 250 km², as a take's) · a town only among the base map's 276 · a file is read
 //            whole · nothing is sent anywhere.
 
 import { ADAPTERS, asWheres } from '../8-join/via-api.js';
-import { spotOf } from '../1-model/spot-text.js';
+import { duneOf } from '../1-model/dune-text.js';
 import { townsOf, townNamed } from './basemap.js';
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -40,7 +40,7 @@ export function apiPart(ctx, { own, person, cellAt = null, towns = () => townsOf
     if (!where) return null;
     const at = (lat, lon) => (cellAt ?? (async (a, b) => (await import('../5-take/where.js')).cellAt(a, b, 5)))(lat, lon);
     if (where.lat != null) return at(where.lat, where.lon);
-    const p = spotOf(where.text);
+    const p = duneOf(where.text);
     if (p?.lat != null) return at(p.lat, p.lon);
     const t = townNamed(await towns(), where.text) ?? townNamed(await towns(), String(where.text).split(/[,(]/)[0]);
     return t ? at(t.lat, t.lon) : null;

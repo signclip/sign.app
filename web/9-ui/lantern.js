@@ -1,13 +1,13 @@
-// ask-far.js — sharing points too large to read whole are asked from far, word by word and time by time (29.11., 3-index/shards.js).
+// lantern.js — sharing points too large to read whole are asked from far, word by word and time by time (29.11., 3-index/atolls.js).
 //
-// Purpose:   a build reads every sharing point whole (buildIndex through its parts). One whose shards say its parts
+// Purpose:   a build reads every sharing point whole (buildIndex through its parts). One whose atolls say its parts
 //            are more than limit('index.parts') (32 MiB ≈ 19,000 takes) is left out of the build: Similar asks it for
 //            the words written instead, 0.25 s after the last letter, and what comes is added to the index (seals
 //            checked, keys.json first); Similar is drawn again only when something new came. A new build (every few
 //            minutes) starts from an empty index: what came from far is put into it again (again()).
 //            Without words every take counts (29.11., user: „alle verfügbaren Takes, gegebenenfalls geclustert oder
 //            scrollbar, zoombar“): the cloud is bundled by date (similar-zoom.js autoGroup) and a far sharing point's
-//            takes are in its bundles as numbers (counts, from its shards.json – nothing else read); a date bundle
+//            takes are in its bundles as numbers (counts, from its atolls.json – nothing else read); a date bundle
 //            opened reads that time's takes, PAGE at a time (open); the plane moved to its far edge reads the next.
 //              split(sources)        → { near, far }   near = read whole: the own store always, every small one
 //              again(index)          → index           with everything that came from far
@@ -17,12 +17,12 @@
 //              open(key, { count })  → takes added     a year, month or day ('2026', '2026.11', '2026.11.03'); count:
 //                                                      only how many per day (a month opened into days)
 //            Kept on the device instead of asked from far (30.11., user: „was ist mit dem Index auf dem Gerät“): a
-//            sharing point that has no shards lands in the tables of the SQLite database on this device (≈ 5 KB per
+//            sharing point that has no atolls lands in the tables of the SQLite database on this device (≈ 5 KB per
 //            take, on storage) instead of the index in memory (≈ 8.6 KB per take, measured) – since 04.12. every one,
 //            the small ones too (user: „gerne überall SQL“; limit('index.memory') = 0, app.js keptOf). kept(source)
 //            fills it and gives the tables' answers: the same surface, nothing read from the sharing point for an answer.
 //              by(what)              → Map(key → takes) how many takes the far sharing points hold per spot (o_…), per
-//                                                      person (n_…) or per first letter – from their shards.json (30.11.)
+//                                                      person (n_…) or per first letter – from their atolls.json (30.11.)
 //              chosen(f)             → takes added     a spot or a person chosen in Similar: the next PAGE of the takes
 //                                                      of the far sharing points that lie there or are hers (30.11.,
 //                                                      user: the index split by the selections of Similar)
@@ -32,31 +32,31 @@
 //            until every one came or the search changed (a new search stops the one before).
 //              span(f)               → takes added     a time span chosen without words: its months, page by page
 //              letters(f)            → takes added     letters chosen without words: words that begin with them
-// In / out:  askFarOf(A, { every, most, all, pause, far, ask, time, times }) – A: { sources, index, lang, similar }
-// Depends:   3-index/shards.js (isFar, askFar, askTime, timesOf), 3-index/index.js (addFiles, learnKeys)
+// In / out:  lanternOf(A, { every, most, all, pause, far, ask, time, times }) – A: { sources, index, lang, similar }
+// Depends:   3-index/atolls.js (isFar, lantern, askTime, timesOf), 3-index/index.js (addFiles, learnKeys)
 // Test:      tests/ui.test.mjs ("far")
-// Limits:    split: one small read per sharing point and 5 min (its shards.json; none there = read whole as before) ·
+// Limits:    split: one small read per sharing point and 5 min (its atolls.json; none there = read whole as before) ·
 //            ask: `most` = 24 takes per similar, further() the next 24 when the plane reaches its far edge (every take of a
 //            word comes, in turn) · open: PAGE = 39 takes ≈ 100 small
 //            reads, 6 at once · counts honour a chosen time span and who; with letters or a spot chosen a far
 //            sharing point counts nothing by date (its takes are not here to look at) – its own counts per spot,
 //            person and letter: by() · chosen: PAGE takes per chosen spot or person and call, at most the cells of
-//            its shards.json that lie in the chosen areas · not yet drawn (TODO): the map and the rails do not show
+//            its atolls.json that lie in the chosen areas · not yet drawn (TODO): the map and the rails do not show
 //            by() – a spot only a far sharing point holds cannot be chosen there yet · what came is kept while the app runs
 //            (≈ 2 KB per take: 10,000 takes ≈ 20 MB).
 
-import { isFar, askFar, askTime, timesOf, whenOf, bysOf, askBy } from '../3-index/shards.js';
-import { inArea } from './spot-map.js';
+import { isFar, lantern, askTime, timesOf, whenOf, bysOf, askBy } from '../3-index/atolls.js';
+import { inArea } from './dune-map.js';
 import { addFiles, learnKeys } from '../3-index/index.js';
 
 export const PAGE = 39;
 const STEPS = { year: 4, month: 7, day: 10 }; // a date key's length at each step
 
-export function askFarOf(A, { every = 250, most = 24, all = false, pause = 150, far: isFarOf = isFar, ask: askOf = askFar, time: timeOf = askTime, times: timesOfStore = timesOf, bys: bysOfStore = bysOf, by: byOf = askBy, kept: keptOf = null } = {}) {
-  // who answers for a sharing point (30.11.): its shards, read from far – or, for one that has none and is too large
+export function lanternOf(A, { every = 250, most = 24, all = false, pause = 150, far: isFarOf = isFar, ask: askOf = lantern, time: timeOf = askTime, times: timesOfStore = timesOf, bys: bysOfStore = bysOf, by: byOf = askBy, kept: keptOf = null } = {}) {
+  // who answers for a sharing point (30.11.): its atolls, read from far – or, for one that has none and is too large
   // for this device's memory, the tables in SQLite on this device (3-index/tables.js asks; kept(source) gives them)
   const q = (s) => s.asks ?? { ask: (...a) => askOf(s.store, ...a), time: (...a) => timeOf(s.store, ...a), times: () => timesOfStore(s.store), bys: (what) => bysOfStore(s.store, what), by: (...a) => byOf(s.store, ...a) };
-  const kinds = new Map(); // name → { spot: Map(o_ → n), who: Map(n_ → n), letters: Map(letter → n) } from its shards.json
+  const kinds = new Map(); // name → { spot: Map(o_ → n), who: Map(n_ → n), letters: Map(letter → n) } from its atolls.json
   const far = new Map(); // name → source asked from far
   const came = new Map(); // name → { files: Map(path → file), keys: [texts] }
   const times = new Map(); // name → [{ when, n }] its takes by time (both layers, the larger count of a time)
@@ -183,7 +183,7 @@ export function askFarOf(A, { every = 250, most = 24, all = false, pause = 150, 
 
     /**
      * A date bundle opened (or the plane moved to its far edge): the next PAGE of its far takes. count: only how many per day
-     * (a month opened into days: its time shard read, no take). → takes added
+     * (a month opened into days: its time atoll read, no take). → takes added
      */
     async open(key, { count = false } = {}) {
       let added = 0;
@@ -214,7 +214,7 @@ export function askFarOf(A, { every = 250, most = 24, all = false, pause = 150, 
 
     /**
      * A spot or a person chosen (f: the filters of Similar): from every far sharing point the next PAGE of the takes
-     * that lie in a chosen area (its cells from shards.json, spot-map.js inArea) or are a chosen person's. Asked once
+     * that lie in a chosen area (its cells from atolls.json, dune-map.js inArea) or are a chosen person's. Asked once
      * per choice and key; called again with the same choice it brings the next page. → takes added
      */
     async chosen(f) {

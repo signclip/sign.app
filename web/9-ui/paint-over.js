@@ -1,23 +1,23 @@
-// paint-over.js — a respect of Similar over everything (26.11., user: "Ort mit Karte … kann sich auch über alles
-// einblenden, genauso wie wer, sharing point, Gruppen"): the rail at the cloud's edge, spread open, fills the screen.
+// paint-over.js — a sense of Similar over everything (26.11., user: "Ort mit Karte … kann sich auch über alles
+// einblenden, genauso wie wer, sharing point, Gruppen"): the rail at the lagoon's edge, spread open, fills the screen.
 //
-// Purpose:   three respects have two sizes. Small: the rail at their edge of the cloud (paint-similar.js), the take
-//            stays in sight. Large (filters.full): over the take and the cloud, as much room as the screen has:
+// Purpose:   three senses have two sizes. Small: the rail at their edge of the lagoon (paint-similar.js), the take
+//            stays in sight. Large (filters.full): over the take and the lagoon, as much room as the screen has:
 //              spot     the map – the base map (basemap.js) with the hexagons where takes were, how many in each
 //              date     the calendar: each month with takes as a block of weeks, a dot per day as big as its takes
 //            who is not here (28.11., user: one metadata selection, not doubled – who is the view of the button): its
 //            sign ◯ in the row opens the sharing menu, where a tap chooses (sharing-engine.js, meaning 'choose').
 //              initial  every letter as a key, the ones with takes dark, how many on each
 //            Tapping chooses exactly as on the rail (the same data-roles). Back to the rail: squeeze (the map: below its
-//            coarsest step), Android back, or a tap on the respect's sign at its edge.
-// In / out:  overHtml(st, size, data) → HTML · spotMapSvg(shapes, base, box, opts) → SVG text (rail and full view)
-//            shapesNow(shapes, all, f) → the areas counted for what the cloud holds now (29.11.)
-// Depends:   spot-map.js, basemap.js, similar-zoom.js
+//            coarsest step), Android back, or a tap on the sense's sign at its edge.
+// In / out:  overHtml(st, size, data) → HTML · duneMapSvg(shapes, base, box, opts) → SVG text (rail and full view)
+//            shapesNow(shapes, all, f) → the areas counted for what the lagoon holds now (29.11.)
+// Depends:   dune-map.js, basemap.js, similar-zoom.js
 // Test:      tests/ui.test.mjs
 // Limits:    the calendar shows ≤ 24 months (older ones by turning its order) · the map: ≤ 60 areas, towns ≤ one per
 //            9,000 px².
 
-import { mapView, NO_SPOT, countedIn } from './spot-map.js';
+import { mapView, NO_SPOT, countedIn } from './dune-map.js';
 import { baseSvg } from './basemap.js';
 import { railValues, periodLabel, inSpan, railsOpen, periodRange } from './similar-zoom.js';
 import { parentCell } from './similar-range.js';
@@ -27,18 +27,18 @@ import { passes } from './similar-view.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const px = (n) => `${Number(n).toFixed(1)}px`;
 const f1 = (n) => Number(n).toFixed(1);
-export const SIGN = { initial: 'A', date: '▮', spot: '◎', who: '◯' }; // 30.11. (user): A, the line for the date; the map ◎ – once the phone gives the own position, its sign is the arrowhead (spotSign, 02.12.)
+export const SIGN = { initial: 'A', date: '▮', spot: '◎', who: '◯' }; // 30.11. (user): A, the line for the date; the map ◎ – once the phone gives the own position, its sign is the arrowhead (duneSign, 02.12.)
 /** The map's sign (30.11., user: „bei Ort den Kreis und wenn aktiviert dann GPS-Pfeilspitze“): ◎, the own position on = an arrowhead. */
-export const spotSign = (here) => (here?.point ? '<svg class="arrowhead" viewBox="0 0 24 24"><path d="M12 2 4.5 20.3l.7.7L12 18l6.8 3 .7-.7z"/></svg>' : SIGN.spot);
+export const duneSign = (here) => (here?.point ? '<svg class="arrowhead" viewBox="0 0 24 24"><path d="M12 2 4.5 20.3l.7.7L12 18l6.8 3 .7-.7z"/></svg>' : SIGN.spot);
 export const EDGE = { initial: 'left', date: 'right', spot: 'top', who: 'bottom' }; // where each lies, small and large
 
 /**
- * The row of the four respects (27.11., user: "Metadaten-Auswahl als Kurzeinstellung, schön oben … und in
- * Gesamtansicht"): at the top of the cloud and, the same, at the top of a respect over everything. Only its sign
+ * The row of the four senses (27.11., user: "Metadaten-Auswahl als Kurzeinstellung, schön oben … und in
+ * Gesamtansicht"): at the top of the lagoon and, the same, at the top of a sense over everything. Only its sign
  * (28.11., user: no summary of what is chosen there – that shows only in the rail or over everything): filled = some-
- * thing of it is chosen (or the cloud is bundled by it), dark = open.
+ * thing of it is chosen (or the lagoon is bundled by it), dark = open.
  * Letters at the left end, the date at the right end (their rails unfold under them), spot and who in the middle;
- * box: where it lies · open: the respect whose rail or full view is open · spots: [{ id, label }]
+ * box: where it lies · open: the sense whose rail or full view is open · spots: [{ id, label }]
  */
 export const QUICK = ['initial', 'spot', 'date']; // in the order of their edges: left · top · right. who is not here (28.11., user): the button is who – sharing point, groups, swarm
 export const QUICK_H = 34; // px at k = 1 the row takes: 28 high, 3 above and below
@@ -46,7 +46,7 @@ export function quickHtml(f, box, { open = null, opened = null, here = null } = 
   const v = f.value, chosen = { initial: (v.initial ?? []).length > 0, date: Boolean(f.on.date && v.date), spot: (v.spot ?? []).length > 0, who: (v.sharing ?? []).length + (v.name ?? []).length > 0 };
   const rails = opened ?? (open ? [open] : []); // several rails at once (28.11.): each of them dark
   const cls = (z) => `q${chosen[z] || f.group?.by === z || f.cross?.by === z || f.more?.some((m) => m.by === z) ? ' on' : ''}${rails.includes(z) ? ' open' : ''}`;
-  const sign = (z) => `<span class="${cls(z)}${z === 'spot' && here?.point ? ' here-on' : ''}" data-key="grip:${z}" data-role="grip:${z}"><i>${z === 'spot' ? spotSign(here) : SIGN[z]}</i></span>`; // the map's sign = the own position: ◎, an arrowhead while it is on, the own position switches with hereSign on the map (01.12.)
+  const sign = (z) => `<span class="${cls(z)}${z === 'spot' && here?.point ? ' here-on' : ''}" data-key="grip:${z}" data-role="grip:${z}"><i>${z === 'spot' ? duneSign(here) : SIGN[z]}</i></span>`; // the map's sign = the own position: ◎, an arrowhead while it is on, the own position switches with hereSign on the map (01.12.)
   // 30.11. (user: „Pfeil und Symbol direkt zusammen mit einem Hintergrund · bei Ort genauso ein Pfeil für nah/fern · das
   // GPS-Symbol … es ist dasselbe“): an open upright rail holds its own sign at its top, the arrow under it (paint-similar.js
   // railHtml); the map the same – its sign ⌖ is the own position (ringed while on, held = on/off), the arrow under it
@@ -56,15 +56,15 @@ export function quickHtml(f, box, { open = null, opened = null, here = null } = 
   return `<div class="quick" data-key="quick" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${one('initial')}<span class="q-mid">${one('spot')}</span>${one('date')}</div>`;
 }
 
-/** The box a respect fills over everything: the screen less 10 px round (k = 1). */
+/** The box a sense fills over everything: the screen less 10 px round (k = 1). */
 export const overBox = ({ w, h }, k = 1) => ({ x: 10 * k, y: 10 * k, w: w - 20 * k, h: h - 20 * k });
 
 const memo = new Map(); // id → { key, svg, v }: the rail's map and the full one each keep their last (v: where its areas lie, for the columns of time)
 /**
- * The map: base map and hexagons in one projection (spot-map.js mapView), cut to the box. shapes: [{ id, n, poly }] ·
+ * The map: base map and hexagons in one projection (dune-map.js mapView), cut to the box. shapes: [{ id, n, poly }] ·
  * base: basemap.js baseOf · chosen: ids · → SVG text (coordinates inside the box, its own clip)
  */
-export function spotMapSvg(shapes, base, box, { k = 1, chosen = [], id = 'map', lang = 'de', pad = 12 * k, keep = [], min = 17 * k, room = 0, numbers = true, me = null, marks = [], opened = null, beside = 17 * k, look = null, clear = [] } = {}) { // marks (29.11.): groups and their swarms where they took someone in (spot-map.js swarmMarks, each with at: [lat, lon]) · opened: { i, j, kinds } the bubble whose someones show, and of one of them the ring of her connections · beside: how far a bubble stands from the middle of a hexagon of takes // me (29.11.): { lat, lon } of this device = a dot // min, numbers (28.11.): the cloud's own map keeps room for a bubble on every area, the bubble carries the number
+export function duneMapSvg(shapes, base, box, { k = 1, chosen = [], id = 'map', lang = 'de', pad = 12 * k, keep = [], min = 17 * k, room = 0, numbers = true, me = null, marks = [], opened = null, beside = 17 * k, look = null, clear = [] } = {}) { // marks (29.11.): groups and their swarms where they took someone in (dune-map.js swarmMarks, each with at: [lat, lon]) · opened: { i, j, kinds } the bubble whose someones show, and of one of them the ring of her connections · beside: how far a bubble stands from the middle of a hexagon of takes // me (29.11.): { lat, lon } of this device = a dot // min, numbers (28.11.): the lagoon's own map keeps room for a bubble on every area, the bubble carries the number
   const key = [shapes, base, box.w, box.h, k, chosen.join(), id, lang, pad, min, room, numbers, me ? `${me.lat.toFixed(4)},${me.lon.toFixed(4)}` : '', (marks ?? []).map((m) => `${m.label}@${m.cell}:${m.n}${m.on ? '+' : ''}`).join(), opened ? `${opened.i}/${opened.j ?? ''}/${(opened.kinds ?? []).join('')}` : '', beside, look ? `${look.zoom}/${look.dx}/${look.dy}` : '', clear.map((o) => `${o.x},${o.y},${o.r}`).join()].map((x) => (typeof x === 'object' ? identity(x) : x)).join('|');
   if (memo.get(id)?.key === key) return memo.get(id).svg;
   const inner = { x: 0, y: 0, w: box.w, h: box.h }, v = mapView(shapes, inner, pad, min, room, look, clear);
@@ -72,11 +72,11 @@ export function spotMapSvg(shapes, base, box, { k = 1, chosen = [], id = 'map', 
   const avoid = [...v.hexes.map((h) => [h.x - 20 * k, h.y - 20 * k, h.x + 20 * k, h.y + 20 * k]), ...who.map((m) => [m.x - 13 * k, m.y - 13 * k, m.x + 13 * k, m.y + 13 * k]), ...keep]; // no town name on a hexagon, on a group's bubble or on what lies on the map (keep)
   const dot = me && v.at ? v.at([me.lat, me.lon]) : null, seen = dot && dot[0] >= 0 && dot[0] <= box.w && dot[1] >= 0 && dot[1] <= box.h; // this device's own position (29.11., user: „eigene GPS sichtbar“): only on its own screen
   const onNumber = seen && numbers && v.hexes.some((h) => h.n && h.id !== NO_SPOT && Math.hypot(h.x - dot[0], h.y - dot[1]) < 13 * k); // the dot would lie on an area's number: a ring round it instead, the number stays readable
-  const hexes = v.hexes.filter((h) => h.id !== NO_SPOT).map((h) => `<g data-role="value:spot:${esc(h.id)}"><path class="spot-hex${chosen.includes(h.id) ? ' on' : ''}${h.n ? '' : ' none'}" d="${h.d}"/>${numbers && h.n ? `<text x="${f1(h.x)}" y="${f1(h.y + 4 * k)}">${h.n}</text>` : ''}</g>`).join('')
-    + (seen ? (onNumber ? `<circle class="spot-me-ring" cx="${f1(dot[0])}" cy="${f1(dot[1])}" r="${f1(11 * k)}"/>` : `<circle class="spot-me-halo" cx="${f1(dot[0])}" cy="${f1(dot[1])}" r="${f1(9 * k)}"/><circle class="spot-me" cx="${f1(dot[0])}" cy="${f1(dot[1])}" r="${f1(4.5 * k)}"/>`) : '')
-    + who.map((m) => `<g class="spot-who${m.on ? ' on' : ''}${m.n ? '' : ' rule'}${m.api && !Object.keys(m.ways ?? {}).some((h) => h !== 'api') ? ' api' : ''}" data-role="swarm:${m.i}">${m.api && !Object.keys(m.ways ?? {}).some((h) => h !== 'api') ? `<rect x="${f1(m.x - 11 * k)}" y="${f1(m.y - 11 * k)}" width="${f1(22 * k)}" height="${f1(22 * k)}" rx="${f1(5 * k)}"/>` : `<circle cx="${f1(m.x)}" cy="${f1(m.y)}" r="${f1(11 * k)}"/>`}<text x="${f1(m.x)}" y="${f1(m.y + 3 * k)}">${esc(m.label.slice(0, 2))}</text>${m.n ? `<text class="n" x="${f1(m.x + 10 * k)}" y="${f1(m.y - 7 * k)}">${m.n}</text>` : ''}</g>`).join('')
+  const hexes = v.hexes.filter((h) => h.id !== NO_SPOT).map((h) => `<g data-role="value:spot:${esc(h.id)}"><path class="dune-hex${chosen.includes(h.id) ? ' on' : ''}${h.n ? '' : ' none'}" d="${h.d}"/>${numbers && h.n ? `<text x="${f1(h.x)}" y="${f1(h.y + 4 * k)}">${h.n}</text>` : ''}</g>`).join('')
+    + (seen ? (onNumber ? `<circle class="dune-me-ring" cx="${f1(dot[0])}" cy="${f1(dot[1])}" r="${f1(11 * k)}"/>` : `<circle class="dune-me-halo" cx="${f1(dot[0])}" cy="${f1(dot[1])}" r="${f1(9 * k)}"/><circle class="dune-me" cx="${f1(dot[0])}" cy="${f1(dot[1])}" r="${f1(4.5 * k)}"/>`) : '')
+    + who.map((m) => `<g class="dune-who${m.on ? ' on' : ''}${m.n ? '' : ' rule'}${m.api && !Object.keys(m.ways ?? {}).some((h) => h !== 'api') ? ' api' : ''}" data-role="swarm:${m.i}">${m.api && !Object.keys(m.ways ?? {}).some((h) => h !== 'api') ? `<rect x="${f1(m.x - 11 * k)}" y="${f1(m.y - 11 * k)}" width="${f1(22 * k)}" height="${f1(22 * k)}" rx="${f1(5 * k)}"/>` : `<circle cx="${f1(m.x)}" cy="${f1(m.y)}" r="${f1(11 * k)}"/>`}<text x="${f1(m.x)}" y="${f1(m.y + 3 * k)}">${esc(m.label.slice(0, 2))}</text>${m.n ? `<text class="n" x="${f1(m.x + 10 * k)}" y="${f1(m.y - 7 * k)}">${m.n}</text>` : ''}</g>`).join('')
     + someonesSvg(who.find((m) => opened && m.i === opened.i), opened, box, k, lang);
-  const svg = `<svg class="spot-map" data-map="${esc(id)}" viewBox="0 0 ${f1(box.w)} ${f1(box.h)}" style="width:${px(box.w)};height:${px(box.h)}"><clipPath id="${id}-clip"><rect width="${f1(box.w)}" height="${f1(box.h)}" rx="${f1(10 * k)}"/></clipPath><g clip-path="url(#${id}-clip)">${baseSvg(base, v.at, { scale: v.scale, box: inner, k, lang, avoid })}${hexes}</g></svg>`;
+  const svg = `<svg class="dune-map" data-map="${esc(id)}" viewBox="0 0 ${f1(box.w)} ${f1(box.h)}" style="width:${px(box.w)};height:${px(box.h)}"><clipPath id="${id}-clip"><rect width="${f1(box.w)}" height="${f1(box.h)}" rx="${f1(10 * k)}"/></clipPath><g clip-path="url(#${id}-clip)">${baseSvg(base, v.at, { scale: v.scale, box: inner, k, lang, avoid })}${hexes}</g></svg>`;
   memo.set(id, { key, svg, v });
   return svg;
 }
@@ -108,9 +108,9 @@ function whoMarks(marks, v, box, k, beside = 17 * k) {
  * The someones of the bubble that is open (29.11., user: „someones sichtbar … und direkt connection möglich“ · „Round
  * Connection: die Symbole, die um einen someone entstehen“ · „wie jemand dazu kam, differenziert aufzeigen“): round the
  * group's bubble ≤ 8 small ones (two letters each; the 8th says how many more), each drawn by how she came in
- * (spot-map.js HOW): startpoint = a double ring · site = solid · direct (from afar by a Startpoint) = dashed · relay (from
- * afar by someone within) = dotted · api (from another system) = a rounded square. Who took whom in: a line between the
- * two (solid on site, dashed from afar); whoever was taken in by someone not shown hangs on the group's bubble. A bubble
+ * (dune-map.js HOW): startpoint = a double ring · site = solid · direct (from outside by a Startpoint) = dashed · relay (from
+ * outside by someone within) = dotted · api (from another system) = a rounded square. Who took whom in: a line between the
+ * two (solid on site, dashed from outside); whoever was taken in by someone not shown hangs on the group's bubble. A bubble
  * beside a hexagon spreads them over 200° on the side away from it. Under them a line says how many came which way,
  * with the same marks. One of them tapped: the ring of her connections round her, each kind in its fixed direction
  * (connections.js ring) – a tap on a sign or a swipe from her towards it opens that app at her.
@@ -126,7 +126,7 @@ function someonesSvg(m, opened, box, k, lang = 'de') {
     const parts = [...ways, ...(m.extra ? [['api', m.extra]] : [])].reduce((acc, [h, n]) => { const was = acc.find((x) => x[0] === h); if (was) was[1] += n; else acc.push([h, n]); return acc; }, []);
     if (!parts.length) return '';
     let x = 10 * k; const y = box.h - 10 * k;
-    return `<g class="spot-ways">${parts.map(([h, n]) => { const label = `${n} ${words[h]}${h === 'api' && m.api ? ` · ${m.api}` : ''}`, g = `<g class="spot-one ${h}">${mark(h, x + 5 * k, y - 3 * k, 4.5 * k, k)}</g><text x="${f1(x + 13 * k)}" y="${f1(y)}">${esc(label)}</text>`; x += (16 + label.length * 5.2) * k; return g; }).join('')}</g>`;
+    return `<g class="spot-ways">${parts.map(([h, n]) => { const label = `${n} ${words[h]}${h === 'api' && m.api ? ` · ${m.api}` : ''}`, g = `<g class="dune-one ${h}">${mark(h, x + 5 * k, y - 3 * k, 4.5 * k, k)}</g><text x="${f1(x + 13 * k)}" y="${f1(y)}">${esc(label)}</text>`; x += (16 + label.length * 5.2) * k; return g; }).join('')}</g>`;
   };
   if (!m.who?.length) return legend();
   const n = Math.min(m.who.length, SOMEONES), side = m.away != null && n > 1, R = (n <= 4 ? 27 : side ? 40 : 34) * k, more = m.who.length - n; // beside a hexagon: over 200° on the side away from it (its number and the area's bubble stay free), 40 px out so that 8 fit
@@ -136,9 +136,9 @@ function someonesSvg(m, opened, box, k, lang = 'de') {
   const keyOf = (p) => p.id ?? p.label, seat = new Map(m.who.slice(0, n).map((p, j) => [keyOf(p), at[j]]));
   const fed = new Set();
   const lines = (m.edges ?? []).map((e) => { const a = seat.get(e.from), b = seat.get(e.to); if (!a || !b) return ''; fed.add(e.to); return `<line class="took ${e.how}" x1="${f1(a[0])}" y1="${f1(a[1])}" x2="${f1(b[0])}" y2="${f1(b[1])}"/>`; }).join('');
-  let out = `<g class="spot-took">${at.map(([x, y], j) => (fed.has(keyOf(m.who[j])) ? '' : `<line class="took ${m.who[j].how}" x1="${f1(m.x)}" y1="${f1(m.y)}" x2="${f1(x)}" y2="${f1(y)}"/>`)).join('')}${lines}</g>`; // who was taken in by someone shown hangs on her, the others on the group
+  let out = `<g class="dune-took">${at.map(([x, y], j) => (fed.has(keyOf(m.who[j])) ? '' : `<line class="took ${m.who[j].how}" x1="${f1(m.x)}" y1="${f1(m.y)}" x2="${f1(x)}" y2="${f1(y)}"/>`)).join('')}${lines}</g>`; // who was taken in by someone shown hangs on her, the others on the group
   out += at.map(([x, y], j) => { const p = m.who[j], rest = more > 0 && j === n - 1;
-    return `<g class="spot-one ${rest ? 'more' : p.how}${opened?.j === j ? ' on' : ''}" data-role="${rest ? `swarm:${m.i}` : `someone:${m.i}:${j}`}">${mark(rest ? 'site' : p.how, x, y, 9 * k, k)}<text x="${f1(x)}" y="${f1(y + 3 * k)}">${rest ? `+${more + 1}` : esc(p.label.slice(0, 2))}</text></g>`; }).join('');
+    return `<g class="dune-one ${rest ? 'more' : p.how}${opened?.j === j ? ' on' : ''}" data-role="${rest ? `swarm:${m.i}` : `someone:${m.i}:${j}`}">${mark(rest ? 'site' : p.how, x, y, 9 * k, k)}<text x="${f1(x)}" y="${f1(y + 3 * k)}">${rest ? `+${more + 1}` : esc(p.label.slice(0, 2))}</text></g>`; }).join('');
   const j = opened?.j;
   if (j != null && at[j] && opened.kinds?.length) {
     const [x, y] = at[j];
@@ -156,7 +156,7 @@ function someonesSvg(m, opened, box, k, lang = 'de') {
  * Cost (many takes, large groups): one pass over the takes (each counted once in its area and step), every disc drawn
  * (no cap, 30.11., user: „keine Limitierungen“ – ≤ areas × 32); turning and tilting change only one CSS transform –
  * nothing is computed again while the fingers move; the browser draws it on the graphics chip.
- * map: the SVG · v: where its areas lie (spotMapSvg's memo) · space: { on, tilt, turn } · → HTML
+ * map: the SVG · v: where its areas lie (duneMapSvg's memo) · space: { on, tilt, turn } · → HTML
  */
 export const SPACE = Object.freeze({ tilt: 58, high: 240, steps: 32 }); // every disc drawn (30.11., user: „keine Limitierungen einsetzen“)
 function stepsOf(entries) {
@@ -218,37 +218,37 @@ export function gpsSign(here, turned = false) {
 const ids = new WeakMap(); let next = 1;
 const identity = (o) => { if (!o) return '0'; if (!ids.has(o)) ids.set(o, next++); return ids.get(o); };
 
-/** HTML of the respect shown over everything, or ''. data: { all, reach, spotMap, spotBase, me, lang, k } */
-export function overHtml(st, size, { all = [], reach = [], spotMap = null, spotBase = null, spots = [], me = '', lang = 'de', k = 1, here = null, marks = [], opened = null, looks = {}, space = null } = {}) {
+/** HTML of the sense shown over everything, or ''. data: { all, reach, duneMap, duneBase, me, lang, k } */
+export function overHtml(st, size, { all = [], reach = [], duneMap = null, duneBase = null, spots = [], me = '', lang = 'de', k = 1, here = null, marks = [], opened = null, looks = {}, space = null } = {}) {
   const f = st.filters, z = f.full;
   if (!z || z === 'who' || !railsOpen(f).includes(z) || (st.similar !== 'many' && st.similar !== 'full')) return ''; // who: never here (28.11.) – its sign opens the view of the button
-  // the row stays at the top (27.11.): another respect tapped = that one over everything, its own = back to its rail.
+  // the row stays at the top (27.11.): another sense tapped = that one over everything, its own = back to its rail.
   // The map lies under the row, edge to edge; the rings, the calendar and the keys begin below it.
   const box = overBox(size, k), top = (QUICK_H + 6) * k, below = { x: box.x, y: box.y + top, w: box.w, h: box.h - top };
   const row = quickHtml(f, { x: 8 * k, y: 6 * k, w: box.w - 16 * k, h: (QUICK_H - 6) * k }, { open: z, here });
   const under = (html) => `<div class="over-body" style="top:${px(top)};height:${px(below.h)}">${html}</div>`;
-  const body = z === 'spot' ? spotOver(f, box, { spotMap, spotBase, k, lang, top, here, all, marks, opened, look: looks['over-map'] ?? null, space }) : under(z === 'date' ? dateOver(f, below, { all, lang, k }) : lettersOver(f, below, { all, k }));
+  const body = z === 'spot' ? spotOver(f, box, { duneMap, duneBase, k, lang, top, here, all, marks, opened, look: looks['over-map'] ?? null, space }) : under(z === 'date' ? dateOver(f, below, { all, lang, k }) : lettersOver(f, below, { all, k }));
   return `<div class="over-panel ${z}" data-key="over:${z}" data-role="over" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${body}${row}</div>`;
 }
 
-function spotOver(f, box, { spotMap, spotBase, k, lang, top = 40 * k, here = null, all = [], marks = [], opened = null, look = null, space = null }) {
-  if (!spotMap?.length) return '<div class="over-empty">◎</div>';
+function spotOver(f, box, { duneMap, duneBase, k, lang, top = 40 * k, here = null, all = [], marks = [], opened = null, look = null, space = null }) {
+  if (!duneMap?.length) return '<div class="over-empty">◎</div>';
   // the row at the top: no name under it; 12 % margin round the takes' areas, for what lies around them
-  const shapes = shapesNow(spotMap, all, f), map = spotMapSvg(shapes, spotBase, box, { k, chosen: f.value.spot ?? [], id: 'over-map', lang, pad: Math.max(12 * k, 0.12 * Math.min(box.w, box.h)), keep: [[0, 0, box.w, top]], me: here?.point ?? null, marks, opened, look, clear: [{ x: 32 * k, y: top + 38 * k, r: 26 * k }, { x: box.w / 2, y: 52 * k, r: 24 * k }] }); // the corner of the takes without a spot and the room under ◎ stay free
-  return (space?.on ? spaceHtml(map, memo.get('over-map')?.v, all, f, box, space, { k, lang }) : map) + writeField('over-map', lang) + noSpotHex(all, f.value.spot ?? [], k, nowIn(all, f));
+  const shapes = shapesNow(duneMap, all, f), map = duneMapSvg(shapes, duneBase, box, { k, chosen: f.value.spot ?? [], id: 'over-map', lang, pad: Math.max(12 * k, 0.12 * Math.min(box.w, box.h)), keep: [[0, 0, box.w, top]], me: here?.point ?? null, marks, opened, look, clear: [{ x: 32 * k, y: top + 38 * k, r: 26 * k }, { x: box.w / 2, y: 52 * k, r: 24 * k }] }); // the corner of the takes without a spot and the room under ◎ stay free
+  return (space?.on ? spaceHtml(map, memo.get('over-map')?.v, all, f, box, space, { k, lang }) : map) + writeField('over-map', lang) + noDuneHex(all, f.value.spot ?? [], k, nowIn(all, f));
 }
 
-/** What the cloud holds now of all results: the period, the letters and who chosen (a spot cuts nothing off). */
+/** What the lagoon holds now of all results: the period, the letters and who chosen (a spot cuts nothing off). */
 export function nowIn(all, f) {
   const any = (f.on.date && f.value.date) || (f.on.initial && f.value.initial?.length) || ((f.on.sharing || f.on.name) && ((f.value.sharing?.length ?? 0) + (f.value.name?.length ?? 0)));
   return any ? (all ?? []).filter((e) => passes(e, f)) : all ?? [];
 }
 const counted = { shapes: null, all: null, f: null, sig: '', out: null };
 /**
- * The map's areas as the cloud holds them now (29.11., user: „Zeitverlauf sichtbar, indem ich durch Zeit scrolle“ – on
+ * The map's areas as the lagoon holds them now (29.11., user: „Zeitverlauf sichtbar, indem ich durch Zeit scrolle“ – on
  * the date's rail, „nicht separat“ · „via Metadatenauswahl die Ansicht eingegrenzt“): a period, letters or who chosen = every area counts only those
  * takes; an area without any keeps its outline. Nothing chosen = the shapes as they are. The same counts give the
- * same array, so the drawn map is kept (spotMapSvg's memo). Cost: one pass over all results per change.
+ * same array, so the drawn map is kept (duneMapSvg's memo). Cost: one pass over all results per change.
  */
 export function shapesNow(shapes, all, f) {
   if (!shapes?.length || !all?.length) return shapes;
@@ -265,12 +265,12 @@ export function shapesNow(shapes, all, f) {
  * like the others, dashed, with their number – not on the land but in a strip kept free beside it (the rail: left ·
  * over everything: top left, under the row). Chosen and drawn over like any hexagon. all: every result · chosen: f.value.spot
  */
-export const noSpotCount = (all) => (all ?? []).filter((e) => !e.spot).length;
+export const noDuneCount = (all) => (all ?? []).filter((e) => !e.spot).length;
 export const NO_SPOT_STRIP = 46; // px at k = 1: the strip the rail keeps free for it
-export function noSpotHex(all, chosen = [], k = 1, now = all) { // now (29.11.): what the cloud holds of them at this time – the hexagon stays where it is, its number follows
-  const n = noSpotCount(now); // 30.11. (user: „freier Bereich für Takes ohne Ort“): the corner always shows it, empty while there are none
+export function noDuneHex(all, chosen = [], k = 1, now = all) { // now (29.11.): what the lagoon holds of them at this time – the hexagon stays where it is, its number follows
+  const n = noDuneCount(now); // 30.11. (user: „freier Bereich für Takes ohne Ort“): the corner always shows it, empty while there are none
   const r = 17, c = 20, pts = [-90, -30, 30, 90, 150, 210].map((a) => `${(c + r * Math.cos((a * Math.PI) / 180)).toFixed(1)},${(c + r * Math.sin((a * Math.PI) / 180)).toFixed(1)}`).join(' ');
-  return `<span class="map-nospot${chosen.includes(NO_SPOT) ? ' on' : ''}${noSpotCount(all) ? '' : ' empty'}" data-role="value:spot:${NO_SPOT}" style="width:${px(40 * k)};height:${px(40 * k)}"><svg viewBox="0 0 40 40"><polygon points="${pts}"/>${n ? `<text x="20" y="24.5">${n}</text>` : ''}</svg></span>`;
+  return `<span class="map-nodune${chosen.includes(NO_SPOT) ? ' on' : ''}${noDuneCount(all) ? '' : ' empty'}" data-role="value:spot:${NO_SPOT}" style="width:${px(40 * k)};height:${px(40 * k)}"><svg viewBox="0 0 40 40"><polygon points="${pts}"/>${n ? `<text x="20" y="24.5">${n}</text>` : ''}</svg></span>`;
 }
 
 /** The calendar: months with takes, newest first (or turned), a week a row, a dot per day as big as its takes. */

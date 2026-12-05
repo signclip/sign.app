@@ -6,11 +6,12 @@
 // Depends:   a store per account (WebDAV on atlas's view of the share), index.js, parts.js
 // Test:      tests/connect.test.mjs
 // Limits:    one full listing per account per count (≈ 1 s per 1,000 files over WebDAV); counted at most
-//            once an hour; the summary ≈ 120 bytes per account · no count of accounts or atlases (29.11., user: every one
+//            once an hour; the summary ≈ 120 bytes per account and ≈ 30 per active day (05.12.: room used and streams per day, a year) · no count of accounts or atlases (29.11., user: every one
 //            comes in; a pass cut off goes on where it stopped: keepParts, copyAtlases).
 
 import { buildIndex } from './index.js';
 import { cachePrefix, readThroughParts, PARTS } from './parts.js';
+import { readFlowName } from '../2-storage/flow-count.js';
 
 const dec = new TextDecoder();
 
@@ -19,22 +20,41 @@ export const EVERY_MS = 60 * 60 * 1000;
 
 const KIND = /\.([vaxl])\.(mp4|png|wav|sign|parquet)$/;
 
-/** What lies in one account: { v, a, x, l, chains, bytes } (strands by kind, chain files, bytes of all). */
-export async function countAccount(store) {
-  const out = { v: 0, a: 0, x: 0, l: 0, chains: 0, bytes: 0 };
+/** How many days of an account atlas keeps (05.12.): room used and streams per day, a year. */
+export const KEEP_DAYS = 366;
+const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+/**
+ * What lies in one account: { v, a, x, l, chains, bytes, days } (strands by kind, chain files, bytes of all, and per day
+ * (05.12.) [used, in, out, reads, writes]: used = bytes at this count, the streams its devices counted, read from the
+ * names in .flow/ – the same listing, no file opened).
+ */
+export async function countAccount(store, { now = Date.now() } = {}) {
+  const out = { v: 0, a: 0, x: 0, l: 0, chains: 0, bytes: 0, days: {} }, oldest = dayOf(now - KEEP_DAYS * 864e5);
   for (const f of await store.list('')) {
     out.bytes += f.size ?? 0;
+    const flow = readFlowName(f.path);
+    if (flow) {
+      if (flow.day >= oldest) { const d = (out.days[flow.day] ??= [null, 0, 0, 0, 0]); ['in', 'out', 'reads', 'writes'].forEach((x, i) => { d[i + 1] += flow[x]; }); }
+      continue;
+    }
     if (f.path.endsWith('.chain.sign')) out.chains += 1;
     else { const m = KIND.exec(f.path); if (m) out[m[1]] += 1; }
   }
+  (out.days[dayOf(now)] ??= [null, 0, 0, 0, 0])[0] = out.bytes;
   return out;
 }
 
 /** shares: [{ owner, label, store }] → the summary (JSON text): { at, accounts: [{ user, label, v, a, x, l, chains, bytes }] }. */
-export async function summarize(shares, { now = Date.now() } = {}) {
-  const accounts = [];
+export async function summarize(shares, { now = Date.now(), before = null } = {}) {
+  const accounts = [], was = before ? readSummary(before) : new Map(), oldest = dayOf(now - KEEP_DAYS * 864e5);
   for (const s of shares) {
-    try { accounts.push({ user: s.owner, label: s.label, ...(await countAccount(s.store)) }); } catch { /* not reachable now */ }
+    try {
+      const c = await countAccount(s.store, { now }), days = {};
+      for (const [d, v] of Object.entries(was.get(s.owner)?.days ?? {})) if (d >= oldest) days[d] = v; // room used on days gone by: kept from the summary before
+      for (const [d, v] of Object.entries(c.days)) days[d] = [v[0] ?? days[d]?.[0] ?? null, ...v.slice(1)];
+      accounts.push({ user: s.owner, label: s.label, ...c, days });
+    } catch { /* not reachable now */ }
   }
   return JSON.stringify({ at: new Date(now).toISOString(), accounts });
 }

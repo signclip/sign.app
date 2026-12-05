@@ -8,7 +8,7 @@
 //            forget(prefix): a sharing point whose access is gone leaves the database with all its rows.
 //            Next steps (not here): 2 · the index tables themselves in SQL (context as full-text FTS5, similar
 //            asks SQL) · 3 · the parts on the sharing points as SQLite pieces that never change (object storage)
-//            · 4 · large ones (atlas) asked from afar, page by page.
+//            · 4 · large ones (atlas) asked from outside, page by page.
 // Depends:   a db from sqlite.js (browser or node), 2-storage/memory.js (the errors of the contract)
 // Test:      tests/index.test.mjs
 // Limits:    a part ≈ 0.25 MB per person and month: 20,000 takes of one person ≈ 12 MB, a group of 20 ≈ 250 MB ·

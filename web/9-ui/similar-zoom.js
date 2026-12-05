@@ -1,8 +1,8 @@
 // similar-zoom.js — the metadata of Similar by zooming (21.11., user): where two fingers spread or squeeze decides
 // which metadata, how far decides how fine.
 //
-// Purpose:   zones in the cloud: left = initial letters · right = date · top = spot (where it was) · bottom (next to
-//            the take) = who (sharing point, person) · the middle stays the cloud's own zoom (similar-view.js zoomed).
+// Purpose:   zones in the lagoon: left = initial letters · right = date · top = spot (where it was) · bottom (next to
+//            the take) = who (sharing point, person) · the middle stays the lagoon's own zoom (similar-view.js zoomed).
 //            Each has a ladder from coarse to fine; spread = finer, squeeze = coarser, quite together = bundled, quite
 //            apart = one by one, sorted by it (the arrow of its selection view turns the order):
 //              date     year → month → day → one by one
@@ -12,28 +12,28 @@
 //              template its elements, in its order (spread on a template tile, 21.11.)
 //            A bundle tapped or spread open = only it (value.bundle), one step finer; squeezed again = back.
 //            The rails (26.11., user): the zone that is open shows its values as a bar along its edge – letters left,
-//            the calendar right (years, months or days, each under its year or month) – at the step the cloud is
+//            the calendar right (years, months or days, each under its year or month) – at the step the lagoon is
 //            bundled by, so one sees what a zoom does; one by one = the finest step that still fits the bar
 //            (RAIL_MAX values). A value tapped = only that (letters: several; calendar: one span, a second value = from … to).
 //            Several at once (28.11., user: "Metadatenauswahl sollen mehrere gleichzeitig möglich sein"): the rails of
 //            letters, date and spot stay open beside one another (opened; open = the one touched last, it takes a
-//            zoom in the middle), what is chosen on each narrows together. And the cloud is arranged by up to two
-//            respects: group (the first) and cross (a second one zoomed while the cloud is bundled by the first;
-//            always bundled). A third comes instead of the second – the cloud turns (similar-arrange.js, turn.js).
+//            zoom in the middle), what is chosen on each narrows together. And the lagoon is arranged by up to two
+//            senses: group (the first) and cross (a second one zoomed while the lagoon is bundled by the first;
+//            always bundled). A third comes instead of the second – the lagoon turns (similar-arrange.js, turn.js).
 //            A cell of both tapped = only what is in it, one by one (value.cell); squeezed = both again.
 // Depends:   similar-view.js (initialOf)
 // Test:      tests/ui.test.mjs
 // Limits:    ≤ 40 bundles shown (MANY); times as the device's local calendar; a rail lists ≤ RAIL_MAX = 24 values
-//            before it takes the next coarser step (24 × 26 px = 624 px: more than a phone's cloud, so it scrolls).
+//            before it takes the next coarser step (24 × 26 px = 624 px: more than a phone's lagoon, so it scrolls).
 
 import { initialOf, MANY } from './similar-view.js';
 import { parentCell } from './similar-range.js';
-import { MAP_RES } from './spot-map.js';
+import { MAP_RES } from './dune-map.js';
 
 export const LADDERS = { date: ['year', 'month', 'day'], initial: ['letter', 'two', 'word'], who: ['sharing', 'person'], spot: ['cell', 'name'], template: ['element'] };
 export const ZONES = ['initial', 'date', 'spot', 'who']; // template: spread on a template tile (its elements, value.template)
 
-/** Which zone of the cloud a point is in (box: Similar's box): 15 % of each side, at least 44 / 36 px. → zone or null */
+/** Which zone of the lagoon a point is in (box: Similar's box): 15 % of each side, at least 44 / 36 px. → zone or null */
 export function zoneOf(box, pt, k = 1) {
   if (!box || !pt) return null;
   const x = pt.x - box.x, y = pt.y - box.y, side = Math.max(44 * k, box.w * 0.15), band = Math.max(36 * k, box.h * 0.15), top = Math.max(90 * k, box.h * 0.45);
@@ -46,7 +46,7 @@ export function zoneOf(box, pt, k = 1) {
   return null;
 }
 
-/** The respects that have a rail (who has none, 28.11.: it is the button). */
+/** The senses that have a rail (who has none, 28.11.: it is the button). */
 export const RAILED = ['initial', 'date', 'spot'];
 /**
  * The rails open at once (28.11.), in the order they were opened; the last is f.open. A filter object that only says
@@ -57,15 +57,15 @@ export function railsOpen(f) {
   const list = (f.opened ?? []).filter((z) => RAILED.includes(z) && z !== f.open);
   return RAILED.includes(f.open) ? [...list, f.open] : list;
 }
-/** Is the cloud bundled by this group (not one by one)? */
-export const MORE = 2; // respects beyond the second: four at once at most (letters, date, spot, who)
+/** Is the lagoon bundled by this group (not one by one)? */
+export const MORE = 2; // senses beyond the second: four at once at most (letters, date, spot, who)
 export const bundled = (g) => Boolean(g && LADDERS[g.by] && g.level < LADDERS[g.by].length);
 
 /**
  * All takes (29.11., user: „alle verfügbaren Takes, gegebenenfalls geclustert oder scrollbar, zoombar“): more than
  * `many` and nothing arranges (no group, no cell opened) = bundled by date at the finest step that gives ≤ many bubbles
  * (day → month → year; more years than many: the last bubble holds the rest). extra: (step) → Map(key → takes not among
- * the entries: a far sharing point's, ask-far.js). A bundle opened from here is a zoom like any other (openBundle).
+ * the entries: a far sharing point's, lantern.js). A bundle opened from here is a zoom like any other (openBundle).
  * → filters, with group { by: 'date', level, auto: true } when bundled here
  */
 export function autoGroup(f, entries, { many = MANY, extra = null } = {}) {
@@ -79,35 +79,35 @@ export function autoGroup(f, entries, { many = MANY, extra = null } = {}) {
 
 /**
  * A spread (scale > 1) or squeeze in a zone: the next step of its ladder. group = { by, level }: level < ladder length
- * = bundled at that step, = length = one by one. Squeezed below the coarsest: closed. While the cloud is bundled by
- * one respect, another zone zoomed = the second respect (cross: always bundled; spread = its finest step, squeeze = its
- * coarsest, below that it goes). A third and a fourth respect zoomed join them (more: [{ by, level }], 28.11., user:
- * "Anordnung als Graph nach Nähe in mehreren Hinsichten") – the cloud then lies as a graph by nearness in all of them
+ * = bundled at that step, = length = one by one. Squeezed below the coarsest: closed. While the lagoon is bundled by
+ * one sense, another zone zoomed = the second sense (cross: always bundled; spread = its finest step, squeeze = its
+ * coarsest, below that it goes). A third and a fourth sense zoomed join them (more: [{ by, level }], 28.11., user:
+ * "Anordnung als Graph nach Nähe in mehreren Hinsichten") – the lagoon then lies as a graph by nearness in all of them
  * (similar-arrange.js); each steps and goes like the second. The first one closed = the next becomes the first. → filters
  */
 export function zoomZone(f, zone, scale) {
   const ladder = LADDERS[zone], out = scale > 1.12, inn = scale < 0.88;
   if (!ladder || (!out && !inn)) return f;
   const value = { ...f.value }, g = f.group ?? null, c = f.cross ?? null, more = f.more ?? [];
-  const shifted = f.more ? { more: more.slice(1) } : {}; // the first respect goes: every other moves up one
+  const shifted = f.more ? { more: more.slice(1) } : {}; // the first sense goes: every other moves up one
   const rails = { open: zone, opened: RAILED.includes(zone) ? [...railsOpen(f).filter((z) => z !== zone), zone] : railsOpen(f) }; // its rail opens beside the others
-  if (inn && value.cell) { const back = value.cell.back ?? {}; delete value.cell; return { ...f, value, group: back.group ?? null, cross: back.cross ?? null, ...(back.more?.length ? { more: back.more } : {}), ...rails, open: f.open ?? zone }; } // out of an opened cell: both respects again
+  if (inn && value.cell) { const back = value.cell.back ?? {}; delete value.cell; return { ...f, value, group: back.group ?? null, cross: back.cross ?? null, ...(back.more?.length ? { more: back.more } : {}), ...rails, open: f.open ?? zone }; } // out of an opened cell: both senses again
   if (inn && value.bundle?.by === zone) { const level = ladder.indexOf(value.bundle.step); delete value.bundle; return { ...f, value, group: { by: zone, level }, ...rails }; } // out of the opened bundle: bundled again
-  if (c?.by === zone) { // the second respect: finer, coarser, below its coarsest = gone
+  if (c?.by === zone) { // the second sense: finer, coarser, below its coarsest = gone
     const level = c.level + (out ? 1 : -1);
     if (level < 0) return { ...f, value, cross: more[0] ?? null, ...shifted, ...rails };
     return { ...f, value, cross: { by: zone, level: Math.min(ladder.length - 1, level) }, ...rails };
   }
-  if (more.some((m) => m.by === zone)) { // a further respect of the graph: finer, coarser, below its coarsest = gone
+  if (more.some((m) => m.by === zone)) { // a further sense of the graph: finer, coarser, below its coarsest = gone
     const level = more.find((m) => m.by === zone).level + (out ? 1 : -1);
     return { ...f, value, more: level < 0 ? more.filter((m) => m.by !== zone) : more.map((m) => (m.by === zone ? { by: zone, level: Math.min(ladder.length - 1, level) } : m)), ...rails };
   }
   if (g && c && g.by !== zone && bundled(g) && zone !== 'template' && g.by !== 'template' && more.length < MORE) return { ...f, value, more: [...more, { by: zone, level: out ? ladder.length - 1 : 0 }], ...rails }; // a third, a fourth: the graph
-  if (g && g.by !== zone && g.by !== 'template' && zone !== 'template' && bundled(g)) return { ...f, value, cross: { by: zone, level: out ? ladder.length - 1 : 0 }, ...rails }; // a second respect
+  if (g && g.by !== zone && g.by !== 'template' && zone !== 'template' && bundled(g)) return { ...f, value, cross: { by: zone, level: out ? ladder.length - 1 : 0 }, ...rails }; // a second sense
   const own = g?.by === zone ? g : null;
   let level = own ? own.level + (out ? 1 : -1) : out ? ladder.length : 0;
   if (level < 0 && scale > 0.5) level = 0; // only squeezed far (below 50 % in one go) does the rail close (02.12., user: „erst wenn ich ganz weit zusammenziehe“)
-  if (level < 0) { // below the coarsest: closed; the second respect, if any, is the first now
+  if (level < 0) { // below the coarsest: closed; the second sense, if any, is the first now
     const left = railsOpen(f).filter((z) => z !== zone);
     return { ...f, value, group: c, cross: more[0] ?? null, ...shifted, open: f.open === zone ? left.at(-1) ?? null : f.open, opened: left };
   }
@@ -115,13 +115,13 @@ export function zoomZone(f, zone, scale) {
   return { ...f, value, group: { by: zone, level }, cross: level < ladder.length ? c : null, ...(f.more && level >= ladder.length ? { more: [] } : {}), ...rails };
 }
 
-/** A respect's sign tapped while its rail is shut (28.11.): the rail opens beside the others. The cloud bundled by another respect stays as it is; else it lies one by one, sorted by this one (as before). → filters */
+/** A sense's sign tapped while its rail is shut (28.11.): the rail opens beside the others. The lagoon bundled by another sense stays as it is; else it lies one by one, sorted by this one (as before). → filters */
 export function openRail(f, zone) {
   if (!bundled(f.group) || f.group.by === zone) return zoomZone(f.group?.by === zone ? { ...f, group: null } : f, zone, 1.2);
   return { ...f, open: zone, opened: [...railsOpen(f).filter((z) => z !== zone), zone] };
 }
 
-/** A respect's rail shut: what was chosen on it stays chosen; the cloud is no longer arranged by it (the second respect becomes the first). → filters */
+/** A sense's rail shut: what was chosen on it stays chosen; the lagoon is no longer arranged by it (the second sense becomes the first). → filters */
 export function closeZone(f, zone) {
   const value = { ...f.value }, left = railsOpen(f).filter((z) => z !== zone);
   if (value.bundle?.by === zone) delete value.bundle;
@@ -131,23 +131,23 @@ export function closeZone(f, zone) {
 }
 
 /**
- * A cell of the arranged cloud tapped (28.11.): only what is in it, one by one. parts: [{ by, step, key | keys }] –
+ * A cell of the arranged lagoon tapped (28.11.): only what is in it, one by one. parts: [{ by, step, key | keys }] –
  * one part (a row, a column, an area of the map) or two (a cell). Squeezed again = the arrangement it came from (zoomZone). → filters
  */
 export function openCell(f, parts) {
-  const first = parts[0], by = Array.isArray(first?.by) ? first.by[0] : first?.by; // a node of the graph: one part over all its respects
+  const first = parts[0], by = Array.isArray(first?.by) ? first.by[0] : first?.by; // a node of the graph: one part over all its senses
   if (!first || !LADDERS[by]) return f;
   return { ...f, value: { ...f.value, cell: { parts, back: { group: f.group ?? null, cross: f.cross ?? null, ...(f.more?.length ? { more: f.more } : {}) } } }, group: { by, level: LADDERS[by].length }, cross: null, ...(f.more ? { more: [] } : {}) };
 }
 /** Is an entry in the cell that was opened? */
 export const inCell = (e, cell, f = null) => !cell || cell.parts.every((p) => (p.keys ?? [p.key]).includes(Array.isArray(p.by) ? p.by.map((b, i) => bundleKey(e, b, p.step[i], f)).join(JOIN) : bundleKey(e, p.by, p.step, f)));
-/** Between the keys of a graph's node: one key per respect. */
+/** Between the keys of a graph's node: one key per sense. */
 export const JOIN = '\u001f';
 
 /**
  * A bundle opened (tapped or spread): only what is in it, one step finer. A step at which all of it would lie in one
  * bundle again is passed over (29.11., user: „ein Monat mit nur einem Tag“ – the month opens straight to its takes).
- * entries: what the cloud holds (without them: one step, as before). → filters
+ * entries: what the lagoon holds (without them: one step, as before). → filters
  */
 export function openBundle(f, key, entries = null) {
   const g = f.group, ladder = LADDERS[g?.by];
@@ -163,7 +163,7 @@ export function openBundle(f, key, entries = null) {
 }
 
 /**
- * After a zoom in a zone (29.11.): a step at which the whole cloud would be one bundle says nothing – finer goes on to
+ * After a zoom in a zone (29.11.): a step at which the whole lagoon would be one bundle says nothing – finer goes on to
  * the next step that tells them apart (one year only: straight to its months), coarser goes on down and closes below
  * the coarsest; newly bundled = the coarsest step that tells them apart. before: the filters before the zoom. → filters
  */
@@ -193,7 +193,7 @@ export function bundleKey(e, by, step, f = null) {
 /** Is an entry in the bundle that was opened? */
 export const inBundle = (e, b, f = null) => !b || bundleKey(e, b.by, b.step, f) === b.key;
 
-/** The cloud bundled at the group's step, or null (one by one). → [{ key, label, entries }] in the selection's order */
+/** The lagoon bundled at the group's step, or null (one by one). → [{ key, label, entries }] in the selection's order */
 export function bundlesOf(entries, f, { near = null } = {}) {
   const g = f.group, ladder = LADDERS[g?.by];
   if (!ladder || g.level >= ladder.length) return null;
@@ -249,8 +249,8 @@ export function keysOf(e, by, step) {
 }
 
 /**
- * The step a rail shows. The calendar: the step the cloud is bundled by, else (one by one) the finest that fits the
- * bar. Letters: the first letter – the index everybody knows – and the first two only while the cloud is bundled by two.
+ * The step a rail shows. The calendar: the step the lagoon is bundled by, else (one by one) the finest that fits the
+ * bar. Letters: the first letter – the index everybody knows – and the first two only while the lagoon is bundled by two.
  */
 export function railStep(entries, f, by, max = RAIL_MAX) {
   const steps = RAIL_STEPS[by] ?? [], g = f.group?.by === by ? f.group : null;

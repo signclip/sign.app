@@ -47,3 +47,10 @@ export const setRoom = (where, root, bytes) => ask(where, 'room', root, bytes ==
 
 /** What a root holds and may hold. → { root, used, room (null = no limit), rests } */
 export const roomHeld = (where, root) => ask(where, 'held', root);
+
+/** The streams in a span of days (05.12., gateway/flows.mjs): from, to = 'YYYY-MM-DD', ≤ 31 days. Per hour, device → account
+ *  (in) and account → device (out). → { from, to, entries: [{ t, root, device, in, out, reads, writes }], total } */
+export const flowsThere = (where, from, to = from) => ask(where, 'flows', from, to);
+
+/** What the bucket gives: → { rooms (how many set), given (their bytes), quota (QUOTA_BYTES), total (TOTAL_BYTES, what is paid for) } */
+export const usageThere = (where) => ask(where, 'usage');

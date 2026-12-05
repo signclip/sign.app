@@ -27,7 +27,7 @@ export function situationOf(s, live) {
   const rec = s.rec;
   const running = live && rec !== 'idle';
   const ready = live && rec === 'idle' && s.chosenLine == null;
-  const chosen = s.sel === 'element' && s.similar === 'single' ? 'element' : s.sel === 'cloud' && s.similar !== 'closed' ? 'cloud' : s.chosenLine != null ? 'line' : null;
+  const chosen = s.sel === 'element' && s.similar === 'single' ? 'element' : s.sel === 'lagoon' && s.similar !== 'closed' ? 'lagoon' : s.chosenLine != null ? 'line' : null;
   return { still: !live, lineChosen: s.chosenLine != null, rec, running, ready, chosen, picture: Boolean(s.strands?.v) && !s.onboard?.on, written: Boolean(s.context) };
 }
 
@@ -41,15 +41,15 @@ export const BUTTON = Object.freeze([
   { g: 'tap', do: 'resume' },
   // ↑ shares what is chosen – the element, the cloud, the line – else one picture straight to sharing, else the menu
   { g: 'up', if: { chosen: 'element' }, do: 'share-element' },
-  { g: 'up', if: { chosen: 'cloud' }, do: 'share-cloud' },
+  { g: 'up', if: { chosen: 'lagoon' }, do: 'share-lagoon' },
   { g: 'up', if: { chosen: 'line' }, do: 'share-line' },
   { g: 'up', if: { ready: true, picture: true }, do: 'photo-share' },
   { g: 'up', do: 'share' },
   // something chosen, not recording: ← far = the words onto all of it, ↓ far = out of all of it; a little = nothing
   { g: 'left', if: { chosen: 'line', running: false }, do: null, far: 'line-with' },
   { g: 'down', if: { chosen: 'line', running: false }, do: null, far: 'line-without' },
-  { g: 'left', if: { chosen: ['element', 'cloud'], running: false }, do: null, far: 'with', what: true },
-  { g: 'down', if: { chosen: ['element', 'cloud'], running: false }, do: null, far: 'without', what: true },
+  { g: 'left', if: { chosen: ['element', 'lagoon'], running: false }, do: null, far: 'with', what: true },
+  { g: 'down', if: { chosen: ['element', 'lagoon'], running: false }, do: null, far: 'without', what: true },
   // ↓ recording: the video anew (far: the context too) · not recording: far = the context goes
   { g: 'down', if: { running: true }, do: 'anew', far: 'anew-all' },
   { g: 'down', do: null, far: 'clear-context' },

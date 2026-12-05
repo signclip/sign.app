@@ -3,7 +3,7 @@
 //            kommen – als eine Anwendung, einzeln, separates module“ · „wie jemand dazu kam, differenziert aufzeigen“).
 //
 // Purpose:   the fourth way into a project, beside the three of a swarm (a Startpoint takes in, a touch on site, a
-//            touch by someone within from afar): records of another system – a cinema with how many came on which
+//            touch by someone within from outside): records of another system – a cinema with how many came on which
 //            evening, a list of people who bought a ticket – read as arrivals at a sharing point of the project.
 //            Nobody said hello, nobody sealed a touch: what such a record says is what that system says, no more.
 //            This module only reads and shapes; it fetches nothing. Each system is an adapter:
@@ -18,7 +18,7 @@
 //            Where they are kept: on this device (LocalStorage), as my description – never written into a sharing
 //            point (that would need an addition to the schema, md/TODO.md „Karte: wer wo wann“).
 // In / out:  readTable(text, { name }) → [record] · asWheres(records, { source }) → what the map reads beside the
-//            swarms (spot-map.js swarmMarks: arrivals) · ADAPTERS
+//            swarms (dune-map.js swarmMarks: arrivals) · ADAPTERS
 // Test:      tests/ui.test.mjs ("via API …")
 // Limits:    a file is read whole (≈ 100 B per row: 100,000 rows ≈ 10 MB) · a row without a sharing point or a time
 //            is skipped (counted in `skipped`) · times: 2026-11-20, 20.11.2026, 2026.11.20 (with or without hh:mm) or

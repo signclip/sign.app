@@ -20,7 +20,7 @@
 //              context {text}  sticky {text}  typing {on}  caret {at}  keyboard {px}
 //              similar {level}  pick {key}  filters {filters}       share {open}       onboard {patch}
 //              show-line {n}        an older line to the button (the fan, 22.11.)
-//              choose {what}        what goes over with ↑ on Similar's side (21.11., user): 'cloud' · 'element' · null =
+//              choose {what}        what goes over with ↑ on Similar's side (21.11., user): 'lagoon' · 'element' · null =
 //                                   the take's side (the take in the button, a chosen line, else ready). The last touched counts.
 // Depends:   line.js, similar-view.js, chips.js, gesture-table.js (what a gesture on the button means)
 // Test:      tests/ui.test.mjs
@@ -107,7 +107,7 @@ export function next(s, e) {
 /**
  * What a gesture on the button means now (the user's table, 16.11.; directions 26.11.). g: swipe.js event on role 'button'
  * (far = beyond FAR of the way to the screen's edge). → { do, step? } with do one of: 'photo' 'photo-share' 'share-element'
- * 'share-cloud' 'start' 'pause' 'resume' 'play' 'keep' 'keep-play' 'next' 'before' 'share' 'share-line' 'line-with'
+ * 'share-lagoon' 'start' 'pause' 'resume' 'play' 'keep' 'keep-play' 'next' 'before' 'share' 'share-line' 'line-with'
  * 'line-without' 'with' 'without' 'clear-context' 'anew' 'anew-all' 'play-line' 'peel' 'next-nest' 'before-nest' or null.
  *   recording or paused: ← a little = kept, the innermost of the series goes (step 'inner') · ← far = kept, the whole
  *     gesture goes ('whole') · → = kept and played at once · ↓ a little = the video anew (context stays) · ↓ far = anew,

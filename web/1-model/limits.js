@@ -57,7 +57,7 @@ export const LIMITS = Object.freeze({
   'index.memory': one(0, 0, 256 * MiB, B, '9-ui/app.js', 'parts of a sharing point read whole into memory; a larger one lands in the SQLite tables (0 = every one but the LocalStorage of this device, 04.12.)'),
   'index.proven': one(64e6, 8e6, 512e6, CHARS, '3-index/index.js', 'texts whose seal was checked and is remembered'),
   // a large sharing point asked from far (29.11.)
-  'index.shard': one(512 * KiB, 64 * KiB, 8 * MiB, B, '3-index/shards.js', 'a shard of words larger than this is cut by one more letter'),
+  'index.atoll': one(512 * KiB, 64 * KiB, 8 * MiB, B, '3-index/atolls.js', 'a atoll of words larger than this is cut by one more letter'),
   // how a take is recorded (28.11., user: „gerne maximale Bitrate, die auf dem Gerät verfügbar ist“)
   'take.bitrate': one(15_000_000, 1_000_000, 50_000_000, 'bit/s', '5-take/settings.js', 'the bitrate of the picture asked of the device; it gives at most what its encoder can (1080 × 1080 at 60 fps: ≈ 15 Mbit/s looks the same as more) – 15 Mbit/s ≈ 7.5 MB per 4 s take, 2.5 ≈ 1.25 MB'),
   // commands by voice and by hand, told apart from the take's words and signs (28.11.)
@@ -65,10 +65,10 @@ export const LIMITS = Object.freeze({
   'voice.most': one(2500, 1000, 5000, 'ms', '5-take/voice.js', 'the longest utterance that may be a command'),
   'air.hold': one(400, 200, 1500, 'ms', '6-compute/air.js', 'thumb and index tip held together and still before a movement in the air counts'),
   // signs read in a direct connection (04.12., user: „die Gesten als einzelne Abschnitte betrachten“ · „mach es anpassbar“)
-  'live.every': one(160, 60, 500, 'ms', '9-ui/live-words.js', 'one picture of the camera read every this often (160 ms ≈ 6 a second; less = more often, warmer phone)'),
-  'live.rest': one(250, 100, 1000, 'ms', '9-ui/live-words.js', 'hands this long at rest (or gone) end a sign'),
-  'live.chips': one(6, 1, 12, N, '9-ui/direct.js', 'recognised signs shown at once in her picture'),
-  'live.shown': one(20000, 5000, 60000, 'ms', '9-ui/direct.js', 'how long a recognised sign stays in her picture'),
+  'swell.every': one(160, 60, 500, 'ms', '9-ui/swell-words.js', 'one picture of the camera read every this often (160 ms ≈ 6 a second; less = more often, warmer phone)'),
+  'swell.rest': one(250, 100, 1000, 'ms', '9-ui/swell-words.js', 'hands this long at rest (or gone) end a sign'),
+  'swell.chips': one(6, 1, 12, N, '9-ui/direct.js', 'recognised signs shown at once in her picture'),
+  'swell.shown': one(20000, 5000, 60000, 'ms', '9-ui/direct.js', 'how long a recognised sign stays in her picture'),
   // the gateway (gateway.env LIMITS=)
   'gateway.asks': one(3000, 300, 60000, 'per minute', 'gateway/gateway.mjs', 'asks one key may make, and all who hold one tide together'),
   'gateway.nonces': one(1e6, 1e5, 1e7, N, 'gateway/gateway.mjs', 'asks remembered so that none counts twice (≈ 100 B each)'),

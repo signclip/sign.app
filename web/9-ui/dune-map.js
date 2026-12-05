@@ -1,4 +1,4 @@
-// spot-map.js — Similar's spots as a map (22.11., user: "Ort oben … wie bei Ort die Karte").
+// dune-map.js — Similar's spots as a map (22.11., user: "Ort oben … wie bei Ort die Karte").
 //
 // Purpose:   the cells where the takes in the cloud were (o_, H3 resolution 5, ≈ 250 km²) drawn as hexagons where they
 //            lie, fitted into the cloud; how fine follows the zoom on the cloud's top edge (similar-zoom.js): bundled
@@ -74,8 +74,8 @@ export function nestOf(wheres) {
  * jemand dazu kam, differenziert aufzeigen“), the first that holds:
  *   startpoint  she is a Startpoint of that sharing point (a signer of its description)
  *   site        taken in on the spot – the touch carries the cell (a touch she gave on the spot counts the same)
- *   direct      taken in from afar by a Startpoint (a touch without a cell, its giver a Startpoint)
- *   relay       taken in from afar by someone within who is no Startpoint
+ *   direct      taken in from outside by a Startpoint (a touch without a cell, its giver a Startpoint)
+ *   relay       taken in from outside by someone within who is no Startpoint
  *   api         came from another system, without a hello (via-api.js)
  */
 export const HOW = ['startpoint', 'site', 'direct', 'relay', 'api'];
@@ -91,7 +91,7 @@ export const HOW = ['startpoint', 'site', 'direct', 'relay', 'api'];
  * chosen: what is chosen at wer
  * → [{ label, cell, n, who: [{ label, id, how, by }], ways: { how: count }, edges: [{ from, to, how }], extra, api, rule,
  *   on }] – one per sharing point and cell. who: the someones there in that time, each once, by HOW (by = who took her
- *   in); a sharing point of another group taken in is no someone (nestOf). Someone taken in from afar is expected at
+ *   in); a sharing point of another group taken in is no someone (nestOf). Someone taken in from outside is expected at
  *   the sharing point's own spot while its window meets the span. extra: how many came by another system without a
  *   name (e.g. admissions). n = who + extra. edges: who took whom in, between the keys (id or name) of who. The fullest
  *   first, ≤ max.

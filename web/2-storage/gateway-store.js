@@ -30,6 +30,7 @@ import { pieceSize } from './pieces.js';
 import { limit, LIMITS } from '../1-model/limits.js';
 import { gatewayParts } from './spec.js';
 import { askGateway } from './gateway-ask.js';
+import { countFlow } from './flow-count.js';
 
 export { gatewayParts };
 
@@ -43,19 +44,33 @@ export class GatewayStore {
   constructor({ path, access, grant = null, fetch = globalThis.fetch.bind(globalThis), name = 'gateway', retryMs = 500, open = new Map() }) {
     const p = gatewayParts(path);
     if (!p) throw new Error(`not a gateway path: ${path}`);
-    Object.assign(this, { api: p.api, prefix: p.prefix, access, grant, fetch, name, retryMs, open, links: new Map() });
+    Object.assign(this, { api: p.api, prefix: p.prefix, access, grant, fetch, name, retryMs, open, links: new Map(), sizes: new Map(), told: new Set() });
   }
+  /** Where this store is, for the counts of this device (flow-count.js). */
+  get where() { return `${this.api}#${this.prefix}`; }
   ask(op, a, b, c) { return askGateway(this, op, a, b, c, this.grant ? { grant: this.grant } : {}); } // the grant goes along
   async list(prefix = '') {
     const { files } = await this.ask('list', this.prefix + prefix);
+    if (this.sizes.size > 20000) this.sizes.clear(); // the sizes from the last listings: a read tells the gateway its size (05.12.)
+    for (const f of files) this.sizes.set(f.path, f.size);
     return files.map((f) => ({ path: f.path.slice(this.prefix.length), size: f.size, ...(f.at ? { at: f.at, stored: f.at } : {}) })); // the object storage's own time, which no writer sets (signers.js: 48 h)
   }
+  /** The size a read tells the gateway, counted as going out (05.12.): known from a listing, once per file and run. */
+  sizeToTell(path) {
+    const key = this.prefix + path;
+    if (this.told.has(key)) return null;
+    if (this.told.size > 20000) this.told.clear();
+    this.told.add(key);
+    return this.sizes.get(key) ?? null;
+  }
   async read(path) {
-    const { url } = await this.ask('get', this.prefix + path);
+    const { url } = await this.ask('get', this.prefix + path, this.sizeToTell(path));
     const r = await this.fetch(url);
     if (r.status === 404) throw new MissingError(path);
     if (!r.ok) throw new Error(`object storage: read ${r.status} ${path}`);
-    return new Uint8Array(await r.arrayBuffer());
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    countFlow(this.where, 'out', bytes.length); // this device's own count (flow-count.js); the gateway counts too
+    return bytes;
   }
   /** A range of a file: the same link as read, asked for with Range. A link is good for 120 s; it is used for 60. */
   async readPiece(path, from, to) {
@@ -63,7 +78,7 @@ export class GatewayStore {
     for (let again = 0; ; again++) {
       let link = this.links.get(path);
       if (!link || link.until <= Date.now()) {
-        link = { url: (await this.ask('get', this.prefix + path)).url, until: Date.now() + LINK_MS };
+        link = { url: (await this.ask('get', this.prefix + path, this.sizeToTell(path))).url, until: Date.now() + LINK_MS };
         this.links.set(path, link);
       }
       const r = await this.fetch(link.url, { headers: { range: `bytes=${from}-${to - 1}` } });
@@ -71,8 +86,9 @@ export class GatewayStore {
       if (r.status === 404) throw new MissingError(path);
       if (r.status === 416) return new Uint8Array(); // the range lies behind the end
       if (!r.ok) throw new Error(`object storage: read ${r.status} ${path}`);
-      const bytes = new Uint8Array(await r.arrayBuffer());
-      return r.status === 206 ? bytes : bytes.subarray(from, to); // a storage that ignores Range sends the whole file
+      const bytes = new Uint8Array(await r.arrayBuffer()), got = r.status === 206 ? bytes : bytes.subarray(from, to); // a storage that ignores Range sends the whole file
+      countFlow(this.where, 'out', got.length);
+      return got;
     }
   }
   async write(path, bytes) {
@@ -84,6 +100,7 @@ export class GatewayStore {
     const r = await this.fetch(url, { method: 'PUT', headers: send, body: b });
     if (r.status === 412) throw new ExistsError(path); // written once, like every store
     if (!r.ok) throw new Error(`object storage: write ${r.status} ${path}`);
+    countFlow(this.where, 'in', b.length);
   }
   /** A file of any size, piece by piece (pieces.js): pieces = { size, slice(from, to) → Uint8Array }, asked in order. */
   async writeFrom(path, pieces) {
@@ -134,6 +151,7 @@ export class GatewayStore {
       throw err;
     }
     await this.open.delete(key);
+    countFlow(this.where, 'in', total);
   }
   /** Owner (w): no grant inside prefix counts any more for what (a grant's id, an access key, a device, a name). */
   revoke(what, prefix = this.prefix) { return this.ask('revoke', what, prefix); }

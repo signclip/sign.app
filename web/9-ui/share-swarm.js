@@ -121,8 +121,8 @@ export function swarmPart(ctx, { here = createWhere(), clock = () => Date.now() 
     // where and when (29.11., user: „auf der Karte someones und sharing points … im swarm vor Ort dabei gewesen“ · „in den
     // groups sind mehrere sharing points an spezifischen Orten … swarm direkt über Startpoint, oder vor Ort connection“):
     // what the map draws – the group's own device (so a group that took it in is known to hold it), the rule's spot and
-    // window, and of every touch its time, its cell (none = taken in from afar by a Startpoint) and the two who met:
-    // name, person (from her hello, else the device) and device (spot-map.js swarmMarks, nestOf)
+    // window, and of every touch its time, its cell (none = taken in from outside by a Startpoint) and the two who met:
+    // name, person (from her hello, else the device) and device (dune-map.js swarmMarks, nestOf)
     const one = (d) => ({ label: d?.person && typeof d.person === 'string' ? d.person : d?.label ?? '', id: cards.get(d?.id)?.person?.id ?? d?.id ?? null, device: d?.id ?? null });
     wheres.set(label, { label, id: description?.id ?? null, starts: startpointsOf(description).map((x) => x.id), rule: rule ? { where: String(rule.where ?? '').startsWith('o_') ? rule.where : null, window: windowOf(rule) } : null,
       touches: touches.filter(Boolean).map((t) => ({ at: t.at, where: t.where ? (String(t.where).startsWith('o_') ? t.where : `o_${t.where}`) : null, giver: one(t.giver), taken: one(t.taken) })) });

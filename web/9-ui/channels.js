@@ -11,11 +11,11 @@
 //              hands   while nothing records and the picture is live: each hand a finger in the air where it points –
 //                      a cursor shows; thumb and index together and resting = down, moved = dragged, let go = up; two
 //                      hands = two fingers (6-compute/air.js AirPointer → swipe.js → A.touch, the finger's own handler).
-//                      So Similar, its rails, the cloud arranged in one to four respects, its cells and the sharing
+//                      So Similar, its rails, the lagoon arranged in one to four senses, its cells and the sharing
 //                      menu are steered by hand like by finger. Thumb and index apart show a bubble size: the ring takes
-//                      it, the bubbles of the cloud of about that size (that many takes) are outlined and pushed forward;
-//                      a hand turned like a knob while it holds turns the cloud through its respects – in the cloud of
-//                      likeness (similar-cloud.js) the cloud itself, as much as the hand turned, without steps once it
+//                      it, the bubbles of the lagoon of about that size (that many takes) are outlined and pushed forward;
+//                      a hand turned like a knob while it holds turns the lagoon through its senses – in the lagoon of
+//                      likeness (similar-lagoon.js) the lagoon itself, as much as the hand turned, without steps once it
 //                      turned 45°. While a take
 //                      records, hands are the take.
 //              voice   for Similar first (voice-similar.js): its level, rails, arrangement, a letter, a time; else the
@@ -37,7 +37,7 @@ import { Swipe } from './swipe.js';
 import { roleAt } from './touch.js';
 import { similarAct, applyAct } from './voice-similar.js';
 import { turned } from './similar-arrange.js';
-import { twisted } from './similar-cloud.js';
+import { twisted } from './similar-lagoon.js';
 import { loadHolistic } from '../6-compute/holistic.js';
 import { gestureFromWords } from './gesture-table.js';
 import { situation } from './take-state.js';
@@ -63,7 +63,7 @@ export function cursorOn(doc) {
 
 /**
  * The bubbles of the size a hand shows (28.11., user: „mit Größe meine ich die Blasengröße, die ich zeigen kann und wonach
- * ich dann bevorzugt suche oder was vorgeschoben wird in der Ansicht“): a bubble in the cloud is as large as it holds takes
+ * ich dann bevorzugt suche oder was vorgeschoben wird in der Ansicht“): a bubble in the lagoon is as large as it holds takes
  * (similar-arrange.js); the hand shows a size between the smallest and the largest bubble there is; those near it are
  * outlined and pushed forward. sizes: diameters in px · shown 0…1 → { target (px), match: [indices], nearest first }
  */
@@ -74,7 +74,7 @@ export function bySize(sizes, shown, { spread = 0.2, least = 4 } = {}) {
   return { target, match };
 }
 
-/** In the page: the bubbles of the cloud (bundle, cell, node, area), outlined and pushed forward by bySize; null = none. → the target diameter or null */
+/** In the page: the bubbles of the lagoon (bundle, cell, node, area), outlined and pushed forward by bySize; null = none. → the target diameter or null */
 export function markOn(doc) {
   let marked = [];
   return (shown) => {
@@ -150,7 +150,7 @@ export function channelsOf(A, {
   // A hand is a finger in the air (28.11.): where it points a cursor shows; grabbed and rested there = the finger comes
   // down; moved = dragged; let go = lifted; two hands = two fingers. The finger's own classifier (swipe.js) says tap,
   // hold, swipe, drag or pinch, and the same handler as for a finger acts (A.touch) – on the button, the rails, the
-  // cloud and its zones, the sharing menu, everywhere.
+  // lagoon and its zones, the sharing menu, everywhere.
   const handsWanted = () => !s.handsFailed && A.st.rec === 'idle' && A.st.strands.v && visible() && Boolean(A.take?.camera) && A.computed?.state?.status !== 'computing';
   async function handsOn() {
     const mirrored = (A.settings.facing ?? 'user') === 'user';
@@ -170,15 +170,15 @@ export function channelsOf(A, {
     const target = mark(p.kind === 'hover' && (p.size ?? 0) > 0.05 ? p.size : null); // the bubbles of the size it shows: outlined, pushed forward
     cursor(p, x, y, target ? target / 2 : RING); // the ring as large as the bubble it shows
     const emit = (list) => { for (const ev of list) A.touch?.({ ...ev, via: 'hand' }); };
-    if (p.kind === 'turn') { // turned like a knob while it holds: the cloud one step through its respects; this hold is no tap or drag any more
+    if (p.kind === 'turn') { // turned like a knob while it holds: the lagoon one step through its senses; this hold is no tap or drag any more
       if (!me.turning.has(p.hand)) { me.sw.cancel(); me.held = 0; me.turning.add(p.hand); }
       navigator.vibrate?.(8); A.say?.(p.by > 0 ? '⟳' : '⟲');
-      if (A.similar?.plane?.()?.cloud) { me.yaw0 ??= A.data.cloudView?.yaw ?? 0; A.data.cloudView = twisted(A.data.cloudView, me.yaw0, p.twist ?? 45 * p.by); return A.paint?.(); } // in the cloud: the cloud itself turns, as much as the hand (04.12.)
+      if (A.similar?.plane?.()?.lagoon) { me.yaw0 ??= A.data.lagoonView?.yaw ?? 0; A.data.lagoonView = twisted(A.data.lagoonView, me.yaw0, p.twist ?? 45 * p.by); return A.paint?.(); } // in the lagoon: the lagoon itself turns, as much as the hand (04.12.)
       return A.dispatch?.({ type: 'filters', filters: turned(A.st.filters, p.by) });
     }
     if (me.turning.has(p.hand)) {
       if (p.kind === 'up' || p.kind === 'gone') { me.turning.delete(p.hand); me.yaw0 = null; }
-      else if (p.kind === 'move' && me.yaw0 != null && A.similar?.plane?.()?.cloud) { A.data.cloudView = twisted(A.data.cloudView, me.yaw0, p.twist ?? 0); A.paint?.(); } // after the first 45°: without steps
+      else if (p.kind === 'move' && me.yaw0 != null && A.similar?.plane?.()?.lagoon) { A.data.lagoonView = twisted(A.data.lagoonView, me.yaw0, p.twist ?? 0); A.paint?.(); } // after the first 45°: without steps
       return null;
     }
     if (p.kind === 'down') { me.held += 1; emit(me.sw.down(id, x, y, t, roleOf(x, y))); }

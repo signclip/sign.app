@@ -1,14 +1,14 @@
-// similar-cloud.js — Similar as a cloud of likeness: the whole view of Embedding Atlas, in Sign's way (04.12., user:
-//            „Wolkenansicht entwickeln vollständig“; chosen: zoom in the cloud · hold, then draw round · three dimensions).
+// similar-lagoon.js — Similar as a lagoon of likeness: the whole view of Embedding Atlas, in Sign's way (04.12., user:
+//            „Wolkenansicht entwickeln vollständig“; chosen: zoom in the lagoon · hold, then draw round · three dimensions).
 //
 // Purpose:   Embedding Atlas shows every item as a point where alike lies near, its density as a soft ground, the names
 //            of its heaps (more of them the nearer one zooms), lets one move, zoom and draw round a group, and every view
 //            beside it shows what was drawn round. Here the same with Sign's elements:
-//              points    every take of the cloud is a point at its spot on the map of likeness (7-similar/alike.js, three
+//              points    every take of the lagoon is a point at its spot on the map of likeness (7-similar/alike.js, three
 //                        numbers each), in the colour of its age (age.js); a take with no vector on a faint ring outside
 //              turned    the map is turned by yaw and pitch and seen from the front: what is nearer is drawn later and a
 //                        little larger (turned)
-//              zoom      1 = the whole cloud in the box, up to ZOOM_MAX: as the points come apart, tiles come in
+//              zoom      1 = the whole lagoon in the box, up to ZOOM_MAX: as the points come apart, tiles come in
 //                        for them – a tile where nothing chosen lands within a tile's width, the best match first (semantic
 //                        zoom: from far a planet of points, near the takes themselves)
 //              density   each heap of Embedding Atlas (clustersOf) a soft glow of its tone under its points; the tiles
@@ -18,22 +18,22 @@
 //                        its names per zoom the same way, by priority and overlap)
 //              touch     (04.12., user: „auseinander, zueinander zoomen und zusammen bewegen verschieben“) two fingers
 //                        spread or squeezed = zoom · moved together = move, as everywhere in Similar · turned round each
-//                        other (≥ TWIST°) = the cloud turns about its upright axis as much as the fingers, without steps
-//                        (twisted) · tilting up and down has no touch: the cloud is seen from the side it was laid
-//              by hand   the hand channel (channels.js) steers the cloud like fingers; a hand held and turned like a knob
+//                        other (≥ TWIST°) = the lagoon turns about its upright axis as much as the fingers, without steps
+//                        (twisted) · tilting up and down has no touch: the lagoon is seen from the side it was laid
+//              by hand   the hand channel (channels.js) steers the lagoon like fingers; a hand held and turned like a knob
 //                        turns it as much as the hand, without steps, once it turned 45° (air.js: below that a held hand
-//                        that only moves would turn by chance) – outside the cloud the knob still steps through the respects
-//              the take  the take in the button (its vector, ANCHOR) a coral ring: where it lands in the cloud
+//                        that only moves would turn by chance) – outside the lagoon the knob still steps through the senses
+//              the take  the take in the button (its vector, ANCHOR) a coral ring: where it lands in the lagoon
 //              lasso     held, then swiped over (04.12., user: „Bei Lasso halten und drüber wischen ist markieren“, as on
 //                        the map): every point within BRUSH of the finger's way is marked – the first one met decides,
 //                        unmarked = marking, marked = unmarking (underStroke) – their numbers stand on the rails
-//            The scene is pure (cloudPlane, kept per entries, map and view); the drawing of points and glows goes to one
-//            canvas (drawCloud), the tiles and names stay elements as before (paint-similar.js).
-// In / out:  turned(p, yaw, pitch) → [x, y, z] · cloudPlane(entries, map, { box, view, s, heaps, k }) → { cloud, spots,
+//            The scene is pure (lagoonPlane, kept per entries, map and view); the drawing of points and glows goes to one
+//            canvas (drawLagoon), the tiles and names stay elements as before (paint-similar.js).
+// In / out:  turned(p, yaw, pitch) → [x, y, z] · lagoonPlane(entries, map, { box, view, s, heaps, k }) → { lagoon, spots,
 //            range, dots, labels, anchor, tones, box } | null · underStroke(C, pan, a, b, r) → [i] · twisted(view, yaw0, deg) → view ·
-//            drawCloud(canvas, C, opts)
+//            drawLagoon(canvas, C, opts)
 // Depends:   age.js, similar-alike.js (ANCHOR, TONES), 7-similar/alike.js (LEAST)
-// Test:      tests/alike.test.mjs ("cloud")
+// Test:      tests/alike.test.mjs ("lagoon")
 // Limits:    the scene: n points projected (≈ 1 µs each) and tiles chosen on a grid of tile-wide cells (each point looks
 //            at 9 cells): 3,000 takes ≈ 2–3 ms in Node · the canvas: n circles per paint, 3,000 ≈ 3 ms on a desktop,
 //            a phone ≈ 3–5 × (estimate) · ZOOM_MAX = 24 · pitch held within ±1.4 (≈ ±80°: never upside down) · names
@@ -44,7 +44,7 @@ import { ageInk } from './age.js';
 import { ANCHOR, TONES } from './similar-alike.js';
 import { LEAST } from '../7-similar/alike.js';
 
-export const TWIST = 10; // degrees two fingers turn round each other before the cloud turns with them (below: a spread or a move)
+export const TWIST = 10; // degrees two fingers turn round each other before the lagoon turns with them (below: a spread or a move)
 export const ZOOM_MAX = 24, PITCH_MAX = 1.4, RING = 1.18, FILL = 0.45, BRUSH = 18; // BRUSH: px either side of the finger (× k)
 const GLOWS = ['#1D9E75', '#A67C00', '#8fb6e0', '#c9b79c']; // the heaps' tones as glows on the canvas, in the order of TONES
 const CORAL = '#D85A30', DOT = 3;
@@ -59,10 +59,10 @@ export function turned([x, y, z = 0], yaw = 0, pitch = 0) {
 const scenes = new WeakMap(); // entries → { id, out }: a paint, a move and the pictures ask for the same
 
 /**
- * The cloud of these takes on this map, seen this way (see Purpose). view: { zoom, yaw, pitch } · s: a tile's width ·
+ * The lagoon of these takes on this map, seen this way (see Purpose). view: { zoom, yaw, pitch } · s: a tile's width ·
  * heaps: [{ keys, words }] → null when fewer than LEAST of the takes land on the map.
  */
-export function cloudPlane(entries, map, { box, view = {}, s = 52, heaps = null, k = 1 } = {}) {
+export function lagoonPlane(entries, map, { box, view = {}, s = 52, heaps = null, k = 1 } = {}) {
   if (!map || !box || !entries?.length) return null;
   const zoom = Math.max(1, Math.min(ZOOM_MAX, view.zoom ?? 1)), yaw = view.yaw ?? 0, pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, view.pitch ?? 0));
   const id = `${box.x}|${box.y}|${box.w}|${box.h}|${zoom}|${yaw}|${pitch}|${s}`, kept = scenes.get(entries);
@@ -89,7 +89,7 @@ export function cloudPlane(entries, map, { box, view = {}, s = 52, heaps = null,
     grid.set(keyOf(gx, gy), [...(grid.get(keyOf(gx, gy)) ?? []), spot]);
   }
   const xs = dots.map((d) => d.x), ys = dots.map((d) => d.y);
-  const span = (lo, hi, from, size) => (hi - lo + s <= size ? [0, 0] : [from + size - (hi + s / 2), from - (lo - s / 2)].sort((a, b) => a - b)); // the cloud's edge may come to the box's edge, no further
+  const span = (lo, hi, from, size) => (hi - lo + s <= size ? [0, 0] : [from + size - (hi + s / 2), from - (lo - s / 2)].sort((a, b) => a - b)); // the lagoon's edge may come to the box's edge, no further
   const range = { x: span(Math.min(...xs), Math.max(...xs), box.x, box.w), y: span(Math.min(...ys), Math.max(...ys), box.y, box.h) };
   // the heaps: each tile its heap's tone; each name at its heap's middle, the larger heap first, none over another
   const index = new Map(entries.map((e, i) => [e.key, i])), tones = new Array(entries.length).fill(null), glows = new Array(entries.length).fill(null), labels = [], boxes = [];
@@ -106,7 +106,7 @@ export function cloudPlane(entries, map, { box, view = {}, s = 52, heaps = null,
     labels.push({ x, y, name, tone: TONES[j % TONES.length], n: members.length });
   });
   const a = map.get(ANCHOR), anchor = a ? onScreen(a) : null;
-  const out = { cloud: true, spots, range, dots, labels, anchor, tones, glows, box, scale, zoom, s };
+  const out = { lagoon: true, spots, range, dots, labels, anchor, tones, glows, box, scale, zoom, s };
   scenes.set(entries, { id, map, heaps, out });
   return out;
 }
@@ -119,7 +119,7 @@ function glowCanvas(canvas, w, h) {
   return off;
 }
 
-/** The takes under a finger's way from a to b (screen points, the cloud moved by pan), within r of it → their indices. */
+/** The takes under a finger's way from a to b (screen points, the lagoon moved by pan), within r of it → their indices. */
 /** Turned by deg degrees from yaw0 (two fingers turned around each other, a hand turned like a knob) → the view, about the upright axis. */
 export function twisted(view = {}, yaw0 = 0, deg = 0) {
   return { zoom: 1, pitch: 0, ...view, yaw: yaw0 + (deg * Math.PI) / 180 };
@@ -137,9 +137,9 @@ export function underStroke(C, pan, a, b, r) {
 
 /**
  * The points, the glows of the heaps, the take's ring and a line being drawn, on the canvas over the box. entries: for
- * the age · marked: keys · lasso: screen points while drawing · pan: how far the cloud moved.
+ * the age · marked: keys · lasso: screen points while drawing · pan: how far the lagoon moved.
  */
-export function drawCloud(canvas, C, { entries = [], marked = null, lasso = null, pan = { x: 0, y: 0 }, now = Date.now(), dpr = globalThis.devicePixelRatio ?? 1, k = 1 } = {}) {
+export function drawLagoon(canvas, C, { entries = [], marked = null, lasso = null, pan = { x: 0, y: 0 }, now = Date.now(), dpr = globalThis.devicePixelRatio ?? 1, k = 1 } = {}) {
   const ctx = canvas?.getContext?.('2d');
   if (!ctx || !C?.dots) return;
   const b = C.box, w = Math.round(b.w * dpr), h = Math.round(b.h * dpr);

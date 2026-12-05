@@ -237,7 +237,7 @@ export async function addFiles(index, name, files) {
 }
 
 /**
- * Keys from far (29.11., shards.js keys.json): texts that announce keys, each counted only when sealed by a key the index
+ * Keys from far (29.11., atolls.js keys.json): texts that announce keys, each counted only when sealed by a key the index
  * already trusts – the same chain of trust as a build (trust()). index.keys null = no checking, nothing to learn.
  * → how many keys are trusted now
  */

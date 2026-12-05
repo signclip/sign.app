@@ -1,14 +1,14 @@
 // similar-view.js — Similar on the screen (16.11.): how near it is, what it filters by, where its tiles lie.
 //
 // Purpose:   zoom is the only way in and out (no swipe, no drag):
-//              closed ──spread above the take──▶ many ──spread again──▶ full (the take fades, only the cloud)
+//              closed ──spread above the take──▶ many ──spread again──▶ full (the take fades, only the lagoon)
 //              many ──tap one──▶ single (that one large beside the take, its strands shown) ──squeeze──▶ many
 //              full ──squeeze──▶ many ──squeeze──▶ closed
 //            What Similar matches is what the take window holds now (its strands, the take chosen or running): first
 //            context, later audio and visual. The filters are "selection views", all of the same kind, shown pale until
 //            tapped: the strands v · x · a, and the metadata date (right edge), initial letter (left edge), @ name,
-//            sharing point (the button's sign) and spot where it was taken (o_). Each lies at one edge of the cloud
-//            (cloudParts, 26.11.): letters left, date right, spot at the top, who at the bottom; the one arrow at the
+//            sharing point (the button's sign) and spot where it was taken (o_). Each lies at one edge of the lagoon
+//            (lagoonParts, 26.11.): letters left, date right, spot at the top, who at the bottom; the one arrow at the
 //            head of its rail turns its order. The chips of a take are equal, on one level: an initial filter
 //            matches a take if any of its chips starts with it.
 // Depends:   nothing
@@ -28,8 +28,8 @@ export const FADE_LEAST = 0.3;
 export const fadeOf = (near, floor = 0) => (near == null ? 1 : FADE_LEAST + (1 - FADE_LEAST) * Math.max(0, Math.min(1, (near - floor) / Math.max(1e-6, 1 - floor))));
 
 /**
- * The cloud as a larger plane (29.11., user: „statt +n weiter scrollen oder mich bewegen wie in einer größeren Ebene“):
- * more takes than cloudSpots can lay in the box = all of them on a plane that reaches past the box away from the take
+ * The lagoon as a larger plane (29.11., user: „statt +n weiter scrollen oder mich bewegen wie in einer größeren Ebene“):
+ * more takes than lagoonSpots can lay in the box = all of them on a plane that reaches past the box away from the take
  * and to both sides, the plane's shape like the box's; the nearest to the take (the best match) lies where the take
  * is, the rest in rings further out – one finger on the ground (or across a tile), two fingers moved together, a wheel:
  * the plane moves (pan). Tiles 52 px, 10 px apart: a phone upright shows ≈ 30, 300 takes ≈ 3 × 3 boxes, 3,000 ≈ 10 × 10.
@@ -65,14 +65,14 @@ export const seenOn = (plane, box, pan) => plane.spots.filter((p) => p.x + pan.x
 
 export const LEVELS = ['closed', 'many', 'single', 'full'];
 export const MANY = 40;
-import { inArea, NO_SPOT } from './spot-map.js';
+import { inArea, NO_SPOT } from './dune-map.js';
 import { parentCell } from './similar-range.js';
 
 export const FILTERS = ['v', 'x', 'a', 'date', 'initial', 'sharing', 'spot']; // who = sharing (27.11.): persons are sharing points
 export const ORDERED = ['date', 'initial', 'who', 'spot']; // each view has its arrow (22.11., user: sorting direction everywhere)
 
 export const noFilters = () => ({ on: { x: true }, value: {}, open: null, opened: [], order: { date: 'new', initial: 'az' }, group: null, cross: null, earlier: null }); // group: zoomed in a zone (similar-zoom.js) · earlier: 'x' | 'v' | 'a' – one's own takes with that strand, newest first (27.11.)
-/** How many of one's own takes the cloud looks through when it shows the earlier ones of a strand (27.11.): the newest 400. */
+/** How many of one's own takes the lagoon looks through when it shows the earlier ones of a strand (27.11.): the newest 400. */
 export const EARLIER_MAX = 400;
 
 /** The next level after a pinch: scale > 1 = spread, < 1 = squeeze. */
@@ -115,9 +115,9 @@ export function passes(entry, f) {
   // person, or lying at a chosen sharing point, or made by one of its persons (a group tapped = all of it, abstract);
   // an older choice by name alone counts the same
   const by = [...(v.sharing ?? []), ...(f.on.name ? v.name ?? [] : [])];
-  // a group that holds other sharing points (29.11., user: „in den groups sind mehrere sharing points“): chosen = what lies at any of them too (v.inside, spot-map.js nestOf)
+  // a group that holds other sharing points (29.11., user: „in den groups sind mehrere sharing points“): chosen = what lies at any of them too (v.inside, dune-map.js nestOf)
   if ((f.on.sharing || f.on.name) && by.length && !by.some((x) => x === entry.person || (entry.sharing ?? []).includes(x) || (v.members?.[x] ?? []).includes(entry.person) || (v.inside?.[x] ?? []).some((y) => (entry.sharing ?? []).includes(y)))) return false;
-  // a spot chosen cuts nothing off (29.11., user: „abgefadet bei Ort“): every take stays, what lies in a chosen area first, the others after it by how far they lie from the nearest chosen one, fading (spotNear)
+  // a spot chosen cuts nothing off (29.11., user: „abgefadet bei Ort“): every take stays, what lies in a chosen area first, the others after it by how far they lie from the nearest chosen one, fading (duneNear)
   return true;
 }
 
@@ -130,7 +130,7 @@ const kmBetween = (a, b) => { const dla = rad(b[0] - a[0]), dlo = rad(b[1] - a[1
  * middleOf(o_) → [lat, lon] | null (5-take/where.js middleNow); without it (h3 not loaded) the steps of H3 count: the
  * finest resolution at which the take and a chosen area share their cell. → Map(key → 0…1)
  */
-export function spotNear(entries, chosen, middleOf = () => null) {
+export function duneNear(entries, chosen, middleOf = () => null) {
   const areas = (chosen ?? []).filter((x) => x !== NO_SPOT), none = (chosen ?? []).includes(NO_SPOT), out = new Map(), far = [];
   const mids = areas.map(middleOf);
   for (const e of entries) {
@@ -145,22 +145,22 @@ export function spotNear(entries, chosen, middleOf = () => null) {
   return out;
 }
 
-/** Px at k = 1: the row of the four respects at the top (quick), the gap at the other edges (side) and how much of its edge each open rail takes. */
+/** Px at k = 1: the row of the four senses at the top (quick), the gap at the other edges (side) and how much of its edge each open rail takes. */
 export const RAIL = Object.freeze({ quick: 34, side: 8, initial: 26, date: 26, spotShare: 0.42, spotMin: 110, tilesMin: 96 }); // who has no rail (28.11.): its sign opens the view of the button
 
 /**
- * Where Similar's parts lie. At the top one row with the four respects (27.11., user: "Metadaten-Auswahl als
- * Kurzeinstellung, schön oben"): what is chosen can be read there, a tap opens a respect's rail, a hold its view
+ * Where Similar's parts lie. At the top one row with the four senses (27.11., user: "Metadaten-Auswahl als
+ * Kurzeinstellung, schön oben"): what is chosen can be read there, a tap opens a sense's rail, a hold its view
  * over everything. Letters lie at its left end, the date at its right end (user, the same day): their rails unfold
  * right under them, the arrow of the order at the rail's head; spot and who in the middle. Before, four pale grips lay at the four edges and took a gutter of 34 px on every side; now the
- * tiles reach to 8 px from the other three edges (phone upright: 52 px wider, 26 px higher). The open respect still
+ * tiles reach to 8 px from the other three edges (phone upright: 52 px wider, 26 px higher). The open sense still
  * takes its own edge as a rail (26.11.: letters left, date right, spot at the top, who at the bottom) – bars, a band
  * for the map, a strip – and the tiles keep away from it, so nothing lies over them.
  * box: Similar's box · open: 'initial' | 'date' | 'spot' | null, or several of them (28.11.: letters left, date right
  * and the map on top at once – the upright rails then begin under the map)
  * → { inner (the tiles), rails ({ initial?, date?, spot? }), rail (the last one's, or null), quick ({ x, y, w, h }: the row) }
  */
-export function cloudParts(box, open = null, k = 1, bottom = null) {
+export function lagoonParts(box, open = null, k = 1, bottom = null) {
   const q = RAIL.quick * k, g = RAIL.side * k, pad = 6 * k, list = (Array.isArray(open) ? open : [open]).filter(Boolean); // several rails at once (28.11., user): each keeps its own edge
   const quick = { x: box.x + 6 * k, y: box.y + 3 * k, w: box.w - 12 * k, h: q - 6 * k }; // 28 px high, 3 px above and below; letters at its left end, the date at its right end (27.11.)
   const inner = { x: box.x + g, y: box.y + q, w: box.w - 2 * g, h: box.h - q - g }, rails = {};
@@ -176,10 +176,10 @@ export function cloudParts(box, open = null, k = 1, bottom = null) {
   if (left) rails.initial = { x: quick.x + sign - (RAIL.initial * k) / 2, y: top, w: RAIL.initial * k, h: down - top, mid: quick.x + sign };
   if (right) rails.date = { x: quick.x + quick.w - sign - (RAIL.date * k) / 2, y: top, w: RAIL.date * k, h: down - top, mid: quick.x + quick.w - sign };
   const x0 = left ? rails.initial.x + rails.initial.w + pad : box.x + g, x1 = right ? rails.date.x - pad : box.x + box.w - g;
-  if (list.includes('spot')) { // the map: 42 % of the cloud, at least 110 px, but the tiles keep 96 px
+  if (list.includes('spot')) { // the map: 42 % of the lagoon, at least 110 px, but the tiles keep 96 px
     const free = box.h - q - g - pad;
     let h = Math.max(Math.min(RAIL.spotMin * k, box.h * 0.6), Math.min(box.h * RAIL.spotShare, box.h - q - g - RAIL.tilesMin * k));
-    if (free - h < RAIL.tilesMin * k) h = Math.max(48 * k, Math.min(h, free * 0.45)); // a low cloud (28.11.: a tablet upright, 251 px – the map took 150 px and no tile was left): the map 45 % of what is free
+    if (free - h < RAIL.tilesMin * k) h = Math.max(48 * k, Math.min(h, free * 0.45)); // a low lagoon (28.11.: a tablet upright, 251 px – the map took 150 px and no tile was left): the map 45 % of what is free
     const mx0 = left ? x0 : box.x + 4 * k, mx1 = right ? x1 : box.x + box.w - 4 * k;
     rails.spot = { x: mx0, y: box.y + q, w: mx1 - mx0, h, mid: box.x + box.w / 2 }; // under the row, between the upright rails; mid: where ◎ and its sign below it stand
     inner.y = rails.spot.y + h + pad; inner.h = box.y + box.h - g - inner.y;
@@ -212,11 +212,11 @@ export function byPerson(entries) {
 }
 
 /**
- * The cloud: n tiles in a box, no overlaps; the best match lies nearest the take (the bottom row's middle when above it,
+ * The lagoon: n tiles in a box, no overlaps; the best match lies nearest the take (the bottom row's middle when above it,
  * the right column's middle when beside), the rest in rows further out, a little smaller and loosely offset, so it
- * reads as a cloud. → [{ i, x, y, s }]
+ * reads as a lagoon. → [{ i, x, y, s }]
  */
-export function cloudSpots(n, box, { beside = false, k = 1 } = {}) {
+export function lagoonSpots(n, box, { beside = false, k = 1 } = {}) {
   const count = Math.min(n, MANY);
   if (!count) return [];
   const gap = 10 * k;
@@ -238,7 +238,7 @@ export function cloudSpots(n, box, { beside = false, k = 1 } = {}) {
 }
 
 /**
- * The older lines stacked between the button and the window, chosen and ordered by the same rails as the cloud
+ * The older lines stacked between the button and the window, chosen and ordered by the same rails as the lagoon
  * (27.11., user: no other elements – the date, the spot, who / sharing point and the initial letters narrow and sort
  * them). A line passes when one of its takes passes (passes); the open rail sorts – letters by the line's first word,
  * else by its newest take, each in its rail's direction. lines: the take's lines (the last is the open one) ·

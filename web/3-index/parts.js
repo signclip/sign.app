@@ -141,7 +141,7 @@ export async function readThroughParts(store, { write = false, cache = null, und
 /** Prefix for the parts of one sharing point inside a reader's own store: index/<id or name>/. */
 /**
  * How large the index parts of a sharing point are (30.11.): those in its own index/ where someone built them there,
- * else those this reader keeps of it (cache: { store, prefix }). shards (index/words/) do not count. One small listing.
+ * else those this reader keeps of it (cache: { store, prefix }). atolls (index/words/) do not count. One small listing.
  * → bytes; 0 = never read by anyone this reader knows of
  */
 export async function partsSize(store, cache = null) {

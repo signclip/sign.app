@@ -9,7 +9,7 @@
 // Limits:    one SVG of ≈ 40 shapes per paint (< 1 ms); the SVG is only replaced when its text changed, so running
 //            CSS animations (pulse, dots) keep their phase.
 
-import { timerPill, arcsOf, lineSlots, wideButton, nowChipSpot, timeline, polar, strandPoints, pieceOfPoints, flowPoints, stackRows, STACK } from './layout.js';
+import { timerPill, arcsOf, lineSlots, wideButton, nowChipDune, timeline, polar, strandPoints, pieceOfPoints, flowPoints, stackRows, STACK } from './layout.js';
 import { PIECES } from './level.js';
 import { SECTORS, STEPS, READY, SIGN, wideOpen } from './similar-range.js';
 import { edge, curve, outline, pathOf } from './form.js';
@@ -135,9 +135,9 @@ function timerSvg(t, L) {
 }
 
 /**
- * The halo round the take while Similar is open (21.11., user): how far it looks in each respect – a band beside each
+ * The halo round the take while Similar is open (21.11., user): how far it looks in each sense – a band beside each
  * arc, the wider the farther (v x a outside their arcs; wer, Zeit, Ort above the line). Pale where it waits for models.
- * 26.11. (user asked what the pale blue arcs and the doubled arcs are for): a band is drawn only for a respect that
+ * 26.11. (user asked what the pale blue arcs and the doubled arcs are for): a band is drawn only for a sense that
  * was set – as Similar looks unless told otherwise (similar-range.js wideOpen) nothing lies beside the take's own arcs.
  */
 function haloSvg(range, L) {
@@ -152,7 +152,7 @@ function haloSvg(range, L) {
 }
 
 /**
- * The rings with sectors over the take, where the range is set (21.11., user): a sector per respect where its arc is,
+ * The rings with sectors over the take, where the range is set (21.11., user): a sector per sense where its arc is,
  * a ring per step from exact (inside) to wide (outside); filled up to the step chosen. Tap a ring = that step.
  */
 export function rangeSvg(range, L) {
@@ -180,7 +180,7 @@ export function takeSvg(st, L, data = {}) {
   // the take in the button chosen (nothing else is): a tinted ring of 18 px around the window (22.11., user)
   if (L.scale && !L.full && st.rec === 'idle' && st.at < (line?.takes.length ?? 0) && st.chosenLine == null && !st.sel) out.push(`<path class="chosen-rim" fill-rule="evenodd" d="${outline(L, 18 * L.k)} ${outline(L, 0)}"/>`);
   if (L.scale && !L.full) out.push(`<path class="focus-edge" d="${outline(L)}"/>`);
-  if (st.similar !== 'closed' && st.similar !== 'full' && !L.full && data.range) out.push(haloSvg(data.range, L)); // how far Similar looks, in each respect (21.11.)
+  if (st.similar !== 'closed' && st.similar !== 'full' && !L.full && data.range) out.push(haloSvg(data.range, L)); // how far Similar looks, in each sense (21.11.)
   if (data.series && st.similar !== 'full' && !L.full) { // the series' bubble at the end of the line (21.11.): spread or tap = their cloud
     const [x, y] = edge(L, 25, L.lineOff), rr = 15 * L.k; // on the line, right of the button (where no take lies yet)
     out.push(`<g class="kind-dot" data-role="kinds:series"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(rr)}"/><text x="${f1(x)}" y="${f1(y - 3 * L.k)}">—</text><text class="n" x="${f1(x)}" y="${f1(y + 7 * L.k)}">${data.series}</text></g>`);
@@ -291,7 +291,7 @@ export function stackSvg(st, L, data = {}) {
 export function nowHtml(words, L, offers = [], { len = 0, atMs = null, owned = [] } = {}) {
   const widths = words.map((w) => (w.wait ? Math.round(56 * L.k) : chipWidth(w.text, L.k * 0.95))); // a waiting chip (onboarding): room for the caret
   return words.map((w, i) => {
-    const s = nowChipSpot(L, widths, i), timed = w.from != null && len > 0;
+    const s = nowChipDune(L, widths, i), timed = w.from != null && len > 0;
     const said = timed && atMs != null && atMs >= w.from && atMs <= w.to;
     const bar = timed ? `<i class="when" style="left:${((100 * w.from) / len).toFixed(1)}%;width:${Math.max(4, (100 * (w.to - w.from)) / len).toFixed(1)}%"></i>` : '';
     return `<span class="chip ${w.tone} in${offers.includes(w.text) || w.wait ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${w.wait ? ' wait' : ''}${timed ? ' timed' : ''}${said ? ' said' : ''}${w.heard ? ' heard' : ''}" data-role="chip:${esc(w.text)}" style="left:${f1(s.x)}px;top:${f1(s.y)}px;width:${widths[i]}px;height:${f1(26 * L.k)}px;font-size:${f1(13 * L.k)}px;transform:translate(-50%,-50%) rotate(${f1(s.rot)}deg)">${esc(w.text)}${bar}</span>`;

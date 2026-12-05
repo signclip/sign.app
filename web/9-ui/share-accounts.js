@@ -31,6 +31,7 @@ import { readHello } from '../8-join/join.js';
 import { ReadOnlyStore } from '../2-storage/connect.js';
 import { pocket } from './pocket.js';
 import { openGiven } from '../8-join/key-for.js';
+import { coveAll } from '../8-join/cove-all.js';
 
 export const GIVEN_GROUPS = 30, GIVEN_MS = 5 * 60_000; // groups looked through for views given to the moon; how often
 
@@ -56,8 +57,9 @@ export function accountPart(ctx, { words, onLookAll, project }) {
     const shares = await Promise.all((await sharedWithMe(login)).filter((x) => x.folder !== 'summary').map(async (x) => ({ ...x, store: (pickup ? await openGiven(root(x.folder), { device: ctx.device, privateKey: pickup.privateKey }).catch(() => null) : null)?.store ?? root(x.folder) })));
     await makeFolder(login, 'summary');
     const store = root();
+    const before = await store.read(SUMMARY).then((b) => dec.decode(b), () => null); // the days gone by stay (05.12.)
     try { await store.remove?.(SUMMARY); } catch { /* first time */ }
-    await store.write(SUMMARY, new TextEncoder().encode(await summarize(shares)));
+    await store.write(SUMMARY, new TextEncoder().encode(await summarize(shares, { before })));
     for (const x of await sharesOf(login, 'summary').catch(() => [])) await unshare(login, x.id).catch(() => {}); // it stays at atlas (28.11.)
     pocket.set('sign.atlasAt', String(Date.now()));
   }
@@ -85,6 +87,26 @@ export function accountPart(ctx, { words, onLookAll, project }) {
       navigator.vibrate?.(20);
     } catch { navigator.vibrate?.([40, 40, 40]); say(t('notReachable')); }
     s.flash = null; return draw();
+  }
+  /**
+   * The moon's cove (05.12.): every account of its coves with room given, used and its streams (8-join/cove-all.js);
+   * the Nextcloud's streams and the room of days gone by from atlas's summary – the index – when an Atlas login is here.
+   */
+  async function coveOf() {
+    let summary = null;
+    if (ctx.atlas) {
+      try { summary = readSummary(dec.decode(await new WebDavStore({ base: webdavUrl(ctx.atlas.server, ctx.atlas.user), user: ctx.atlas.user, password: ctx.atlas.password, name: 'atlas' }).read(SUMMARY))); } catch { /* counted later */ }
+    }
+    const setGiven = async (item, steps) => { // one finger holds an account's card, the other pulls (05.12.): 10 GB a step, Nextcloud and bucket alike
+      const a = item.account;
+      let quota = a.quota, q = null;
+      for (let n = 0; n < Math.abs(steps); n++) { const next = nextQuota(quota, Math.sign(steps), a.used); if (!next) break; q = next; quota = next === 'none' ? -3 : Math.round(Number.parseFloat(next) * 2 ** 30); }
+      if (!q) return null;
+      await setQuota(ctx.moon, a.user, q, only(a));
+      a.quota = quota;
+      return quota >= 0 ? quota : null;
+    };
+    return { setGiven, ...await coveAll(ctx.moon, { summary, tideThere: ctx.tideThere, locate: locateIn(ctx, project), group: project?.group, skip: [project?.atlas, project?.moon, project?.groups, ctx.moon?.user] }) };
   }
   /** Atlas (15.11.): the index — every account with its takes per strand, from atlas's own summary; first tile = back. */
   async function showIndex() {
@@ -267,5 +289,5 @@ export function accountPart(ctx, { words, onLookAll, project }) {
     return (await openGiven(store, { device: ctx.device, privateKey: pickup.privateKey })).keys.at(-1)?.key ?? null; // the newest she gave
   }
 
-  return { keyOfAccount, atlasCount, newGroup, showIndex, indexTiles, showAccounts, accountTiles, lookAccount, openAccount, showGroups, groupTiles, addToGroup, givenCount, given: () => givenSeen?.n ?? null };
+  return { coveOf, keyOfAccount, atlasCount, newGroup, showIndex, indexTiles, showAccounts, accountTiles, lookAccount, openAccount, showGroups, groupTiles, addToGroup, givenCount, given: () => givenSeen?.n ?? null };
 }

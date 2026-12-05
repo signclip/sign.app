@@ -18,10 +18,10 @@
 //            Down the left edge, one bubble per device (sorted by when it came): her picture live, else her initial, her
 //            name under it, the last three words she wrote beside it, each a chip – tapped = into my context. What her
 //            phone recognises in her signing, all the time (01.12., user: „in Echtzeit die Gebärden erkannt … innerhalb
-//            des oberen double Feldes wie sonst unten die Chips … gestrichelt“; live-words.js on her phone): each
+//            des oberen double Feldes wie sonst unten die Chips … gestrichelt“; swell-words.js on her phone): each
 //            recognised sign comes as its surest word and lies in her big picture (the upper field of Double) along
 //            its lower edge, as the chips lie under a take – dashed, so it shows it comes from the model; the last
-//            `live.chips` (6), each for `live.shown` ms (20 s), both adjustable (04.12.); tapped = into my context like a word she wrote. Her bubble tapped = big over the take
+//            `swell.chips` (6), each for `swell.shown` ms (20 s), both adjustable (04.12.); tapped = into my context like a word she wrote. Her bubble tapped = big over the take
 //            window, again = small · ↓ = gone (for both). A take or a line given to her (wer: tap on her bubble) and a
 //            grant (hold on her bubble) go through the connection when it stands – at once, nothing waits at a tide.
 //            What comes in: files go into my own sharing point as they are (their seals hold), Similar shows them;
@@ -221,9 +221,9 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
       for (const other of m.peers ?? []) if (other !== me() && !peers.has(other) && offersTo(me(), other)) await call({ id: other, label: '' }, {}, { relay: p.id, quiet: true }); // a mesh: whoever she is connected to, I connect to too
       return paint();
     }
-    if (m.t === 'seen') { // a sign her phone recognised (live-words.js): its surest word, dashed in her big picture
+    if (m.t === 'seen') { // a sign her phone recognised (swell-words.js): its surest word, dashed in her big picture
       const w = [].concat(m.words ?? [])[0];
-      if (w) p.signed = [...(p.signed ?? []).filter((x) => now() - x.at < limit('live.shown')), { word: String(w.word ?? w), step: Number(w.step) || 3, at: now() }].slice(-limit('live.chips'));
+      if (w) p.signed = [...(p.signed ?? []).filter((x) => now() - x.at < limit('swell.shown')), { word: String(w.word ?? w), step: Number(w.step) || 3, at: now() }].slice(-limit('swell.chips'));
       return paint();
     }
     if (m.t === 'words') { p.words = [...p.words, ...String(m.text ?? '').split(/\s+/).filter(Boolean)].slice(-6); navigator.vibrate?.(5); return paint(); }
@@ -255,7 +255,7 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
     for (const p of open()) n += send(p, { t: 'words', text, at: now() }) ? 1 : 0;
     return n;
   }
-  /** A sign my phone recognised (live-words.js), to everyone in the connection (01.12.): [{ word, step }], surest first → how many got it. */
+  /** A sign my phone recognised (swell-words.js), to everyone in the connection (01.12.): [{ word, step }], surest first → how many got it. */
   function signed(list) {
     const ws = [].concat(list ?? []).filter((w) => w?.word).slice(0, 3).map((w) => ({ word: w.word, step: w.step }));
     if (!ws.length) return 0;
@@ -352,10 +352,10 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
       node.querySelector('.dp-name').textContent = p.label;
       const ws = node.querySelector('.dp-words'), html = p.words.slice(-3).map((w, j) => `<span class="chip next" data-role="dword:${esc(p.id)}:${p.words.length - Math.min(3, p.words.length) + j}">${esc(w)}</span>`).join('');
       if (ws.dataset.html !== html) { ws.innerHTML = html; ws.dataset.html = html; }
-      const sg = node.querySelector('.dp-signed'), live = (p.signed ?? []).map((w, j) => ({ ...w, j })).filter((w) => now() - w.at < limit('live.shown')).slice(-limit('live.chips'));
+      const sg = node.querySelector('.dp-signed'), live = (p.signed ?? []).map((w, j) => ({ ...w, j })).filter((w) => now() - w.at < limit('swell.shown')).slice(-limit('swell.chips'));
       const sh = live.map((w) => `<span class="chip next model s${w.step}" data-role="dsign:${esc(p.id)}:${w.j}">${esc(w.word)}</span>`).join('');
       if (sg.dataset.html !== sh) { sg.innerHTML = sh; sg.dataset.html = sh; }
-      if (live.length && !p.signedTimer) p.signedTimer = setTimeout(() => { p.signedTimer = null; paint(); }, limit('live.shown') + 50);
+      if (live.length && !p.signedTimer) p.signedTimer = setTimeout(() => { p.signedTimer = null; paint(); }, limit('swell.shown') + 50);
     });
   }
   /** A touch on a bubble or one of its words (gestures-take.js passes everything with role direct:, dword: or dsign:). */

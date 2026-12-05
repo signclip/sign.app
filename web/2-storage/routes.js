@@ -26,6 +26,7 @@
 
 import { readName } from '../1-model/filename.js';
 import { ExistsError } from './memory.js';
+import { countCopy, whereOf } from './flow-count.js';
 import { copyPieces } from './pieces.js';
 import { SealedStore } from './sealed-store.js';
 import { limit } from '../1-model/limits.js';
@@ -35,7 +36,7 @@ const kindOf = (path) => readName(path.slice(path.lastIndexOf('/') + 1))?.kind ?
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 /** Never copied: what is computed (index/) and what a sealed store keeps for itself (e2e/: its files come as paths). */
-const OWN = ['index/', 'e2e/'];
+const OWN = ['index/', 'e2e/', '.flow/']; // .flow/: this sharing point's own counts (flow-count.js), never copied
 
 /**
  * copy: kinds e.g. ['x', 'l'] ('chain' comes along so the strands keep their order), or null = every file (a backup:
@@ -59,6 +60,7 @@ export async function copyRoute(from, to, { kinds, chains = true, skip = () => f
         if (!same(await to.read(path), bytes)) throw new Error('copy differs');
       }
       result.copied.push(path);
+      countCopy(whereOf(from), whereOf(to), size); // the way between two cards (05.12., flow-count.js)
     } catch (err) {
       if (err instanceof ExistsError) result.kept.push(path); else result.failed.push([path, String(err.message ?? err)]);
     }

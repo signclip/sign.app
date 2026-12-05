@@ -241,3 +241,18 @@ export async function sharedWithMe({ server, user, password }, { fetch = globalT
   if (!res.ok) throw new Error(`shares: ${res.status}`);
   return ((await res.json()).ocs?.data ?? []).filter((x) => x.item_type === 'folder').map((x) => ({ owner: x.uid_owner, label: x.displayname_owner || x.uid_owner, folder: String(x.file_target ?? x.path).replace(/^\//, '') }));
 }
+
+/**
+ * What the Nextcloud holds in all (05.12., user: „die Daten direkt von Nextcloud“): its app serverinfo answers its own
+ * administrators – the free room of its disk, how many files and accounts. A moon that is only the Sign group's
+ * administrator (subadmin) gets null: then the frame is the sum of what is given. → { free, files, users } | null
+ */
+export async function serverRoom(moon, { fetch = globalThis.fetch } = {}) {
+  try {
+    const res = await fetch(`${base(moon.server)}/ocs/v2.php/apps/serverinfo/api/v1/info?format=json&skipApps=true&skipUpdate=true`, { headers: ocsHeaders(basic(moon.user, moon.password)) });
+    if (!res.ok) return null;
+    const d = (await res.json()).ocs?.data ?? {};
+    const free = d.nextcloud?.system?.freespace, storage = d.nextcloud?.storage ?? {};
+    return Number.isFinite(free) ? { free, files: storage.num_files ?? null, users: storage.num_users ?? null } : null;
+  } catch { return null; }
+}

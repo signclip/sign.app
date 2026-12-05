@@ -1,26 +1,26 @@
 // similar-alike.js — which takes are alike, as a map: the vectors in, the map and its heaps out (02.12., user: „Bau das
-//            in similar mal ein“ – Embedding Atlas; drawn as the cloud since 04.12., similar-cloud.js).
+//            in similar mal ein“ – Embedding Atlas; drawn as the lagoon since 04.12., similar-lagoon.js).
 //
-// Purpose:   the cloud of Similar lays its takes by likeness (similar-cloud.js). Here what it needs:
+// Purpose:   the lagoon of Similar lays its takes by likeness (similar-lagoon.js). Here what it needs:
 //              which vectors   the landmarks – motion.js (how the hands move) and mimic.js (face, head, upper body) of
 //                              one take side by side (joined) – or seen.js (what is seen): of the two the one that knows
 //                              more of the takes; landmarks and seen are never mixed (one kind per map)
 //              the map         7-similar/alike.js: UMAP in a worker, three numbers per take; asked for all takes of the
-//                              cloud (similar-flow.js refresh), the last KEEP maps kept, so a rail chosen and let go finds
-//                              its map again; while one is made, the cloud shows what it has
-//              respects        (04.12., user: „sowohl nach Anfangsbuchstaben bzw. Begriffsähnlichkeit und nach
+//                              lagoon (similar-flow.js refresh), the last KEEP maps kept, so a rail chosen and let go finds
+//                              its map again; while one is made, the lagoon shows what it has
+//              senses        (04.12., user: „sowohl nach Anfangsbuchstaben bzw. Begriffsähnlichkeit und nach
 //                              Datumsähnlichkeit und kombiniert“) the rails that are open count in the map: the letters'
 //                              rail = the words (what they mean, EmbeddingGemma 2, else how they are spelled), the date's
-//                              rail = when – each beside the likeness, each part of length 1 (7-similar/respects.js);
-//                              no rail open = likeness alone; no likeness = the open rails alone (a cloud also without
+//                              rail = when – each beside the likeness, each part of length 1 (7-similar/senses.js);
+//                              no rail open = likeness alone; no likeness = the open rails alone (a lagoon also without
 //                              landmarks)
 //              the take        the take in the button (motion.js focusKey) joins with its vector as ANCHOR: where it
-//                              lands in the cloud
+//                              lands in the lagoon
 //              the heaps       (02.12., user: „die Clusterung, die Beschriftung, die Visualisierung“) Embedding Atlas
 //                              finds the heaps by density and names each by the words said more in it than elsewhere
 //                              (7-similar/alike.js clustersOf); four pastel tones in turn (TONES: mint, the nest's
 //                              yellow, a deeper blue, sand – a take in no heap keeps Similar's blue)
-// In / out:  vectorRows(entries, sources, anchor) → { name, rows } | null · respectRows(entries, sources, anchor, by,
+// In / out:  vectorRows(entries, sources, anchor) → { name, rows } | null · senseRows(entries, sources, anchor, by,
 //            { wordsOf }) → { name, rows } | null · joined(hands, face) → vector ·
 //            alikeOf(A, { run, heaps }) → { ask(entries) → map | null, covers(entries), state }
 // Depends:   7-similar/alike.js, 1-model/ids.js, debug.js
@@ -32,7 +32,7 @@
 
 import { idKey } from '../1-model/ids.js';
 import { LEAST, inWorker, heapsInWorker } from '../7-similar/alike.js';
-import { lettersVector, timeVector, combined, WORDS, DAYS } from '../7-similar/respects.js';
+import { lettersVector, timeVector, combined, WORDS, DAYS } from '../7-similar/senses.js';
 import { step as logStep } from './debug.js';
 import { railsOpen } from './similar-zoom.js';
 
@@ -64,10 +64,10 @@ export function vectorRows(entries, sources, anchor = null) {
 const wordsIn = (e) => (e.words?.length ? e.words : String(e.context ?? '').split(/\s+/).filter(Boolean));
 
 /**
- * The rows of the map by the respects chosen (see Purpose). by: { words, date } (open rails) · wordsOf(key): the
+ * The rows of the map by the senses chosen (see Purpose). by: { words, date } (open rails) · wordsOf(key): the
  * meaning of a take's words (seen.js, EmbeddingGemma 2) → { name, rows } | null, the same form as vectorRows.
  */
-export function respectRows(entries, sources, anchor = null, by = {}, { wordsOf = null } = {}) {
+export function senseRows(entries, sources, anchor = null, by = {}, { wordsOf = null } = {}) {
   const like = vectorRows(entries, sources, anchor);
   if (!by.words && !by.date) return like;
   const likeOf = new Map(like?.rows.map((r) => [r.key, r.vector]) ?? []), likeSize = like?.rows[0]?.vector.length ?? 0;
@@ -149,13 +149,13 @@ export function alikeOf(A, { run = inWorker, heaps = heapsInWorker } = {}) {
     });
   }
 
-  /** A map there: the cloud is laid anew (similar-flow.js: it no longer bundles by date) – or only painted. */
+  /** A map there: the lagoon is laid anew (similar-flow.js: it no longer bundles by date) – or only painted. */
   const shown = () => (A.similar?.refresh ? A.similar.refresh() : A.paint?.());
   function keep(id, it) { s.kept.delete(id); s.kept.set(id, it); while (s.kept.size > KEEP) s.kept.delete(s.kept.keys().next().value); }
 
   function ask(entries) {
     const open = new Set(railsOpen(A.st?.filters));
-    const got = respectRows(entries, sources(), A.motion?.focusKey?.() ?? null, { words: open.has('initial'), date: open.has('date') }, { wordsOf: A.seen?.wordsOf ?? null }); // the open rails count in the map (04.12.)
+    const got = senseRows(entries, sources(), A.motion?.focusKey?.() ?? null, { words: open.has('initial'), date: open.has('date') }, { wordsOf: A.seen?.wordsOf ?? null }); // the open rails count in the map (04.12.)
     if (!got || got.rows.filter((r) => r.key !== ANCHOR).length < LEAST) return null;
     got.texts = new Map(entries.map((e) => [e.key, textOf(e)]));
     const id = idOf(got);

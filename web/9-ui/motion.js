@@ -1,11 +1,11 @@
 // motion.js — the Weite for the picture (◖ v): Similar narrowed by how alike the movement is (28.11., Beyond · Rechnen).
 //
-// Purpose:   until 28.11. the respects v (picture) and a (sound) of the Weite were drawn pale and did nothing
+// Purpose:   until 28.11. the senses v (picture) and a (sound) of the Weite were drawn pale and did nothing
 //            (similar-range.js READY): there was no model. Now the device computes the landmarks :~l of its takes
 //            (computed.js); from them 6-compute/motion.js makes one vector per take. Here:
 //              fill    the takes with landmarks get their vector, one after another, the newest first, only while
 //                      nothing records (their :~l is read from where it lies; ≈ 0.85 MB per 4 s take)
-//              ready   with the first vector the respect v is no longer pale (readyNow('v'))
+//              ready   with the first vector the sense v is no longer pale (readyNow('v'))
 //              focus   when the Weite of v is set (1 same · 2 similar · 3 far) and the take in the button has a vector,
 //                      the nearest takes are asked (vectors.js near) and kept in A.data.motion = { key, step, keys }
 //                      – similar-flow.js orders by it, nearest first, and every take fades by how alike it moves
@@ -29,7 +29,7 @@
 //              words   visual → text at its simplest: the words of the takes that move the same (step 1), else
 //                      similar (2), else far (3), as shares (5 of them) – of every take this device reads; no
 //                      gesture shows them yet · wordsOf(v): the same for a movement that is no take – the camera
-//                      in a direct connection, read all the time (live-words.js, 01.12.)
+//                      in a direct connection, read all the time (swell-words.js, 01.12.)
 // Depends:   6-compute/motion.js, 6-compute/dtw.js, 6-compute/mimic.js, 6-compute/weigh.js, 6-compute/landmarks.js, 3-index/vectors.js, similar-range.js, debug.js
 // Test:      tests/ui.test.mjs ("motion": index, store and vectors in memory)
 // Limits:    where the fade reaches the faintest per step: same 0.85, similar 0.7, far 0.5 (alike: 1 = the same direction) ·
@@ -161,7 +161,7 @@ export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGE
     return hits.map((h) => (s.own.has(h.key) ? { ...h, score: likeness(q, weigh(s.own.get(h.key), w)) } : h)).sort((a, b) => b.score - a.score);
   }
 
-  /** Visual → text for a movement that is no take (live-words.js: the last 1.6 s of the camera) → [{ word, share, step }]. */
+  /** Visual → text for a movement that is no take (swell-words.js: the last 1.6 s of the camera) → [{ word, share, step }]. */
   async function wordsOf(v) {
     return v ? wordsNear(await nearestTo(v), labelsOf(A.index), { floors: [FLOOR[1], FLOOR[2], FLOOR[3]] }) : [];
   }
@@ -182,9 +182,9 @@ export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGE
   }
 
   /**
-   * How alike other takes look, in every respect the device knows for this take (04.12., user: wie jemand sich bewegt,
+   * How alike other takes look, in every sense the device knows for this take (04.12., user: wie jemand sich bewegt,
    * wie geschnitten ist): the hands (motion), the whole body (body.js), the cutting (cuts-music.js) and what is seen
-   * (seen.js). A take's likeness = the mean of the respects both takes have. → [{ key, score }] nearest first | null
+   * (seen.js). A take's likeness = the mean of the senses both takes have. → [{ key, score }] nearest first | null
    */
   async function together(key) {
     const body = s.body.get(key);

@@ -2,7 +2,7 @@
 //
 // Purpose:   reads the tiles in app/basemap/ (made once from Natural Earth 1:10m, public domain – basemap/make.mjs),
 //            only those the map needs, each once per session, and draws them in the projection of the hexagons
-//            (spot-map.js mapView): land pale, lakes and rivers blue, borders dashed, towns as a dot with their name.
+//            (dune-map.js mapView): land pale, lakes and rivers blue, borders dashed, towns as a dot with their name.
 //            How much it shows follows how near the map is (px per degree): far = big rivers and big towns, near =
 //            small ones too; town names never lie over one another. Nothing is asked of any server: the tiles lie
 //            in the app. Where no tile lies (outside the area made so far), the world's outline (view/earth.js, 1°).

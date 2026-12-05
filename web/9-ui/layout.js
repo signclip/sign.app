@@ -9,7 +9,7 @@
 //            Older lines are small arcs under the line (between line and window), newest first.
 //            Similar (21.11.): upright = above the take, wide = beside it; the take keeps its size at the bottom and
 //            Similar the rest (similarShare: ≥ 1/φ³ = 23.6 %; phone 40 / 60 %) · single = both windows one
-//            size · full = the cloud down to the button; the arcs glide to the screen's edges (fullOf). The keyboard lifts the whole take until its typing row is visible.
+//            size · full = the lagoon down to the button; the arcs glide to the screen's edges (fullOf). The keyboard lifts the whole take until its typing row is visible.
 // Depends:   nothing
 // Test:      tests/ui.test.mjs
 //            size.between (01.12.): { left, right } – the open rails of Similar's letters and date; the take fits between them.
@@ -95,13 +95,13 @@ function takeLayoutOf(size, similar = 'closed', form = { round: 1, aspect: 1 }, 
     // least 23.6 % (similarShare). Double: both windows the same size, as large as both fit.
     const n = exponent(form.round ?? 1);
     if (similar === 'many') {
-      // the keyboard is up under the open cloud (29.11., user: the results lay on the take window): the take and the
-      // cloud share what is left above it as they share the whole screen – the cloud keeps its 23.6 %, the take gets
+      // the keyboard is up under the open lagoon (29.11., user: the results lay on the take window): the take and the
+      // lagoon share what is left above it as they share the whole screen – the lagoon keeps its 23.6 %, the take gets
       // smaller; hv = the height that ends where the typing row sits on the keyboard
       const hv = keyboard && !wide ? h - Math.max(0, keyboard - 16 * k - 12) : h;
       const share = similarShare((wide ? 2 * rx0 + 2 * side : top + 2 * ry0 + below) / (wide ? w : hv));
       scale = Math.min(1, wide ? ((1 - share) * w - 2 * side) / (2 * rx0) : ((1 - share) * hv - 6 - below) / (1.8 * ring + 2 * ry0));
-      const under = !wide ? size.stack ?? null : null; // the stacked lines under the open cloud (27.11., user: chosen by its rails): the take gets smaller, ≥ 60 %
+      const under = !wide ? size.stack ?? null : null; // the stacked lines under the open lagoon (27.11., user: chosen by its rails): the take gets smaller, ≥ 60 %
       if (under?.rows) {
         const per = STACK.row * k, alone = scale, fits = (r) => ((1 - share) * h - 6 - below - r * per) / (1.8 * ring + 2 * ry0) >= STACK.keep * alone;
         let r = Math.min(under.rows, STACK.most);
@@ -149,7 +149,7 @@ function takeLayoutOf(size, similar = 'closed', form = { round: 1, aspect: 1 }, 
   const F = { cx, cy: cy - lift, rx, ry, n };
   const lineOff = ring * 0.8 * s; // through the button: it overlaps the window a little (08.11.)
   const [bx, by] = edge(F, 0, lineOff);
-  // the cloud ends above the button (02.12., user: with Similar open and the keyboard up the cloud lay on the take): its box
+  // the lagoon ends above the button (02.12., user: with Similar open and the keyboard up the lagoon lay on the take): its box
   // never reaches below the button's top less 6 px, whatever the keyboard and the rails did to the take
   if (similar === 'many' && !wide && similarBox) similarBox = { ...similarBox, h: Math.max(40 * k, Math.min(similarBox.h, by - stack - 31 * k * s - 6 * k - similarBox.y)) };
   return { k, cx, cy: F.cy, rx, ry, R: ry, n, aspect: clampAspect(form.aspect), round: form.round ?? 1, ring: ring * s, scale, wide, lift,
@@ -179,7 +179,7 @@ const frameRun = (f, s0, s1, n) => Array.from({ length: n + 1 }, (_, i) => onFra
  * context arc lies straight under them; the picture and sound arcs stay as close to its ends as at the window and hug
  * the screen's edge – as far from it as the window's arcs are, so the sound level still shows; each arc as long as at
  * the window. Under the context arc the row, lifted above the keyboard while typing. Across (phone and tablet) the
- * cloud lies beside, the take's things in a column on the right. t 0…1 = how far it slid from the layout `from`.
+ * lagoon lies beside, the take's things in a column on the right. t 0…1 = how far it slid from the layout `from`.
  */
 function fullOf(size, from, form, picture, t) {
   const { w, h, keyboard = 0 } = size, L0 = takeLayout(size, from, form, picture), k = L0.k, s0 = L0.scale || 1;
@@ -337,7 +337,7 @@ export function wideButton(L, spread, take = null, ms = 0, zoom = 1) {
 }
 
 /** The chips of the take now, along the bottom edge inside the window: a chip of width cw at index i of n. */
-export function nowChipSpot(L, widths, i) {
+export function nowChipDune(L, widths, i) {
   const total = widths.reduce((s, x) => s + x, 0) + 6 * (widths.length - 1);
   const before = widths.slice(0, i).reduce((s, x) => s + x, 0) + 6 * i + widths[i] / 2;
   const p = along(curve(L, 270, 90, L.nowOff, 120), before - total / 2); // from the left end over the bottom to the right

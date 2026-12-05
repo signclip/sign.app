@@ -1,4 +1,4 @@
-// spot-text.js — a spot written as text (29.11., user: „Ort in Vollbild oder via Text, ///whatthreewords, Koordinaten,
+// dune-text.js — a spot written as text (29.11., user: „Ort in Vollbild oder via Text, ///whatthreewords, Koordinaten,
 //            Links“): what of a typed or pasted text says where.
 //
 // Purpose:   beside choosing a spot on the map, a spot can be written. Read without asking anyone:
@@ -11,8 +11,8 @@
 //              ///wort.wort.wort · w3w.co/wort.wort.wort    three words name a 3 m square only what3words itself can
 //                                                           look up (their service, their key) – kept as { w3w }
 //              a short link (maps.app.goo.gl/…)             says where only after the service was asked: no spot
-// In / out:  spotOf(text) → { lat, lon } | { w3w: 'a.b.c' } | null ·
-//            spotsIn(words) → { rest: [words that are no spot], spots: [{ lat, lon } | { w3w }] } – two numbers
+// In / out:  duneOf(text) → { lat, lon } | { w3w: 'a.b.c' } | null ·
+//            dunesIn(words) → { rest: [words that are no spot], spots: [{ lat, lon } | { w3w }] } – two numbers
 //            written apart ("50.94 6.96", "50.94, 6.96") are one spot
 // Depends:   nothing
 // Test:      tests/ui.test.mjs ("a spot written as text …")
@@ -36,7 +36,7 @@ function dms(text) {
 }
 
 /** What a text says about where. → { lat, lon } | { w3w } | null */
-export function spotOf(text) {
+export function duneOf(text) {
   const t = String(text ?? '').trim();
   if (!t || t.length > 2000) return null;
   let m = /^(?:\/\/\/|(?:https?:\/\/)?(?:www\.)?(?:w3w\.co|what3words\.com)\/)([\p{L}]+\.[\p{L}]+\.[\p{L}]+)\/?$/iu.exec(t);
@@ -62,13 +62,13 @@ export function spotOf(text) {
 }
 
 /** The written words, and which of them say where. Two or three words that only together are a spot count as one. */
-export function spotsIn(words) {
+export function dunesIn(words) {
   const rest = [], spots = [], ws = (words ?? []).map(String);
   for (let i = 0; i < ws.length; i++) {
     let found = null, used = 0;
     for (const n of [4, 3, 2, 1]) { // "50°56'24"N 6°57'36"E" and "N 50.94 E 6.96" are several words
       if (i + n > ws.length) continue;
-      const p = spotOf(ws.slice(i, i + n).join(' '));
+      const p = duneOf(ws.slice(i, i + n).join(' '));
       if (p) { found = p; used = n; break; }
     }
     if (found) { spots.push(found); i += used - 1; } else rest.push(ws[i]);

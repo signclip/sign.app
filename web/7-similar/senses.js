@@ -1,9 +1,9 @@
-// respects.js — the cloud by more than likeness: by words and by date, alone or together (04.12., user: „Funktioniert
+// senses.js — the lagoon by more than likeness: by words and by date, alone or together (04.12., user: „Funktioniert
 //            die Clusterung sowohl nach Anfangsbuchstaben bzw. Begriffsähnlichkeit und nach Datumsähnlichkeit und
 //            kombiniert“).
 //
-// Purpose:   the map of the cloud (alike.js) is made from one vector per take. Until now that vector said how alike
-//            the takes are (hands, face, picture). Here two more respects become vectors, so the same map, heaps and
+// Purpose:   the map of the lagoon (alike.js) is made from one vector per take. Until now that vector said how alike
+//            the takes are (hands, face, picture). Here two more senses become vectors, so the same map, heaps and
 //            names come out by them – and by any of them together:
 //              words     what the words of a take mean: EmbeddingGemma 2's vector of its text where the phone made one
 //                        (seen.js wordsOf); else how they are spelled (lettersVector): every three letters of every
@@ -17,7 +17,7 @@
 // In / out:  lettersVector(words) → Float32Array(WORDS) | null · timeVector(t, t0, t1) → Float32Array(DAYS) | null ·
 //            combined(parts, weights) → Float32Array | null
 // Depends:   nothing
-// Test:      tests/alike.test.mjs ("respects")
+// Test:      tests/alike.test.mjs ("senses")
 // Limits:    WORDS = 64: three letters hashed into 64 slots (FNV-1a) – with 30 words a take, two words share a slot
 //            now and then; meaning only through EmbeddingGemma 2 (256 numbers, APK) · DAYS = 16 bumps over the whole
 //            span: 16 months of takes ≈ 1 bump a month – days within a week look alike · no date (t ≤ 0): no vector.

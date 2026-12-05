@@ -1,12 +1,12 @@
-// live-words.js — in a direct connection my signing is read all the time and each sign becomes a word (01.12., user:
+// swell-words.js — in a direct connection my signing is read all the time and each sign becomes a word (01.12., user:
 //            „in der Echtzeitverbindung soll dauerhaft … übersetzt werden von visuell zu Text“; 04.12.: „statt einer
 //            festen Grenze … die Gesten als einzelne Abschnitte betrachten“ · „mach es anpassbar“).
 //
-// Purpose:   while a connection stands and my camera is on, a picture every `live.every` ms (160 ≈ 6 a second) goes
+// Purpose:   while a connection stands and my camera is on, a picture every `swell.every` ms (160 ≈ 6 a second) goes
 //            through the landmarks engine (6-compute/holistic.js, as for a take and the hand in the graph). How fast
 //            the hands move (in shoulder widths a second) cuts the stream into signs:
 //              begins   the hands move faster than START for two pictures in a row (the picture before is taken too)
-//              ends     they are at rest (slower than REST) or gone for `live.rest` ms – only then: no longest sign
+//              ends     they are at rest (slower than REST) or gone for `swell.rest` ms – only then: no longest sign
 //                       (04.12., user: „die Einstellung der längsten Gebärde aufheben“)
 //              read     a sign of ≥ 0.3 s and ≥ 4 pictures becomes a vector (6-compute/motion.js) and its words
 //                       (9-ui/motion.js wordsOf: my takes that move alike, weighed as my phone learned from my takes
@@ -15,16 +15,16 @@
 //            Nothing is kept: no take, no file, no picture leaves the phone this way (the picture of the connection
 //            itself goes as video, as before).
 //              cutter(opts)     the cutting alone: push(frame) → a finished sign (its pictures) or null
-//              liveWords(A, …)  the loop; it starts when a connection opens and stops when none is left
+//              swellWords(A, …)  the loop; it starts when a connection opens and stops when none is left
 // In / out:  speedOf(a, b) → shoulder widths a second · cutter({ rest }) → { push(frame), state } ·
-//            liveWords(A, { video, load, every, clock }) → { stop, state }
+//            swellWords(A, { video, load, every, clock }) → { stop, state }
 // Depends:   6-compute/holistic.js, 6-compute/motion.js, 9-ui/motion.js (wordsOf), 9-ui/direct.js (signed),
-//            1-model/limits.js (live.every, live.rest)
+//            1-model/limits.js (swell.every, swell.rest)
 // Test:      tests/ui.test.mjs ("live words")
 // Limits:    START 1.2 and REST 0.5 shoulder widths a second (chosen, not measured on real signing) · signs that flow
 //            into each other without a rest are read as one, however long (hands that never rest: ≈ 1 KB a picture,
 //            6 a second ≈ 22 MB an hour, held until they rest) · a
-//            word comes `live.rest` (250 ms) after the hands rest, plus the reading (≈ 30–100 ms) · only signs my
+//            word comes `swell.rest` (250 ms) after the hands rest, plus the reading (≈ 30–100 ms) · only signs my
 //            takes with a word know (≥ 6 takes, 2 a word) – without them nothing is sent · ≈ 6 pictures a second cost
 //            battery and warmth (not measured).
 
@@ -51,7 +51,7 @@ export function speedOf(a, b) {
 }
 
 /** Cuts a stream of pictures into signs. push(frame) → the pictures of a sign that just ended, else null. */
-export function cutter({ rest = () => limit('live.rest') } = {}) {
+export function cutter({ rest = () => limit('swell.rest') } = {}) {
   const s = { prev: null, before: null, fast: 0, sign: null, still: null };
   function push(f) {
     const hands = Boolean(f.right || f.left), v = s.prev && hands ? speedOf(s.prev, f) : 0;
@@ -74,7 +74,7 @@ export function cutter({ rest = () => limit('live.rest') } = {}) {
   return { push, get state() { return { signing: Boolean(s.sign), pictures: s.sign?.length ?? 0 }; } };
 }
 
-export function liveWords(A, { video = () => globalThis.document?.querySelector('#live'), load = loadEngine, every = () => limit('live.every'), clock = () => performance.now(), cut = cutter() } = {}) {
+export function swellWords(A, { video = () => globalThis.document?.querySelector('#live'), load = loadEngine, every = () => limit('swell.every'), clock = () => performance.now(), cut = cutter() } = {}) {
   const s = { stopped: false, signs: 0, words: 0, sent: null };
   const on = () => !s.stopped && (A.direct?.open().length ?? 0) > 0 && A.st.strands?.v !== false;
   (async () => {

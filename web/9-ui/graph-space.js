@@ -5,8 +5,8 @@
 //            Gesten, mehrere Finger, Audio oder eine Hand, die eine Drehung zeigt").
 //
 // Purpose:   three coordinates per node in −1 … 1:
-//              axes      the first three respects of the graph lie on x (across), y (upright), z (depth); a date always
-//                        across. On an axis a node lies where its value stands in that respect's order: letters A → Z,
+//              axes      the first three senses of the graph lie on x (across), y (upright), z (depth); a date always
+//                        across. On an axis a node lies where its value stands in that sense's order: letters A → Z,
 //                        dates early → late, spots west → east, who by name, a template (a chosen sequence of words,
 //                        "Reihenfolge") in the order it was given; the rail's arrow turns the order (backwards)
 //              lines     every line pulls its two nodes together, the more the stronger it is (graph-lines.js)
@@ -16,7 +16,7 @@
 //            turn = { yaw, pitch, roll } in degrees: the view's rotation; project() gives screen spots, a size factor
 //            by depth (nearer = larger) and the order to draw in (far first).
 // In / out:  space(nodes, axes, lines, { rounds }) → [[x, y, z]] · project(points, turn, box) → [{ i, x, y, s, z }]
-//            axesOf(nodes, respects, f) → [{ by, at: (node) → −1…1, ticks }] · snap / twistOf for the gestures
+//            axesOf(nodes, senses, f) → [{ by, at: (node) → −1…1, ticks }] · snap / twistOf for the gestures
 // Depends:   nothing
 // Test:      tests/ui.test.mjs ("the graph in space …")
 // Limits:    O(n²) per round: 40 nodes × 120 rounds ≈ 0.2 million steps (< 5 ms); 300 nodes ≈ 11 million (≈ 60–100 ms on
@@ -27,13 +27,13 @@ export const STRETCH = 2.5, AXIS = 0.9, LINE = 0.35, ROOM = 0.012, ROUNDS = 120,
 export const FACES = [{ yaw: 0, pitch: 0 }, { yaw: -90, pitch: 0 }, { yaw: 0, pitch: 90 }]; // x·y in front, then z·y, then x·z
 const rad = (d) => (d * Math.PI) / 180;
 
-/** Where a node lies on one respect's axis: where its key stands in the order of all keys there. */
-export function axesOf(nodes, respects, { backwards = () => false, order = () => null } = {}) {
-  const list = respects.slice(0, 3);
+/** Where a node lies on one sense's axis: where its key stands in the order of all keys there. */
+export function axesOf(nodes, senses, { backwards = () => false, order = () => null } = {}) {
+  const list = senses.slice(0, 3);
   const dateFirst = list.findIndex((r) => r.by === 'date');
   if (dateFirst > 0) list.unshift(list.splice(dateFirst, 1)[0]); // a time runs across
   return list.map((r) => {
-    const i = respects.indexOf(r), keys = [...new Set(nodes.map((x) => x.keys?.[i]).filter((k) => k != null && k !== '–'))];
+    const i = senses.indexOf(r), keys = [...new Set(nodes.map((x) => x.keys?.[i]).filter((k) => k != null && k !== '–'))];
     const given = order(r); // a chosen sequence: its own order, the rest after it
     keys.sort((a, b) => {
       const pa = given ? given.indexOf(a) : -1, pb = given ? given.indexOf(b) : -1;

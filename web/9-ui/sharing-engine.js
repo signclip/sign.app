@@ -81,6 +81,8 @@ import { confirmMoon } from './confirm-moon.js';
 import { webdavUrl } from '../2-storage/nextcloud.js';
 import { newSource } from '../1-model/ids.js';
 import { pocket } from './pocket.js';
+import { mineSource } from './cove-app.js';
+import { writeFlowDays } from '../2-storage/flow-count.js';
 
 
 
@@ -112,7 +114,7 @@ async function clipboardText() {
 const HELD_UP = { hello: 'join', join: 'within', quiet: 'within' };
 const HELD_DOWN = { hello: 'quiet', join: 'hello' };
 
-export async function mountSharing({ panel, chosen = () => [], onChoose = () => {}, onInside = () => {}, onDraw = () => {}, own, keychain, person, device, t, lastChain, selection = () => KINDS, once = () => null, onSources = () => {}, nameSign = async () => null, helloTakes = async () => [], project = null, onHello = () => {}, onTide = () => {}, onRole = () => {}, onOwnHold = () => {}, onLook = () => {}, onLookAll = () => {}, words = () => [], context = () => '', index = () => null, direct = () => null, near = () => null }) {
+export async function mountSharing({ panel, chosen = () => [], onChoose = () => {}, onInside = () => {}, onCove = () => {}, onDraw = () => {}, own, keychain, person, device, t, lastChain, selection = () => KINDS, once = () => null, onSources = () => {}, nameSign = async () => null, helloTakes = async () => [], project = null, onHello = () => {}, onTide = () => {}, onRole = () => {}, onOwnHold = () => {}, onLook = () => {}, onLookAll = () => {}, words = () => [], context = () => '', index = () => null, direct = () => null, near = () => null }) {
   const s = {
     entries: [], // the sharing points of the list in force
     rules: [], // its rules (list.js rulesOf)
@@ -217,6 +219,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   const run = async (only = null) => {
     await firstLoad; // the rules come with the list (26.11.: it loads beside the start)
     if (s.running) return [];
+    for (const sp of s.open.values()) { const base = sp?.store?.where && sp.store.room ? sp.store : null; if (base) await writeFlowDays(base, base.where, device).catch(() => 0); } // 05.12.: a Nextcloud keeps its streams to itself – my counts of the days gone by land there for atlas
     const rules = only == null ? dueRules(s.rules, s.last) : s.rules.filter((r) => r.to === only || r.from === only);
     if (!rules.length) return [];
     s.running = true;
@@ -650,7 +653,9 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   const pinsWaiting = () => [...(s.pinsWaiting?.values() ?? [])]; // keys the moon gave past her, waiting in her folder (29.11., pins.mjs): tap = yes, ↓ = no
   const pinAt = (a) => givenAt(a) - give.waiting().length - movesWaiting().length; // after the moves
   const givenAt = (a) => Number(a) - s.incoming.length - (s.signersWaiting?.length ?? 0); // tiles that wait: shares, new signers, then what lies at the tides
-  const { keyOfAccount, atlasCount, newGroup, showIndex, indexTiles, showAccounts, accountTiles, showGroups, groupTiles, addToGroup, givenCount, given: givenN } = accountPart(ctx, { words, onLookAll, project });
+  const { coveOf, keyOfAccount, atlasCount, newGroup, showIndex, indexTiles, showAccounts, accountTiles, showGroups, groupTiles, addToGroup, givenCount, given: givenN } = accountPart(ctx, { words, onLookAll, project });
+  // cove (05.12., cove-app.js): a card zoomed together = cove where similar lies – every sharing point I reach; the moon on its tide's card = every account of its coves
+  const openCoveAt = async (n) => { show(false); navigator.vibrate?.(8); return onCove(ctx.moon && n === s.moonN ? { kind: 'all', title: project?.label || 'Sign', ...await coveOf() } : await mineSource(s.open, person.label)); };
   ctx.withPaper = async (word) => { const r = await seal.withPaper(word); if (r.opened.length) { showSources(); navigator.vibrate?.(8); } return r; }; // ← paste of the paper password (share-add.js)
   ctx.keyOfAccount = (user) => keyOfAccount(ctx.atlas, user); // the moon's welcome of a known person's next device (share-group.js): her view all, if she gave it
   ctx.showIndex = showIndex;
@@ -756,7 +761,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     const accounts = moon ? await sheetAccounts().catch(() => []) : [];
     const onPaper = moon && moonStore() ? await paperForTide(choice !== 'keep').catch(() => null) : null; // moon: the paper becomes a signer too
     const sheet = sheetData({ person, device, key, paper, signerCode: onPaper?.code ?? null, signerPaper: onPaper && !onPaper.code ? { id: onPaper.id, day: onPaper.at ? shown(onPaper.at, 'day') : null } : null, last: s.last ?? {}, joins: await sheetJoins(), services: { moon: s.moonN, atlas: s.atlasN }, date: shown(Date.now(), 'day'), entries: s.entries, rules: s.rules, open: s.open, index: index(), moon, accounts, project, nameSign: Boolean(await nameSign().catch(() => null)) });
-    sheet.spots = await spotsOf(sheet.stats.cells); // where the takes were: o_ cells → their middle (h3, loaded once)
+    sheet.spots = await dunesOf(sheet.stats.cells); // where the takes were: o_ cells → their middle (h3, loaded once)
     sheet.context.heaps = await import('../7-similar/alike.js').then(({ heapsInWorker }) => heapsInWorker(sheet.context.dots.map((d) => ({ x: Math.min(1, Math.max(0, d.x)), y: Math.min(1, Math.max(0, d.y)), text: d.text ?? '' })))).catch(() => null); // the heaps of Embedding Atlas on the context page (02.12.); none: as before
     const pages = sheetPages(sheet), name = sheetName(sheet);
     const pdf = makePages(pages, { title: name.slice(0, -4) }); // (Sign Overview)@(Name)'t(…)!(u_…).pdf, as every file name
@@ -776,7 +781,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   }
 
   /** o_ cells [[o_, takes, name]] → spots for the earth; without h3 (offline) the earth stays empty. */
-  async function spotsOf(cells) {
+  async function dunesOf(cells) {
     const { centre } = await import('../5-take/where.js');
     const out = [];
     for (const [o, n, name] of cells) { const c = await centre(o).catch(() => null); if (c) out.push({ name, ...c, n }); }
@@ -1352,7 +1357,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     },
     pinchEnd: () => { // the tile settles back to its size (250 ms)
       pinched = 1;
-      if (spreadOn) { const { n, scale } = spreadOn; spreadOn = null; if (scale >= 1.25) return inside(n); } // Similar opens with this sharing point as who (a group: its swarm, in pinch above)
+      if (spreadOn) { const { n, scale } = spreadOn; spreadOn = null; if (scale >= 1.25) return inside(n); if (scale <= 0.8) return openCoveAt(n); } // zoomed together = cove (05.12.) // Similar opens with this sharing point as who (a group: its swarm, in pinch above)
       if (!s.zoom) return;
       const from = s.zoom.scale, start = performance.now();
       const step = (now) => {
@@ -1463,7 +1468,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
 
   return {
     handlers, debugFile, draw, tapped, carry, connectionAt, connect: reach, addConnection, importContacts,
-    /** Where and when the groups took someone in, as last read (29.11., for the map: spot-map.js swarmMarks). */
+    /** Where and when the groups took someone in, as last read (29.11., for the map: dune-map.js swarmMarks). */
     whereAll: () => [...swarm.wheres(), ...viaApi.wheres()],
     /** A file of another system (29.11., via-api.js): its rows as arrivals at a project's sharing points. → { came, placed, skipped } */
     async importApi(text, { name = '' } = {}) {

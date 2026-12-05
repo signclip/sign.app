@@ -9,7 +9,7 @@
 //                         shape, it rarely rests in it
 //              then       the hand is a finger on the screen where it points: it came down there, it moves, the fingers
 //                         open = it lifts; two hands = two fingers (28.11.: the hand steers Similar, its rails and the
-//                         cloud like a finger, AirPointer)
+//                         lagoon like a finger, AirPointer)
 //            And the app asks for gestures in the air only while nothing records (9-ui/channels.js): while a take
 //            records, hands are the take. Directions are as the person sees them (the front camera's picture is a
 //            mirror: mirrored = true turns left and right).
@@ -40,7 +40,7 @@ export function grabOf(hand, { closeness = 0.3 } = {}) {
 /**
  * The hand as a finger in the air (28.11., user: „Similar auch steuern über Sprache und Bewegung, gerade die
  * multidimensionale Ansicht über Handbewegung, Metadaten-Auswahl, Steuern der Wolke“). Each hand is a pointer on the
- * screen; what it does there is what a finger does there – so the rails, the cloud, its zones and cells, two hands as
+ * screen; what it does there is what a finger does there – so the rails, the lagoon, its zones and cells, two hands as
  * two fingers (spread, squeeze) all work without anything new. push(frame) → events, one hand each:
  *   hover   the hand is seen: where it points (the middle between thumb and index tip; the picture's middle 80 % is the
  *           whole screen, so the edges are reached) – a cursor, nothing happens · size 0…1: how far thumb and index
@@ -49,8 +49,8 @@ export function grabOf(hand, { closeness = 0.3 } = {}) {
  *   down    rested long enough: the finger comes down here
  *   move    held and moved · up: let go · gone: the hand left the picture (a held one comes up first)
  *   turn    held and turned like a knob by ≥ 45° (by: +1 clockwise as seen, −1 back; twist: degrees since the hold began,
- *           also on each move while held): the cloud turns one step through its
- *           respects (28.11., user: „multidimensionale Drehung, durch Handdrehung“)
+ *           also on each move while held): the lagoon turns one step through its
+ *           senses (28.11., user: „multidimensionale Drehung, durch Handdrehung“)
  * A grab that moves before it rested is a sign passing through: no down.
  */
 export class AirPointer {
@@ -95,7 +95,7 @@ export class AirPointer {
       if (s.state === 'held') {
         if (!grab) { out.push({ kind: 'up', hand: side, ...at }); s.state = 'hover'; continue; }
         const angle = this.angleOf(hand), turnedBy = ((angle - s.angle + 540) % 360) - 180, twist = ((angle - s.angle0 + 540) % 360) - 180; // turned since the last step · since the hold began, −180…180°
-        if (Math.abs(turnedBy) >= this.turnDeg) { s.angle = angle; out.push({ kind: 'turn', hand: side, by: turnedBy > 0 ? 1 : -1, twist, ...at }); continue; } // turned like a knob: one step through the respects
+        if (Math.abs(turnedBy) >= this.turnDeg) { s.angle = angle; out.push({ kind: 'turn', hand: side, by: turnedBy > 0 ? 1 : -1, twist, ...at }); continue; } // turned like a knob: one step through the senses
         out.push({ kind: 'move', hand: side, twist, ...at });
         continue;
       }

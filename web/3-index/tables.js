@@ -11,8 +11,8 @@
 //              weave    key · by                              what points to what (defines, came from, builds on)
 //            Their form has a number (TABLES_FORM, 30.11.): a database built by another form is emptied here and
 //            filled again from the parts – 20,000 Takes ≈ 4.5 s in Node, a phone ≈ 14–23 s, once per such build.
-//            asks() (30.11.): one sharing point asked from the tables with the questions and answers of shards – what
-//            9-ui/ask-far.js needs to show a sharing point that is not in memory; fillSource() fills such a one folder
+//            asks() (30.11.): one sharing point asked from the tables with the questions and answers of atolls – what
+//            9-ui/lantern.js needs to show a sharing point that is not in memory; fillSource() fills such a one folder
 //            by folder. Since 04.12. (inTables, limit('index.memory') = 0) every sharing point but the device's own
 //            LocalStorage lands here, small ones too. On the device the database of merged.js holds both (parts and tables, each with its form).
 //            Every row carries its store and folder: a folder that changed is taken out and read in again, nothing
@@ -24,14 +24,14 @@
 // Test:      tests/tables.test.mjs
 // Limits:    measured 26.11. with 20,000 Takes of one person (Node 22, one core; a phone ≈ 3–5 ×):
 //            on disk ≈ 5 KB per Take (texts, names, the long keys in every table): 20,000 ≈ 100 MB, 10⁶ ≈ 5 GB — so a
-//            device keeps what it may read, and the whole of a very large sharing point is asked from afar (step 4) ·
+//            device keeps what it may read, and the whole of a very large sharing point is asked from outside (step 4) ·
 //            first reading 4.5 s, a later start with nothing new ≈ 1 s (the listings and parts; no row written) ·
 //            a question for a word 0.2 ms, by first letters 6 ms, a month without words 22 ms; one person's rows
 //            (entry_who, 01.12.) 0.05 ms instead of 4 ms (100,000 rows, 50 persons, measured); a word that stands
 //            in every Take (the language) with another word 80 ms: it reads all its rows ·
 //            seals are not checked here yet: `trust()` of index.js still needs every sealed text; until that step
 //            a reader that must check keeps using buildIndex · months in facets() are UTC months.
-// EXTEND(S14, index): the same tables as files that never change inside a sharing point (step 3), read from afar
+// EXTEND(S14, index): the same tables as files that never change inside a sharing point (step 3), read from outside
 //            page by page (step 4).
 
 import { Index } from './index.js';
@@ -182,17 +182,17 @@ export async function tablesOf(db) {
 
     /**
      * One sharing point asked from these tables (30.11., user: „was ist mit dem Index auf dem Gerät“): the questions a
-     * far sharing point answers from its shards (shards.js askFar · timesOf · askTime · bysOf · askBy), with the same
-     * answers – so a sharing point that is too large for this device's memory and has no shards is filled into the
-     * tables (fillSource) and asked here, through the same surface (9-ui/ask-far.js). Nothing is read from the sharing
+     * far sharing point answers from its atolls (atolls.js lantern · timesOf · askTime · bysOf · askBy), with the same
+     * answers – so a sharing point that is too large for this device's memory and has no atolls is filled into the
+     * tables (fillSource) and asked here, through the same surface (9-ui/lantern.js). Nothing is read from the sharing
      * point for an answer, and memory holds only what was asked: a take's .sign texts come from the rows.
-     * keys: () → the texts of the descriptions that announce keys there (ask-far.js learns them before the takes count).
-     * Differences to shards: a word counts as written or, while typing, as the beginning of the last word – the same
+     * keys: () → the texts of the descriptions that announce keys there (lantern.js learns them before the takes count).
+     * Differences to atolls: a word counts as written or, while typing, as the beginning of the last word – the same
      * stem („Kaffees“ for „Kaffee“) is not added; letters are counted by the first character as written, lower case.
      */
     asks(store, { keys = async () => [] } = {}) {
       const X = "e.store = ? AND e.kind = 'x' AND e.text IS NOT NULL";
-      /** Every file of these takes: its :x, the chains that define it, the files of their strands (as a hit of a shard). */
+      /** Every file of these takes: its :x, the chains that define it, the files of their strands (as a hit of a atoll). */
       const filesOf = async (xKeys) => {
         const files = new Map();
         const text = async (path) => (await db.all('SELECT text FROM entry WHERE store = ? AND folder = ? AND path = ? AND text IS NOT NULL LIMIT 1', [store, folderOf(path), path]))[0]?.text ?? null;

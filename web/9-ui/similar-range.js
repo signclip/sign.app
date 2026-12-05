@@ -1,7 +1,7 @@
-// similar-range.js — how far Similar looks from the take, in each respect (21.11., user: "Weite"; a similar is a take
+// similar-range.js — how far Similar looks from the take, in each sense (21.11., user: "Weite"; a similar is a take
 // whose values are ranges).
 //
-// Purpose:   six respects, each with steps from exact (0) to wide; they lie round the take where its arcs are – wer
+// Purpose:   six senses, each with steps from exact (0) to wide; they lie round the take where its arcs are – wer
 //            on top (beside the button), Zeit and Ort beside it, Ton right, context below, Bild left – the same in the
 //            halo round the take (paint.js) and in the rings with sectors where they are set (paint.js rangeSvg):
 //              x context  exact words · word forms and slips · related (they come up together) · theme (related of related)
@@ -19,9 +19,9 @@ import { wordsOf, complete, expand, stem } from '../7-similar/words.js';
 
 export const SECTORS = Object.freeze({ w: [-20, 20], t: [20, 60], a: [60, 140], x: [140, 220], v: [220, 300], o: [300, 340] });
 export const STEPS = Object.freeze({ x: 4, t: 6, o: 4, w: 4, v: 3, a: 3 });
-/** Which respects act (the others are drawn pale): v when the device knows the movement of its takes (motion.js, 28.11.), a when a sound model is there. */
+/** Which senses act (the others are drawn pale): v when the device knows the movement of its takes (motion.js, 28.11.), a when a sound model is there. */
 export const READY = { x: true, t: true, o: true, w: true, v: false, a: false };
-/** A respect's model is there (or gone): drawing and gestures read READY anew each time. */
+/** A sense's model is there (or gone): drawing and gestures read READY anew each time. */
 export function readyNow(k, on = true) { if (k in READY) READY[k] = Boolean(on); }
 export const SIGN = Object.freeze({ w: '@', t: '▮', a: '◗', x: '◡', v: '◖', o: '◎' });
 /** As Similar looked before 21.11.: the written words exactly, every time, every spot, everyone. */
@@ -29,7 +29,7 @@ export const wideOpen = () => ({ x: 0, t: 5, o: 3, w: 3, v: 0, a: 0 });
 
 const HOUR = 3.6e6, HALF = [HOUR, 12 * HOUR, 84 * HOUR, 360 * HOUR, 4380 * HOUR, Infinity];
 
-/** One step wider (+1) or narrower (−1) in one respect. → range */
+/** One step wider (+1) or narrower (−1) in one sense. → range */
 export function stepRange(range, k, by) {
   const r = { ...wideOpen(), ...range };
   r[k] = Math.max(0, Math.min(STEPS[k] - 1, r[k] + by));

@@ -7,7 +7,8 @@
 //            · within · quiet with their counts · every sharing point as a tile with its small strand arcs (a group:
 //            below its name how many are within, the number as on the piles) · lines from
 //            the device bubbles to where things flow (dashed = from now on, solid thick = everything) · the system row.
-//            A group's tile spread open: its swarm where the tiles were (swarm-view.js).
+//            A group's tile spread open: its swarm where the tiles were (swarm-view.js). A card zoomed together:
+//            cove where similar lies (cove-app.js, 05.12.).
 //            Opened from ◯ in Similar (snap.meaning 'choose', 28.11.): the same view without the system row; what is
 //            chosen as who is filled blue (tiles, this device, persons in an open group).
 // Depends:   browser; sharing-view.js

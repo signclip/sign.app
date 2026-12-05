@@ -23,6 +23,7 @@
 //            a piece that lies there with the right size counts as arrived, it is not read back · only for an
 //            address …/remote.php/dav/files/<user>/…: any other server (NAS, Storage Box, a public link) and one
 //            that has no such uploads folder gets the file whole, up to WHOLE = 256 MiB.
+//            Every read and write is counted for this device (flow-count.js, 05.12.): bytes and how many.
 //            Not tried against a real Nextcloud yet (27.11.): built by its manual, tested against the fake server.
 // Security:  credentials are passed in, never stored here (they live in the device keychain).
 // EXTEND(W2, storage): OC-Total-Length on every piece (the server then says "full" at the first piece, not at the
@@ -32,6 +33,7 @@ import { ExistsError, MissingError } from './memory.js';
 import { pieceSize, TooLargeError } from './pieces.js';
 import { limit } from '../1-model/limits.js';
 import { hashBytes } from '../1-model/hash.js';
+import { countFlow } from './flow-count.js';
 
 /** Where a Nextcloud takes the pieces of a file: …/remote.php/dav/files/<user>/… → …/remote.php/dav/uploads/<user>/ · any other address: null. */
 export function uploadsOf(base) {
@@ -108,6 +110,22 @@ export class WebDavStore {
     return { read: (perms ?? '').includes('G') || (bits & 1) === 1, write: (perms ?? '').includes('C') || (bits & 4) === 4 };
   }
 
+  /** Where this store is, for the counts of this device (flow-count.js). */
+  get where() { return this.base; }
+
+  /**
+   * The room of this folder's account, as the server tells it (RFC 4331; 05.12.): → { used, free } in bytes, free
+   * null when it has no limit · null when the server tells nothing. One small request.
+   */
+  async room() {
+    const body = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:quota-used-bytes/><d:quota-available-bytes/></d:prop></d:propfind>';
+    const res = await this.request('PROPFIND', '', { headers: { Depth: '0', 'Content-Type': 'application/xml' }, body });
+    if (res.status !== 207) return null;
+    const text = await res.text(), used = /<d:quota-used-bytes>(\d+)/i.exec(text)?.[1], free = /<d:quota-available-bytes>(-?\d+)/i.exec(text)?.[1];
+    if (used == null) return null;
+    return { used: Number(used), free: free != null && Number(free) >= 0 ? Number(free) : null };
+  }
+
   /** May I write here? → true | false (see rights). */
   async canWrite() { return (await this.rights()).write; }
 
@@ -118,7 +136,9 @@ export class WebDavStore {
     const res = await this.request('GET', path);
     if (res.status === 404) throw new MissingError(path);
     if (!res.ok) throw new Error(`GET ${path}: ${res.status}`);
-    return new Uint8Array(await res.arrayBuffer());
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    countFlow(this.where, 'out', bytes.length); // 05.12.: the streams, counted at every transfer (flow-count.js)
+    return bytes;
   }
 
   /** A range of a file (pieces.js): HTTP Range (RFC 9110); a server that ignores it sends the whole file, cut here. */
@@ -128,8 +148,9 @@ export class WebDavStore {
     if (res.status === 404) throw new MissingError(path);
     if (res.status === 416) return new Uint8Array(); // the range lies behind the end
     if (!res.ok) throw new Error(`GET ${path}: ${res.status}`);
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    return res.status === 206 ? bytes : bytes.subarray(from, to);
+    const bytes = new Uint8Array(await res.arrayBuffer()), got = res.status === 206 ? bytes : bytes.subarray(from, to);
+    countFlow(this.where, 'out', got.length);
+    return got;
   }
 
   /** Is there a file (or folder) at this path? One small request, nothing is read. */
@@ -195,6 +216,7 @@ export class WebDavStore {
       throw new ExistsError(path);
     }
     if (!res.ok) throw new Error(`MOVE pieces of ${path}: ${res.status}`);
+    countFlow(this.where, 'in', size);
   }
 
   async write(path, bytes) {
@@ -206,6 +228,7 @@ export class WebDavStore {
     }
     if (res.status === 412) throw new ExistsError(path);
     if (!res.ok) throw new Error(`PUT ${path}: ${res.status}`);
+    if (!path.startsWith('.flow/')) countFlow(this.where, 'in', body.length);
   }
 
   async makeFolders(path) {

@@ -6,7 +6,7 @@
 //            file turns vectors of many numbers (motion.js: how the hands move, seen.js: what is seen) into two numbers
 //            per take, so that alike = near on the plane – one sign's takes in one heap, the next sign's beside it:
 //              in      rows [{ key, vector }] of one echo (only vectors of one echo are compared, as in vectors.js)
-//              out     Map key → [x, y, z] (DIMS = 3, 04.12., user: „jetzt mit 3 Dimensionen“: the cloud turns and
+//              out     Map key → [x, y, z] (DIMS = 3, 04.12., user: „jetzt mit 3 Dimensionen“: the lagoon turns and
 //                      shows another side), the middle of all at 0, the farthest at 1 – the same measure on every axis,
 //                      so a turn bends nothing; null for fewer than LEAST rows
 //              how     UMAP of Embedding Atlas (createUMAP from embedding-atlas/umap; WebAssembly inside the file):
