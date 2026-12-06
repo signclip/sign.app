@@ -118,7 +118,17 @@ export function backupPage(sheet) {
  */
 export function pointPages(sheet, self) {
   const p = new Page(), pages = [p];
-  let y = title(p, M, 80, W, `sharing points (${sheet.points.length})`);
+  // one tile per group or tide (06.12., user: „warum sind … mehrere sign Kacheln für hello und join separat“): its links
+  // (read = join/, drop = hello/) are two entries of one name in the list – drawn once, as the menu shows them; the table
+  // below keeps each link with its path and ID
+  const joinedNames = new Set((sheet.joins ?? []).map((j) => j.label)), alias = new Map(), firstOf = new Map(), shown = [];
+  for (const pt of sheet.points) {
+    const first = firstOf.get(pt.label);
+    if (first && joinedNames.has(pt.label) && !pt.service && !first.service) { alias.set(pt.n, first.n); continue; }
+    firstOf.set(pt.label, pt); shown.push(pt);
+  }
+  const one = (n) => alias.get(n) ?? n;
+  let y = title(p, M, 80, W, `sharing points (${shown.length})`);
   // legend: one line, a few marks
   let lx = M;
   const legend = [['Neues geht dorthin', (x) => { p.line(x, y, x + 22, y, { stroke: INK.takeSoft, width: 5 }); chevron(p, x, y, x + 22, y, INK.take); }],
@@ -130,7 +140,7 @@ export function pointPages(sheet, self) {
   const TW = 84, TH = 62, CW = W / 3, RH = 124, y0 = y + 50; // 86 × 64 in the app
   const joinOf = new Map((sheet.joins ?? []).map((j) => [j.label, j]));
   const slot = new Map([[0, 0]]), ownSlot = new Map();
-  for (const pt of sheet.points) {
+  for (const pt of shown) {
     slot.set(pt.n, slot.size + ownSlot.size);
     const j = joinOf.get(pt.label);
     if (j && j.state !== 'within' && j.state !== 'quiet') ownSlot.set(pt.n, slot.get(pt.n) + 1);
@@ -150,12 +160,13 @@ export function pointPages(sheet, self) {
   };
   const LINE = { line: { stroke: INK.takeSoft, width: 5 }, ink: INK.take }, drawn = new Set();
   for (const f of sheet.flows ?? []) { // one line per pair, whatever goes (copy, backup, from now or with all before): when, the dates say
-    if (!['always', 'ask', 'backup'].includes(f.mark) || drawn.has(`${f.from}>${f.to}`)) continue;
-    drawn.add(`${f.from}>${f.to}`); bridge(f.from, f.to, LINE);
+    const from = one(f.from), to = one(f.to);
+    if (!['always', 'ask', 'backup'].includes(f.mark) || from === to || drawn.has(`${from}>${to}`)) continue;
+    drawn.add(`${from}>${to}`); bridge(from, to, LINE);
   }
   // the joining icon: me → group (hello dotted, join solid) → my own space (rose); the days on the lines
   const days = [], near = (A, B) => { const d = Math.hypot(B.x - A.x, B.y - A.y) || 1, t = Math.max(0.5, 1 - (TW / 2 + 22) / d); return [A.x + (B.x - A.x) * t, A.y + (B.y - A.y) * t]; };
-  for (const pt of sheet.points) {
+  for (const pt of shown) {
     const j = joinOf.get(pt.label);
     if (!j || j.state === 'within' || j.state === 'quiet') continue; // within: the tiles take over, as in the app (the days stay under the name)
     const me = centre(0), g = centre(pt.n), own = at(ownSlot.get(pt.n)), done = j.state !== 'hello';
@@ -184,7 +195,7 @@ export function pointPages(sheet, self) {
     });
   };
   draw(self, centre(0));
-  for (const pt of sheet.points) draw(pt, centre(pt.n));
+  for (const pt of shown) draw(pt, centre(pt.n));
   for (const [x1, y1, x2, y2, ink] of marks) chevron(p, x1, y1, x2, y2, ink); // on top: which way it runs
   for (const [x, yy, text] of days) { const w = textWidth(text, 6.5) + 8; p.rect(x - w / 2, yy - 6, w, 11, { r: 5.5, fill: INK.card, stroke: INK.where, width: 0.5 }); p.text(x, yy + 2.3, text, { size: 6.5, align: 'center' }); }
   const rowsUsed = Math.ceil((slot.size + ownSlot.size) / 3);

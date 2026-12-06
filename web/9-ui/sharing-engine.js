@@ -115,7 +115,9 @@ async function clipboardText() {
 const HELD_UP = { hello: 'join', join: 'within', quiet: 'within' };
 const HELD_DOWN = { hello: 'quiet', join: 'hello' };
 
-export async function mountSharing({ panel, chosen = () => [], onChoose = () => {}, onInside = () => {}, onCove = () => {}, onDraw = () => {}, own, keychain, person, device, t, lastChain, selection = () => KINDS, once = () => null, onSources = () => {}, nameSign = async () => null, helloTakes = async () => [], project = null, onHello = () => {}, onTide = () => {}, onRole = () => {}, onOwnHold = () => {}, onLook = () => {}, onLookAll = () => {}, words = () => [], context = () => '', index = () => null, direct = () => null, near = () => null }) {
+const DRIVES_MS = 2000; // how often a folder card is looked at while the menu is open (≈ 1 question to the phone per folder card)
+
+export async function mountSharing({ panel, chosen = () => [], onChoose = () => {}, onInside = () => {}, onCove = () => {}, onDraw = () => {}, own, keychain, person, device, t, lastChain, selection = () => KINDS, once = () => null, onSources = () => {}, nameSign = async () => null, helloTakes = async () => [], project = null, onHello = () => {}, onTide = () => {}, onRole = () => {}, onOwnHold = () => {}, onOwnFolder = async () => false, onReadFolder = async () => false, onLook = () => {}, onLookAll = () => {}, words = () => [], context = () => '', index = () => null, direct = () => null, near = () => null }) {
   const s = {
     entries: [], // the sharing points of the list in force
     rules: [], // its rules (list.js rulesOf)
@@ -767,7 +769,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     const moon = await findMoon().catch(() => null); // only user and server reach the sheet, never the password
     const accounts = moon ? await sheetAccounts().catch(() => []) : [];
     const onPaper = moon && moonStore() ? await paperForTide(choice !== 'keep').catch(() => null) : null; // moon: the paper becomes a signer too
-    const sheet = sheetData({ person, device, key, paper, signerCode: onPaper?.code ?? null, signerPaper: onPaper && !onPaper.code ? { id: onPaper.id, day: onPaper.at ? shown(onPaper.at, 'day') : null } : null, last: s.last ?? {}, joins: await sheetJoins(), services: { moon: s.moonN, atlas: s.atlasN }, date: shown(Date.now(), 'day'), entries: s.entries, rules: s.rules, open: s.open, index: index(), moon, accounts, project, nameSign: Boolean(await nameSign().catch(() => null)) });
+    const sheet = sheetData({ person, device, key, paper, signerCode: onPaper?.code ?? null, signerPaper: onPaper && !onPaper.code ? { id: onPaper.id, day: onPaper.at ? shown(onPaper.at, 'day') : null } : null, signerLine: onPaper ? `${onPaper.id} z_${onPaper.key}` : null, last: s.last ?? {}, joins: await sheetJoins(), services: { moon: s.moonN, atlas: s.atlasN }, date: shown(Date.now(), 'day'), entries: s.entries, rules: s.rules, open: s.open, index: index(), moon, accounts, project, nameSign: Boolean(await nameSign().catch(() => null)) });
     sheet.spots = await dunesOf(sheet.stats.cells).catch((e) => { debugNote({ method: 'sheet', where: 'spots', error: String(e?.message ?? e).slice(0, 200), ms: 0 }); return []; }); // where the takes were: o_ cells → their middle (h3, loaded once); offline without h3 in the cache = an empty earth (06.12., user: „im Cache dann nicht vorhanden“)
     sheet.context.heaps = await import('../7-similar/alike.js').then(({ heapsInWorker }) => heapsInWorker(sheet.context.dots.map((d) => ({ x: Math.min(1, Math.max(0, d.x)), y: Math.min(1, Math.max(0, d.y)), text: d.text ?? '' })))).catch(() => null); // the heaps of Embedding Atlas on the context page (02.12.); none: as before
     const pages = sheetPages(sheet), name = sheetName(sheet);
@@ -890,7 +892,8 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     if (what === 'sp' && a === '0' && s.meaning === 'choose') { navigator.vibrate?.(5); await onChoose('own'); return draw(); } // opened from Similar: my own takes are who
     if (what === 'sp' && a === '0') { // this device (14.11.): a tap chooses a new folder or disk on it
       if (canPick()) return pickFolder(ctx);
-      s.shake = 'sp:0'; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return null; // where nothing can pick a folder (Safari, an iPhone): the card shakes
+      if (await onReadFolder()) return null; // Safari (06.12.): a folder read once – its takes and notes come in, nothing is written there
+      s.shake = 'sp:0'; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return null; // where nothing can even read a folder: the card shakes
     }
     if (what === 'account') { // an account upper left (16.11.): what its role does; my own: its Sign/ tile lights up
       const acc = logins()[Number(a)];
@@ -1405,7 +1408,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       if (role === 'add:new' && !moved) return addNew(ctx, { person: false }); // + held: only what is on the clipboard (no new person by holding, 16.11.)
       if (role?.startsWith('person:') && moved) { globalThis.signPersons?.switchTo(role.slice(7)); return location.reload(); } // a small person dragged out = pulled big: that person (15.11.)
       const from = circleOf(role);
-      if (!moved && from === 0) return null; // my own tile held still: nothing (16.11.: a new person only by tapping + with nothing fitting on the clipboard)
+      if (!moved && from === 0) return onOwnFolder().then((ok) => { if (!ok) { s.shake = 'sp:0'; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); } }); // my own tile held still (06.12.): where my takes lie – a folder I choose holds all of them; where nothing can pick a folder it shakes
       if (!moved && ctx.tileOf(from)?.service) return null; // nothing goes into Moon or Atlas
       if (!moved) return from ? apply(gestureOn(targetFor(ctx.tileOf(from), 'hold'), 'hold', s.rules, { selection: selection(), private: ctx.tileOf(from)?.private })) : null; // held still: new goes there
       const onto = circleOf(roleAt(el));
@@ -1447,6 +1450,22 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   // is there at once, empty, and fills when the list is read; afterTake and the rules wait for it by themselves.
   firstLoad = load().then(() => { if (!panel.hidden) draw(); }, (err) => { debugNote({ method: 'load', where: 'sharing points', error: String(err?.message ?? err).slice(0, 200), ms: 0 }); });
   firstLoad.then(() => sending.run()).catch(() => {}); // what was still owed when the app was closed
+  // A stick, a drive, a folder I chose (06.12., user: „wird er mir dann automatisch beim nächsten einstecken gezeigt“): looked
+  // at every DRIVES_MS while the menu is open and whenever the app comes to the front – iOS says nothing when a stick
+  // comes or goes, Android does (folders.watch), both are asked. There again = its card full, its rules run; gone = waiting.
+  const drives = async () => {
+    let changed = false;
+    for (const [n, sp] of s.open) {
+      if (!String(sp.entry?.path ?? '').startsWith('folder:')) continue;
+      const there = await folders.there(sp.entry.id).catch(() => false);
+      if (there && sp.waiting) { const back = await reconnect(s.open, folders, { only: n }); if (back.length) { changed = true; run(n).catch(() => {}); } }
+      else if (!there && !sp.waiting) { s.open.set(n, { entry: sp.entry, spec: sp.spec, waiting: true }); changed = true; }
+    }
+    if (changed) { showSources(); if (!panel.hidden) draw(); }
+  };
+  setInterval(() => { if (!panel.hidden && globalThis.document?.visibilityState !== 'hidden') drives().catch(() => {}); }, DRIVES_MS);
+  globalThis.document?.addEventListener?.('visibilitychange', () => { if (globalThis.document.visibilityState === 'visible') drives().catch(() => {}); });
+  globalThis.Capacitor?.Plugins?.App?.addListener?.('resume', () => drives().catch(() => {}));
   setInterval(async () => { // every 30 s: a disk plugged in again, a sharing point online again, what is due
     if (!s.loaded) await load().catch(() => {}); // the list could not be read at the start: once more
     let changed = false;

@@ -89,7 +89,7 @@ export function fileName(target) {
 }
 
 // one pattern per thing a line may hold, each tried where its first sign stands (sticky: no looking behind)
-const TARGET = '\\s*(<[^>\\n]+>|[^()\\s]+(?:\\([^()\\s]*\\)[^()\\s]*)*)(?:\\s+"[^"\\n]*")?\\s*';
+const TARGET = '\\s*(<[^>\\n]+>|[^()\\s"][^()\\n"]*?\\.[A-Za-z0-9]{1,8}(?=\\s*(?:"[^"\\n]*")?\\s*\\))|[^()\\s]+(?:\\([^()\\s]*\\)[^()\\s]*)*)(?:\\s+"[^"\\n]*")?\\s*'; // a file's name with spaces in it, as my exports write them (06.12.: ../assets/bella ciao.m4a)
 const P = {
   code: /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/y,
   embed: new RegExp(`!\\[([^\\]\\n]*)\\]\\(${TARGET}\\)(?:\\{[^}\\n]*\\})?`, 'y'),
@@ -220,7 +220,7 @@ function blockOf(b) {
 
 /** text: the file · name: its file name → the note as its outline (see the head of this file). */
 export function readOutline(text, name = '') {
-  const src = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'), lines = src.split('\n');
+  const src = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, ''), lines = src.split('\n'); // an HTML comment is for the program that wrote the note (06.12.: `<!-- LUXI:AUTO-GENERATED -->`), never shown
   const props = [];
   let i = 0;
   if (lines[0]?.trim() === '---') { // a front matter (Obsidian, Jekyll): key: value between two --- lines
@@ -306,13 +306,40 @@ export function whenOf(outline, name = '') {
     const p = outline?.properties?.find((x) => x.key.toLowerCase() === key), ms = p ? readWhen(p.value) : null;
     if (ms != null) return ms;
   }
-  return readWhen(pageName(name));
+  return readWhen(pageName(name)) ?? daysIn(outline, name)[0] ?? null;
 }
 
-const partWords = (parts) => parts.flatMap((p) => (p.t === 'text' ? wordsIn(p.text) : p.t === 'page' ? wordsIn(p.page) : p.t === 'tag' ? wordsIn(p.tag) : p.t === 'link' && p.text !== p.url?.replace(/^https?:\/\/(www\.)?/i, '') ? wordsIn(p.text) : []));
 /**
- * The words a note says about a file it embeds: its title, then the block that embeds the file and what hangs under
- * that block — each word once, at most BESIDE_WORDS. They become the context of that file's own Take.
+ * The days a note names in its head (06.12., user: „Der Tag … als Metadaten auswählbar“): `[[2026-07-19]]` in its file's
+ * name and in its first block with what hangs under it – how my exports of Instagram, YouTube and YouTube Music say when
+ * (the day found, the day made). → ms, earliest first: the earliest is the day it was made.
+ */
+export function daysIn(outline, name = '') {
+  const out = [], put = (v) => { const ms = readWhen(v); if (ms != null && !out.includes(ms)) out.push(ms); };
+  for (const m of String(name).matchAll(/\[\[([^\]]{6,20})\]\]/g)) put(m[1]);
+  const blocks = outline?.blocks ?? [], first = blocks.findIndex((b) => b.kind === 'block' || b.kind === 'heading');
+  for (let i = first; i >= 0 && i < blocks.length && (i === first || blocks[i].depth > blocks[first].depth); i++) {
+    for (const p of [...blocks[i].parts, ...blocks[i].props.flatMap((x) => x.parts)]) if (p.t === 'page') put(p.page);
+  }
+  return out.sort((x, y) => x - y);
+}
+
+/**
+ * A page my exports name with its kind in front (06.12.): '👤 • lena' · '🐚 • Bella Ciao • abc123' · '📍 • Köln' →
+ * { sign: '👤', name: 'lena', id: 'abc123' | null }, else null. The sign says what it is: 👤 someone, 🐚 music, 📍 a dune,
+ * ♊ a post or video, ♓ a playlist.
+ */
+export function signedPage(page) {
+  const m = /^(\p{Extended_Pictographic}[\p{Extended_Pictographic}\uFE0F\u200D]*)\s*•\s*(.+)$/u.exec(String(page ?? '').trim());
+  if (!m) return null;
+  const parts = m[2].split(/\s+•\s+/).map((x) => x.trim()).filter(Boolean);
+  return { sign: m[1].replace(/\uFE0F/g, ''), name: parts[0] ?? '', id: parts.length > 1 ? parts.at(-1) : null };
+}
+
+const partWords = (parts) => parts.flatMap((p) => (p.t === 'text' ? wordsIn(p.text) : p.t === 'page' ? wordsIn(signedPage(p.page)?.name ?? p.page) : p.t === 'tag' ? wordsIn(p.tag) : p.t === 'link' && p.text !== p.url?.replace(/^https?:\/\/(www\.)?/i, '') ? wordsIn(p.text) : []));
+/**
+ * The words a note says about a file it embeds: its title, then the block that embeds the file, what hangs under
+ * that block and the blocks it hangs under — each word once, at most BESIDE_WORDS. They become the context of that file's own Take.
  */
 export function besideWords(outline, file) {
   const want = String(file).toLowerCase(), holds = (parts) => parts.some((p) => p.t === 'embed' && p.file.toLowerCase() === want);
@@ -321,6 +348,7 @@ export function besideWords(outline, file) {
   if (at >= 0) {
     words.push(...partWords(blocks[at].parts), ...blocks[at].props.flatMap((x) => partWords(x.parts)));
     for (let i = at + 1; i < blocks.length && blocks[i].depth > blocks[at].depth; i++) words.push(...partWords(blocks[i].parts));
+    for (let i = at - 1, d = blocks[at].depth; i >= 0 && d > 0; i--) if (blocks[i].depth < d) { d = blocks[i].depth; words.push(...partWords(blocks[i].parts), ...blocks[i].props.flatMap((x) => partWords(x.parts))); } // the blocks it hangs under (06.12.): who, where, which music a head names
   }
   return [...new Set(words)].slice(0, BESIDE_WORDS);
 }
