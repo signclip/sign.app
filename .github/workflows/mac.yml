@@ -3,7 +3,7 @@
 # signed only "to run on this Mac" (ad hoc): the first open goes by right click → Open, or System Settings → Privacy &
 # Security → Open Anyway. Why the Mac: macOS tells an app when a drive is plugged in (FoldersPlugin.swift, "The Mac") –
 # iOS tells nothing. Same web/, same plugins as iOS; the parts only an iPhone has (NFC, Wi-Fi Aware, joining a hotspot)
-# are left out on the Mac. Notarized and in the App Store only with the account (99 €/year). Free for this public repo.
+# are left out on the Mac, and the Filesystem plugin (its library has no Mac part: files to share go the browser's way). Notarized and in the App Store only with the account (99 €/year). Free for this public repo.
 name: mac
 on:
   push: { branches: [main, mac] } # mac: while it is being built
@@ -20,6 +20,8 @@ jobs:
       - name: Xcode 26 (the same as the iOS build)
         run: sudo xcode-select -s /Applications/Xcode_26.3.app && xcodebuild -version
       - run: npm ci
+      - name: the Mac without the Filesystem plugin (its library IONFilesystemLib has no Mac part) – sharing files falls back to the browser's way
+        run: npm uninstall @capacitor/filesystem
       - name: the libraries beside the app, each checked against its SHA-512 (native/libs.sh)
         run: sh native/libs.sh web/lib
       - run: npx cap add ios && npx cap sync ios
