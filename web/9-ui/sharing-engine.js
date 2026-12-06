@@ -683,7 +683,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   async function outside(target = undefined) {
     if (s.pending) { // something prepared (the emergency sheet): it goes, then the sheet closes
       const p = s.pending;
-      if (target?.glyph === 'print') return printFile(p.files[0]).then(() => show(false), () => say(t('notReachable')));
+      if (target?.glyph === 'print') return printFile(p.files[0]).then((ok) => { if (ok) return show(false); debugNote({ method: 'print', where: 'sheet', error: 'no print dialog', ms: 0 }); return send(p).then(() => show(false)); }, (e) => { debugNote({ method: 'print', where: 'sheet', error: String(e?.message ?? e).slice(0, 200), ms: 0 }); return send(p).then(() => show(false), () => say(t('notReachable'))); }); // the print dialog failed (06.12.): the system share sheet instead, the reason in sign-debug.txt
       if (target?.glyph === 'save') return saveFiles(p.files).then(() => show(false), () => null);
       const done = target === undefined ? send(p) : sendTo(target, p);
       return done.then(() => show(false), () => say(t('notReachable')));
@@ -768,7 +768,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     const accounts = moon ? await sheetAccounts().catch(() => []) : [];
     const onPaper = moon && moonStore() ? await paperForTide(choice !== 'keep').catch(() => null) : null; // moon: the paper becomes a signer too
     const sheet = sheetData({ person, device, key, paper, signerCode: onPaper?.code ?? null, signerPaper: onPaper && !onPaper.code ? { id: onPaper.id, day: onPaper.at ? shown(onPaper.at, 'day') : null } : null, last: s.last ?? {}, joins: await sheetJoins(), services: { moon: s.moonN, atlas: s.atlasN }, date: shown(Date.now(), 'day'), entries: s.entries, rules: s.rules, open: s.open, index: index(), moon, accounts, project, nameSign: Boolean(await nameSign().catch(() => null)) });
-    sheet.spots = await dunesOf(sheet.stats.cells); // where the takes were: o_ cells → their middle (h3, loaded once)
+    sheet.spots = await dunesOf(sheet.stats.cells).catch((e) => { debugNote({ method: 'sheet', where: 'spots', error: String(e?.message ?? e).slice(0, 200), ms: 0 }); return []; }); // where the takes were: o_ cells → their middle (h3, loaded once); offline without h3 in the cache = an empty earth (06.12., user: „im Cache dann nicht vorhanden“)
     sheet.context.heaps = await import('../7-similar/alike.js').then(({ heapsInWorker }) => heapsInWorker(sheet.context.dots.map((d) => ({ x: Math.min(1, Math.max(0, d.x)), y: Math.min(1, Math.max(0, d.y)), text: d.text ?? '' })))).catch(() => null); // the heaps of Embedding Atlas on the context page (02.12.); none: as before
     const pages = sheetPages(sheet), name = sheetName(sheet);
     const pdf = makePages(pages, { title: name.slice(0, -4) }); // (Sign Overview)@(Name)'t(…)!(u_…).pdf, as every file name
@@ -1228,7 +1228,8 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   function withState(p) {
     if (p.role || !tideLabel) return { ...p, joined: 'in' };
     const st = p.id === globalThis.signPersons?.current() ? s.joinStates.get(tideLabel) ?? personStates.get(p.id) : personStates.get(p.id);
-    return SHOWN.includes(st) ? { ...p, joined: ['hello', 'ready'].includes(st) ? 'waiting' : 'in' } : null;
+    if (SHOWN.includes(st)) return { ...p, joined: ['hello', 'ready'].includes(st) ? 'waiting' : 'in' };
+    return p.label ? { ...p, joined: 'waiting' } : null; // a person with a name stays in sight, dashed, until her hello is out (06.12., user: „Moon hinzufüge, dann ist das ursprüngliche Konto irgendwie weg“): + made a new person, the first one was only hidden
   }
   function draw() {
     refreshPersonStates();

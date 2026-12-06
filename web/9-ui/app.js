@@ -463,7 +463,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const row = earlier ? (st.typing ? seriesRow(ctx, '').map(asNow) : []) : ob ? onboardingRow(st.onboard, st.typing ? (A.data.typing ?? '').trim() : '', ob.slot) : seriesRow(ctx, st.sticky); // onboarding (30.11.): the name with the password gestures nested behind it
     const rp = $('#replay'), atMs = earlier && rp && !rp.paused ? rp.currentTime * 1000 : null;
     const heardWords = earlier ? takeWords(earlier.heard ?? '') : st.rec !== 'idle' ? (A.data.heardNow ?? []) : []; // from the sound: kept with the take, or read live while it runs (heard.js, 26.11.)
-    const shownWords = [...(earlier ? takeWords(ctx).map((w) => ({ ...w, tone: 'now' })) : nowWords(ctx, st.sticky)), ...heardWords.map((w) => ({ ...w, tone: 'now', heard: true, ...(earlier ? {} : { from: null, to: null }) }))];
+    const lead = ob && st.onboard.nameSign && st.onboard.name ? `${st.onboard.name} ${st.sticky ?? ''}`.trim() : st.sticky; // onboarding (06.12., user: „der Name … wird danach unten im Kontext strand nicht weiter angezeigt“): the name stays in front in the window too, as in the row – shown, the password gesture takes keep their own word
+    const shownWords = [...(earlier ? takeWords(ctx).map((w) => ({ ...w, tone: 'now' })) : nowWords(ctx, lead)), ...heardWords.map((w) => ({ ...w, tone: 'now', heard: true, ...(earlier ? {} : { from: null, to: null }) }))];
     if (ob?.slot && st.typing && !ob.series) shownWords.splice(0, shownWords.length, { text: '', tone: 'now', wait: true }); // onboarding (30.11., user: „direkt in grünem Chip schreiben“): tapped, the green chip in the window holds the caret until the first letter
     A.data.timedWords = shownWords.some((w) => w.from != null);
     const nowText = st.strands.x ? nowHtml(shownWords, L, ob?.green ?? [], { len: earlier?.ms ?? 0, atMs, owned: ob?.owned ?? [] }) : '';
@@ -591,7 +592,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   say.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); say.blur(); } }); // Enter = done: the keyboard goes, blur commits
   // iOS Safari (30.11., user: "die Tastatur erscheint im Browser nicht direkt"): the keyboard only comes from a focus inside the
   // touch's own end or its click; openTyping marks the wish when its focus did not take, this keeps it.
-  const wanted = () => { if (say.dataset.want && document.activeElement !== say) { say.focus({ preventScroll: true }); say.setSelectionRange?.(say.value.length, say.value.length); } if (document.activeElement === say) delete say.dataset.want; };
+  const wanted = () => { if (say.dataset.want && document.activeElement !== say) { say.focus({ preventScroll: true }); const at = Number(say.dataset.sel ?? say.value.length); say.setSelectionRange?.(at, at); } if (document.activeElement === say) delete say.dataset.want; };
   for (const t of ['touchend', 'click']) document.addEventListener(t, wanted, true);
   say.addEventListener('blur', () => delete say.dataset.want);
   // no zoom of the whole view in the browser (30.11., user: on iOS everything moved): Safari ignores user-scalable=no for pinches

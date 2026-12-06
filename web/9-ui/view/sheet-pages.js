@@ -20,6 +20,7 @@ import { Page, fit, textWidth } from '../../1-model/pdf.js';
 import { INK, title, tiles, tile, arcs, weeks, indexMap, step, next, n0, short, hours } from './sheet-charts.js';
 import { contextPicture } from './sheet-context.js';
 import { earth, sun } from './earth.js';
+import { PASSWORD_PARTS } from '../../8-join/flow.js';
 
 export const M = 40, W = 515;
 const appArcSafe = (p, cx, cy, r) => p.arc(cx, cy, r, 180, 360, { fill: INK.whoSoft }); // shoulders of a person
@@ -62,13 +63,14 @@ export function backupPage(sheet) {
     p.text(cx0 + 10, y + 97, when, { size: 6.5, color: INK.mut });
   });
   y += 124;
-  // 1 bei dir: the name sign needs nothing written; the password gestures one word each, by hand
-  y = title(p, M, y, W, 'bei dir · Passwort-Gesten', 'ein Wort je Geste, von Hand');
-  const slots = Math.max(3, Math.min(8, sheet.passwordGestures?.length || sheet.gestureSlots || 5)), sw = (W - (slots - 1) * 6) / slots;
+  // 1 bei dir: the name sign needs nothing written; the password gestures one word each, by hand – as many as a hello has
+  // (06.12., user: „nur 2 + eine eigene“): two drawn words, then one's own (8-join/flow.js PASSWORD_PARTS)
+  y = title(p, M, y, W, 'bei dir · Passwort-Gesten', 'zwei Wörter und eine eigene, von Hand');
+  const slots = PASSWORD_PARTS.length, sw = (W - (slots - 1) * 6) / slots;
   for (let i = 0; i < slots; i++) {
     const sx = M + i * (sw + 6);
     p.rect(sx, y - 6, sw, 26, { r: 6, fill: INK.handTint, stroke: INK.hand, width: 0.8, dash: [3, 2] });
-    p.text(sx + 8, y + 4, String(i + 1), { size: 7, font: 'bold', color: INK.mut });
+    p.text(sx + 8, y + 4, PASSWORD_PARTS[i].endsWith('own') ? 'eigene' : String(i + 1), { size: 7, font: 'bold', color: INK.mut });
     if (sheet.passwordGestures?.[i]) p.text(sx + sw / 2, y + 15, fit(sheet.passwordGestures[i], 9, sw - 8), { size: 9, align: 'center' });
   }
   // 2 dieses Blatt: the paper password, how it is used (copy → backup tile onto the device), where it opens

@@ -16,6 +16,8 @@
 //              takeWords     every word of a take's context in reading order, with its own time 't(from_to) if it has one
 //              toFront       a take further on tapped (26.11., user): it comes first, with its prefixes – the take now
 //              takeOut       a take pushed down (26.11., user): it goes; a bracket it leaves empty stays open
+//              pickUp        a word tapped (06.12., user: „direkt dort landen wo ich tippe … mittig etwas ergänzen“): it leaves
+//                            the text and goes back into the field, the caret where it stood – typed on, it comes back there
 // Depends:   notation.js
 // Test:      tests/model.test.mjs
 // Limits:    one bracket level per wrap (both carets in the same bracket); text that does not parse stays as it is;
@@ -97,6 +99,24 @@ export function removeBefore(text, caret = null) {
     next = i >= 0 ? { how: 'after', at: [...at, i] } : { how: 'first', at };
   }
   return { text: write(nodes).trim(), caret: next };
+}
+
+/** The words of a written context in reading order, prefixes included (only for telling which word went). */
+const wordsOf = (text) => String(text ?? '').replace(/[()]/g, ' ').split(/\s+/).filter(Boolean);
+
+/**
+ * A word of the row tapped (06.12.): the last word of the take at `at` leaves the text and is handed back, with the
+ * caret where it stood, so it can be changed in the field and is placed there again (as Backspace after a tap would
+ * take it, only kept). join = the take still holds other words: the word joins it again. → { word, text, caret, join } or null
+ */
+export function pickUp(text, at) {
+  const r = removeBefore(text, { how: 'after', at });
+  if (!r) return null;
+  const a = wordsOf(text), b = wordsOf(r.text);
+  let i = 0;
+  while (i < b.length && a[i] === b[i]) i++;
+  const join = r.caret?.how === 'after' && (r.caret.at ?? []).join('.') === at.join('.');
+  return a[i] ? { word: a[i], text: r.text, caret: r.caret, join } : null;
 }
 
 /** "(" at caret open, ")" at caret close (same bracket, close later): the takes between nested. → { text, at } (at = the new bracket's path) or null */

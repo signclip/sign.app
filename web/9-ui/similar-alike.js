@@ -13,7 +13,9 @@
 //                              rail = the words (what they mean, EmbeddingGemma 2, else how they are spelled), the date's
 //                              rail = when – each beside the likeness, each part of length 1 (7-similar/senses.js);
 //                              no rail open = likeness alone; no likeness = the open rails alone (a lagoon also without
-//                              landmarks)
+//                              landmarks) · the map's rail = where (06.12.) · how far each rail is zoomed says how coarse
+//                              „the same“ is there (levels: letter · two · word, year · month · day, region · surroundings
+//                              · cell): squeezed, heaps join; spread, they part (senses.js prefix, dayOf, duneVector)
 //              the take        the take in the button (motion.js focusKey) joins with its vector as ANCHOR: where it
 //                              lands in the lagoon
 //              the heaps       (02.12., user: „die Clusterung, die Beschriftung, die Visualisierung“) Embedding Atlas
@@ -32,9 +34,12 @@
 
 import { idKey } from '../1-model/ids.js';
 import { LEAST, inWorker, heapsInWorker } from '../7-similar/alike.js';
-import { lettersVector, timeVector, combined, WORDS, DAYS } from '../7-similar/senses.js';
+import { lettersVector, timeVector, combined, dayOf, duneVector, WORDS, DAYS, DUNE } from '../7-similar/senses.js';
+import { middleNow } from '../5-take/where.js';
+import { parentCell } from './similar-range.js';
+import { MAP_RES } from './dune-map.js';
 import { step as logStep } from './debug.js';
-import { railsOpen } from './similar-zoom.js';
+import { railsOpen, levelOf } from './similar-zoom.js';
 
 export const ANCHOR = '·take', TONES = Object.freeze(['var(--mint)', 'var(--nest)', 'var(--heap-blue)', 'var(--heap-sand)']), KEEP = 6;
 
@@ -64,27 +69,40 @@ export function vectorRows(entries, sources, anchor = null) {
 const wordsIn = (e) => (e.words?.length ? e.words : String(e.context ?? '').split(/\s+/).filter(Boolean));
 
 /**
- * The rows of the map by the senses chosen (see Purpose). by: { words, date } (open rails) · wordsOf(key): the
- * meaning of a take's words (seen.js, EmbeddingGemma 2) → { name, rows } | null, the same form as vectorRows.
+ * The rows of the map by the senses chosen (see Purpose). by: { words, date, dune } (open rails), levels: { initial,
+ * date, spot } (how far each is zoomed, null = one by one) · wordsOf(key): the meaning of a take's words (seen.js,
+ * EmbeddingGemma 2) · middleOf(o, level): [lat, lon] of a take's cell at that step → { name, rows } | null, the same form
+ * as vectorRows.
  */
-export function senseRows(entries, sources, anchor = null, by = {}, { wordsOf = null } = {}) {
+export function senseRows(entries, sources, anchor = null, by = {}, { wordsOf = null, middleOf = duneMiddle } = {}) {
   const like = vectorRows(entries, sources, anchor);
-  if (!by.words && !by.date) return like;
+  if (!by.words && !by.date && !by.dune) return like;
+  const lv = by.levels ?? {}, prefix = lv.initial === 0 ? 1 : lv.initial === 1 ? 2 : null;
   const likeOf = new Map(like?.rows.map((r) => [r.key, r.vector]) ?? []), likeSize = like?.rows[0]?.vector.length ?? 0;
-  const meant = by.words && wordsOf ? entries.map((e) => visualsOf(e).map((k) => wordsOf(k)).find(Boolean) ?? null) : null;
+  const meant = by.words && wordsOf && !prefix ? entries.map((e) => visualsOf(e).map((k) => wordsOf(k)).find(Boolean) ?? null) : null;
   const worded = entries.filter((e) => wordsIn(e).length).length, useMeaning = Boolean(meant) && meant.filter(Boolean).length >= 0.8 * Math.max(1, worded); // meaning only when nearly every take with words has it: one kind for all
-  const wordSize = by.words ? (useMeaning ? meant.find(Boolean).length : WORDS) : 0, dateSize = by.date ? DAYS : 0;
-  const times = entries.map((e) => e.t).filter((t) => t > 0), t0 = Math.min(...times), t1 = Math.max(...times);
-  const sizes = [likeSize, wordSize, dateSize], weights = [likeSize ? 1 : 0, by.words ? 1 : 0, by.date ? 1 : 0], rows = [];
+  const wordSize = by.words ? (useMeaning ? meant.find(Boolean).length : WORDS) : 0, dateSize = by.date ? DAYS : 0, duneSize = by.dune ? DUNE : 0;
+  const times = entries.map((e) => dayOf(e.t, lv.date)).filter((t) => t > 0), t0 = Math.min(...times), t1 = Math.max(...times);
+  const wheres = by.dune ? entries.map((e) => (e.spot ? middleOf(e.spot, lv.spot) : null)) : [], found = wheres.filter(Boolean);
+  const box = found.length ? { lat0: Math.min(...found.map((w) => w[0])), lat1: Math.max(...found.map((w) => w[0])), lon0: Math.min(...found.map((w) => w[1])), lon1: Math.max(...found.map((w) => w[1])) } : null;
+  const sizes = [likeSize, wordSize, dateSize, duneSize], weights = [likeSize ? 1 : 0, by.words ? 1 : 0, by.date ? 1 : 0, by.dune && box ? 1 : 0], rows = [];
   entries.forEach((e, i) => {
-    const words = by.words ? (useMeaning ? meant[i] : lettersVector(wordsIn(e))) : null, when = by.date && times.length ? timeVector(e.t, t0, t1) : null;
-    const v = combined([likeOf.get(e.key) ?? null, words, when], weights, sizes);
+    const words = by.words ? (useMeaning ? meant[i] : lettersVector(wordsIn(e), { prefix })) : null, when = by.date && times.length ? timeVector(dayOf(e.t, lv.date), t0, t1) : null;
+    const where = box && wheres[i] ? duneVector(wheres[i], box) : null;
+    const v = combined([likeOf.get(e.key) ?? null, words, when, where], weights, sizes);
     if (v) rows.push({ key: e.key, vector: v });
   });
   const a = likeOf.get(ANCHOR);
-  if (a) rows.push({ key: ANCHOR, vector: combined([a, null, null], weights, sizes) });
-  const name = [like?.name, by.words && (useMeaning ? 'meaning' : 'letters'), by.date && 'date'].filter(Boolean).join('+');
+  if (a) rows.push({ key: ANCHOR, vector: combined([a, null, null, null], weights, sizes) });
+  const step = (k) => (lv[k] == null ? '' : lv[k]); // the step is in the name: zoomed, it is another map
+  const name = [like?.name, by.words && `${useMeaning ? 'meaning' : 'letters'}${step('initial')}`, by.date && `date${step('date')}`, by.dune && box && `dune${step('spot')}`].filter(Boolean).join('+');
   return rows.length ? { name, rows } : null;
+}
+
+/** The middle of a take's cell at a step of the map (06.12.): region, surroundings, cell (dune-map.js MAP_RES); null while h3 is not loaded. */
+function duneMiddle(o, level = null) {
+  const res = MAP_RES[Math.max(0, Math.min(MAP_RES.length - 1, level ?? MAP_RES.length - 1))];
+  return middleNow(parentCell(o, res) ?? o);
 }
 
 /** One short name for a set of rows (FNV-1a over the keys in order): the same takes = the same map. */
@@ -155,7 +173,8 @@ export function alikeOf(A, { run = inWorker, heaps = heapsInWorker } = {}) {
 
   function ask(entries) {
     const open = new Set(railsOpen(A.st?.filters));
-    const got = senseRows(entries, sources(), A.motion?.focusKey?.() ?? null, { words: open.has('initial'), date: open.has('date') }, { wordsOf: A.seen?.wordsOf ?? null }); // the open rails count in the map (04.12.)
+    const f = A.st?.filters, levels = { initial: levelOf(f, 'initial'), date: levelOf(f, 'date'), spot: levelOf(f, 'spot') };
+    const got = senseRows(entries, sources(), A.motion?.focusKey?.() ?? null, { words: open.has('initial'), date: open.has('date'), dune: open.has('spot'), levels }, { wordsOf: A.seen?.wordsOf ?? null }); // the open rails count in the map (04.12.), each as wide as it is zoomed (06.12.)
     if (!got || got.rows.filter((r) => r.key !== ANCHOR).length < LEAST) return null;
     got.texts = new Map(entries.map((e) => [e.key, textOf(e)]));
     const id = idOf(got);
