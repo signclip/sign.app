@@ -341,7 +341,7 @@ export function graphInSpace(entries, f, senses, box, { k = 1, turn = TURN, link
  * map fills the lagoon itself and the spot's own band is not drawn a second time. shapes: the map's areas, when loaded.
  * → { parts (similar-view.js lagoonParts), rails (those drawn) }
  */
-export function layoutOf(box, f, k = 1, shapes = null, bottom = null) { // bottom (30.11.): where the screen ends – the letters' and the date's rails reach down to it
+export function layoutOf(box, f, k = 1, shapes = null, bottom = null) { // bottom (30.11.): where the screen ends; since 06.12. the rails end with the lagoon, above the take
   const fills = arrangementOf(f).kind === 'map' && Boolean(shapes?.length), rails = railsOpen(f).filter((z) => !(fills && z === 'spot'));
   return { parts: lagoonParts(box, rails, k, bottom), rails };
 }

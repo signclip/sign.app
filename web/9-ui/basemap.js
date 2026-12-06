@@ -5,13 +5,15 @@
 //            (dune-map.js mapView): land pale, lakes and rivers blue, borders dashed, towns as a dot with their name.
 //            How much it shows follows how near the map is (px per degree): far = big rivers and big towns, near =
 //            small ones too; town names never lie over one another. Nothing is asked of any server: the tiles lie
-//            in the app. Where no tile lies (outside the area made so far), the world's outline (view/earth.js, 1°).
+//            in the app. Where no tile lies (outside the area made so far), the world's outline (view/earth.js, 1°) –
+//            also around the tiles (06.12., user: „ab irgendeinem Punkt nicht mehr vollständig geladen … drumherum
+//            erst in der Weltstufe“): the world lies under everything, the tiles' squares cut out of it.
 //            Town names in the app's language (de, else en); none lies on a hexagon (avoid).
 // In / out:  tilesFor(view) → keys · baseOf(view, { get }) → Promise(base) · baseSvg(base, at, { scale, box }) → SVG text
 //            townsOf() → Promise(every town of the tiles) · townNamed(towns, word) → town or null (29.11.: a spot by its name)
 // Depends:   view/earth.js (RINGS, the world at 1°)
 // Test:      tests/ui.test.mjs (tiles of a view, merging, what shows at which nearness, names apart)
-// Limits:    5° tiles of 2–25 KB (12 tiles = Germany and neighbours, 168 KB); a sketch true to ≈ 0.5 km · towns ≤ one per
+// Limits:    5° tiles of 0.1–25 KB (the whole world since 06.12.: 1,435 tiles, 5.4 MB; before: 12 tiles = Germany and neighbours, 168 KB); a sketch true to ≈ 0.5 km · towns ≤ one per
 //            9,000 px² of map (phone band ≈ 5, full screen ≈ 30) · rivers: rank ≤ 6 far … ≤ 11 near.
 
 import { RINGS } from './view/earth.js';
@@ -24,7 +26,8 @@ const fetchTile = (key) => fetch(new URL(`../basemap/${key}.json`, import.meta.u
 export function tilesFor(v) {
   if (!v) return [];
   const out = [], lo = (x) => Math.floor(x / TILE) * TILE;
-  for (let lat = lo(v.lat0); lat <= lo(v.lat1) && out.length < 36; lat += TILE) for (let lon = lo(v.lon0); lon <= lo(v.lon1) && out.length < 36; lon += TILE) out.push(`${lat}_${lon}`);
+  if (((lo(v.lat1) - lo(v.lat0)) / TILE + 1) * ((lo(v.lon1) - lo(v.lon0)) / TILE + 1) > 36) return []; // farther out than 36 tiles (≈ 30°): the world at 1° whole, rather than a band of tiles cut off (06.12.)
+  for (let lat = lo(v.lat0); lat <= lo(v.lat1); lat += TILE) for (let lon = lo(v.lon0); lon <= lo(v.lon1); lon += TILE) out.push(`${lat}_${lon}`);
   return out;
 }
 
@@ -33,18 +36,21 @@ const ptsOf = (flat, [lon, lat], q, from = 0) => { const out = []; for (let i = 
 
 /** The tiles merged, in degrees. A lake that lies in two tiles is kept once. → { land, lake, border, river, town, covered } */
 export function merge(list) {
-  const base = { land: [], lake: [], border: [], river: [], town: [], covered: false }, lakes = new Set();
+  const base = { land: [], lake: [], border: [], river: [], town: [], covered: false, boxes: [], world: null }, lakes = new Set();
   for (const t of list) {
     if (!t?.box) continue;
     base.covered = true;
     const c = t.box, q = t.q ?? 1000;
+    base.boxes.push(c); // its square [lon, lat] … + TILE: the world is cut out there
     for (const r of t.land ?? []) base.land.push(ptsOf(r, c, q));
     for (const l of t.lake ?? []) { const ring = ptsOf(l, c, q, 1), k = ring[0]?.map((x) => x.toFixed(3)).join(); if (!lakes.has(k)) { lakes.add(k); base.lake.push({ rank: l[0], ring }); } }
     for (const b of t.border ?? []) base.border.push(ptsOf(b, c, q));
     for (const r of t.river ?? []) base.river.push({ rank: r[0], line: ptsOf(r, c, q, 1) });
     for (const [x, y, rank, name] of t.city ?? []) base.town.push({ lon: c[0] + x / q, lat: c[1] + y / q, rank, name: typeof name === 'string' ? { de: name } : name });
   }
-  if (!base.covered) base.land = RINGS.map((r) => r.map(([lon, lat]) => [lon, lat])); // outside the tiles: the world at 1°
+  const world = RINGS.map((r) => r.map(([lon, lat]) => [lon, lat]));
+  if (!base.covered) base.land = world; // outside the tiles: the world at 1°
+  else base.world = world; // around the tiles: the world too, outside their squares (baseSvg)
   base.town.sort((a, b) => a.rank - b.rank);
   return base;
 }
@@ -92,6 +98,7 @@ export function ranksAt(scale) {
 }
 
 const f1 = (n) => n.toFixed(1);
+let worldIds = 0; // one clip per drawn map
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /**
@@ -104,6 +111,12 @@ export function baseSvg(base, at, { scale, box, k = 1, lang = 'de', avoid = [] }
   const seen = (ps) => ps.some(([x, y]) => x >= box.x - 40 && x <= box.x + box.w + 40 && y >= box.y - 40 && y <= box.y + box.h + 40);
   const path = (ps, close) => `M${ps.map(([x, y]) => `${f1(x)} ${f1(y)}`).join('L')}${close ? 'Z' : ''}`;
   const out = [];
+  if (base.world?.length && base.boxes?.length) { // around the tiles: the world, the tiles' squares cut out (even-odd: the box, then each square)
+    const id = `bw${++worldIds}`, frame = `M${f1(box.x - 60)} ${f1(box.y - 60)}H${f1(box.x + box.w + 60)}V${f1(box.y + box.h + 60)}H${f1(box.x - 60)}Z`;
+    const holes = base.boxes.map(([lon, lat]) => path(P([[lon, lat], [lon + TILE, lat], [lon + TILE, lat + TILE], [lon, lat + TILE]]), true)).join('');
+    const world = base.world.map(P).filter((ps) => ps.length > 2 && seen(ps));
+    if (world.length) out.push(`<clipPath id="${id}"><path clip-rule="evenodd" d="${frame}${holes}"/></clipPath><path class="base-land" clip-path="url(#${id})" d="${world.map((ps) => path(ps, true)).join('')}"/>`);
+  }
   const land = base.land.map(P).filter((ps) => ps.length > 2);
   out.push(`<path class="base-land" d="${land.map((ps) => path(ps, true)).join('')}"/>`);
   const lakes = base.lake.filter((l) => l.rank <= r.river).map((l) => P(l.ring)).filter((ps) => ps.length > 2 && seen(ps));

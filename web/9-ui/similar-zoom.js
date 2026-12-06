@@ -360,5 +360,17 @@ export function spreadAcross(at, now) {
   return gx >= 24 && gx > 0.6 * Math.max(0, gy);
 }
 
+/**
+ * Which rail two fingers mean at the edge of the large map (06.12.): both came down upright (more apart up than across),
+ * their middle in the outer 48 px of the screen – left = the letters, right = the date. at: the two points where they
+ * came down · w: the screen's width · → 'initial' | 'date' | null
+ */
+export function edgeOf(at, w, k = 1) {
+  if (!at?.[1]) return null;
+  if (Math.abs(at[0].y - at[1].y) <= Math.abs(at[0].x - at[1].x)) return null;
+  const x = (at[0].x + at[1].x) / 2, band = 48 * k;
+  return x < band ? 'initial' : x > w - band ? 'date' : null;
+}
+
 /** Is a calendar key inside the chosen span? */
 export const inSpan = (key, span) => { const r = periodRange(key); return Boolean(r && span && r[0] >= span[0] && r[1] <= span[1]); };

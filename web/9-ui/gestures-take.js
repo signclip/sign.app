@@ -38,9 +38,10 @@ import { lineSlots, slotPx, onTake, similarSide, onArc, timeline, wideButton, ST
 import { zoomed, tapFilter, turnOrder, setFilter, panWithin } from './similar-view.js';
 import { underStroke, twisted, ZOOM_MAX, TWIST, BRUSH } from './similar-lagoon.js';
 import { towards } from './connections.js';
-import { SPACE, shownView } from './paint-over.js';
+import { SPACE, shownView, mapHexes } from './paint-over.js';
+import { showRipple, stopRipple } from './ripple.js';
 import { MAP_RES, resSeen } from './dune-map.js';
-import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, railsOpen, openRail, closeZone, openCell, LADDERS, LIGHT, movedLetters } from './similar-zoom.js';
+import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, edgeOf, railsOpen, openRail, closeZone, openCell, LADDERS, LIGHT, movedLetters } from './similar-zoom.js';
 import { arrange, layoutOf, arrangementOf, TURN, LINES_FIRST, withLantern } from './similar-arrange.js';
 import { dragTurn, snap as snapFace, twistOf } from './graph-space.js';
 import { watchHand, commandOf } from './graph-hand.js';
@@ -90,18 +91,20 @@ export function gesturesOf(A) {
     if (/^(direct|dword|dsign):/.test(ev.role ?? '')) return A.direct?.gesture(ev) ?? null; // a bubble of a direct connection at the top, or one of her words (30.11.)
     if (shutByPinch) { if (ev.type === 'pinch') { if (ev.phase === 'end') shutByPinch = false; return null; } shutByPinch = false; } // the rest of the squeeze that closed the menu zooms nothing behind it
     if (A.st.share) return sharing(ev, e);
-    if (A.cove?.owns(ev)) return A.cove.gesture(ev); // cove (05.12.): scroll, zoom across, the overview, a card = its takes
+    if (A.cove?.owns(ev) && !(ev.type === 'pinch' && edgeOf(ev.at, innerWidth, A.L?.k ?? 1))) return A.cove.gesture(ev); // cove (05.12.): scroll, zoom across, the overview, a card = its takes; two fingers upright at the screen's edge = the letters' or the date's rail (06.12.)
     if (ev.type === 'drag' && inRow(ev.role ?? '')) rowAt = { x: ev.x, y: ev.y }; else if (ev.type === 'tap' || ev.type === 'drag-end') rowAt = null;
     if (inGraph(ev)) { const done = graphTurn(ev); if (done !== undefined) return done; } // the graph in space turned (28.11.)
     if (/^(swarm|someone|way):/.test(ev.role ?? '')) return onMapWho(ev); // a group's bubble on the map, its someones, the ring of a someone's connections (29.11.)
+    if (ev.type === 'pinch') { const side = fullEdge(ev); if (side !== undefined) return side; } // the large map: spread at its left or right edge = the letters' or the date's rail (06.12.)
     if (ev.type === 'pinch') { const done = mapPinch(ev); if (done !== undefined) return done; } // two fingers on a map: it moves and grows (30.11.)
     // held on ◎ = the map large, as on A and ◷ (01.12., user: „konsistente UI“); the own position shows by itself, no switch on the map (02.12.)
     if (ev.role === 'map:write') { if (ev.type === 'tap') { const el = document.elementFromPoint(ev.x, ev.y)?.closest?.('.map-write'); el?.focus(); } return null; } // the line under the map: the phone's keyboard (30.11.)
-    if (ev.type === 'hold' && onMapRole(ev.role) && (A.st.filters.full === 'spot' || ev.role !== 'over')) { areaStroke = strokeOn(ev); if (areaStroke) { navigator.vibrate?.(8); return null; } } // held on the map: a finger drawn from here marks areas (02.12.)
-    if (areaStroke && ev.type === 'drag') { if (!areaStroke.moved) { areaStroke.moved = true; markArea(areaStroke.at); } return markArea(ev); }
-    if (areaStroke && ev.type === 'release') { // held and let go without moving: the map fitted again (30.11.)
+    if (ev.type === 'hold' && onMapRole(ev.role) && (A.st.filters.full === 'spot' || ev.role !== 'over')) { areaStroke = strokeOn(ev); if (areaStroke) { navigator.vibrate?.(8); areaStroke.ripple = rippleHere(ev, areaStroke.el, 'out'); return null; } } // held on the map: a finger drawn from here marks areas (02.12.); held on a chosen area: the rings of nearness run out (06.12.)
+    if (areaStroke && ev.type === 'drag') { if (!areaStroke.moved) { areaStroke.moved = true; if (areaStroke.ripple) stopRipple(); markArea(areaStroke.at); } return markArea(ev); }
+    if (areaStroke && ev.type === 'release') { // held and let go without moving: the map fitted again (30.11.); after the rings: they run back in (06.12.)
       const s = areaStroke, id = s.el.dataset.map, was = A.data.looks?.[id];
       strokeOff();
+      if (s.ripple && !s.moved) { rippleHere(s.at, s.el, 'in'); return null; }
       if (s.moved || !was || (was.zoom === 1 && !was.dx && !was.dy)) return null;
       A.data.looks = { ...A.data.looks, [id]: { zoom: 1, dx: 0, dy: 0 } }; navigator.vibrate?.(8); return A.paint();
     }
@@ -1190,6 +1193,8 @@ export function gesturesOf(A) {
       if (z === 'spot') { const g = f.group?.by === 'spot' ? f.group.level : 2; if (ev.scale < 1 && g <= 0) return back(); navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: { ...zoomZone(f, 'spot', ev.scale), full: 'spot' } }); }
       return ev.scale < 1 ? back() : null;
     }
+    if (r.startsWith('initial:') && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) return drawLetters(ev); // the rails beside the large map (06.12.): drawn along, as on their rail
+    if (r.startsWith('period:') && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) return drawSpan(ev);
     if (z === 'spot' && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) { drawSpots(ev); return null; } // a finger drawn over the hexagons marks them (29.11.), as on the rail
     if (ev.type !== 'tap') return null;
     if (r === 'full-off') return back();
@@ -1264,6 +1269,12 @@ export function gesturesOf(A) {
    */
   let areaStroke = null; // { el, view, rect, ids, to, busy, at, moved, trail, line }
   const onMapRole = (r) => /^(over$|rail:spot$|value:spot:)/.test(r ?? '');
+  /** Held on a chosen area of a map (06.12.): the rings of nearness from every chosen area (ripple.js). → the overlay or null */
+  function rippleHere(ev, el, dir) {
+    const r = ev.role ?? '', id = r.startsWith('value:spot:') ? r.slice(11) : null, chosen = A.st.filters.value.spot ?? [];
+    if (!id || !chosen.includes(id) || !el?.dataset.map) return null;
+    return showRipple(el, mapHexes(el.dataset.map), chosen, dir);
+  }
   const mapUnder = (p) => document.elementFromPoint(p.x, p.y)?.closest?.('svg.dune-map') ?? null;
   function strokeOn(ev) {
     const el = mapUnder(ev);
@@ -1328,6 +1339,25 @@ export function gesturesOf(A) {
     A.paint();
   }
   let mapGrab = null; // { id, el, rect, base, c0, twist }
+  /**
+   * The large map, two fingers upright at its left or right edge (06.12., user: „In der Vollbild soll es möglich sein
+   * … dass ich links und rechts durch aufspreizen noch die Leisten für Datum und Anfangsbuchstaben öffnen und schließen
+   * kann“): left = the letters, right = the date – as at the outer edge of Similar (02.12.): spread = open, finer;
+   * squeezed = coarser, far (below 50 % in one go) = shut. The edge = the outer 48 px of the screen, decided where the
+   * fingers came down. → undefined = not such a pinch
+   */
+  let edgePinch = null; // null = not decided · false = not at an edge · 'initial' | 'date'
+  function fullEdge(ev) {
+    if (A.st.filters.full !== 'spot' || !railsOpen(A.st.filters).includes('spot')) { edgePinch = null; return undefined; }
+    if (edgePinch === null && !mapGrab) edgePinch = edgeOf(ev.at, innerWidth, A.L?.k ?? 1) ?? false;
+    const side = edgePinch;
+    if (ev.phase === 'end') edgePinch = null;
+    if (!side) return undefined;
+    if (ev.phase !== 'end') return null;
+    const f = A.st.filters;
+    if (ev.scale > 1 + LIGHT || (ev.scale < 1 - LIGHT && railsOpen(f).includes(side))) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: { ...passSingle(zoomZone(f, side, ev.scale), f, A.data.entries ?? []), full: 'spot' } }); }
+    return null;
+  }
   function mapPinch(ev) {
     if (!mapGrab) {
       const c = { x: (ev.at[0].x + ev.at[1].x) / 2, y: (ev.at[0].y + ev.at[1].y) / 2 }, el = document.elementFromPoint(c.x, c.y)?.closest?.('svg.dune-map');

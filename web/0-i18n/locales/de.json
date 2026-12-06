@@ -95,5 +95,6 @@
   "connections.empty": "Noch keine Kontakte – meine Blase tippen: eine .vcf aus der Kontakte-App",
   "connections.out": "{n} Kontakte → {name}",
   "spot.w3w": "/// kann hier nicht nachgeschlagen werden – Koordinaten oder Karten-Link gehen",
-  "own.away": "Mein Ordner {name} ist nicht da – Takes bleiben auf dem Gerät, bis er wieder da ist"
+  "own.away": "Mein Ordner {name} ist nicht da – Takes bleiben auf dem Gerät, bis er wieder da ist",
+  "own.back": "Mein Ordner {name} ist wieder da – was inzwischen kam, wandert hinüber"
 }

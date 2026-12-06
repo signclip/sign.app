@@ -12,13 +12,18 @@
 //              read       near when it holds the file, else far
 //              list       near alone: its small files, and the large ones by their stubs
 //              fill()     one walk over both: what near has and far lacks goes to far (takes made while the folder was
-//                         away, or before it was chosen); what far has and near lacks comes to near (small) or as a stub
+//                         away, or before it was chosen) – a large one then leaves near for its stub; what far has and
+//                         near lacks comes to near (small) or as a stub
+//              away       (06.12., user: „ohne Neustart und das hinüber kopieren im Background“) far = null at the start,
+//                         or a write there fails: from then on every file lands whole on near, and onAway() is told.
+//                         attach(folder) when it is back: far again at once, fill() copies over in the background.
 // Depends:   memory.js (ExistsError, MissingError)
 // Test:      tests/own-folder.test.mjs
 // Limits:    small = a text file of the loom (.sign .md .markdown .txt .json) or a wake (.w.jpg), at most SMALL bytes ·
 //            a stub ≈ 0 B under away/ (its size in its name) · fill() reads both listings once (far: the plugin asks
 //            folder by folder, ≈ 1 question per folder) and copies one file at a time · a file removed in the folder by
-//            another app stays known by its stub until fill() runs.
+//            another app stays known by its stub until fill() runs · a file removed while the folder is away comes
+//            back from it as a stub at the next fill().
 
 import { ExistsError, MissingError } from './memory.js';
 
@@ -34,7 +39,8 @@ export const stubOf = (path, size) => `${AWAY}${path}.${Math.max(0, Math.round(s
 const sizeOf = (bytes) => (typeof bytes === 'string' ? new TextEncoder().encode(bytes).length : bytes?.length ?? bytes?.byteLength ?? bytes?.size ?? 0);
 const quiet = (p) => p.catch((err) => { if (!(err instanceof ExistsError)) throw err; });
 
-export function ownFolder(far, near) {
+export function ownFolder(far, near, { onAway = null } = {}) {
+  let there = far ?? null; // the folder, or null while it is away
   const stubs = async (prefix = '') => {
     const out = new Map();
     for (const f of await near.list(AWAY + prefix)) { const m = STUB.exec(f.path.slice(AWAY.length)); if (m) out.set(m[1], { path: m[1], size: Number(m[2]), stub: f.path }); }
@@ -45,26 +51,45 @@ export function ownFolder(far, near) {
     if (isSmall(path, size)) await quiet(near.write(path, bytes));
     else await quiet(near.write(stubOf(path, size), new Uint8Array(0)));
   };
+  const lost = (err) => { if (err instanceof ExistsError) throw err; there = null; onAway?.(err); }; // never over a file: that stays an answer
   const store = {
-    far, near, chosen: true,
+    near, chosen: true,
+    get far() { return there; },
+    get away() { return !there; },
+    /** The folder is back: writes go there again at once; call fill() (in the background) for what came meanwhile. */
+    attach(folder) { there = folder; },
+    /** A file as it lies, where one is: a folder the browser opened has it, the phone's plugin has none (a video streams through readPiece). */
+    get blob() {
+      if (there) return typeof there.blob === 'function' ? blobOf : undefined;
+      return typeof near.blob === 'function' ? (path) => near.blob(path) : undefined;
+    },
     async list(prefix = '') {
       const all = new Map();
       for (const f of await near.list(prefix)) if (!f.path.startsWith(AWAY)) all.set(f.path, f);
       if (!prefix.startsWith(AWAY)) for (const [p, s] of await stubs(prefix)) if (!all.has(p)) all.set(p, { path: p, size: s.size });
       return [...all.values()].sort((a, b) => a.path.localeCompare(b.path));
     },
-    async read(path) { try { return await near.read(path); } catch (err) { if (!(err instanceof MissingError)) throw err; return far.read(path); } },
-    async readPiece(path, from, to) { return (await nearHas(path)) ? near.readPiece(path, from, to) : far.readPiece(path, from, to); },
+    async read(path) { try { return await near.read(path); } catch (err) { if (!(err instanceof MissingError) || !there) throw err; return there.read(path); } },
+    async readPiece(path, from, to) {
+      if ((await nearHas(path)) || !there) return near.readPiece(path, from, to);
+      return there.readPiece(path, from, to);
+    },
     async write(path, bytes) {
-      await far.write(path, bytes); // never over a file that is there: far decides, as every store does
-      await keep(path, bytes, sizeOf(bytes)).catch(() => {}); // near is only a copy: a copy that fails is made again by fill()
+      if (there) {
+        try { await there.write(path, bytes); } catch (err) { lost(err); return near.write(path, bytes); } // never over a file that is there: far decides, as every store does
+        return keep(path, bytes, sizeOf(bytes)).catch(() => {}); // near is only a copy: a copy that fails is made again by fill()
+      }
+      return near.write(path, bytes); // away: the device holds it whole until fill()
     },
     async writeFrom(path, pieces, opts) {
-      await far.writeFrom(path, pieces, opts);
-      await quiet(near.write(stubOf(path, pieces.size), new Uint8Array(0))).catch(() => {});
+      if (there) {
+        try { await there.writeFrom(path, pieces, opts); } catch (err) { lost(err); return near.writeFrom(path, pieces, opts); }
+        return quiet(near.write(stubOf(path, pieces.size), new Uint8Array(0))).catch(() => {});
+      }
+      return near.writeFrom(path, pieces, opts);
     },
     async remove(path) {
-      await far.remove(path);
+      if (there) await there.remove(path);
       await near.remove(path);
       const s = (await stubs(path)).get(path);
       if (s) await near.remove(s.stub);
@@ -72,12 +97,18 @@ export function ownFolder(far, near) {
     async move(from, to) { const bytes = await store.read(from); await store.write(to, bytes); await store.remove(from); },
     /** One walk: near → far what far lacks, far → near what near lacks. → { toFar, toNear } */
     async fill({ pause = null } = {}) {
+      const far = there;
+      if (!far) return { toFar: 0, toNear: 0 };
       const farList = new Map((await far.list()).map((f) => [f.path, f]));
       const nearList = await near.list(), had = await stubs();
       let toFar = 0, toNear = 0;
       for (const f of nearList) {
-        if (f.path.startsWith(AWAY) || farList.has(f.path)) continue;
-        await quiet(far.write(f.path, await near.read(f.path))); toFar += 1;
+        if (f.path.startsWith(AWAY)) continue;
+        if (!farList.has(f.path)) {
+          try { await quiet(far.write(f.path, await near.read(f.path))); } catch (err) { lost(err); return { toFar, toNear }; } // pulled out meanwhile: the rest waits for the next attach
+          toFar += 1;
+        }
+        if (!isSmall(f.path, f.size)) { await quiet(near.write(stubOf(f.path, f.size), new Uint8Array(0))); await near.remove(f.path); } // in the folder now: near keeps its stub
         if (pause) await pause();
       }
       const nearPaths = new Set(nearList.map((f) => f.path));
@@ -92,6 +123,6 @@ export function ownFolder(far, near) {
       return { toFar, toNear };
     },
   };
-  if (typeof far.blob === 'function') store.blob = async (path) => { try { return await near.blob(path); } catch { return far.blob(path); } }; // a file as it lies: a folder the browser opened has it, the phone's plugin has none (a video streams through readPiece)
+  const blobOf = async (path) => { try { return await near.blob(path); } catch (err) { if (!there?.blob) throw err; return there.blob(path); } };
   return store;
 }
