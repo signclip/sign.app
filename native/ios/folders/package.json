@@ -1,0 +1,9 @@
+{
+  "name": "sign-folders",
+  "version": "1.0.0",
+  "description": "A folder outside Sign on iPhone and iPad – a folder in Files, iCloud Drive, a drive on USB-C, a server – as a sharing point or as where my own takes lie (06.12.)",
+  "license": "MIT",
+  "author": "signclip",
+  "main": "index.js",
+  "capacitor": { "ios": { "src": "ios" } }
+}
