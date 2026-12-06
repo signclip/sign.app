@@ -25,6 +25,10 @@ jobs:
       - run: npx cap add ios && npx cap sync ios
       - name: what the app asks for, its link, the icon (native/ios/setup.sh – the Mac reads the same Info.plist)
         run: sh native/ios/setup.sh
+      - name: the app target may be a Mac app too (Xcode reads this from the project before it builds)
+        run: |
+          perl -0pi -e 's/(TARGETED_DEVICE_FAMILY = "1,2";)/$1\n\t\t\t\tSUPPORTS_MACCATALYST = YES;\n\t\t\t\tDERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;/g' ios/App/App.xcodeproj/project.pbxproj
+          test "$(grep -c 'SUPPORTS_MACCATALYST = YES' ios/App/App.xcodeproj/project.pbxproj)" -ge 2
       - name: build as a Mac app (Apple silicon and Intel), unsigned
         run: |
           xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release \
