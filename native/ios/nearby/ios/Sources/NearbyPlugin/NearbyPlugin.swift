@@ -52,12 +52,14 @@ import Foundation
 import Capacitor
 import CoreBluetooth
 import Network
+#if !targetEnvironment(macCatalyst) // the Mac (06.12.): it joins a hotspot by hand, as the problem "join" says
 import class NetworkExtension.NEHotspotConfiguration // only these two: NetworkExtension also has an older NWEndpoint
 import class NetworkExtension.NEHotspotConfigurationManager
-#if canImport(CoreNFC)
+#endif
+#if canImport(CoreNFC) && !targetEnvironment(macCatalyst)
 import CoreNFC
 #endif
-#if canImport(WiFiAware)
+#if canImport(WiFiAware) && !targetEnvironment(macCatalyst)
 import WiFiAware
 import DeviceDiscoveryUI
 import SwiftUI
@@ -315,6 +317,10 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         guard let ssid = hot["s"] as? String, let pass = hot["p"] as? String, let ip = hot["i"] as? String, let port = (hot["o"] as? NSNumber)?.intValue, let her = hot["t"] as? String, !ssid.isEmpty else {
             notifyListeners("problem", data: ["what": "hotspot"]); return
         }
+        #if targetEnvironment(macCatalyst)
+        notifyListeners("problem", data: ["what": "join", "ssid": ssid, "pass": pass])
+        queue.async { self.dialHost(ip, port, her: her, asked: asked, until: Date().addingTimeInterval(NearbyPlugin.dialMs)) }
+        #else
         let conf = NEHotspotConfiguration(ssid: ssid, passphrase: pass, isWEP: false)
         conf.joinOnce = true
         NEHotspotConfigurationManager.shared.apply(conf) { [weak self] error in
@@ -325,6 +331,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
             }
             self.queue.async { self.dialHost(ip, port, her: her, asked: asked, until: Date().addingTimeInterval(NearbyPlugin.dialMs)) }
         }
+        #endif
     }
 
     private func dialHost(_ ip: String, _ port: Int, her: String, asked: Bool, until: Date) {
@@ -556,7 +563,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
 
     // ---------- Wi-Fi Aware (iOS 26): the way to an Android phone. Compiled only – see the head of this file ----------
     private func canPair() -> Bool {
-        #if canImport(WiFiAware)
+        #if canImport(WiFiAware) && !targetEnvironment(macCatalyst)
         if #available(iOS 26.0, *) { return WACapabilities.supportedFeatures.contains(.wifiAware) && WAPublishableService.allServices[NearbyPlugin.lanType] != nil }
         #endif
         return false
@@ -564,7 +571,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
 
     /** Apple's pairing sheet: this iPhone can be found for pairing and shows a PIN when someone asks. */
     @objc func pair(_ call: CAPPluginCall) {
-        #if canImport(WiFiAware)
+        #if canImport(WiFiAware) && !targetEnvironment(macCatalyst)
         if #available(iOS 26.0, *), canPair(), let service = WAPublishableService.allServices[NearbyPlugin.lanType] {
             DispatchQueue.main.async {
                 guard let top = self.bridge?.viewController else { call.reject("no view"); return }
@@ -581,7 +588,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
     }
 
     private func startAware() {
-        #if canImport(WiFiAware)
+        #if canImport(WiFiAware) && !targetEnvironment(macCatalyst)
         if #available(iOS 26.0, *) { listenAware() }
         #endif
     }
@@ -594,7 +601,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         awareOut = [:]
     }
 
-    #if canImport(WiFiAware)
+    #if canImport(WiFiAware) && !targetEnvironment(macCatalyst)
     /** Every paired device may connect over Wi-Fi Aware. */
     @available(iOS 26.0, *)
     private func listenAware() {
@@ -669,7 +676,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
     #endif
 }
 
-#if canImport(WiFiAware)
+#if canImport(WiFiAware) && !targetEnvironment(macCatalyst)
 /** Apple's own view for pairing, and a way to close it. */
 @available(iOS 26.0, *)
 struct PairSheet: View {
@@ -758,7 +765,7 @@ final class StreamLink: NSObject, StreamDelegate {
 // ---------- reading a nearcard (Apple's NFC sheet). Compiled only – see the head of this file ----------
 extension NearbyPlugin {
     static func canRead() -> Bool {
-        #if canImport(CoreNFC)
+        #if canImport(CoreNFC) && !targetEnvironment(macCatalyst)
         return NFCNDEFReaderSession.readingAvailable
         #else
         return false
@@ -766,7 +773,7 @@ extension NearbyPlugin {
     }
 
     @objc func read(_ call: CAPPluginCall) {
-        #if canImport(CoreNFC)
+        #if canImport(CoreNFC) && !targetEnvironment(macCatalyst)
         guard NearbyPlugin.canRead() else { call.reject("not supported"); return }
         DispatchQueue.main.async {
             if self.nfcSession != nil { call.resolve(); return }
@@ -782,7 +789,7 @@ extension NearbyPlugin {
     }
 }
 
-#if canImport(CoreNFC)
+#if canImport(CoreNFC) && !targetEnvironment(macCatalyst)
 extension NearbyPlugin: NFCNDEFReaderSessionDelegate {
     public func readerSession(_ session: NFCNDEFReaderSession, didInvalidateWithError error: Error) {
         DispatchQueue.main.async { self.nfcSession = nil }

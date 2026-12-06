@@ -1,0 +1,48 @@
+# The Mac app (06.12., user: „Baue den Mac OS Build“): the iOS app built once more as a Mac app (Mac Catalyst), in the
+# cloud on macOS, without an Apple developer account. What it gives: "sign-mac.zip" (release "mac") with Sign.app,
+# signed only "to run on this Mac" (ad hoc): the first open goes by right click → Open, or System Settings → Privacy &
+# Security → Open Anyway. Why the Mac: macOS tells an app when a drive is plugged in (FoldersPlugin.swift, "The Mac") –
+# iOS tells nothing. Same web/, same plugins as iOS; the parts only an iPhone has (NFC, Wi-Fi Aware, joining a hotspot)
+# are left out on the Mac. Notarized and in the App Store only with the account (99 €/year). Free for this public repo.
+name: mac
+on:
+  push: { branches: [main, mac] } # mac: while it is being built
+  workflow_dispatch:
+jobs:
+  app:
+    runs-on: macos-15
+    permissions: { contents: write }
+    env: { RUN: '${{ github.run_number }}' }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 20 }
+      - name: Xcode 26 (the same as the iOS build)
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app && xcodebuild -version
+      - run: npm ci
+      - name: the libraries beside the app, each checked against its SHA-512 (native/libs.sh)
+        run: sh native/libs.sh web/lib
+      - run: npx cap add ios && npx cap sync ios
+      - name: what the app asks for, its link, the icon (native/ios/setup.sh – the Mac reads the same Info.plist)
+        run: sh native/ios/setup.sh
+      - name: build as a Mac app (Apple silicon and Intel), unsigned
+        run: |
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release \
+            -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath macbuild \
+            SUPPORTS_MACCATALYST=YES DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet
+      - name: signed to run on a Mac (ad hoc, no account), zipped as macOS keeps it
+        run: |
+          cp -R macbuild/Build/Products/Release-maccatalyst/App.app Sign.app
+          codesign --force --deep --sign - Sign.app
+          codesign --verify --deep --strict Sign.app
+          lipo -archs Sign.app/Contents/MacOS/App
+          ditto -c -k --keepParent Sign.app sign-mac.zip && ls -la sign-mac.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: sign-mac, path: sign-mac.zip }
+      - name: direct download (release "mac")
+        if: github.ref == 'refs/heads/main' # a run started on a branch only shows that it builds
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view mac >/dev/null 2>&1 || gh release create mac --title "Sign Mac (ad hoc signiert)" --notes "sign-mac.zip: Sign.app für macOS 11 und neuer, Apple silicon und Intel. Erstes Öffnen: Rechtsklick → Öffnen, oder Systemeinstellungen → Datenschutz & Sicherheit → Trotzdem öffnen." --prerelease
+          gh release upload mac sign-mac.zip --clobber

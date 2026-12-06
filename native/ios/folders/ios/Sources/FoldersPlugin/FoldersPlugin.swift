@@ -9,6 +9,10 @@
 //               are walked name by name; "..", "." and empty names are refused.
 //   Drives:     iOS tells an app nothing about drives coming and going: volumes() = none, the event never comes – a
 //               stick is chosen in the picker like any folder, and reach() says whether it is there now.
+//   The Mac:    the same app as a Mac app (Mac Catalyst, 06.12., user: „Baue den Mac OS Build“): macOS mounts every
+//               drive, stick and server share under /Volumes – volumes() lists them, the event "volumes" comes the moment
+//               one is mounted or leaves (the folder /Volumes watched, and again 2 s later: a mount takes a moment), and
+//               pick({ volume }) opens the picker in that drive. The Mac's own disk is left out.
 //   Network:    lan()/storage() answer empty (the Android side looks for stores by DNS-SD); a server is chosen in Files.
 // pick() → { tree, name, volume: null } · reach({ tree }) → { there } · forget({ tree }) ·
 // stat({ tree, path }) → { there, dir, size } · list({ tree, path }) → { entries: [{ name, dir, size }] } ·
@@ -46,17 +50,23 @@ public class FoldersPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
     static let KEY = "sign.folders."
     private let queue = DispatchQueue(label: "sign.folders")
     private var picking: CAPPluginCall?
+    private var pickingVolume: String? // the drive pick() began at, given back so it shows once
     private var open: [String: URL] = [:] // tree → its folder, scope entered
 
     // ---------- the folder ----------
 
     @objc func pick(_ call: CAPPluginCall) {
+        let volume = call.getString("volume")
         DispatchQueue.main.async {
             guard let top = self.bridge?.viewController else { return call.reject("no window") }
             let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.folder], asCopy: false)
             picker.delegate = self
             picker.allowsMultipleSelection = false
+            #if targetEnvironment(macCatalyst)
+            if let v = volume, let drive = FoldersPlugin.drives().first(where: { $0.id == v }) { picker.directoryURL = drive.url }
+            #endif
             self.picking = call
+            self.pickingVolume = volume
             top.present(picker, animated: true)
         }
     }
@@ -72,7 +82,7 @@ public class FoldersPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
                 let tree = UUID().uuidString
                 UserDefaults.standard.set(bookmark, forKey: FoldersPlugin.KEY + tree)
                 self.open[tree] = url
-                call.resolve(["tree": tree, "name": url.lastPathComponent, "volume": NSNull()])
+                call.resolve(["tree": tree, "name": url.lastPathComponent, "volume": self.pickingVolume ?? NSNull()])
             } catch {
                 if entered { url.stopAccessingSecurityScopedResource() }
                 call.reject("the folder could not be kept: \(error.localizedDescription)")
@@ -248,7 +258,46 @@ public class FoldersPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
 
     // ---------- what iOS does not tell ----------
 
-    @objc func volumes(_ call: CAPPluginCall) { call.resolve(["volumes": []]) }
+    @objc func volumes(_ call: CAPPluginCall) {
+        #if targetEnvironment(macCatalyst)
+        call.resolve(["volumes": FoldersPlugin.drives().map { ["id": $0.id, "label": $0.label] }])
+        #else
+        call.resolve(["volumes": []])
+        #endif
+    }
+
+    #if targetEnvironment(macCatalyst)
+    // ---------- the Mac: drives under /Volumes ----------
+    struct Drive { let id: String; let label: String; let url: URL }
+    private var watcher: DispatchSourceFileSystemObject?
+
+    /** Every mounted drive but the Mac's own disk: its UUID as id (a stick keeps it across renames), else its folder name. */
+    static func drives() -> [Drive] {
+        let keys: Set<URLResourceKey> = [.volumeUUIDStringKey, .volumeLocalizedNameKey, .volumeIsRootFileSystemKey, .volumeIsBrowsableKey]
+        let own = Set([URL(fileURLWithPath: "/"), URL(fileURLWithPath: NSHomeDirectory())].compactMap { try? $0.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString })
+        let all = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: "/Volumes", isDirectory: true), includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])) ?? []
+        return all.compactMap { url in
+            guard url.resolvingSymlinksInPath().path != "/", let v = try? url.resourceValues(forKeys: keys) else { return nil }
+            if v.volumeIsRootFileSystem == true || v.volumeIsBrowsable == false { return nil }
+            if let id = v.volumeUUIDString, own.contains(id) { return nil } // a mount point not yet mounted lies on my own disk
+            return Drive(id: v.volumeUUIDString ?? url.lastPathComponent, label: v.volumeLocalizedName ?? url.lastPathComponent, url: url)
+        }
+    }
+
+    override public func load() {
+        let fd = Darwin.open("/Volumes", O_EVTONLY)
+        guard fd >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .link, .rename, .delete], queue: .main)
+        source.setEventHandler { [weak self] in
+            self?.notifyListeners("volumes", data: [:])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self?.notifyListeners("volumes", data: [:]) }
+        }
+        source.setCancelHandler { Darwin.close(fd) }
+        source.resume()
+        watcher = source
+    }
+    #endif
+
     @objc func lan(_ call: CAPPluginCall) { call.resolve([:]) }
     @objc func storage(_ call: CAPPluginCall) { call.resolve(["storage": []]) }
 }
