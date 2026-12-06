@@ -52,6 +52,11 @@ export const RAILED = ['initial', 'date', 'spot'];
  * The rails open at once (28.11.), in the order they were opened; the last is f.open. A filter object that only says
  * open (older code, tests) has that one rail; open = null means none.
  */
+/** How far a sense is zoomed (06.12.): its step on its ladder (0 = coarsest), or null = one by one / not arranged by it. */
+export function levelOf(f, zone) {
+  const g = [f?.group, f?.cross, ...(f?.more ?? [])].find((x) => x?.by === zone);
+  return g && g.level < (LADDERS[zone]?.length ?? 0) ? g.level : null;
+}
 export function railsOpen(f) {
   if (!f?.open) return [];
   const list = (f.opened ?? []).filter((z) => RAILED.includes(z) && z !== f.open);
@@ -85,8 +90,10 @@ export function autoGroup(f, entries, { many = MANY, extra = null } = {}) {
  * "Anordnung als Graph nach Nähe in mehreren Hinsichten") – the lagoon then lies as a graph by nearness in all of them
  * (similar-arrange.js); each steps and goes like the second. The first one closed = the next becomes the first. → filters
  */
+/** How far two fingers must go apart or together before a step counts (06.12., user: „leicht zusammenzoome“): 5 %, before 12 %. */
+export const LIGHT = 0.05;
 export function zoomZone(f, zone, scale) {
-  const ladder = LADDERS[zone], out = scale > 1.12, inn = scale < 0.88;
+  const ladder = LADDERS[zone], out = scale > 1 + LIGHT, inn = scale < 1 - LIGHT;
   if (!ladder || (!out && !inn)) return f;
   const value = { ...f.value }, g = f.group ?? null, c = f.cross ?? null, more = f.more ?? [];
   const shifted = f.more ? { more: more.slice(1) } : {}; // the first sense goes: every other moves up one
@@ -326,6 +333,20 @@ export function movedSpan(span, from, to) {
   if (!delta) return span;
   const add = (ms) => { const d = new Date(ms); return (unit === 1 ? new Date(d.getFullYear() + delta, d.getMonth(), d.getDate(), d.getHours()) : unit === 2 ? new Date(d.getFullYear(), d.getMonth() + delta, d.getDate(), d.getHours()) : new Date(d.getFullYear(), d.getMonth(), d.getDate() + delta, d.getHours())).getTime(); };
   return [add(span[0]), add(span[1] + 1) - 1]; // the end: the first moment after it moved, less one
+}
+
+/**
+ * The chosen letters pushed along the letters' rail (06.12., user: „einen Bereich markieren und dann diesen über Leiste
+ * oder Karte bewegen … in Echtzeit“), as the date's span: the finger came down on `from` inside what is chosen and is on
+ * `to` now – the run moves by as many letters, as long as it was, stopping at the rail's ends.
+ * keys: the rail's letters in order · chosen: the letters chosen (one run) · → the letters now, or null (from outside it)
+ */
+export function movedLetters(keys, chosen, from, to) {
+  const at = chosen.map((k) => keys.indexOf(k)).filter((i) => i >= 0).sort((a, b) => a - b);
+  const i = keys.indexOf(from), j = keys.indexOf(to);
+  if (!at.length || i < 0 || j < 0 || !chosen.includes(from) || at.at(-1) - at[0] + 1 !== at.length) return null;
+  const shift = Math.max(-at[0], Math.min(keys.length - 1 - at.at(-1), j - i));
+  return keys.slice(at[0] + shift, at.at(-1) + shift + 1);
 }
 
 /**

@@ -53,6 +53,24 @@ export function middleNow(o) {
   return middles.get(id);
 }
 
+/**
+ * Chosen cells pushed across the map (06.12., user: „einen Bereich … über Leiste oder Karte bewegen und in Echtzeit
+ * sehen“): every cell moves as far as from → to, each at its own resolution. → the cells, written as they came, or null while h3 is not loaded.
+ */
+export function shiftedNow(cells, from, to, h = lib) {
+  if (!h?.latLngToCell || !h?.getResolution || !h?.cellToLatLng) return null;
+  const mid = (o) => { try { return h.cellToLatLng(String(o).replace(/^o_/, '')) ?? null; } catch { return null; } };
+  const a = mid(from), b = mid(to);
+  if (!a || !b) return null;
+  const out = [];
+  for (const c of cells) {
+    const m = mid(c), id = String(c).replace(/^o_/, '');
+    if (!m) return null;
+    try { const cell = h.latLngToCell(Math.max(-89.9, Math.min(89.9, m[0] + b[0] - a[0])), m[1] + b[1] - a[1], h.getResolution(id)); out.push(String(c).startsWith('o_') ? `o_${cell}` : cell); } catch { return null; } // written as it came: with o_ or the bare cell
+  }
+  return [...new Set(out)];
+}
+
 /** The outline of a cell, for the map of Similar's spots (22.11.): 'o_…' → [[lat, lon], …]. */
 export async function outlineOf(o, { load = null } = {}) {
   return (await h3(load)).cellToBoundary(String(o).replace(/^o_/, ''));

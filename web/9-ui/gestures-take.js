@@ -40,15 +40,17 @@ import { underStroke, twisted, ZOOM_MAX, TWIST, BRUSH } from './similar-lagoon.j
 import { towards } from './connections.js';
 import { SPACE, shownView } from './paint-over.js';
 import { MAP_RES, resSeen } from './dune-map.js';
-import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, railsOpen, openRail, closeZone, openCell, LADDERS } from './similar-zoom.js';
+import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, railsOpen, openRail, closeZone, openCell, LADDERS, LIGHT, movedLetters } from './similar-zoom.js';
 import { arrange, layoutOf, arrangementOf, TURN, LINES_FIRST, withLantern } from './similar-arrange.js';
 import { dragTurn, snap as snapFace, twistOf } from './graph-space.js';
 import { watchHand, commandOf } from './graph-hand.js';
 import { loadHolistic } from '../6-compute/holistic.js';
 import { roleAt } from './touch.js';
+import { shiftedNow } from '../5-take/where.js';
 import { SECTORS, READY, wideOpen, stepRange } from './similar-range.js';
 import { insertGesture, fromField, contextTree, leadOf } from '../1-model/context.js';
-import { removeBefore, nestBetween, closeAt, unwrapAt, appendWord, toFront, takeOut, openAt } from '../1-model/context-edit.js';
+import { removeBefore, nestBetween, closeAt, unwrapAt, appendWord, toFront, takeOut, openAt, pickUp } from '../1-model/context-edit.js';
+import { typingSlot } from './onboarding-steps.js';
 import { PASSWORD_PARTS } from '../8-join/flow.js';
 import { flipPicture, focusAt, mainLens } from './camera.js';
 import { BOW } from './paint.js';
@@ -160,11 +162,11 @@ export function gesturesOf(A) {
         return A.dispatch({ type: 'similar', level: 'many' });
       }
       if (r === 'window') return focusHere(ev);
-      if (r === 'screen' && A.L && A.st.strands.x && ev.y > A.L.cy + A.L.R + 10 * A.L.k && Math.abs(ev.x - A.L.cx) < A.L.rx + 60 * A.L.k) return openTyping('context'); // anywhere under the bottom arc = write (17.11.)
+      if (r === 'screen' && A.L && A.st.strands.x && ev.y > A.L.cy + A.L.R + 10 * A.L.k && Math.abs(ev.x - A.L.cx) < A.L.rx + 60 * A.L.k) return openTyping('context', ev); // anywhere under the bottom arc = write (17.11.)
       if (r.startsWith('xt:') && !A.st.typing && live(A.st) && !A.st.onboard.on && pathOf(r).some((x) => x > 0)) return frontTake(pathOf(r)); // a take further on: it comes first (26.11.)
       if (r.startsWith('sword:') && A.st.similar === 'single') return isOwn(picked()) ? changeOwn(picked()) : wordsOver(); // the words shown single: one's own = written straight (27.11.), someone else's = into the take window (26.11.)
       if (r.startsWith('tword:')) return wordsOver(A.data.entries?.[Number(r.slice(6))]); // a tile's words in the lagoon: the same (26.11.)
-      if (inRow(r)) return openTyping(r);
+      if (inRow(r)) return openTyping(r, ev);
     }
     if (r.startsWith('tile:') || r === 'single' || (r.startsWith('tword:') && ev.type !== 'tap')) { // a result carried into the take window = it lies there as a line (17.11.; also by its words, 26.11.)
       const key = r === 'single' ? A.st.pick : A.data.entries[Number(r.slice(r.indexOf(':') + 1))]?.key;
@@ -562,7 +564,7 @@ export function gesturesOf(A) {
     if (outer) {
       if (ev.phase !== 'end') return null;
       const f = A.st.filters;
-      if (ev.scale > 1.12 || (ev.scale < 0.88 && railsOpen(f).includes(outer))) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, outer, ev.scale), f, A.data.entries ?? []) }); }
+      if (ev.scale > 1 + LIGHT || (ev.scale < 1 - LIGHT && railsOpen(f).includes(outer))) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, outer, ev.scale), f, A.data.entries ?? []) }); }
       return null;
     }
     const arcRole = [a, b].find((x) => x?.startsWith('strand:'));
@@ -585,7 +587,7 @@ export function gesturesOf(A) {
         if (held && ev.scale > 1.12) return openPart(held); // spread on a cell or an area = only what is in it (28.11.)
         const f = A.st.filters, rails = railsOpen(f), active = f.open && f.open !== 'template' ? f.open : null;
         const onRail = [a, b].map((x) => railOf(x ?? '')).find((z) => z && rails.includes(z));
-        if (onRail && ev.scale > 1.12) { navigator.vibrate?.(10); return A.dispatch({ type: 'filters', filters: { ...f, open: onRail, opened: [...rails.filter((z) => z !== onRail), onRail], full: onRail } }); } // spread on an open rail = over everything (26.11.)
+        if (onRail && !spreadAcross(ev.at, ev.now) && (ev.scale > 1 + LIGHT || ev.scale < 1 - LIGHT)) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, onRail, ev.scale), f, A.data.entries ?? []) }); } // on an open rail (06.12., user: „auf der datumsliste leicht zusammenzoome … zusammenclustert … auseinander wieder auseinander“): squeezed = coarser, spread = finer; over everything: spread across, or held
         const sb = L.similarBox, sideW = Math.max(44 * L.k, sb.w * 0.15), lowSide = ev.centre.y > sb.y + sb.h && ev.centre.y < (L.bottom ?? innerHeight) ? (ev.centre.x < sb.x + sideW ? 'initial' : ev.centre.x > sb.x + sb.w - sideW ? 'date' : null) : null;
         const edge = zoneOf(sb, ev.centre, L.k) ?? lowSide; // at the outer edge further down too, beside the take (02.12., user: „auch wenn ich weiter unten aufzoome“)
         if (ev.scale > 1.12 && spreadAcross(ev.at, ev.now)) { // spread with a part across = the sense over everything; upright = its rail, as before (27.11.)
@@ -595,7 +597,7 @@ export function gesturesOf(A) {
         // which sense a zoom means (28.11., several rails at once): at the edge of a rail that is open = that one; squeezed at
         // the lower edge = who (it has no rail); else the rail touched last – a view open: zooming anywhere = its steps (22.11.);
         // no rail open = the zone under the fingers
-        const back = ev.scale < 0.88 ? (f.value.cell ? f.group?.by ?? null : f.value.bundle?.by ?? null) : null;
+        const back = ev.scale < 1 - LIGHT ? (f.value.cell ? f.group?.by ?? null : f.value.bundle?.by ?? null) : null;
         const zone = (edge && (rails.includes(edge) || (edge === 'who' && ev.scale < 1) || (edge !== 'who' && ev.scale > 1)) ? edge : null) ?? active ?? (ev.scale > 1 ? edge : null) ?? back; // spread at the edge of a closed rail = that one opens (02.12.: the signs open only by zooming); squeezed, no rail opens (02.12., user: „nur beim Aufzoomen öffnen“)
         if (zone === 'who' && ev.scale > 1) return null; // who only at the button (28.11., user); squeezed at the lower edge = the lagoon bundled by who, as before
         if (zone) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, zone, ev.scale), f, A.data.entries ?? []) }); } // a step with everything in one bundle is passed over (29.11.)
@@ -789,7 +791,25 @@ export function gesturesOf(A) {
   const editing = () => A.data.edit ?? null;
   const textNow = () => editing()?.text ?? A.st.context;
   function setText(text) { if (editing()) { A.data.edit.text = text; A.paint(); } else A.dispatch({ type: 'context', text }); }
-  function openTyping(role) {
+  /**
+   * Where in a word the finger came down (06.12., user: „direkt dort landen wo ich tippe … auch in dem Wort variieren“):
+   * the letter under it, from the text the browser has there; off the word = its end.
+   */
+  function tapOffset(ev, word) {
+    if (!ev || !word || !globalThis.document) return word?.length ?? 0;
+    const pos = document.caretPositionFromPoint?.(ev.x, ev.y), range = pos ? null : document.caretRangeFromPoint?.(ev.x, ev.y);
+    const node = pos?.offsetNode ?? range?.startContainer, at = pos?.offset ?? range?.startOffset;
+    const text = node?.nodeType === 3 ? node.textContent ?? '' : '';
+    const i = text.indexOf(word);
+    return i >= 0 && Number.isFinite(at) && at >= i && at <= i + word.length ? at - i : word.length;
+  }
+  /** The field holds `word` with the caret at `at` letters: typed on, it is placed back where it came from. */
+  function intoField(word, at) {
+    say.value = ZW + word; A.data.typing = word;
+    say.dataset.sel = String(1 + Math.max(0, Math.min(word.length, at)));
+    say.setSelectionRange?.(Number(say.dataset.sel), Number(say.dataset.sel));
+  }
+  function openTyping(role, ev = null) {
     const o = A.st.onboard;
     if (o.on && !o.dropped && !o.name) A.dispatch({ type: 'onboard', patch: { dropped: true } });
     if (A.st.typing && say.value.replace(ZW, '').trim()) commit(); // a second tap while writing: what is written stays where it was, the caret moves on
@@ -800,10 +820,17 @@ export function gesturesOf(A) {
     const open = !take && !A.data.edit && openAt(A.st.context); // a bracket left open in front (26.11.): writing goes on inside it
     A.dispatch({ type: 'caret', at: caretOf(role) ?? (open ? { how: 'in', at: open } : null) });
     A.dispatch({ type: 'typing', on: true });
-    say.value = ZW; A.data.typing = ''; // the mark lets an empty field still feel Backspace (Android keyboards send no key there)
+    say.value = ZW; A.data.typing = ''; delete say.dataset.sel; // the mark lets an empty field still feel Backspace (Android keyboards send no key there)
     if (document.activeElement !== say) say.focus({ preventScroll: true });
     if (document.activeElement !== say) say.dataset.want = '1'; // iOS (30.11.): no keyboard from pointerup – app.js tries again at touchend and click
     say.setSelectionRange?.(1, 1);
+    // a word tapped (06.12.): it goes into the field, the caret at the letter under the finger – changed there, it comes back
+    const slot = o.on ? typingSlot(o) : null, mine = slot === 'name' ? o.name : slot === 'own' ? o.own : '';
+    if (mine) intoField(mine, tapOffset(ev, mine)); // onboarding: the name or one's own word, written on where it was tapped
+    else if (!o.on && role.startsWith('xt:')) {
+      const r = pickUp(textNow(), pathOf(role));
+      if (r) { setText(r.text); A.dispatch({ type: 'caret', at: r.caret }); A.data.join = r.join ? r.caret : null; intoField(r.word, tapOffset(ev, r.word)); }
+    }
     if (o.on) A.syncOnboard();
   }
   /** Backspace with nothing typed (21.11.): the last word before the caret goes. */
@@ -1191,12 +1218,17 @@ export function gesturesOf(A) {
    * Datum scrollen auf der Metadatenauswahl-Leiste, die wir bereits haben“): the chosen period is pushed along with it,
    * as long as it was – the map and the lagoon follow while it moves (similar-zoom.js movedSpan).
    */
-  let pushed = null; // null = no finger on the rail · false = a span is drawn · [from, to] = the period that was grabbed
+  let pushed = null, spanMoved = false; // null = no finger on the rail · false = a span is drawn · [from, to] = the period that was grabbed
   function drawSpan(ev) {
-    if (ev.type !== 'drag') { pushed = null; return null; } // lifted: what was marked stays
+    if (ev.type !== 'drag') { // lifted: what was marked stays – drawn over itself again (pushed and back where it came down) = let go (06.12., user: „wenn ich es wieder markiere die Auswahl wieder entfernt wird“)
+      const grabbed = pushed, now = A.st.filters.on.date ? A.st.filters.value.date : null, again = Array.isArray(grabbed) && spanMoved && now && now[0] === grabbed[0] && now[1] === grabbed[1];
+      pushed = null; spanMoved = false;
+      return again ? setSpan(null) : null;
+    }
     const to = roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '';
     if (!to.startsWith('period:')) return null; // off the rail: the last one on it counts
     const from = ev.role.slice(7), now = A.st.filters.on.date ? A.st.filters.value.date : null;
+    if (to.slice(7) !== from) spanMoved = true;
     if (pushed === null) { const r = periodRange(from); pushed = now && r && r[0] >= now[0] && r[1] <= now[1] ? now : false; }
     const span = pushed ? movedSpan(pushed, from, to.slice(7)) : spanBetween(from, to.slice(7));
     if (!span || (now && now[0] === span[0] && now[1] === span[1])) return null;
@@ -1423,11 +1455,25 @@ export function gesturesOf(A) {
     return best;
   }
   function drawSpots(ev) {
-    if (ev.type !== 'drag') { const had = duneStroke; duneStroke = null; return had?.done.size ? null : undefined; } // lifted: what was marked stays
+    if (ev.type !== 'drag') { // lifted: what was marked stays – pushed and back on the hexagon it came down on = let go (06.12.)
+      const had = duneStroke; duneStroke = null;
+      if (had?.push && had.moved && had.last === had.from) { navigator.vibrate?.(6); const f = A.st.filters; return A.dispatch({ type: 'filters', filters: { ...setFilter(f, 'spot', []), on: { ...f.on, spot: false } } }); }
+      return had?.done.size || had?.push ? null : undefined;
+    }
     const under = roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '', at = under.startsWith('value:spot:') ? under : hexNear(ev); // beside a hexagon or between two (05.12.): the one whose middle the finger is nearest to, within a hexagon's reach – a stroke begins and goes on smoothly
     const met = [...(!duneStroke && (ev.role ?? '').startsWith('value:spot:') ? [ev.role] : []), ...(at.startsWith('value:spot:') ? [at] : [])].map((r) => r.slice(11)); // the hexagon the finger came down on counts, even when it has left it already
     if (!met.length) return duneStroke ? null : undefined;
     const f = A.st.filters, now = f.value.spot ?? [];
+    // came down on what is chosen (06.12., user: „einen Bereich markieren und dann diesen über … Karte bewegen und in Echtzeit sehen“):
+    // the whole choice goes with the finger, hexagon by hexagon (where.js shiftedNow); h3 not loaded yet = as before
+    if (!duneStroke && now.includes(met[0]) && now.length) duneStroke = { push: { base: [...now] }, from: met[0], last: met[0], moved: false, to: false, done: new Set() };
+    if (duneStroke?.push) {
+      const here = met.at(-1);
+      if (here === duneStroke.last) return null;
+      duneStroke.last = here; duneStroke.moved = true;
+      const next = shiftedNow(duneStroke.push.base, duneStroke.from, here);
+      if (!next) { duneStroke.push = null; } else { navigator.vibrate?.(3); return A.dispatch({ type: 'filters', filters: { ...setFilter(f, 'spot', next), on: { ...f.on, spot: next.length > 0 } } }); }
+    }
     duneStroke ??= { to: !now.includes(met[0]), done: new Set() };
     let next = now;
     for (const id of met) { if (duneStroke.done.has(id)) continue; duneStroke.done.add(id); if (next.includes(id) !== duneStroke.to) next = duneStroke.to ? [...next, id] : next.filter((x) => x !== id); }
@@ -1435,15 +1481,27 @@ export function gesturesOf(A) {
     navigator.vibrate?.(4);
     return A.dispatch({ type: 'filters', filters: { ...setFilter(f, 'spot', next), on: { ...f.on, spot: next.length > 0 } } });
   }
-  /** A finger drawn along the letters' rail (28.11., as on the date's): from where it came down to where it is = those letters. */
+  /**
+   * A finger drawn along the letters' rail (28.11., as on the date's): from where it came down to where it is = those
+   * letters. Came down on what is chosen (06.12., user: „einen Bereich markieren und dann diesen über Leiste … bewegen …
+   * in Echtzeit“) = the run is pushed along, as long as it was; pushed and back where it came down = let go.
+   */
+  let lettersGrab = null; // null = no finger · { base, moved } while it is down
   function drawLetters(ev) {
-    if (ev.type !== 'drag') return null;
+    if (ev.type !== 'drag') {
+      const g = lettersGrab, f = A.st.filters, now = f.value.initial ?? [];
+      lettersGrab = null;
+      if (g?.base && g.moved && now.length === g.base.length && now.every((x) => g.base.includes(x))) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: { ...setFilter(f, 'initial', []), on: { ...f.on, initial: false } } }); }
+      return null;
+    }
     const to = roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '';
     if (!to.startsWith('initial:')) return null; // a pale letter or off the rail: the last one counts
     const keys = [...document.querySelectorAll('.rail [data-role^="initial:"]')].map((el) => el.dataset.role.slice(8));
     const a = keys.indexOf(ev.role.slice(8)), b = keys.indexOf(to.slice(8)), f = A.st.filters, now = f.value.initial ?? [];
     if (a < 0 || b < 0) return null;
-    const pick = keys.slice(Math.min(a, b), Math.max(a, b) + 1);
+    lettersGrab ??= { base: now.includes(ev.role.slice(8)) ? [...now] : null, moved: false };
+    if (b !== a) lettersGrab.moved = true;
+    const pick = (lettersGrab.base && movedLetters(keys, lettersGrab.base, ev.role.slice(8), to.slice(8))) || keys.slice(Math.min(a, b), Math.max(a, b) + 1);
     if (pick.length === now.length && pick.every((x) => now.includes(x))) return null;
     navigator.vibrate?.(3);
     return A.dispatch({ type: 'filters', filters: { ...setFilter(f, 'initial', pick), on: { ...f.on, initial: true } } });

@@ -80,7 +80,10 @@ export async function printFile(file) {
   if (!plugin?.print) return false;
   const [uri] = (await cached([file])) ?? [];
   if (!uri) return false;
-  await plugin.print({ path: decodeURI(uri.replace(/^file:\/\//, '')), name: file.name.replace(/\.pdf$/, '') });
+  const path = decodeURI(uri.replace(/^file:\/\//, ''));
+  const there = await cap().Filesystem?.stat({ path: `share/${file.name.replace(/[^\w.\-]+/g, '_')}`, directory: 'CACHE' }).then(() => true, () => false);
+  if (there === false) throw new Error(`not in the cache: ${path.slice(path.lastIndexOf('/') + 1)}`); // written, yet gone (06.12., user: „im Cache dann nicht vorhanden“): said, so the sheet goes the other way
+  await plugin.print({ path, name: file.name.replace(/\.pdf$/, '') });
   return true;
 }
 
