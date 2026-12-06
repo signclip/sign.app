@@ -184,7 +184,7 @@ video::-webkit-media-controls { display: none !important; }
 /* a finger rests on it (touch.js, 27.11.): a little darker; the senses in the row a little smaller too */
 .chip.down, .kind-bubble.down, .bundle.down, #similar .tile.down, .rail-list span.down, .rail-order.down, .key.down, .cal-day.down, .cal-title.down, .cal-year.down, .quick .q.down, #sharing-html .tile.down { filter: brightness(.88); }
 .quick .q.down { transform: scale(.93); }
-.rail { position: absolute; display: flex; background: color-mix(in srgb, var(--paper) 86%, transparent); border: 1.5px solid var(--sc-stroke); border-radius: 16px; overflow: hidden; animation: rail-in .22s ease-out both; }
+.rail { position: absolute; display: flex; background: color-mix(in srgb, var(--nest) 70%, var(--heap-sand)); border: 1.5px solid color-mix(in srgb, var(--nest-b) 35%, var(--nest)); /* 06.12. (user: „die leisten sollen in einem gelbpastell beige sein“) */ border-radius: 16px; overflow: hidden; animation: rail-in .22s ease-out both; }
 .rail.upright { flex-direction: column; align-items: stretch; animation: rail-down .24s ease-out both; } /* unfolds from its sign in the row */ .rail.upright { z-index: 3; } /* 30.11.: it begins in its sign of the row and reaches down over the take window to the screen's edge */
 .rail.upright.slim .rail-list.scaled { position: relative; flex: 1 1 auto; margin: 4px 0 8px; } .rail.upright.slim .rail-list.scaled span { position: absolute; left: 0; right: 0; flex: none; max-height: none; } .rail.upright.slim .rail-list.scaled span i { height: 100%; margin: 0 auto; } .rail-list.scaled .month-at { position: absolute; left: 9px; right: 9px; height: 1.5px; border-radius: 1px; background: var(--sc-stroke); opacity: .55; } /* the date over the whole length, as it lies in time (30.11.) */
 @keyframes rail-down { from { opacity: .3; clip-path: inset(0 0 100% 0 round 16px); } to { opacity: 1; clip-path: inset(0 0 0 0 round 16px); } }
@@ -249,6 +249,7 @@ video::-webkit-media-controls { display: none !important; }
 @keyframes over-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 .over-panel .dune-map { border-radius: 20px; }
 .over-body { position: absolute; left: 0; width: 100%; }
+.over-land { position: absolute; top: 0; bottom: 0; } .over-panel > .rail { z-index: 1; } /* the large map between the letters and the date (06.12.) */
 .over-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 34px; color: var(--sc-stroke); }
 .cal { position: absolute; inset: 0; overflow-y: auto; touch-action: pan-y; padding: 14px 16px 60px 16px; overscroll-behavior: contain; scrollbar-width: none; } .cal::-webkit-scrollbar { display: none; }
 .cal-year { font: 700 15px Inter, system-ui, sans-serif; color: var(--mut); margin: 6px 0 4px; display: inline-block; padding: 2px 8px; border-radius: 9px; } .cal-year.on { background: var(--sc-stroke); color: #fff; }
@@ -363,6 +364,14 @@ video::-webkit-media-controls { display: none !important; }
 .sw-net { fill: var(--nest); stroke: var(--nest-b); stroke-width: 1.5; stroke-dasharray: 5 5; }
 /* cove (05.12., cove-view.js): one line where similar lies – the overview, cards as wide as their room given, streams, ways */
 #cove { position: absolute; inset: 0; pointer-events: none; }
+.ripple { position: fixed; pointer-events: none; z-index: 29; overflow: hidden; } /* the rings of nearness over a map (06.12., ripple.js) */
+.ripple-ring { fill: none; stroke: var(--sc-stroke); stroke-width: 2px; vector-effect: non-scaling-stroke; opacity: 0; animation-timing-function: cubic-bezier(.2,.6,.3,1); animation-fill-mode: both; }
+.ripple-ring.out { animation-name: ripple-out; } .ripple-ring.in { animation-name: ripple-in; }
+@keyframes ripple-out { 0% { transform: scale(0); opacity: .9; } 100% { transform: scale(1); opacity: 0; } }
+@keyframes ripple-in { 0% { transform: scale(1); opacity: 0; } 100% { transform: scale(0); opacity: .9; } }
+.ripple-lit { fill: var(--sc-stroke); fill-opacity: 0; stroke: none; animation: ripple-lit 900ms ease-out both; }
+@keyframes ripple-lit { 0% { fill-opacity: 0; } 25% { fill-opacity: .55; } 100% { fill-opacity: .12; } }
+#similar.coved { visibility: hidden; } #similar.coved > .quick, #similar.coved > .rail { visibility: visible; } /* cove: the row and the open rails stay where they are (06.12.) */
 #cove .cv-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 #cove .cv-html > * { position: absolute; }
 #cove [data-role] { pointer-events: auto; touch-action: none; }

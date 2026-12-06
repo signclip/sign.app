@@ -25,6 +25,7 @@
 import { coveView, fitOf } from './cove-view.js';
 import { lineOf, chosenOf, stubsOf } from '../1-model/cove-line.js';
 import { flowsHere, whereOf, ME } from '../2-storage/flow-count.js';
+import { layoutOf } from './similar-arrange.js';
 
 /** My sharing points as cards (mine): open: Map(n → { store, entry }) → [{ id (its address), label, given, used }] */
 export async function mineItems(open) {
@@ -90,10 +91,10 @@ export function coveOf(A) {
     paint(L) {
       let el = document.getElementById('cove');
       const c = D(), lagoon = document.getElementById('similar');
-      if (!c || !L?.similarBox || A.st.similar === 'closed') { if (el) el.hidden = true; if (lagoon) lagoon.style.visibility = ''; return; }
+      if (!c || !L?.similarBox || A.st.similar === 'closed') { if (el) el.hidden = true; lagoon?.classList.remove('coved'); return; }
       if (!el) { el = document.createElement('div'); el.id = 'cove'; el.innerHTML = '<svg class="cv-svg" xmlns="http://www.w3.org/2000/svg"></svg><div class="cv-html"></div>'; lagoon.after(el); }
-      el.hidden = false; if (lagoon) lagoon.style.visibility = 'hidden';
-      box = L.similarBox; k = L.k ?? 1;
+      el.hidden = false; lagoon?.classList.add('coved'); // the tiles go, the row and the open rails stay (06.12., user: „sowohl bei sharingpoints als auch bei der Karte … die Leisten für Datum und Anfangsbuchstaben“)
+      k = L.k ?? 1; box = layoutOf(L.similarBox, A.st.filters, k, A.data.duneMap ?? null, L.bottom).parts.inner; // between the rails, under the row and the map
       ensure();
       const v = coveView({ ...c, items: chosenNow(c), span: spanOf(), me: c.kind === 'mine' ? c.title : 'me', names: new Map(c.items.map((x) => [x.id, x.label])) }, box, k);
       el.querySelector('.cv-svg').innerHTML = v.svg; el.querySelector('.cv-html').innerHTML = v.html;

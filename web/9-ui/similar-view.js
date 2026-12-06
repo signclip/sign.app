@@ -171,7 +171,7 @@ export function lagoonParts(box, open = null, k = 1, bottom = null) {
   // over the take window's edge; the map lies between them, its arrow right under ◎ (spot.mid: the sign's middle)
   // (30.11., then: „achte auf Zentrierung · kann der Pfeil und das Symbol direkt zusammen mit einem Hintergrund“): the
   // rail holds its sign at its top, the arrow under it, one background – centred on where the sign stands in the row
-  const top = quick.y - 2 * k, down = bottom != null ? Math.max(top + 120 * k, bottom) : box.y + box.h, sign = 15 * k; // the sign: 30 px round, its middle 15 px in from the row's end · down: where they end with the keyboard open (layout.js takeLayout bottom, 02.12.), at least 120 px long
+  const top = quick.y - 2 * k, down = box.y + box.h, sign = 15 * k; // 06.12. (user: „soll unten das takefenster genauso groß bleiben“): the rails end with the lagoon, above the take // the sign: 30 px round, its middle 15 px in from the row's end · down: where they end with the keyboard open (layout.js takeLayout bottom, 02.12.), at least 120 px long
   const left = list.includes('initial'), right = list.includes('date');
   if (left) rails.initial = { x: quick.x + sign - (RAIL.initial * k) / 2, y: top, w: RAIL.initial * k, h: down - top, mid: quick.x + sign };
   if (right) rails.date = { x: quick.x + quick.w - sign - (RAIL.date * k) / 2, y: top, w: RAIL.date * k, h: down - top, mid: quick.x + quick.w - sign };
@@ -180,9 +180,10 @@ export function lagoonParts(box, open = null, k = 1, bottom = null) {
     const free = box.h - q - g - pad;
     let h = Math.max(Math.min(RAIL.spotMin * k, box.h * 0.6), Math.min(box.h * RAIL.spotShare, box.h - q - g - RAIL.tilesMin * k));
     if (free - h < RAIL.tilesMin * k) h = Math.max(48 * k, Math.min(h, free * 0.45)); // a low lagoon (28.11.: a tablet upright, 251 px – the map took 150 px and no tile was left): the map 45 % of what is free
-    const mx0 = left ? x0 : box.x + 4 * k, mx1 = right ? x1 : box.x + box.w - 4 * k;
-    rails.spot = { x: mx0, y: box.y + q, w: mx1 - mx0, h, mid: box.x + box.w / 2 }; // under the row, between the upright rails; mid: where ◎ and its sign below it stand
-    inner.y = rails.spot.y + h + pad; inner.h = box.y + box.h - g - inner.y;
+    const room = (z) => quick.x + sign + (RAIL[z] * k) / 2 + pad; // the map in the middle, the rails' room kept on both sides whether they are open or not (06.12., user: „die Karte soll mittig bleiben und links und rechts den Platz für die Leisten lassen“)
+    const mx0 = Math.max(x0, room('initial')), mx1 = Math.min(x1, box.x + box.w - (room('date') - box.x));
+    rails.spot = { x: mx0, y: top, w: mx1 - mx0, h: h + (box.y + q - top), mid: box.x + box.w / 2 }; // up to the top, under the row, between the upright rails (06.12., user: „lassen die Karte bis an den oberen Rand gehen“); mid: where ◎ stands over it
+    inner.y = rails.spot.y + rails.spot.h + pad; inner.h = box.y + box.h - g - inner.y;
   }
   inner.x = x0; inner.w = x1 - x0;
   inner.w = Math.max(40 * k, inner.w); inner.h = Math.max(40 * k, inner.h);

@@ -31,7 +31,7 @@ import { initial, next } from './take-state.js';
 import { takeLayout, markedButton } from './layout.js';
 import { outline } from './form.js';
 import { takeSvg, nowHtml, rowHtml } from './paint.js';
-import { similarHtml } from './paint-similar.js';
+import { similarHtml, railHtml } from './paint-similar.js';
 import { morph } from './morph.js';
 import { arrangementOf, turnOf, layoutOf } from './similar-arrange.js';
 import { leaving, turn } from './turn.js';
@@ -95,9 +95,10 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // too (chains, words, small pictures, a stub per large file), for the index and the lagoon at the device's speed.
   const near = new LocalStorage(await navigator.storage.getDirectory());
   const chosen = settings.own?.folder ? await folders.open(settings.own.folder).catch(() => null) : null;
-  const store = chosen ? ownFolder(chosen, near) : near;
+  // the folder away (06.12., user: „ohne Neustart und das hinüber kopieren im Background“): takes land whole on the
+  // device; when it is back, attach() and fill() copy them over in the background – the screen stays as it is
+  const store = ownFolder(chosen, near, { onAway: () => ownGone() }); // no folder chosen = the device alone, as before
   store.lasting = chosen ? true : await lasting();
-  const ownAway = Boolean(settings.own?.folder && !chosen); // chosen, but not there now (the stick away): takes land on the device, fill() takes them over when it is back
   const A = { t, settings, person, device, store, sources: [{ name: 'own', store, write: true }], index: null, engine: null,
     st: initial(), data: { thumbs: {}, buttonPic: null, entries: [], typing: '', hint: null, sharing: null, drag: null } };
   const ownKeys = await deviceKeys().then((k) => ({ [device]: k.device.public }), () => ({}));
@@ -248,21 +249,40 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.shake = (role) => { const el = document.querySelector(`[data-role="${role}"]`); el?.classList.add('shake'); setTimeout(() => el?.classList.remove('shake'), 400); navigator.vibrate?.([40, 40, 40]); };
   A.say = (text) => { A.data.note = text; A.paint(); setTimeout(() => { if (A.data.note === text) { A.data.note = ''; A.paint(); } }, 2600); };
   A.keepSettings = () => keep('sign.settings', settings);
-  /** This device's card held (06.12.): the picker – the folder chosen holds all my takes from now on; the app starts anew on it. */
+  /** This device's card held (06.12.): the picker – the folder chosen holds all my takes from now on, everything so far moves over in the background. */
   A.chooseOwn = async () => {
     if (!canPick()) return false;
     try { const { name } = await folders.pick('own'); settings.own = { folder: 'own', name }; A.keepSettings(); } catch { return false; } // closed the picker: as it was
-    location.reload();
+    const folder = await folders.open('own', { ask: true }).catch(() => null);
+    if (!folder) { location.reload(); return true; }
+    store.attach(folder);
+    A.say?.(t('own.back', { name: settings.own.name ?? '' }));
+    fillOwn();
     return true;
   };
-  if (store.chosen) setTimeout(() => store.fill({ pause: () => new Promise((go) => setTimeout(go, 4)) }).then((r) => { if (r.toFar || r.toNear) A.reindex?.({ all: true }); }, (err) => console.warn('own folder', err)), 3000); // what is missing on either side, once after the start
-  if (ownAway) setTimeout(() => A.say?.(t('own.away', { name: settings.own.name ?? '' })), 1500);
-  // my own folder back (06.12.): the app comes to the front with the stick in again – it starts anew on the folder, and
-  // fill() takes over what was made meanwhile; while it is open nothing changes under the fingers
-  if (ownAway) {
-    const back = async () => { if (globalThis.document?.visibilityState !== 'hidden' && (await folders.there(settings.own.folder).catch(() => false))) location.reload(); };
-    globalThis.document?.addEventListener?.('visibilitychange', () => back());
-    globalThis.Capacitor?.Plugins?.App?.addListener?.('resume', () => back());
+  const fillOwn = () => store.fill({ pause: () => new Promise((go) => setTimeout(go, 4)) }).then((r) => { if (r.toFar || r.toNear) A.reindex?.({ all: true }); }, (err) => console.warn('own folder', err));
+  if (!store.away) setTimeout(fillOwn, 3000); // what is missing on either side, once after the start
+  // my own folder back (06.12.): looked at every OWN_MS while it is away and Sign is in front, and when Sign comes to
+  // the front – there again = attach, and fill() copies over in the background
+  const OWN_MS = 3000; // a reach() of the plugin or a look into the folder: a few ms
+  let looking = null;
+  const ownBack = async () => {
+    if (!settings.own?.folder || !store.away || globalThis.document?.visibilityState === 'hidden') return;
+    const folder = await folders.open(settings.own.folder).catch(() => null);
+    if (!folder || !store.away) return;
+    store.attach(folder);
+    clearInterval(looking); looking = null;
+    A.say?.(t('own.back', { name: settings.own.name ?? '' }));
+    fillOwn();
+  };
+  function ownGone() {
+    A.say?.(t('own.away', { name: settings.own?.name ?? '' }));
+    looking ??= setInterval(ownBack, OWN_MS);
+  }
+  if (settings.own?.folder) {
+    globalThis.document?.addEventListener?.('visibilitychange', () => ownBack());
+    globalThis.Capacitor?.Plugins?.App?.addListener?.('resume', () => ownBack());
+    if (store.away) setTimeout(ownGone, 1500);
   }
   const hereNow = () => ({ on: settings.showHere !== false, point: settings.showHere !== false ? A.take?.herePoint?.() ?? null : null }); // this device's own position on its map (29.11.); on/off by tapping ◎ while the map is shown (02.12.)
   A.lang = lang;
@@ -528,7 +548,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     }
     A.data.lastLevel = st.similar;
     A.cove?.paint(L); // cove where similar lies, the rails above it (05.12.)
-    const over = overHtml(st, { w: innerWidth, h: innerHeight }, { ...(A.data.similarLists ?? {}), duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, me: A.person?.label ?? '', lang, k: L.k, here: hereNow(), looks: A.data.looks ?? {}, space: A.st.space ?? null }); // a sense over everything (26.11.)
+    const over = overHtml(st, { w: innerWidth, h: innerHeight }, { ...(A.data.similarLists ?? {}), duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, me: A.person?.label ?? '', lang, k: L.k, here: hereNow(), looks: A.data.looks ?? {}, space: A.st.space ?? null, rail: (z, r) => railHtml(z, r, st.filters, A.data.similarLists?.all ?? [], { k: L.k, lang, reach: A.data.similarLists?.reach ?? [] }) }); // a sense over everything (26.11.); the letters and the date beside the large map (06.12.)
     if ($('#over').dataset.text !== over) { morph($('#over'), over); $('#over').dataset.text = over; }
     const cg = $('#carry'), c = A.data.carry; // what is carried follows the finger
     cg.hidden = !c;

@@ -50,9 +50,8 @@ export function quickHtml(f, box, { open = null, opened = null, here = null } = 
   // 30.11. (user: „Pfeil und Symbol direkt zusammen mit einem Hintergrund · bei Ort genauso ein Pfeil für nah/fern · das
   // GPS-Symbol … es ist dasselbe“): an open upright rail holds its own sign at its top, the arrow under it (paint-similar.js
   // railHtml); the map the same – its sign ⌖ is the own position (ringed while on, held = on/off), the arrow under it
-  const turnedSpot = (f.order.spot ?? 'az') === 'za';
   const one = (z) => ((z === 'initial' || z === 'date') && rails.includes(z) ? '<span class="q gone"></span>'
-    : z === 'spot' && rails.includes('spot') ? `<span class="q-head" data-key="pill:spot">${sign(z)}<em class="rail-order" data-role="order:spot">${turnedSpot ? '↑' : '↓'}</em></span>` : sign(z)); // as the date: the sign, the arrow under it – down = nearest first, up = farthest first
+    : sign(z)); // the map: its sign alone (06.12., user: „die Pfeile in den Leisten bedeuten die Reihenfolge … der Pfeil in der Karte … möglichst weit weg … lassen wir den Pfeil erstmal weg“) – the map reaches up to the top, under the row
   return `<div class="quick" data-key="quick" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${one('initial')}<span class="q-mid">${one('spot')}</span>${one('date')}</div>`;
 }
 
@@ -202,6 +201,8 @@ export function spaceHtml(map, v, all, f, box, space, { k = 1, lang = 'de' } = {
 }
 /** What a map shows now, in degrees (30.11., for its land after the fingers moved it): { lon0, lon1, lat0, lat1 } or null. */
 export const shownView = (id) => memo.get(id)?.v?.view ?? null;
+/** Where the areas of a map lie as drawn last (06.12., for the rings of nearness: ripple.js): [{ id, x, y, d, n }] */
+export const mapHexes = (id) => memo.get(id)?.v?.hexes ?? [];
 /**
  * A spot written at the map's lower edge (30.11., user: „Möglichkeit zu schreiben unten: Städte oder ///“): a town of the
  * base map, coordinates, a map link or geo: – Enter = its surroundings are chosen (gestures-take.js, similar-flow.js
@@ -222,7 +223,18 @@ const ids = new WeakMap(); let next = 1;
 const identity = (o) => { if (!o) return '0'; if (!ids.has(o)) ids.set(o, next++); return ids.get(o); };
 
 /** HTML of the sense shown over everything, or ''. data: { all, reach, duneMap, duneBase, me, lang, k } */
-export function overHtml(st, size, { all = [], reach = [], duneMap = null, duneBase = null, spots = [], me = '', lang = 'de', k = 1, here = null, marks = [], opened = null, looks = {}, space = null } = {}) {
+export const SIDE_W = 26; // px at k = 1: a rail beside the large map (as RAIL.initial, RAIL.date in similar-view.js)
+/** The rails beside the large map (06.12.): the letters left, the date right, each when open; the map between them. → { initial?, date?, land: { x, w } } inside the panel */
+export function overSides(f, box, k = 1, top = (QUICK_H + 6) * k) {
+  const open = railsOpen(f), out = {}, gap = 6 * k, w = SIDE_W * k, h = box.h - top - gap;
+  let x0 = 0, x1 = box.w;
+  if (open.includes('initial')) { out.initial = { x: gap, y: top, w, h }; x0 = gap + w + gap; }
+  if (open.includes('date')) { out.date = { x: box.w - gap - w, y: top, w, h }; x1 = box.w - gap - w - gap; }
+  if (x0 || x1 < box.w) { const room = Math.max(x0, box.w - x1); x0 = room; x1 = box.w - room; } // the map stays in the middle (06.12., user: „Die Karte soll mittig bleiben“)
+  out.land = { x: x0, w: Math.max(80 * k, x1 - x0) };
+  return out;
+}
+export function overHtml(st, size, { all = [], reach = [], duneMap = null, duneBase = null, spots = [], me = '', lang = 'de', k = 1, here = null, marks = [], opened = null, looks = {}, space = null, rail = null } = {}) { // rail (06.12.): (z, box) → the rail's HTML (paint-similar.js railHtml), for the rails beside the large map
   const f = st.filters, z = f.full;
   if (!z || z === 'who' || !railsOpen(f).includes(z) || (st.similar !== 'many' && st.similar !== 'full')) return ''; // who: never here (28.11.) – its sign opens the view of the button
   // the row stays at the top (27.11.): another sense tapped = that one over everything, its own = back to its rail.
@@ -230,7 +242,10 @@ export function overHtml(st, size, { all = [], reach = [], duneMap = null, duneB
   const box = overBox(size, k), top = (QUICK_H + 6) * k, below = { x: box.x, y: box.y + top, w: box.w, h: box.h - top };
   const row = quickHtml(f, { x: 8 * k, y: 6 * k, w: box.w - 16 * k, h: (QUICK_H - 6) * k }, { open: z, here });
   const under = (html) => `<div class="over-body" style="top:${px(top)};height:${px(below.h)}">${html}</div>`;
-  const body = z === 'spot' ? spotOver(f, box, { duneMap, duneBase, k, lang, top, here, all, marks, opened, look: looks['over-map'] ?? null, space }) : under(z === 'date' ? dateOver(f, below, { all, lang, k }) : lettersOver(f, below, { all, k }));
+  const sides = z === 'spot' && rail ? overSides(f, box, k, top) : null; // 06.12. (user: „in der Vollbild … links und rechts … die Leisten für Datum und Anfangsbuchstaben öffnen und schließen“)
+  const land = sides?.land ?? { x: 0, w: box.w };
+  const spotted = () => `<div class="over-land" style="left:${px(land.x)};width:${px(land.w)}">${spotOver(f, { ...box, w: land.w }, { duneMap, duneBase, k, lang, top, here, all, marks, opened, look: looks['over-map'] ?? null, space })}</div>${['initial', 'date'].filter((s) => sides?.[s]).map((s) => rail(s, sides[s])).join('')}`;
+  const body = z === 'spot' ? spotted() : under(z === 'date' ? dateOver(f, below, { all, lang, k }) : lettersOver(f, below, { all, k }));
   return `<div class="over-panel ${z}" data-key="over:${z}" data-role="over" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${body}${row}</div>`;
 }
 

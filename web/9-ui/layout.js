@@ -115,7 +115,7 @@ function takeLayoutOf(size, similar = 'closed', form = { round: 1, aspect: 1 }, 
         // the letters' and the date's rails reach down over the take (01.12., user: „wenn Datums- und Anfangsbuchstaben-
         // Leiste geöffnet, soll sich das take-Fenster mit den Bögen dazwischen passen, statt dass die Leisten überlagern“):
         // the window with its arcs (≈ 0.9 ring on each side) fits between them, centred there, smaller if it must
-        const b = size.between;
+        const b = null; // 06.12. (user: „soll unten das takefenster genauso groß bleiben“): the rails end above the take, the take keeps its size – size.between no longer shrinks it
         if (b && b.right > b.left) {
           const fitScale = (b.right - b.left) / (2 * rx0 + 2 * (0.8 * ring + 24 * k)); // the arcs shrink with the window; outermost: the line (0.8 ring) and its band when marked (± 15 + 9 px) – 02.12., user: it was cut by the rails
           scale = Math.max(0.3, Math.min(scale, fitScale));

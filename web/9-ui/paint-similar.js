@@ -155,7 +155,7 @@ const ALPHABET = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
  * The rail of the open sense (26.11.). Upright bars: letters (left) and the calendar (right), the arrow on top;
  * lying: the spot's map (top), the arrow at the left end. What is chosen is filled. who has none (28.11.).
  */
-function railHtml(z, r, f, all, { chosenTakes = [], k, lang, reach, duneMap, duneBase, spots, here = null, marks = [], opened = null, look = null }) {
+export function railHtml(z, r, f, all, { chosenTakes = [], k, lang, reach, duneMap, duneBase, spots, here = null, marks = [], opened = null, look = null }) {
   const mark = (n) => (n ? `<u class="mk">${n}</u>` : ''); // how many of what is marked in the lagoon lie here (04.12., cross-filter as in Embedding Atlas)
   const box = `left:${px(r.x)};top:${px(r.y)};width:${px(r.w)};height:${px(r.h)}`, turned = z === 'date' ? f.order.date === 'old' : (f.order[z] ?? 'az') === 'za';
   const upright = z === 'initial' || z === 'date';
