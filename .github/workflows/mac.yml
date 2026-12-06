@@ -6,7 +6,7 @@
 # are left out on the Mac, and the Filesystem plugin (its library has no Mac part: files to share go the browser's way). Notarized and in the App Store only with the account (99 €/year). Free for this public repo.
 name: mac
 on:
-  push: { branches: [main, mac] } # mac: while it is being built
+  push: { branches: [main] }
   workflow_dispatch:
 jobs:
   app:
