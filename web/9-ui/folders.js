@@ -44,6 +44,8 @@ async function run(mode, fn) {
 const plugin = () => globalThis.Capacitor?.Plugins?.Folders ?? null;
 
 export const canPick = () => Boolean(plugin()) || typeof globalThis.showDirectoryPicker === 'function';
+/** A folder can at least be read once (Safari): an input that takes a folder. */
+export const canReadOnce = (doc = globalThis.document) => Boolean(doc?.createElement) && 'webkitdirectory' in doc.createElement('input');
 
 /** A folder of the phone as a store: LocalStorage over its handle; a video plays through readPiece (no file "as it lies"). */
 export const pluggedStore = (p, tree, name) => Object.assign(new LocalStorage(pluggedFolder(p, tree, name)), { blob: undefined });
@@ -79,6 +81,32 @@ export const folders = {
     if (state !== 'granted') return null;
     try { for await (const _ of handle.keys()) break; } catch { return null; } // unplugged disk
     return new LocalStorage(handle);
+  },
+  /**
+   * Is the folder there now (06.12.)? Without asking anything – the phone's plugin looks (reach), a folder the browser
+   * opened is read once. iOS tells an app nothing when a stick comes: this is asked instead, again and again.
+   */
+  async there(id) {
+    const handle = await run('readonly', (s) => s.get(id)).catch(() => null);
+    if (!handle) return false;
+    if (handle.plugged) return Boolean((await plugin()?.reach({ tree: handle.tree }).catch(() => null))?.there);
+    if ((await handle.queryPermission?.({ mode: 'readwrite' }).catch(() => 'denied')) === 'denied') return false;
+    try { for await (const _ of handle.keys()) break; return true; } catch { return false; }
+  },
+  /**
+   * Safari and every browser without a folder picker (06.12.): a folder chosen to read once – its files as they are,
+   * nothing written there, nothing kept. → File[] (each with webkitRelativePath) or [] when closed.
+   */
+  readOnce(doc = globalThis.document) {
+    return new Promise((done) => {
+      const input = doc.createElement('input');
+      input.type = 'file'; input.multiple = true; input.webkitdirectory = true;
+      input.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+      input.addEventListener('change', () => { done([...(input.files ?? [])]); input.remove(); }, { once: true });
+      input.addEventListener('cancel', () => { done([]); input.remove(); }, { once: true });
+      doc.body.append(input);
+      input.click();
+    });
   },
   async remove(id) {
     const handle = await run('readonly', (s) => s.get(id)).catch(() => null);

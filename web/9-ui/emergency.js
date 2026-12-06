@@ -44,9 +44,10 @@ export function loginOf(spec, path) {
  * x, l, chains, bytes }] · last: upkeep's ruleKey → ms of the last run · project: project.json · joins: [{ label, state, hello, join }] (time labels of the hello and the
  * answer) · passwordGestures: the words of the gestures one joined with, or null (then fields to write by hand) ·
  * signerCode: the paper's signer code, only on the sheet it was made for · signerPaper: { id, day } on every later sheet ·
+ * signerLine: the paper's public half `q_… z_…` (06.12., user: „Wo steht q und z von dem Papier“), for project.json ·
  * services: { moon: n, atlas: n } (service tiles) · spots: [{ name, lat, lon, n }] (share-mount fills them from the o_ cells).
  */
-export function sheetData({ person, device, key, paper, signerCode = null, signerPaper = null, last = {}, joins = [], passwordGestures = null, services = {}, spots = [], date, entries = [], rules = [], open = new Map(), index = null, moon = null, accounts = [], project = null, nameSign = false, gestureSlots = 5, now = Date.now() }) {
+export function sheetData({ person, device, key, paper, signerCode = null, signerPaper = null, signerLine = null, last = {}, joins = [], passwordGestures = null, services = {}, spots = [], date, entries = [], rules = [], open = new Map(), index = null, moon = null, accounts = [], project = null, nameSign = false, gestureSlots = 5, now = Date.now() }) {
   const stats = tally(index ?? EMPTY, { now });
   // when something last went to n (upkeep: ruleKey "from>to mark kinds" → ms), as a day: 15.11.
   const lastOf = (n, marks) => { const ms = Math.max(0, ...Object.entries(last).filter(([k]) => { const m = /^\d+>(\d+) (\w+)/.exec(k); return m && Number(m[1]) === n && marks.includes(m[2]); }).map(([, v]) => v)); return ms ? `${new Date(ms).getDate()}.${new Date(ms).getMonth() + 1}.` : null; };
@@ -80,6 +81,7 @@ export function sheetData({ person, device, key, paper, signerCode = null, signe
     ...(project?.signer ? [{ label: 'signer des Projekts', value: project.signer, small: true }] : []),
     ...(signerCode ? [{ label: 'Ersatz-signer', code: true, value: `sign-signer ${signerCode.replace(/(.{4})/g, '$1 ').trim()}` }] // the code: on the sheet made with it, on no device (27.11.)
       : signerPaper ? [{ label: 'Ersatz-signer', value: `Code steht auf dem Blatt ${signerPaper.day ? `vom ${signerPaper.day}` : 'von früher'} · ${signerPaper.id}`, small: true }] : []),
+    ...(signerLine ? [{ label: 'Ersatz-signer für project.json (q_ z_)', value: signerLine, small: true }] : []), // the public half: from the code, so it can be written into signer (06.12.)
   ] : [];
   const own = countsOf('own') ?? { v: stats.strands.v, a: stats.strands.a, x: stats.strands.x, l: stats.strands.l };
   const flows = rules.filter((r) => ['always', 'ask', 'backup', 'show'].includes(r.mark)).map((r) => ({ from: r.from ?? 0, to: r.to, mark: r.mark }));

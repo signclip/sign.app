@@ -38,7 +38,7 @@
 
 import { saveTake } from '../4-save/save-take.js';
 import { addLine } from '../4-save/add-line.js';
-import { readMarkdown, noteContext, readOutline, whenOf, besideWords } from '../1-model/markdown.js';
+import { readMarkdown, noteContext, readOutline, whenOf, besideWords, signedPage } from '../1-model/markdown.js';
 import { limit, LIMITS } from '../1-model/limits.js';
 
 const WORD = /[\p{L}\p{N}][\p{L}\p{N}\-]*/gu;
@@ -98,18 +98,48 @@ const noteEnding = (name) => { const end = /\.([A-Za-z0-9]{1,8})$/.exec(name)?.[
  * – per embedded file the words of the first note that embeds it and that note's day; wanted = every file a note embeds.
  */
 export function besideOf(notes) {
-  const outlines = [], words = new Map(), made = new Map(), wanted = new Set();
-  for (const n of notes) {
-    const outline = n.text.length <= OUTLINE_MOST ? readOutline(n.text, n.name) : { title: '', properties: [], blocks: [], embeds: [], lines: 0 }, when = whenOf(outline, n.name);
-    outlines.push(outline);
+  const outlines = [], words = new Map(), made = new Map(), wanted = new Set(), at = new Map();
+  for (const n of notes) outlines.push(n.text.length <= OUTLINE_MOST ? readOutline(n.text, n.name) : { title: '', properties: [], blocks: [], embeds: [], lines: 0 });
+  const dunes = dunesOf(outlines);
+  for (const [i, n] of notes.entries()) {
+    const outline = outlines[i], when = whenOf(outline, n.name), where = duneOfNote(outline, dunes);
     for (const e of outline.embeds) {
       const key = nameKey(e.file);
       wanted.add(key);
       if (!words.has(key)) words.set(key, besideWords(outline, e.file));
       if (when != null && !made.has(key)) made.set(key, when);
+      if (where && !at.has(key)) at.set(key, where);
     }
   }
-  return { outlines, words, made, wanted };
+  return { outlines, words, made, wanted, at };
+}
+
+/** A number of a position: '50,94' or 50.94 → 50.94, else null. */
+const degree = (v) => { const x = Number(String(v ?? '').replace(',', '.').trim()); return Number.isFinite(x) ? x : null; };
+/**
+ * The dunes the notes describe (06.12., my exports: a page '📍 • Köln' with lat:: and lng:: in one of its blocks) →
+ * Map(name in small letters → { lat, lon }).
+ */
+export function dunesOf(outlines) {
+  const out = new Map();
+  for (const o of outlines) {
+    const s = signedPage(o.title);
+    if (s?.sign !== '📍') continue;
+    const props = [...o.properties, ...o.blocks.flatMap((b) => b.props)], get = (...keys) => degree(props.find((p) => keys.includes(p.key.toLowerCase()))?.value);
+    const lat = get('lat', 'latitude', 'breite'), lon = get('lng', 'lon', 'long', 'longitude', 'länge');
+    if (lat != null && lon != null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) out.set(s.name.toLowerCase(), { lat, lon, name: s.name });
+  }
+  return out;
+}
+/** Where a note was made: the first dune it names – as a page ([[📍 • Köln]]) or as a tag (#Köln) – that dunesOf knows. */
+export function duneOfNote(outline, dunes) {
+  if (!dunes.size) return null;
+  for (const b of outline.blocks) for (const p of [...b.parts, ...b.props.flatMap((x) => x.parts)]) {
+    const name = p.t === 'page' ? signedPage(p.page)?.name ?? p.page : p.t === 'tag' ? signedPage(p.tag)?.name ?? p.tag : null;
+    const d = name && dunes.get(String(name).toLowerCase());
+    if (d) return d;
+  }
+  return null;
 }
 
 /**

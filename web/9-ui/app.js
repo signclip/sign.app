@@ -13,6 +13,8 @@
 import './persons-boot.js';
 import { translator } from '../0-i18n/t.js';
 import { LocalStorage, lasting } from '../2-storage/local-storage.js';
+import { ownFolder } from '../2-storage/own-folder.js';
+import { folders, canPick, canReadOnce } from './folders.js';
 import { buildIndex, Index } from '../3-index/index.js';
 import { followIndex } from '../3-index/follow.js';
 import { cachePrefix, partsSize } from '../3-index/parts.js';
@@ -88,8 +90,14 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   const settings = normalize(read('sign.settings', {}));
   const person = { id: kept('sign.person', newPerson), label: pocket.get('sign.name') || '' };
   const device = kept('sign.device', newSource);
-  const store = new LocalStorage(await navigator.storage.getDirectory());
-  store.lasting = await lasting();
+  // My own takes (06.12., user: „den Speicher … auswählen … auch ein Ordner irgendwo dateisystem“): in the app's private
+  // storage, or in a folder I chose – then the folder holds everything and the private storage keeps the small things
+  // too (chains, words, small pictures, a stub per large file), for the index and the lagoon at the device's speed.
+  const near = new LocalStorage(await navigator.storage.getDirectory());
+  const chosen = settings.own?.folder ? await folders.open(settings.own.folder).catch(() => null) : null;
+  const store = chosen ? ownFolder(chosen, near) : near;
+  store.lasting = chosen ? true : await lasting();
+  const ownAway = Boolean(settings.own?.folder && !chosen); // chosen, but not there now (the stick away): takes land on the device, fill() takes them over when it is back
   const A = { t, settings, person, device, store, sources: [{ name: 'own', store, write: true }], index: null, engine: null,
     st: initial(), data: { thumbs: {}, buttonPic: null, entries: [], typing: '', hint: null, sharing: null, drag: null } };
   const ownKeys = await deviceKeys().then((k) => ({ [device]: k.device.public }), () => ({}));
@@ -240,6 +248,22 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.shake = (role) => { const el = document.querySelector(`[data-role="${role}"]`); el?.classList.add('shake'); setTimeout(() => el?.classList.remove('shake'), 400); navigator.vibrate?.([40, 40, 40]); };
   A.say = (text) => { A.data.note = text; A.paint(); setTimeout(() => { if (A.data.note === text) { A.data.note = ''; A.paint(); } }, 2600); };
   A.keepSettings = () => keep('sign.settings', settings);
+  /** This device's card held (06.12.): the picker – the folder chosen holds all my takes from now on; the app starts anew on it. */
+  A.chooseOwn = async () => {
+    if (!canPick()) return false;
+    try { const { name } = await folders.pick('own'); settings.own = { folder: 'own', name }; A.keepSettings(); } catch { return false; } // closed the picker: as it was
+    location.reload();
+    return true;
+  };
+  if (store.chosen) setTimeout(() => store.fill({ pause: () => new Promise((go) => setTimeout(go, 4)) }).then((r) => { if (r.toFar || r.toNear) A.reindex?.({ all: true }); }, (err) => console.warn('own folder', err)), 3000); // what is missing on either side, once after the start
+  if (ownAway) setTimeout(() => A.say?.(t('own.away', { name: settings.own.name ?? '' })), 1500);
+  // my own folder back (06.12.): the app comes to the front with the stick in again – it starts anew on the folder, and
+  // fill() takes over what was made meanwhile; while it is open nothing changes under the fingers
+  if (ownAway) {
+    const back = async () => { if (globalThis.document?.visibilityState !== 'hidden' && (await folders.there(settings.own.folder).catch(() => false))) location.reload(); };
+    globalThis.document?.addEventListener?.('visibilitychange', () => back());
+    globalThis.Capacitor?.Plugins?.App?.addListener?.('resume', () => back());
+  }
   const hereNow = () => ({ on: settings.showHere !== false, point: settings.showHere !== false ? A.take?.herePoint?.() ?? null : null }); // this device's own position on its map (29.11.); on/off by tapping ◎ while the map is shown (02.12.)
   A.lang = lang;
   A.t = t; // the texts of the line below, for parts that say something (29.11.)
@@ -301,7 +325,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   for (const r of [...adjustAll(project?.limits, 'project').refused, ...adjustAll(keptLimits(), 'device').refused]) console.warn(`limits: ${r.refused}`);
   A.limits = { now: limitsNow, keep: keepLimit };
   A.engine = await mountSharing({
-    panel, project, own: store, keychain, person, device, t,
+    panel, project, own: store, keychain, person, device, t, onOwnFolder: () => A.chooseOwn(),
+    onReadFolder: async () => { if (!canReadOnce()) return false; const files = await folders.readOnce(); if (files.length) await A.intake.take(files); return true; }, // Safari: a folder read once (06.12.)
     onDraw: (snap) => { A.data.snap = snap; paintSharing(); },
     chosen: () => A.st.filters.value.sharing ?? [], onChoose: (name) => A.chooseWho?.(name), // who in Similar is this same view (28.11.): a tap there chooses
     onInside: (name) => A.lookInside?.(name), // a tile spread open: Similar with that sharing point as who

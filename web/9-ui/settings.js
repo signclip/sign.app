@@ -56,6 +56,7 @@ export function normalize(input = {}) {
     shape: formOf(input.shape ?? d.shape),
     restartMs: Number.isFinite(input.restartMs) ? timeOf(input.restartMs) : null,
     stillEndMs: ((t) => (t > 0 ? Math.max(1000, t) : 0))(timeOf(input.stillEndMs, d.stillEndMs)), // 0 = off, else at least 1 s (26.11.)
+    own: input.own && typeof input.own.folder === 'string' ? { folder: input.own.folder, name: String(input.own.name ?? '').slice(0, 120) } : null, // where my own takes lie (06.12.): a folder I chose (folders.js key) · null = the app's private storage
     showHere: typeof input.showHere === 'boolean' ? input.showHere : true, // this device's own position as a dot on its own map (29.11.); off = no dot (a take keeps its cell o_ as before)
   };
 }

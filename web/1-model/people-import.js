@@ -34,7 +34,7 @@
 //            numbers – an account is only its name and when) · no network is asked (a name is not checked to exist).
 
 import { writeCards } from './vcard.js';
-import { pageName } from './markdown.js'; // a page's name from its file's name: one reading for cards and for notes (05.12.)
+import { pageName, signedPage } from './markdown.js'; // a page's name from its file's name: one reading for cards and for notes (05.12.)
 import { contextTree } from './context.js';
 
 const PERSON = /^(person|people|personen|kontakt|kontakte|contact|contacts|someone|mensch)$/i;
@@ -55,7 +55,7 @@ const REACH = new Set([...MAIL, ...PHONE, ...WEB, ...ADDRESS, ...Object.keys(SOC
 
 const clean = (v) => String(v ?? '').replace(/\[\[([^\]]+)\]\]/g, '$1').replace(/(^|\s)#(\S+)/g, '$1$2').trim();
 const many = (v) => String(v ?? '').split(/,(?![^[]*\]\])/).map(clean).filter(Boolean);
-const shortName = (page) => page.split('/').pop().trim();
+const shortName = (page) => signedPage(page)?.name || page.split('/').pop().trim(); // '👤 • lena' → 'lena' (06.12., my exports)
 
 /** The properties at the top of a Logseq page: key → value (lower-case keys). */
 export function propertiesOf(text) {
@@ -83,7 +83,7 @@ const typesOf = (p) => [p.type, p.tags, p.category, p.kategorie].flatMap(many);
 export function pageKind(name, props) {
   const types = typesOf(props), page = props.title ? clean(props.title) : pageName(name);
   if (types.some((t) => GROUP.test(t))) return 'group';
-  if (types.some((t) => PERSON.test(t)) || NS.test(page)) return 'person';
+  if (types.some((t) => PERSON.test(t)) || NS.test(page) || signedPage(page)?.sign === '👤') return 'person'; // 👤 = a profile in my exports of Instagram, YouTube and YouTube Music (06.12.)
   if (types.length === 0 && Object.keys(props).some((k) => REACH.has(k))) return 'person'; // a page with a way to reach someone, typed as nothing else
   return null;
 }

@@ -94,5 +94,6 @@
   "connections.born": "{who}: birthday {date}",
   "connections.empty": "No contacts yet – tap my bubble: a .vcf from your contacts app",
   "connections.out": "{n} contacts → {name}",
-  "spot.w3w": "/// cannot be looked up here – coordinates or a map link work"
+  "spot.w3w": "/// cannot be looked up here – coordinates or a map link work",
+  "own.away": "My folder {name} is away – takes stay on this device until it is back"
 }

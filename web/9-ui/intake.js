@@ -21,12 +21,16 @@
 //            apps — there the way is the native app · a dropped folder is not walked: folders come in by Plus.
 
 import { takeFromFile, sortFile, besideOf, linePages, nameKey } from '../5-take/intake.js';
+import { importTake } from '../4-save/import-take.js';
 import { takesBeside } from './note-view.js';
 import { entriesOf, bytesOf } from '../1-model/zip.js';
 import { logseqPeople, instagramPeople, isPeopleFile, propertiesOf, pageKind } from '../1-model/people-import.js';
 import { deviceKeys } from './device-keys.js';
 
 export const SHARED = 'sign-shared'; // the cache where sw.js lays shared files down
+const MEDIA = /\.(mp4|m4v|mov|webm|jpe?g|png|webp|gif|heic|avif|mp3|m4a|aac|wav|ogg|opus|flac)$/i, OTHER = /\.(m4v|mov|webm|jpe?g|png|webp|gif|heic|avif|mp3|m4a|aac|wav|ogg|opus|flac)$/i; // OTHER: what goes in as it came (import-take.js)
+const TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', avif: 'image/avif', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac' };
+const typeOf = (name) => TYPES[/\.([a-z0-9]+)$/i.exec(String(name))?.[1]?.toLowerCase()] ?? '';
 
 /** How long a video is, read by the browser. → ms (0 if it cannot tell) */
 function lengthOf(blob) {
@@ -52,7 +56,7 @@ export function intakeOf(A) {
       try {
         for (const e of await entriesOf(f)) {
           if (/(^|\/)(\.|__MACOSX|logseq\/bak|logseq\/\.recycle)/.test(e.name)) continue;
-          if (/\.mp4$/i.test(e.name)) { packed.push({ zip: f, entry: e }); continue; }
+          if (MEDIA.test(e.name)) { packed.push({ zip: f, entry: e }); continue; } // a video, a picture, a sound: read only when a note embeds it (06.12.: pictures and sound too)
           if (!(isPeopleFile(e.name) || /\.(vcf|md|markdown)$/i.test(e.name))) continue;
           const bytes = await bytesOf(f, e);
           files.push(Object.assign(new Blob([bytes], { type: /\.vcf$/i.test(e.name) ? 'text/vcard' : /\.json$/i.test(e.name) ? 'application/json' : 'text/markdown' }), { name: e.name })); // its kind when it is made: a Blob's type cannot be set afterwards (05.12., seen in Chrome: every .zip was refused)
@@ -77,7 +81,8 @@ export function intakeOf(A) {
     for (const f of notes) f.page ??= await f.text().catch(() => '');
     const about = besideOf(notes.map((f) => ({ name: leaf(f.name), text: f.page })));
     notes.forEach((f, i) => { f.outline = about.outlines[i]; });
-    for (const p of packed) if (about.wanted.has(nameKey(p.entry.name))) files.push({ name: p.entry.name, type: 'video/mp4', size: p.entry.size, bytes: () => bytesOf(p.zip, p.entry) });
+    for (const p of packed) if (about.wanted.has(nameKey(p.entry.name))) files.push({ name: p.entry.name, type: typeOf(p.entry.name), size: p.entry.size, bytes: () => bytesOf(p.zip, p.entry) });
+    const cellOf = async (key) => { const d = about.at.get(key); if (!d) return null; try { return await (await import('../5-take/where.js')).cellAt(d.lat, d.lon); } catch { return null; } }; // the dune a note names (📍 with lat:: lng::, 06.12.)
     const takesNow = new Map(), embedding = []; // nameKey → where this intake's video lies as a Take · the notes with what they embed
     for (const f of files) {
       if (isPeopleFile(f.name ?? '') === 'instagram') continue; // a list of accounts: no Take
@@ -93,11 +98,20 @@ export function intakeOf(A) {
           if (r.came) people += r.came; else refused.push(file.name);
           continue;
         }
+        const key = nameKey(file.name);
+        if (about.wanted.has(key) && OTHER.test(file.name)) { // a picture or a sound a note embeds (06.12.): a Take as it came – its words, day and dune from the note
+          const data = f.bytes ? await f.bytes() : new Uint8Array(await f.arrayBuffer()), words = about.words.get(key) ?? [];
+          const r = await importTake({ device: A.device, person: A.person, store: A.store, deviceKey, now: Date.now(), files: [{ data, name: leaf(file.name), type: file.type || typeOf(file.name) }],
+            context: words.length ? `(${words.join(' ')})` : '', made: about.made.get(key) ?? null, cell: await cellOf(key) });
+          came += 1; takesNow.set(key, { store: A.store, path: r.chain.path });
+          A.engine?.afterTake(r.paths).catch(() => {});
+          continue;
+        }
         const as = sortFile(file).as;
         if (!as) { refused.push(file.name); continue; } // sorted before reading: a refused file is never loaded
-        const bytes = f.bytes ? await f.bytes() : new Uint8Array(await f.arrayBuffer()), key = nameKey(file.name);
+        const bytes = f.bytes ? await f.bytes() : new Uint8Array(await f.arrayBuffer());
         const got = await takeFromFile({ ...file, name: leaf(file.name), bytes }, { store: A.store, device: A.device, person: A.person, deviceKey, now: Date.now(), outline: f.outline ?? null,
-          lengthMs: as === 'v' ? await lengthOf(f.bytes ? new Blob([bytes], { type: 'video/mp4' }) : f) : 0, ...(as === 'v' ? { beside: about.words.get(key) ?? [], made: about.made.get(key) ?? null } : {}) });
+          lengthMs: as === 'v' ? await lengthOf(f.bytes ? new Blob([bytes], { type: 'video/mp4' }) : f) : 0, ...(as === 'v' ? { beside: about.words.get(key) ?? [], made: about.made.get(key) ?? null, cell: await cellOf(key) } : {}) });
         if (got.refused) { refused.push(file.name); continue; }
         came += 1;
         if (as === 'v') takesNow.set(key, { store: A.store, path: got.saved.chain.path });
