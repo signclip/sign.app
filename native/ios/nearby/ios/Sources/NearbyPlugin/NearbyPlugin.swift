@@ -52,14 +52,14 @@ import Foundation
 import Capacitor
 import CoreBluetooth
 import Network
-#if !targetEnvironment(macCatalyst) // the Mac (06.12.): it joins a hotspot by hand, as the problem "join" says
+#if !targetEnvironment(macCatalyst) // the Mac (06.12.): it joins a hotspot with networksetup (joinOnMac)
 import class NetworkExtension.NEHotspotConfiguration // only these two: NetworkExtension also has an older NWEndpoint
 import class NetworkExtension.NEHotspotConfigurationManager
 #endif
-#if canImport(CoreNFC) && !targetEnvironment(macCatalyst)
+#if canImport(CoreNFC)
 import CoreNFC
 #endif
-#if canImport(WiFiAware) && !targetEnvironment(macCatalyst)
+#if canImport(WiFiAware)
 import WiFiAware
 import DeviceDiscoveryUI
 import SwiftUI
@@ -318,8 +318,10 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
             notifyListeners("problem", data: ["what": "hotspot"]); return
         }
         #if targetEnvironment(macCatalyst)
-        notifyListeners("problem", data: ["what": "join", "ssid": ssid, "pass": pass])
-        queue.async { self.dialHost(ip, port, her: her, asked: asked, until: Date().addingTimeInterval(NearbyPlugin.dialMs)) }
+        queue.async { // the Mac: macOS's own tool joins (a few seconds); only when it fails, the problem says how by hand
+            if !NearbyPlugin.joinOnMac(ssid, pass) { self.notifyListeners("problem", data: ["what": "join", "ssid": ssid, "pass": pass]) }
+            self.dialHost(ip, port, her: her, asked: asked, until: Date().addingTimeInterval(NearbyPlugin.dialMs))
+        }
         #else
         let conf = NEHotspotConfiguration(ssid: ssid, passphrase: pass, isWEP: false)
         conf.joinOnce = true
@@ -333,6 +335,48 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         }
         #endif
     }
+
+    #if targetEnvironment(macCatalyst)
+    /**
+     * The Mac joins her hotspot (06.12., user: „NFC WiFi aware und das automatische beitreiten zum Hotspot auch auf dem
+     * Mac“): NEHotspotConfiguration is iPhone only, so macOS's own networksetup does it – the Wi-Fi interface first
+     * (-listallhardwareports), then -setairportnetwork, which prints only when it fails. → joined
+     */
+    static func joinOnMac(_ ssid: String, _ pass: String) -> Bool {
+        guard let ports = spawn("/usr/sbin/networksetup", ["-listallhardwareports"]) else { return false }
+        let lines = ports.components(separatedBy: "\n")
+        var device: String?
+        for (i, l) in lines.enumerated() where (l.contains("Wi-Fi") || l.contains("AirPort")) && l.hasPrefix("Hardware Port:") && i + 1 < lines.count {
+            if lines[i + 1].hasPrefix("Device:") { device = lines[i + 1].dropFirst(7).trimmingCharacters(in: .whitespaces); break }
+        }
+        guard let d = device, !d.isEmpty, let out = spawn("/usr/sbin/networksetup", ["-setairportnetwork", d, ssid, pass]) else { return false }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /** A tool of macOS, its output (stdout and stderr). The Mac app is not sandboxed, so it may start one. → nil when it could not start */
+    static func spawn(_ path: String, _ args: [String]) -> String? {
+        var fds: [Int32] = [0, 0]
+        guard Darwin.pipe(&fds) == 0 else { return nil }
+        var actions: posix_spawn_file_actions_t? = nil
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_adddup2(&actions, fds[1], 1)
+        posix_spawn_file_actions_adddup2(&actions, fds[1], 2)
+        posix_spawn_file_actions_addclose(&actions, fds[0])
+        let argv: [UnsafeMutablePointer<CChar>?] = ([path] + args).map { strdup($0) } + [nil]
+        defer { argv.forEach { free($0) } }
+        let envp: [UnsafeMutablePointer<CChar>?] = [nil]
+        var pid: pid_t = 0
+        guard posix_spawn(&pid, path, &actions, nil, argv, envp) == 0 else { Darwin.close(fds[0]); Darwin.close(fds[1]); return nil }
+        Darwin.close(fds[1])
+        var data = Data(), buf = [UInt8](repeating: 0, count: 4096)
+        while true { let n = Darwin.read(fds[0], &buf, buf.count); if n <= 0 { break }; data.append(buf, count: n) }
+        Darwin.close(fds[0])
+        var status: Int32 = 0
+        waitpid(pid, &status, 0)
+        return String(decoding: data, as: UTF8.self)
+    }
+    #endif
 
     private func dialHost(_ ip: String, _ port: Int, her: String, asked: Bool, until: Date) {
         let id = "lan:" + her
@@ -563,7 +607,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
 
     // ---------- Wi-Fi Aware (iOS 26): the way to an Android phone. Compiled only – see the head of this file ----------
     private func canPair() -> Bool {
-        #if canImport(WiFiAware) && !targetEnvironment(macCatalyst)
+        #if canImport(WiFiAware)
         if #available(iOS 26.0, *) { return WACapabilities.supportedFeatures.contains(.wifiAware) && WAPublishableService.allServices[NearbyPlugin.lanType] != nil }
         #endif
         return false
@@ -571,7 +615,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
 
     /** Apple's pairing sheet: this iPhone can be found for pairing and shows a PIN when someone asks. */
     @objc func pair(_ call: CAPPluginCall) {
-        #if canImport(WiFiAware) && !targetEnvironment(macCatalyst)
+        #if canImport(WiFiAware)
         if #available(iOS 26.0, *), canPair(), let service = WAPublishableService.allServices[NearbyPlugin.lanType] {
             DispatchQueue.main.async {
                 guard let top = self.bridge?.viewController else { call.reject("no view"); return }
@@ -588,7 +632,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
     }
 
     private func startAware() {
-        #if canImport(WiFiAware) && !targetEnvironment(macCatalyst)
+        #if canImport(WiFiAware)
         if #available(iOS 26.0, *) { listenAware() }
         #endif
     }
@@ -601,7 +645,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
         awareOut = [:]
     }
 
-    #if canImport(WiFiAware) && !targetEnvironment(macCatalyst)
+    #if canImport(WiFiAware)
     /** Every paired device may connect over Wi-Fi Aware. */
     @available(iOS 26.0, *)
     private func listenAware() {
@@ -676,7 +720,7 @@ public class NearbyPlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate
     #endif
 }
 
-#if canImport(WiFiAware) && !targetEnvironment(macCatalyst)
+#if canImport(WiFiAware)
 /** Apple's own view for pairing, and a way to close it. */
 @available(iOS 26.0, *)
 struct PairSheet: View {
@@ -765,7 +809,7 @@ final class StreamLink: NSObject, StreamDelegate {
 // ---------- reading a nearcard (Apple's NFC sheet). Compiled only – see the head of this file ----------
 extension NearbyPlugin {
     static func canRead() -> Bool {
-        #if canImport(CoreNFC) && !targetEnvironment(macCatalyst)
+        #if canImport(CoreNFC)
         return NFCNDEFReaderSession.readingAvailable
         #else
         return false
@@ -773,7 +817,7 @@ extension NearbyPlugin {
     }
 
     @objc func read(_ call: CAPPluginCall) {
-        #if canImport(CoreNFC) && !targetEnvironment(macCatalyst)
+        #if canImport(CoreNFC)
         guard NearbyPlugin.canRead() else { call.reject("not supported"); return }
         DispatchQueue.main.async {
             if self.nfcSession != nil { call.resolve(); return }
@@ -789,7 +833,7 @@ extension NearbyPlugin {
     }
 }
 
-#if canImport(CoreNFC) && !targetEnvironment(macCatalyst)
+#if canImport(CoreNFC)
 extension NearbyPlugin: NFCNDEFReaderSessionDelegate {
     public func readerSession(_ session: NFCNDEFReaderSession, didInvalidateWithError error: Error) {
         DispatchQueue.main.async { self.nfcSession = nil }
