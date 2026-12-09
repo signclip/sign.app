@@ -1,7 +1,7 @@
 // media.js — finding what a take is made of, for the screen: its picture, its wake (small picture), its context text.
 //
-// Purpose:   the surface shows takes by their small picture and their chips; the files say where those are only
-//            through the chain (SCHEMA: references by ID, never by path). This file walks the index for that, once per
+// Purpose:   the surface shows takes by their small picture and their chips; the wavelets say where those are only
+//            through the chain (SCHEMA: references by ID, never by path). This wavelet walks the index for that, once per
 //            take, and keeps what it found for the session. Taken over from app.js of the version until 16.11.
 //            (visualOf, contextTextOf, wakeOf), unchanged in what it does:
 //              wake     the take's small picture, fastest first: the copy on this device (index/wake/<u_>.jpg) · its echo
@@ -10,33 +10,33 @@
 //                       26.11.: also at a moment inside the video (picOf(where, ms): the right half of a cut), kept
 //                       as index/wake/<u_>.<ms>.jpg; a dark frame is shown but not kept, so it is drawn anew next
 //                       time; a folder's listing is asked again when a wake is missing (≥ LIST_AGAIN_MS later).
-//              note     a note's own file (05.12.): the :x strand that came as .x.md (.markdown, .txt), found through the
+//              note     a note's own wavelet (05.12.): the :x strand that came as .x.md (.markdown, .txt), found through the
 //                       chain or the chains it builds on (a changed context keeps the note below it), read when it is
 //                       shown – its first NOTE_READ = 1 MiB (a note of 100 KB ≈ 60–150 ms to read on a phone).
-// Depends:   1-model (ids, filename, file), 9-ui/frame.js, 9-ui/debug.js
+// Depends:   1-model (ids, wavelet-name, wavelet), 9-ui/frame.js, 9-ui/debug.js
 // Test:      needs a browser (pictures); the index it reads is tested in tests/index.test.mjs.
-//            26.11. (user: the app hung, waiting before a take plays): a file of this device is no longer read to be
+//            26.11. (user: the app hung, waiting before a take plays): a wavelet of this device is no longer read to be
 //            played – the browser plays it from the disk (store.blob, local-storage.js), so an own take starts at once however
 //            long it is (before: read whole, ≈ 2 MB per second of video, and copied once more). A wake that has to be
 //            drawn from a video far away asks for the video's beginning only (WAKE_FIRST through readPiece, pieces.js: the first picture lies there)
-//            instead of the whole file; only if that gives no picture the whole file is read as before – and not at
+//            instead of the whole wavelet; only if that gives no picture the whole wavelet is read as before – and not at
 //            all when the phone saves data (ahead.js allowed).
 //            27.11. (user: the first seconds are loaded ahead, the take starts at once): a video far away is no
 //            longer read whole before it plays. Read ahead = its beginning (stream.js FIRST = 4 MiB ≈ 2 s); played =
 //            fed to the video while the rest comes, piece by piece (readPiece). Where that cannot be (no ranges
-//            from the store, a browser that cannot be fed, a kind of video not known here) the file is read whole
+//            from the store, a browser that cannot be fed, a kind of video not known here) the wavelet is read whole
 //            as before; a feeding that fails once switches it off until the app is opened again and is noted
 //            (debug: stream). On a line slower than the take it starts once enough is here to play through
 //            without a halt (stream.js startAt), not before.
-// Limits:    what has come of far files and is not whole yet: at most KEPT = 96 MiB, the least recently used goes ·
+// Limits:    what has come of far wavelets and is not whole yet: at most KEPT = 96 MiB, the least recently used goes ·
 //            one listing per folder, asked again at most every 30 s; pictures kept as object URLs for the session (≈ 5 KB each);
 //            playable files: the last 10 (ahead.js MAX), a take ≈ 2 MB per second (15 Mbit/s); of those only the ones from
 //            far away lie in memory · WAKE_FIRST = 1.5 MiB (≈ 0.8 s of video: its first whole picture and more), so
-//            40 tiles without a wake ≈ 60 MB instead of 40 whole videos (≈ 350 MB at 4 s each).
+//            40 cards without a wake ≈ 60 MB instead of 40 whole videos (≈ 350 MB at 4 s each).
 
 import { writeId } from '../1-model/ids.js';
-import { readName } from '../1-model/filename.js';
-import { readFile } from '../1-model/file.js';
+import { readName } from '../1-model/wavelet-name.js';
+import { readWavelet } from '../1-model/wavelet.js';
 import { frameOf } from './frame.js';
 import { note as debugNote } from './debug.js';
 import { filesOf, allowed } from './ahead.js';
@@ -53,18 +53,18 @@ export const WAKE_FIRST = 3 * 512 * 1024;
 export const KEPT = LIMITS['far.kept'].value; // the preselection, 96 MiB; what counts: limit('far.kept')
 export const NOTE_READ = 2 ** 20; // of a note's own file: what is read to show it
 const typeOf = (path) => (path.endsWith('.png') ? 'image/png' : path.endsWith('.wav') ? 'audio/wav' : path.endsWith('.webm') ? 'video/webm' : 'video/mp4'); // as recorded (settings.js pickVideoType)
-/** A file of this device as the browser holds it (nothing read), under the type its name says; null where the store has none. */
+/** A wavelet of this device as the browser holds it (nothing read), under the type its name says; null where the store has none. */
 const onDisk = async (p) => { const b = p.store.blob ? await p.store.blob(p.path).catch(() => null) : null; return b && b.type !== typeOf(p.path) ? b.slice(0, b.size, typeOf(p.path)) : b; };
 
 /**
  * Bind to the device store and a getter for { index, sources }. frame: draws a picture from a video (frame.js; tests
  * pass their own) · Source: the browser's MediaSource, on iPhone its ManagedMediaSource (28.11.; none = far videos are read whole) · first, piece: how much of a
- * far video comes at once (stream.js) · feed: hands a coming file to a video element (stream.js streamOf). → helpers
+ * far video comes at once (stream.js) · feed: hands a coming wavelet to a video element (stream.js streamOf). → helpers
  */
 export function mediaOf(store, now, { frame = frameOf, Source = globalThis.MediaSource ?? globalThis.ManagedMediaSource, first = null, piece = null, feed = streamOf } = {}) {
   const pics = new Map(), listings = new WeakMap();
-  const comings = new Map(); // path → { file, type, ready }: far videos as they come, in order of last use
-  let feeding = true; // off once a feeding failed (this browser, this kind of file): whole files from then on
+  const comings = new Map(); // path → { wavelet, type, ready }: far videos as they come, in order of last use
+  let feeding = true; // off once a feeding failed (this browser, this kind of wavelet): whole wavelets from then on
   const at = (where) => {
     if (!where) return null;
     const [name, ...rest] = where.split(':');
@@ -93,10 +93,10 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
     const x = [...chain.defs.values()].find((d) => d.kind === 'x' && d.id);
     const where = x && at(index.sharingPoints(writeId(x.id)).find((p) => /\.x\.sign$/.test(p)));
     if (!where) return '';
-    return readFile(dec.decode(await where.store.read(where.path))).rows.map((r) => r.text ?? '').join(' ').trim();
+    return readWavelet(dec.decode(await where.store.read(where.path))).rows.map((r) => r.text ?? '').join(' ').trim();
   }
   /**
-   * A note's own file (05.12.): the :x strand of this chain – or of the chains it builds on, at most 32 steps down –
+   * A note's own wavelet (05.12.): the :x strand of this chain – or of the chains it builds on, at most 32 steps down –
    * that lies as .x.md, .x.markdown or .x.txt. A line (only references to takes) has none of its own.
    * → { store, path, name (as it stands at the strand) } or null
    */
@@ -112,25 +112,25 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
     }
     return null;
   }
-  /** The text of a note's own file, its first NOTE_READ bytes (a sign cut in two at the end is left out). */
+  /** The text of a note's own wavelet, its first NOTE_READ bytes (a sign cut in two at the end is left out). */
   async function noteText(where, most = NOTE_READ) {
     const piece = where.store.readPiece ? await where.store.readPiece(where.path, 0, most).catch(() => null) : null;
     const bytes = piece ?? (await where.store.read(where.path)).subarray(0, most);
     return dec.decode(bytes).replace(/\uFFFD+$/, '');
   }
-  /** The playable file of a picture or video: { url, picture } — read once, kept among the last few (ahead.js). */
-  const files = filesOf(async (p) => {
+  /** The playable wavelet of a picture or video: { url, picture } — read once, kept among the last few (ahead.js). */
+  const wavelets = filesOf(async (p) => {
     const c = comings.get(p.path); // far away and partly here already (27.11.): the rest is read, nothing twice
     const came = c ? await c.ready.then(() => (c.file.keep ? c.file.whole() : null)).catch(() => null) : null;
     const blob = (await onDisk(p)) ?? new Blob(came ?? [await p.store.read(p.path)], { type: typeOf(p.path) }); // on this device: played from the disk, not read (26.11.)
-    if (came) comings.delete(p.path); // whole now: kept here among the playable files, not twice
+    if (came) comings.delete(p.path); // whole now: kept here among the playable wavelets, not twice
     return { url: URL.createObjectURL(blob), picture: p.path.endsWith('.png') };
   });
 
   // ---------- far away: a video plays while it comes (stream.js, 27.11.) ----------
-  /** Can this file be played while it comes? A video, not on this device, from a store that gives ranges, in a browser that can be fed. */
+  /** Can this wavelet be played while it comes? A video, not on this device, from a store that gives ranges, in a browser that can be fed. */
   const comes = (p) => feeding && Boolean(Source) && /\.v\.(mp4|webm)$/.test(p.path) && !p.store.blob && typeof p.store.readPiece === 'function';
-  /** The file as it comes (made once per path; its size from the folder's listing where there is one). */
+  /** The wavelet as it comes (made once per path; its size from the folder's listing where there is one). */
   function comingFor(p) {
     const had = comings.get(p.path);
     if (had) { comings.delete(p.path); comings.set(p.path, had); return had; } // used last, goes last
@@ -156,7 +156,7 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
     const x = top && [...top.defs.values()].find((d) => d.kind === 'x' && /^whisper /.test(d.echo ?? '')); // :~x.1~(whisper …) – kind stays 'x', ~ says computed (G10)
     const where = x && at(index.sharingPoints(writeId(x.id)).find((p) => /\.x\.sign$/.test(p)));
     if (!where) return '';
-    return readFile(dec.decode(await where.store.read(where.path))).rows.map((r) => r.text ?? '').join(' ').trim();
+    return readWavelet(dec.decode(await where.store.read(where.path))).rows.map((r) => r.text ?? '').join(' ').trim();
   }
   function listOnce(where, folder, { fresh = false } = {}) {
     if (!listings.has(where)) listings.set(where, new Map());
@@ -177,10 +177,10 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
         if (hit) { const b = await p.store.read(hit).catch(() => null); if (b) return keep(b); }
       }
     }
-    // the file itself: the playable copy if it is there already (a take just looked at) · on this device the file on
+    // the wavelet itself: the playable copy if it is there already (a take just looked at) · on this device the wavelet on
     // the disk · else read for this picture only
-    const near = files.has(p) || Boolean(p.store.blob);
-    const whole = async () => (files.has(p) ? files.get(p).then((x) => fetch(x.url)).then((r) => r.blob()) : (await onDisk(p)) ?? new Blob([await p.store.read(p.path)], { type: typeOf(p.path) }));
+    const near = wavelets.has(p) || Boolean(p.store.blob);
+    const whole = async () => (wavelets.has(p) ? wavelets.get(p).then((x) => fetch(x.url)).then((r) => r.blob()) : (await onDisk(p)) ?? new Blob([await p.store.read(p.path)], { type: typeOf(p.path) }));
     let f = null;
     try {
       // far away, its first picture (26.11.): only the video's beginning is fetched; a picture that came out dark or not at all is not believed
@@ -191,7 +191,7 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
     if (f?.url && cached && !f.dark) fetch(f.url).then((r) => r.arrayBuffer()).then((b) => store.write(cached, new Uint8Array(b))).catch(() => {}); // a dark frame is not kept: drawn anew next time
     return f?.url ?? null;
   }
-  /** A small picture of a picture or video file (ms: at that moment of a video), once per path and moment. → object URL or null */
+  /** A small picture of a picture or video wavelet (ms: at that moment of a video), once per path and moment. → object URL or null */
   async function picOf(p, ms = 0) {
     if (!p) return null;
     const picture = p.path.endsWith('.png'), key = !picture && ms > 0 ? `${p.path}@${ms}` : p.path;
@@ -203,24 +203,24 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
   }
   /**
    * What a video or picture element plays: { url, picture }. A far video that is not whole here yet is fed while it
-   * comes ({ coming: true }: the address is for one element, once). whole: true = the file itself in any case (to
+   * comes ({ coming: true }: the address is for one element, once). whole: true = the wavelet itself in any case (to
    * hand it on, to save it).
    */
   async function playable(p, { whole = false } = {}) {
-    if (whole || !comes(p) || files.has(p)) return files.get(p);
+    if (whole || !comes(p) || wavelets.has(p)) return wavelets.get(p);
     let c;
-    try { c = await begun(p); } catch { comings.delete(p.path); return files.get(p); } // its beginning could not be read: the whole read says why
+    try { c = await begun(p); } catch { comings.delete(p.path); return wavelets.get(p); } // its beginning could not be read: the whole read says why
     if (c.type === undefined) c.type = c.file.have[0] ? feedType(c.file.have[0], p.path.slice(p.path.lastIndexOf('.') + 1)) : null;
-    if (!c.type || !Source.isTypeSupported?.(c.type)) return files.get(p); // nothing this browser can be fed with: whole, as before
+    if (!c.type || !Source.isTypeSupported?.(c.type)) return wavelets.get(p); // nothing this browser can be fed with: whole, as before
     // a line slower than the take: first as much as it takes to play through without a halt (stream.js startAt)
     const seconds = c.file.have[0] && p.path.endsWith('.mp4') ? secondsOf(c.file.have[0]) : null;
     while (!c.file.ended && c.file.bytes < startAt(c.file.size, seconds, c.file.speed)) await c.file.more();
-    if (c.file.ended && c.file.keep) return files.get(p); // all of it has come: one address for everyone, like a file of this device
+    if (c.file.ended && c.file.keep) return wavelets.get(p); // all of it has come: one address for everyone, like a wavelet of this device
     const s = feed(c.file, c.type, { MediaSource: Source, onError: (err) => { feeding = false; debugNote({ method: 'stream', where: p.path, error: String(err?.message ?? err).slice(0, 200), ms: 0 }); } });
     return { url: s.url, picture: false, coming: true };
   }
   /**
-   * Have these files ready so a tap starts at once (21.11.; not when the phone saves data), one after another:
+   * Have these wavelets ready so a tap starts at once (21.11.; not when the phone saves data), one after another:
    * of a far video its first seconds (27.11.), of everything else the file.
    */
   let aheadOf = Promise.resolve();
@@ -228,8 +228,8 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
     if (!allowed()) return;
     for (const w of list) {
       if (!w) continue;
-      if (comes(w) && !files.has(w)) aheadOf = aheadOf.then(() => begun(w)).catch(() => {});
-      else files.ahead([w]);
+      if (comes(w) && !wavelets.has(w)) aheadOf = aheadOf.then(() => begun(w)).catch(() => {});
+      else wavelets.ahead([w]);
     }
   };
   return { visualOf, soundOf, contextTextOf, heardOf, noteOf, noteText, picOf, playable, ahead, at };

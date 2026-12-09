@@ -17,14 +17,14 @@
 //              likenessOf                    one visual → faces (engine + stills given in, as compute.js does)
 //              pendingLikeness / computeLikeness   as landmarks: what is due, one take written as an echo into `own`
 //            Where it is computed: by whoever computes for that sharing point – this device for its own takes
-//            (9-ui/likeness-flow.js), the server for an export folder (gateway/likeness.mjs). The file lies with
+//            (9-ui/likeness-flow.js), the server for an export folder (gateway/likeness.mjs). The wavelet lies with
 //            the take, so its groups and names stay with the sharing point the pictures are in.
 // In / out:  see each function · faces: [{ t (ms), box: [x, y, w, h] (0…1 of the picture), v: Float32Array(128) }]
 // Depends:   4-save/add-echo.js, compute.js (pendingLandmarks) · given in: engine { label, detect(image) → [{ box, v }] }
 // Test:      tests/likeness.test.mjs
 // Limits:    ≈ 0.7 s a picture of 1920 px on one core of a server (measured 02.12., Node 22, WebAssembly, 3 faces);
 //            a phone ≈ 1–3 s (estimate) → a take of 4 s ≈ 4 pictures ≈ 4–12 s · faces smaller than ≈ 40 px are not
-//            found · a file ≈ 0.3 KB a face · clusterFaces is greedy: 10⁴ faces ≈ 10⁴ × groups comparisons (≈ 50 ms
+//            found · a wavelet ≈ 0.3 KB a face · clusterFaces is greedy: 10⁴ faces ≈ 10⁴ × groups comparisons (≈ 50 ms
 //            for 10⁴ faces in 500 groups, estimate) · twins, masks, side views and very young children fail more often.
 
 import { addEcho } from '../4-save/add-echo.js';
@@ -47,7 +47,7 @@ export function packFace(v) { const q = new Int8Array(v.length); for (let i = 0;
 export function unpackFace(s) { const q = new Int8Array(unb64(s).buffer); return Float32Array.from(q, (x) => x / LIKENESS.scale); }
 
 const r4 = (x) => Math.round(x * 1e4) / 1e4;
-/** The file of a likeness. of: the strand it came from (":v.1") · faces as above. */
+/** The wavelet of a likeness. of: the strand it came from (":v.1") · faces as above. */
 export function likenessText({ method = LIKENESS.method, of = '', faces = [] }) {
   return JSON.stringify({ method, of, faces: faces.map((f) => ({ t: Math.round(f.t ?? 0), box: (f.box ?? []).map(r4), n: f.n ?? 1, v: packFace(f.v) })) });
 }
@@ -136,13 +136,13 @@ export async function likenessOf({ blob, engine, stills, signal = null }) {
 export const pendingLikeness = (index, { method = LIKENESS.method, may } = {}) => pendingLandmarks(index, { method, may, kind: 'k' });
 
 /** One take: its faces into echo/….k.sign, one chain on top, into `own` (as computeLandmarks). → { echo, chain, faces } */
-export async function computeLikeness({ item, stores, own, engine, stills, device, person, deviceKey = null, now = Date.now(), signal = null }) {
+export async function computeLikeness({ item, stores, own, engine, stills, device, person, markKnot = null, now = Date.now(), signal = null }) {
   const from = stores.get(item.visual.store), chains = stores.get(item.chain.store);
   if (!from || !chains) throw new Error(`likeness: store not open: ${item.visual.store}`);
   const type = /\.(jpe?g)$/i.test(item.visual.path) ? 'image/jpeg' : /\.png$/i.test(item.visual.path) ? 'image/png' : 'video/mp4';
   const blob = new Blob([await from.read(item.visual.path)], { type });
   const faces = await likenessOf({ blob, engine, stills, signal });
   const bytes = new TextEncoder().encode(likenessText({ method: engine.label ?? LIKENESS.method, of: `:${item.name}`, faces }));
-  const out = await addEcho({ own, source: chains, chainPath: item.chain.path, from: item.name, kind: 'k', bytes, echo: engine.label ?? LIKENESS.method, device, person, deviceKey, now });
+  const out = await addEcho({ own, source: chains, chainPath: item.chain.path, from: item.name, kind: 'k', bytes, echo: engine.label ?? LIKENESS.method, device, person, markKnot, now });
   return { ...out, faces, of: writeId(item.id) };
 }

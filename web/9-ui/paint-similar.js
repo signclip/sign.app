@@ -1,55 +1,55 @@
 // paint-similar.js — draws Similar (similar-view.js): the lagoon, the single view, and the four senses round it.
 //
-// Purpose:   the lagoon's tiles lie nearest the take where they match best; a tile shows its small picture and up to
+// Purpose:   the lagoon's cards lie nearest the take where they match best; a card shows its small picture and up to
 //            three of its chips, in the window's form (21.11.). The single view shows one result large (it plays) with
 //            all its words along its lower edge, the take stays beside it. Round the lagoon (26.11., user): letters on
-//            the left edge, the date on the right, the spot at the top, who (sharing points with their persons) at the
+//            the left edge, the date on the right, the dune at the top, who (sharing points with their persons) at the
 //            bottom – each a pale grip until tapped or zoomed, then a rail along its edge: bars for letters and
-//            calendar, a map for the spot, a strip of bubbles for who; the tiles keep away from the open rail
+//            calendar, a map for the dune, a strip of bubbles for who; the cards keep away from the open rail
 //            (similar-view.js lagoonParts). One arrow at the head of the rail turns its order. Every element that
 //            stays keeps its data-key, so morph.js changes it instead of making it anew.
 //            05.12.: a result that is a note shows it whole in the single window (note-view.js, its own element under
 //            this layer): reads = the window lets the touches through to it; its words and its edge stay on top.
 // Depends:   browser; similar-view.js, similar-zoom.js, dune-map.js
 // Test:      positions and filters in tests/ui.test.mjs; this needs a browser.
-// Limits:    ≤ 40 tiles; a rail lists ≤ 24 values before it takes a coarser step; ≤ 6 persons shown in a sharing point's
-//            bubble; ≤ 16 spots in the strip that stands in for the map.
+// Limits:    ≤ 40 cards; a rail lists ≤ 24 values before it takes a coarser step; ≤ 6 persons shown in a sharing point's
+//            bubble; ≤ 16 dunes in the strip that stands in for the map.
 
-import { lagoonSpots, lagoonParts, fadeOf, planeSpots, panWithin, seenOn } from './similar-view.js';
+import { lagoonPoints, lagoonParts, fadeOf, planePoints, panWithin, seenOn } from './similar-view.js';
 import { ageInk } from './age.js';
 import { LADDERS, railValues, periodLabel, inSpan, shortLabel, railsOpen, periodRange } from './similar-zoom.js';
 import { arrange, layoutOf } from './similar-arrange.js';
-import { duneMapSvg, quickHtml, noDuneHex, noDuneCount, NO_SPOT_STRIP, shapesNow, nowIn, writeField, SIGN } from './paint-over.js';
-import { NO_SPOT } from './dune-map.js';
+import { duneMapSvg, quickHtml, noDuneHex, noDuneCount, NO_DUNE_STRIP, shapesNow, nowIn, writeField, SIGN } from './paint-over.js';
+import { NO_DUNE } from './dune-map.js';
 import { outline, curve, pathOf } from './form.js';
 import { ARCS, GAP } from './layout.js';
-const WRITE_H = 26; // px at k = 1: the line to write a spot in, under the map (30.11.)
+const WRITE_H = 26; // px at k = 1: the line to write a dune in, under the map (30.11.)
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const px = (n) => `${Number(n).toFixed(1)}px`;
 const f1 = (n) => Number(n).toFixed(1);
 
-const ICON = { initial: 'A', date: '▮', spot: '◎', who: '◯' }; // who: a small bubble, the sharing points' own form (27.11.: who and sharing point are one)
+const ICON = { initial: 'A', date: '▮', dune: '◎', who: '◯' }; // who: a small bubble, the sharing points' own form (27.11.: who and sharing point are one)
 const KIND_SIGN = { search: '?', choice: '#', series: '—', template: '_', ask: '↗' }; // chain kinds in the lagoon (21.11.): the schema's own signs
 
-/** A tile in the window's form (21.11.): s = its square, narrower on one side as the window; the outline kept per size. */
+/** A card in the window's form (21.11.): s = its square, narrower on one side as the window; the outline kept per size. */
 const forms = new Map();
-export function tileForm(s, L) {
+export function cardForm(s, L) {
   const a = L.aspect ?? 1, w = s * Math.min(1, a), h = s * Math.min(1, 1 / a), key = `${w.toFixed(1)} ${h.toFixed(1)} ${L.n}`;
   if (!forms.has(key)) { if (forms.size > 64) forms.clear(); forms.set(key, outline({ cx: w / 2, cy: h / 2, rx: w / 2, ry: h / 2, n: L.n ?? 2 })); }
   return { w, h, d: forms.get(key) };
 }
 
 /**
- * HTML of Similar. entries: [{ key, thumb, words, t, person, sharing, spot }] (ordered, filtered) · L: take layout ·
+ * HTML of Similar. entries: [{ key, thumb, words, t, person, sharing, dune }] (ordered, filtered) · L: take layout ·
  * all: the results before any choice narrowed them (what the rails list) · lang: for the months' names
  */
-/** A tile's words (26.11., user: they were cut off): each word once, its own chip – "Obst Banane" = Obst · Banane, wrapping. */
-/** A word's size in w px (the tile's width inside its rounded edge, without the chip's padding): 11.5 px, smaller for a long word so it fits (Inter semibold ≈ 0.66 em a letter), at least 9.5 px – longer than that, it breaks onto a second line (look.css). */
+/** A card's words (26.11., user: they were cut off): each word once, its own chip – "Obst Banane" = Obst · Banane, wrapping. */
+/** A word's size in w px (the card's width inside its rounded edge, without the chip's padding): 11.5 px, smaller for a long word so it fits (Inter semibold ≈ 0.66 em a letter), at least 9.5 px – longer than that, it breaks onto a second line (look.css). */
 const fitFont = (word, w) => Math.max(9.5, Math.min(11.5, w / (0.66 * Math.max(1, word.length)))).toFixed(1);
 const wordsOf = (list) => (list ?? []).flatMap((w) => String(w).split(/\s+/)).filter((w, i, ws) => w && ws.indexOf(w) === i);
 
-export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindLagoon = null, searches = 0, asks = 0, duneMap = null, duneBase = null, spots = [], here = null, marks = [], opened = null, looks = {}, marked: markedList = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, lagoon = null, pan = null, scene = null, reads = false, now = Date.now() } = {}) {
+export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindLagoon = null, searches = 0, asks = 0, duneMap = null, duneBase = null, dunes = [], here = null, marks = [], opened = null, looks = {}, marked: markedList = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, lagoon = null, pan = null, scene = null, reads = false, now = Date.now() } = {}) {
   if (st.similar === 'closed' || !L.similarBox) return '';
   const box = L.similarBox, f = lagoon?.of === st.filters ? lagoon.eff : st.filters, extra = lagoon?.of === st.filters ? lagoon.extra : null, /* all takes (29.11.): bundled by date when more than fit (similar-zoom.js autoGroup) */ out = [], k = L.k, single = st.similar === 'single' && L.singleBox;
   const lay = single ? { parts: lagoonParts(box, [], k), rails: [] } : layoutOf(box, f, k, duneMap, L.bottom), rails = lay.rails; // several rails at once (28.11.); the map that fills the lagoon is not drawn a second time as a band
@@ -64,14 +64,14 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
   } else {
     // how the lagoon is arranged (28.11., similar-arrange.js): as found · by one sense (bubbles as large as they hold takes) · by two (a grid) · on the map
     const marked = new Set(markedList); // marked by a finger drawn over them (30.11.): grey behind them
-    const heapTone = new Map(); // a tile in a heap: the heap's tone as its ground (02.12., similar-alike.js)
-    const tileAt = (e, i, x, y, s) => { const t = tileForm(s, L); return `<div class="tile${s < 60 * k ? ' small' : ''}${e.key === st.pick ? ' picked' : ''}${marked.has(e.key) ? ' marked' : ''}${e.kind ? ` chain-${e.kind}` : ''}" data-key="tile:${esc(e.key)}" data-role="tile:${i}" style="left:${px(x - t.w / 2)};top:${px(y - t.h / 2)};width:${px(t.w)};height:${px(t.h)};clip-path:path('${t.d}');--r:${(L.round ?? 1).toFixed(2)};opacity:${fadeOf(e.near).toFixed(2)};--age:${ageInk(e.t, now)}${heapTone.has(e.key) ? `;--heap:${heapTone.get(e.key)}` : ''}">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}${e.kind ? `<em class="sign">${KIND_SIGN[e.kind] ?? ''}</em>` : ''}<div class="tags">${wordsOf(e.words).slice(0, s < 60 * k ? 1 : 4).map((w) => `<span class="chip tag" data-role="tword:${i}" style="font-size:${fitFont(w, s < 60 * k ? t.w - 4 : t.w * (1 - 0.28 * (L.round ?? 0)) - 18)}px">${esc(w)}</span>`).join('')}${(e.words?.length ? [] : e.heard ?? []).slice(0, 3).map((w) => `<span class="chip tag heard">${esc(w)}</span>`).join('')}</div><svg class="tile-edge" viewBox="0 0 ${t.w.toFixed(1)} ${t.h.toFixed(1)}"><path d="${t.d}"/></svg></div>`; }; // a take's tile in the window's form (21.11.): its aspect and its corners
+    const heapTone = new Map(); // a card in a heap: the heap's tone as its ground (02.12., similar-alike.js)
+    const cardAt = (e, i, x, y, s) => { const t = cardForm(s, L); return `<div class="card${s < 60 * k ? ' small' : ''}${e.key === st.pick ? ' picked' : ''}${marked.has(e.key) ? ' marked' : ''}${e.kind ? ` chain-${e.kind}` : ''}" data-key="card:${esc(e.key)}" data-role="card:${i}" style="left:${px(x - t.w / 2)};top:${px(y - t.h / 2)};width:${px(t.w)};height:${px(t.h)};clip-path:path('${t.d}');--r:${(L.round ?? 1).toFixed(2)};opacity:${fadeOf(e.near).toFixed(2)};--age:${ageInk(e.t, now)}${heapTone.has(e.key) ? `;--heap:${heapTone.get(e.key)}` : ''}">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}${e.kind ? `<em class="sign">${KIND_SIGN[e.kind] ?? ''}</em>` : ''}<div class="tags">${wordsOf(e.words).slice(0, s < 60 * k ? 1 : 4).map((w) => `<span class="chip tag" data-role="tword:${i}" style="font-size:${fitFont(w, s < 60 * k ? t.w - 4 : t.w * (1 - 0.28 * (L.round ?? 0)) - 18)}px">${esc(w)}</span>`).join('')}${(e.words?.length ? [] : e.heard ?? []).slice(0, 3).map((w) => `<span class="chip tag heard">${esc(w)}</span>`).join('')}</div><svg class="card-edge" viewBox="0 0 ${t.w.toFixed(1)} ${t.h.toFixed(1)}"><path d="${t.d}"/></svg></div>`; }; // a take's card in the window's form (21.11.): its aspect and its corners
     const arr = arranged ?? arrange(entries, f, inner, { k, shapes: duneMap, near, turn: st.turn3 ?? null, linksOf, extra }), step = f.group ? LADDERS[f.group.by]?.[f.group.level] : null;
     const title = (g) => (f.group?.by === 'date' ? periodLabel(g.key, lang, { year: step !== 'day' }) + (step === 'day' ? ` ${periodLabel(g.key.slice(0, 7), lang)}` : '') : g.label);
-    const named = (part, key, prev = null) => (key === '…' || key === '–' ? key : part.by === 'date' ? shortLabel(key, lang) + (part.step === 'month' && prev?.slice(0, 4) !== key.slice(0, 4) ? ` ’${key.slice(2, 4)}` : '') : part.by === 'spot' ? '◎' : key === 'own' ? me || '●' : key); // own = my own takes: my name
-    if (arr.kind === 'bundles') for (const sp of arr.spots) { // bundled (21.11.): a pastel bubble, up to four pictures, how many – its size says how many too (28.11., user)
+    const named = (part, key, prev = null) => (key === '…' || key === '–' ? key : part.by === 'date' ? shortLabel(key, lang) + (part.step === 'month' && prev?.slice(0, 4) !== key.slice(0, 4) ? ` ’${key.slice(2, 4)}` : '') : part.by === 'dune' ? '◎' : key === 'own' ? me || '●' : key); // own = my own takes: my name
+    if (arr.kind === 'bundles') for (const sp of arr.points) { // bundled (21.11.): a pastel bubble, up to four pictures, how many – its size says how many too (28.11., user)
       const g = arr.groups[sp.i], small = sp.s < 60 * k, pics = small ? [] : g.entries.filter((e) => e.thumb).slice(0, 4), q = Math.max(8, (sp.s - 30) / 2); // 2 × 2 under the name
-      if (g.entries.length === 1 && (g.n ?? 1) === 1 && !g.lantern && entries.includes(g.entries[0])) { out.push(tileAt(g.entries[0], entries.indexOf(g.entries[0]), sp.x, sp.y, sp.s)); continue; } // a bundle of one (29.11., user: „Clusterung … komisch“): the take itself where the bubble lay – its picture and words, tapped as any take
+      if (g.entries.length === 1 && (g.n ?? 1) === 1 && !g.lantern && entries.includes(g.entries[0])) { out.push(cardAt(g.entries[0], entries.indexOf(g.entries[0]), sp.x, sp.y, sp.s)); continue; } // a bundle of one (29.11., user: „Clusterung … komisch“): the take itself where the bubble lay – its picture and words, tapped as any take
       const near = g.entries.reduce((m, e) => (e.near == null ? m : Math.max(m ?? 0, e.near)), null); // the nearest in it decides how strongly it shows (29.11.)
       out.push(`<div class="bundle${small ? ' small' : ''}${g.lantern ? ' lantern' : ''}" data-key="bundle:${esc(g.key)}" data-role="bundle:${sp.i}" style="left:${px(sp.x - sp.s / 2)};top:${px(sp.y - sp.s / 2)};width:${px(sp.s)};height:${px(sp.s)};opacity:${fadeOf(near).toFixed(2)}"><b>${esc(title(g))}</b>${pics.map((e) => `<img src="${esc(e.thumb)}" alt="" style="width:${px(q)};height:${px(q)}">`).join('')}<i>${g.n ?? g.entries.length}</i></div>`);
     }
@@ -83,10 +83,10 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
     }
     else if (arr.kind === 'graph') { // three or four senses (28.11.): a graph in space – axes of metadata, lines by words, model, links; turned with the fingers
       const N = arr.graph.nodes, at = arr.at, ox = inner.x, oy = inner.y, f1 = (v) => v.toFixed(1);
-      const SIGN = { initial: 'A', date: '▮', spot: '◎', who: '●', template: '≡' };
+      const SIGN = { initial: 'A', date: '▮', dune: '◎', who: '●', template: '≡' };
       out.push(`<svg class="graph-lines" data-key="graph-lines" style="left:${px(ox)};top:${px(oy)};width:${px(inner.w)};height:${px(inner.h)}">${arr.axes.map((x) => `<line class="axis3" x1="${f1(x.from.x - ox)}" y1="${f1(x.from.y - oy)}" x2="${f1(x.end.x - ox)}" y2="${f1(x.end.y - oy)}"/>`).join('')}${arr.lines.filter((l) => at[l.a] && at[l.b]).map((l) => `<line class="${l.kind}" x1="${f1(at[l.a].x - ox)}" y1="${f1(at[l.a].y - oy)}" x2="${f1(at[l.b].x - ox)}" y2="${f1(at[l.b].y - oy)}" style="opacity:${(0.3 + 0.6 * l.w).toFixed(2)};stroke-width:${(1 + 2 * l.w).toFixed(1)}"/>`).join('')}</svg>`);
       for (const x of arr.axes) out.push(`<b class="axis3-name" data-key="axis3:${x.by}" style="left:${px(x.end.x - 9 * k)};top:${px(x.end.y - 9 * k)}">${SIGN[x.by] ?? '·'}</b>`);
-      for (const sp of arr.spots) { // far first: the near ones lie on top
+      for (const sp of arr.points) { // far first: the near ones lie on top
         const g = N[sp.i], names = g.keys ? g.keys.map((key, r) => named({ by: g.part.by[r], step: g.part.step[r] }, key, key)).filter((x) => x !== '–') : ['…']; // a date without its year: the rail says it
         const rows = Math.max(0, Math.min(names.length, Math.floor((sp.s - 13 * k) / (10.5 * k)))); // as many names as fit above the number; a node too small for both says its first name (its size says how many)
         out.push(`<div class="node" data-key="node:${esc(g.key)}" data-role="node:${sp.i}" style="left:${px(sp.x - sp.s / 2)};top:${px(sp.y - sp.s / 2)};width:${px(sp.s)};height:${px(sp.s)};opacity:${(0.55 + 0.45 * Math.min(1, (sp.z + 1.2) / 2.4)).toFixed(2)}">${names.slice(0, Math.max(1, rows)).map((x) => `<b>${esc(x)}</b>`).join('')}${rows ? `<i>${g.n}</i>` : ''}</div>`);
@@ -95,9 +95,9 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
       ['terms', 'model', 'links'].forEach((kind, j) => out.push(`<span class="line-kind ${kind}${arr.kinds.includes(kind) ? ' on' : ''}" data-key="lines:${kind}" data-role="lines:${kind}" style="left:${px(inner.x + inner.w - (4 - j) * (d + 4 * k))};top:${px(inner.y + 2 * k)};width:${px(d)};height:${px(d)}">${LS[kind]}</span>`));
       out.push(`<span class="line-kind hand${st.handWatch ? ' on' : ''}" data-key="graph:hand" data-role="graph:hand" style="left:${px(inner.x + inner.w - (d + 4 * k))};top:${px(inner.y + 2 * k)};width:${px(d)};height:${px(d)}">✋</span>`);
     }
-    else if (arr.kind === 'map') { // the spot arranges (28.11.): the map fills the lagoon, every area a bubble where it lies; a second sense as small bubbles round it
+    else if (arr.kind === 'map') { // the dune arranges (28.11.): the map fills the lagoon, every area a bubble where it lies; a second sense as small bubbles round it
       const M = arr.map;
-      out.push(`<div class="lagoon-map" data-key="lagoon-map" data-role="lagoon-map" style="left:${px(inner.x)};top:${px(inner.y)};width:${px(inner.w)};height:${px(inner.h)}">${duneMapSvg(M.shapes, duneBase, { w: inner.w, h: inner.h }, { k, chosen: f.value.spot ?? [], id: 'lagoon-map', lang, pad: M.pad, min: M.min, room: M.room, numbers: false, marks, opened, beside: 31 * k })}</div>`); // the groups' bubbles here too (29.11.): further out, the areas' own bubbles are up to 52 px
+      out.push(`<div class="lagoon-map" data-key="lagoon-map" data-role="lagoon-map" style="left:${px(inner.x)};top:${px(inner.y)};width:${px(inner.w)};height:${px(inner.h)}">${duneMapSvg(M.shapes, duneBase, { w: inner.w, h: inner.h }, { k, chosen: f.value.dune ?? [], id: 'lagoon-map', lang, pad: M.pad, min: M.min, room: M.room, numbers: false, marks, opened, beside: 31 * k })}</div>`); // the groups' bubbles here too (29.11.): further out, the areas' own bubbles are up to 52 px
       [...M.areas, ...(M.none ? [M.none] : [])].forEach((a, i) => {
         out.push(`<div class="area${a.id === '–' ? ' none' : ''}" data-key="area:${esc(a.id)}" data-role="area:${i}" style="left:${px(inner.x + a.x - a.s / 2)};top:${px(inner.y + a.y - a.s / 2)};width:${px(a.s)};height:${px(a.s)}">${a.n}</div>`);
         (a.parts ?? []).forEach((p, j) => out.push(`<div class="area-part" data-key="part:${esc(a.id)}:${esc(p.key)}" data-role="part:${i}:${j}" style="left:${px(inner.x + p.x - p.s / 2)};top:${px(inner.y + p.y - p.s / 2)};width:${px(p.s)};height:${px(p.s)}">${esc(named(p.part, p.key).slice(0, p.part.by === 'date' ? 6 : 2))}</div>`));
@@ -105,25 +105,25 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
     }
     else {
       // more than the box holds: all of them on a larger plane that moves (29.11., user: „statt +n weiter scrollen oder mich
-      // bewegen wie in einer größeren Ebene“) – drawn are only the tiles in sight, cut at the box's edge
-      const opts = { beside: L.wide && !L.full, k }, few = lagoonSpots(entries.length, inner, opts);
-      const C = few.length < entries.length && scene?.lagoon ? scene : null; // the lagoon of likeness (04.12., similar-lagoon.js): points, tiles where there is room
-      const P = C ?? (few.length < entries.length ? planeSpots(entries.length, inner, opts) : null), at = P ? panWithin(pan, P.range) : null;
-      const spots = P ? seenOn(P, inner, at).map((p) => ({ ...p, x: p.x + at.x, y: p.y + at.y })) : few;
+      // bewegen wie in einer größeren Ebene“) – drawn are only the cards in sight, cut at the box's edge
+      const opts = { beside: L.wide && !L.full, k }, few = lagoonPoints(entries.length, inner, opts);
+      const C = few.length < entries.length && scene?.lagoon ? scene : null; // the lagoon of likeness (04.12., similar-lagoon.js): points, cards where there is room
+      const P = C ?? (few.length < entries.length ? planePoints(entries.length, inner, opts) : null), at = P ? panWithin(pan, P.range) : null;
+      const points = P ? seenOn(P, inner, at).map((p) => ({ ...p, x: p.x + at.x, y: p.y + at.y })) : few;
       if (P) out.push(`<div class="plane" data-key="plane" style="clip-path:polygon(${px(inner.x)} ${px(inner.y)},${px(inner.x + inner.w)} ${px(inner.y)},${px(inner.x + inner.w)} ${px(inner.y + inner.h)},${px(inner.x)} ${px(inner.y + inner.h)})">`);
-      if (C) { // the points and the glows of the heaps on one canvas (app.js draws it after this paint); a tile takes its heap's tone
+      if (C) { // the points and the glows of the heaps on one canvas (app.js draws it after this paint); a card takes its heap's tone
         out.push(`<canvas class="lagoon-dots" data-key="lagoon-dots" data-role="plane" style="left:${px(inner.x)};top:${px(inner.y)};width:${px(inner.w)};height:${px(inner.h)}"></canvas>`);
         C.tones.forEach((t, i) => { if (t) heapTone.set(entries[i]?.key, t); });
       }
-      for (const sp of spots) {
-      out.push(tileAt(entries[sp.i], sp.i, sp.x, sp.y, sp.s));
+      for (const sp of points) {
+      out.push(cardAt(entries[sp.i], sp.i, sp.x, sp.y, sp.s));
       }
       for (const l of C?.labels ?? []) { const x = l.x + at.x, y = l.y + at.y; if (x > inner.x && x < inner.x + inner.w && y > inner.y && y < inner.y + inner.h) out.push(`<span class="chip heap-name" data-role="heap-name" style="left:${px(x)};top:${px(y)}">${esc(l.name)}</span>`); } // a heap's name where its takes are, in sight
       if (P) out.push('</div>');
     }
     // nothing found: the lagoon stays empty, no sign in its middle (27.11., user)
   }
-  if (st.sel === 'lagoon' && !single) out.unshift(`<div class="lagoon-chosen" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}"></div>`); // the lagoon chosen: its ground tinted, behind the tiles (22.11.)
+  if (st.sel === 'lagoon' && !single) out.unshift(`<div class="lagoon-chosen" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}"></div>`); // the lagoon chosen: its ground tinted, behind the cards (22.11.)
   if (st.sel === 'element' && single && L.single) { // the element chosen: a tinted ring of 18 px around its window (22.11.)
     const pad = 18 * k, S = L.single, x0 = S.cx - S.rx - pad, y0 = S.cy - S.ry - pad;
     out.unshift(`<svg class="single-chosen" style="left:${px(x0)};top:${px(y0)};width:${px(2 * (S.rx + pad))};height:${px(2 * (S.ry + pad))}"><path fill-rule="evenodd" d="${outline(S, pad, x0, y0)} ${outline(S, 0, x0, y0)}"/></svg>`);
@@ -131,7 +131,7 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
   if (single) return out.join(''); // one result large: the lagoon's grips and rails wait until it is small again
 
   // ---------- the four senses: one row at the top, their rails at the lagoon's four edges ----------
-  // the row (27.11., user: "Metadaten-Auswahl als Kurzeinstellung, schön oben"): letters · spot · who · date, in the
+  // the row (27.11., user: "Metadaten-Auswahl als Kurzeinstellung, schön oben"): letters · dune · who · date, in the
   // order of their edges (left · top · bottom · right). A sign alone = nothing chosen; filled with what is chosen in
   // short = something of it is chosen, or the lagoon is bundled by it; dark = its rail is open. Tap = its rail opens,
   // tapped again = closed; held = the sense over everything (paint-over.js), where the same row stays at the top.
@@ -145,7 +145,7 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
   else if (searches) out.push(`<span class="kind-bubble in-similar" data-role="kinds:search" style="position:absolute;left:${px(corner.x)};top:${px(corner.y)}"><em>?</em><b>${searches}</b></span>`); // the saved similar: a bubble at the top, spread or tap = their lagoon
   if (asks && !search && !kindLagoon) out.push(`<span class="kind-bubble in-similar ask" data-role="kinds:ask" style="position:absolute;left:${px(corner.x + (searches ? 56 : 0) * k)};top:${px(corner.y)}"><em>↗</em><b>${asks}</b></span>`); // requests to pass on my takes: their own lagoon, ↑ / ↓ on the button decides (21.11.)
   const markedSet = new Set(markedList ?? []), chosenTakes = markedSet.size ? (all ?? entries).filter((e) => markedSet.has(e.key)) : []; // marked in the lagoon: their numbers on the rails (04.12.)
-  for (const z of rails) if (parts.rails[z]) out.push(railHtml(z, parts.rails[z], f, all ?? entries, { chosenTakes, k, lang, reach, duneMap, duneBase, spots, here, marks, opened, look: looks['rail-map'] ?? null })); // every open rail at its own edge
+  for (const z of rails) if (parts.rails[z]) out.push(railHtml(z, parts.rails[z], f, all ?? entries, { chosenTakes, k, lang, reach, duneMap, duneBase, dunes, here, marks, opened, look: looks['rail-map'] ?? null })); // every open rail at its own edge
   return out.join('');
 }
 
@@ -153,9 +153,9 @@ const ARROW = { down: '↓', up: '↑', right: '→', left: '←' };
 const ALPHABET = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
 /**
  * The rail of the open sense (26.11.). Upright bars: letters (left) and the calendar (right), the arrow on top;
- * lying: the spot's map (top), the arrow at the left end. What is chosen is filled. who has none (28.11.).
+ * lying: the dune's map (top), the arrow at the left end. What is chosen is filled. who has none (28.11.).
  */
-export function railHtml(z, r, f, all, { chosenTakes = [], k, lang, reach, duneMap, duneBase, spots, here = null, marks = [], opened = null, look = null }) {
+export function railHtml(z, r, f, all, { chosenTakes = [], k, lang, reach, duneMap, duneBase, dunes, here = null, marks = [], opened = null, look = null }) {
   const mark = (n) => (n ? `<u class="mk">${n}</u>` : ''); // how many of what is marked in the lagoon lie here (04.12., cross-filter as in Embedding Atlas)
   const box = `left:${px(r.x)};top:${px(r.y)};width:${px(r.w)};height:${px(r.h)}`, turned = z === 'date' ? f.order.date === 'old' : (f.order[z] ?? 'az') === 'za';
   const upright = z === 'initial' || z === 'date';
@@ -181,7 +181,7 @@ export function railHtml(z, r, f, all, { chosenTakes = [], k, lang, reach, duneM
     // Leistenlänge normieren“): a day, a month or a year lies where it lies in time and is as long as it lasts (at least
     // 3 px, so a finger finds it); between them the bar stays empty where no take was made; a month begins at a thin
     // line. Drawn along = from … to (27.11.), what is marked grabbed and drawn = it moves (29.11.), tapped = that one.
-    // Each bar in the colour of its age (02.12., user: „die Leiste auch diesen farbigen Touch“): age.js, as the tiles' edge.
+    // Each bar in the colour of its age (02.12., user: „die Leiste auch diesen farbigen Touch“): age.js, as the cards' edge.
     const { values } = railValues(all, f, 'date'), span = f.on.date ? f.value.date : null, now = Date.now();
     const keys = values.filter((v) => !v.head), at = keys.map((v) => [v, periodRange(v.key)]).filter(([, r]) => r);
     const marked = keys.filter((v) => inSpan(v.key, span)).map((v) => v.key), ends = new Set([marked[0], marked[marked.length - 1]].filter(Boolean));
@@ -193,13 +193,13 @@ export function railHtml(z, r, f, all, { chosenTakes = [], k, lang, reach, duneM
     if (keys[0]?.key.split('.').length === 3 && Number.isFinite(t0)) for (let d = new Date(new Date(t0).getFullYear(), new Date(t0).getMonth() + 1, 1); d.getTime() < t1 && months.length < 40; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push(`<em class="month-at" style="top:${px(y(d.getTime()))}"></em>`);
     return `<div class="rail upright span slim" data-key="rail:date" data-role="rail:date" style="${box}">${order}<div class="rail-list scaled">${months.join('')}${rows}</div></div>`;
   }
-  if (z === 'spot') {
-    // free: the corner for the takes without a spot (always, 30.11.) and the room under ◎ and its sign
-    const on = f.value.spot ?? [], strip = 0, area = { w: r.w, h: r.h - WRITE_H * k }, free = [{ x: 24 * k, y: 24 * k, r: 24 * k }, ...(r.mid != null ? [{ x: r.mid - r.x, y: 18 * k, r: 22 * k }] : [])], none = duneMap?.length === 1 && duneMap[0].id === NO_SPOT; // the map fills its rail (29.11.), less a strip on the left when takes carry no spot: their hexagon lies there; the arrow is a small sign in the corner
+  if (z === 'dune') {
+    // free: the corner for the takes without a dune (always, 30.11.) and the room under ◎ and its sign
+    const on = f.value.dune ?? [], strip = 0, area = { w: r.w, h: r.h - WRITE_H * k }, free = [{ x: 24 * k, y: 24 * k, r: 24 * k }, ...(r.mid != null ? [{ x: r.mid - r.x, y: 18 * k, r: 22 * k }] : [])], none = duneMap?.length === 1 && duneMap[0].id === NO_DUNE; // the map fills its rail (29.11.), less a strip on the left when takes carry no dune: their hexagon lies there; the arrow is a small sign in the corner
     const map = duneMap?.length
       ? duneMapSvg(shapesNow(duneMap, all, f), duneBase, area, { k, chosen: on, id: 'rail-map', lang, me: here?.point ?? null, marks, opened, look, clear: free }) // the base map under the hexagons (26.11., basemap.js); this device's own position as a dot (29.11.)
-      : `<div class="rail-list">${spots.slice(0, 16).map((x) => `<span class="chip pick${on.includes(x.id) ? ' on' : ''}" data-role="value:spot:${esc(x.id)}">${esc(x.label)}</span>`).join('') || '<span class="none">∅</span>'}</div>`; // no map (h3 not loaded, offline): the cells as a strip
-    return `<div class="rail lying map" data-key="rail:spot" data-role="rail:spot" style="${box}"><div class="map-land" style="left:${px(strip)}">${map}</div>${noDuneHex(all, on, k, nowIn(all, f))}${writeField('rail-map', lang)}</div>`; // 02.12. (user: „nur ein Symbol und ein Pfeil oben mittig“): no switch on the map – the own position shows by itself (held ◎ = the map large, as A and ◷); the takes without a spot in the free corner; a spot written at the lower edge // no take with a spot: the land, no order to turn · a period, letters or who chosen: the areas count what the lagoon holds now (29.11., paint-over.js shapesNow)
+      : `<div class="rail-list">${dunes.slice(0, 16).map((x) => `<span class="chip pick${on.includes(x.id) ? ' on' : ''}" data-role="value:dune:${esc(x.id)}">${esc(x.label)}</span>`).join('') || '<span class="none">∅</span>'}</div>`; // no map (h3 not loaded, offline): the cells as a strip
+    return `<div class="rail lying map" data-key="rail:dune" data-role="rail:dune" style="${box}"><div class="map-land" style="left:${px(strip)}">${map}</div>${noDuneHex(all, on, k, nowIn(all, f))}${writeField('rail-map', lang)}</div>`; // 02.12. (user: „nur ein Symbol und ein Pfeil oben mittig“): no switch on the map – the own position shows by itself (held ◎ = the map large, as A and ◷); the takes without a dune in the free corner; a dune written at the lower edge // no take with a dune: the land, no order to turn · a period, letters or who chosen: the areas count what the lagoon holds now (29.11., paint-over.js shapesNow)
   }
   return ''; // who has no rail (28.11., user): it is the view of the button, opened from its sign in the row (sharing-engine.js, meaning 'choose')
 }

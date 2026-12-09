@@ -2,27 +2,27 @@
 //            den Speicher … auswählen können auch ein Ordner irgendwo dateisystem“ · „Lass den ausgewählten Ordner alles
 //            haben und Index … für Tempo in privaten Speicher dazu“).
 //
-// Purpose:   the folder (far: a stick, a card, a folder of the phone, iCloud Drive, a disk – folders.js) holds every file
+// Purpose:   the folder (far: a stick, a card, a folder of the phone, iCloud Drive, a disk – folders.js) holds every wavelet
 //            of mine. The app's private storage (near: LocalStorage over the browser's or app's own folder) holds a copy
 //            of everything small – chains, words, notes, small pictures (wake), sharing-point.sign – and for every large
-//            file (picture, sound, video) a stub that says its name and size. So the index, the lagoon and every listing
+//            wavelet (picture, sound, video) a stub that says its name and size. So the index, the lagoon and every listing
 //            read from near at the speed of the device; a video plays from the folder. The store has the same calls as
 //            LocalStorage:   ownFolder(far, near) → { list, read, readPiece, write, writeFrom, remove, move, [blob], fill }
-//              write      far first (never over a file there), then near: the file itself when small, else its stub
-//              read       near when it holds the file, else far
-//              list       near alone: its small files, and the large ones by their stubs
+//              write      far first (never over a wavelet there), then near: the wavelet itself when small, else its stub
+//              read       near when it holds the wavelet, else far
+//              list       near alone: its small wavelets, and the large ones by their stubs
 //              fill()     one walk over both: what near has and far lacks goes to far (takes made while the folder was
 //                         away, or before it was chosen) – a large one then leaves near for its stub; what far has and
 //                         near lacks comes to near (small) or as a stub
 //              away       (06.12., user: „ohne Neustart und das hinüber kopieren im Background“) far = null at the start,
-//                         or a write there fails: from then on every file lands whole on near, and onAway() is told.
+//                         or a write there fails: from then on every wavelet lands whole on near, and onAway() is told.
 //                         attach(folder) when it is back: far again at once, fill() copies over in the background.
 // Depends:   memory.js (ExistsError, MissingError)
 // Test:      tests/own-folder.test.mjs
-// Limits:    small = a text file of the loom (.sign .md .markdown .txt .json) or a wake (.w.jpg), at most SMALL bytes ·
+// Limits:    small = a text wavelet of the loom (.sign .md .markdown .txt .json) or a wake (.w.jpg), at most SMALL bytes ·
 //            a stub ≈ 0 B under away/ (its size in its name) · fill() reads both listings once (far: the plugin asks
-//            folder by folder, ≈ 1 question per folder) and copies one file at a time · a file removed in the folder by
-//            another app stays known by its stub until fill() runs · a file removed while the folder is away comes
+//            folder by folder, ≈ 1 question per folder) and copies one wavelet at a time · a wavelet removed in the folder by
+//            another app stays known by its stub until fill() runs · a wavelet removed while the folder is away comes
 //            back from it as a stub at the next fill().
 
 import { ExistsError, MissingError } from './memory.js';
@@ -32,7 +32,7 @@ export const AWAY = 'away/';
 const SMALL_NAME = /\.(sign|md|markdown|txt|json)$|\.w\.(jpe?g|png|webp)$/i;
 const STUB = /^(.*)\.(\d+)\.size$/;
 
-/** Is this file kept whole on this device too? */
+/** Is this wavelet kept whole on this device too? */
 export const isSmall = (path, size = 0) => SMALL_NAME.test(path) && size <= SMALL;
 /** The stub of a large file: 'take/v/2026.12/x.v.mp4', 786300 → 'away/take/v/2026.12/x.v.mp4.786300.size'. */
 export const stubOf = (path, size) => `${AWAY}${path}.${Math.max(0, Math.round(size ?? 0))}.size`;
@@ -58,7 +58,7 @@ export function ownFolder(far, near, { onAway = null } = {}) {
     get away() { return !there; },
     /** The folder is back: writes go there again at once; call fill() (in the background) for what came meanwhile. */
     attach(folder) { there = folder; },
-    /** A file as it lies, where one is: a folder the browser opened has it, the phone's plugin has none (a video streams through readPiece). */
+    /** A wavelet as it lies, where one is: a folder the browser opened has it, the phone's plugin has none (a video streams through readPiece). */
     get blob() {
       if (there) return typeof there.blob === 'function' ? blobOf : undefined;
       return typeof near.blob === 'function' ? (path) => near.blob(path) : undefined;
@@ -76,7 +76,7 @@ export function ownFolder(far, near, { onAway = null } = {}) {
     },
     async write(path, bytes) {
       if (there) {
-        try { await there.write(path, bytes); } catch (err) { lost(err); return near.write(path, bytes); } // never over a file that is there: far decides, as every store does
+        try { await there.write(path, bytes); } catch (err) { lost(err); return near.write(path, bytes); } // never over a wavelet that is there: far decides, as every store does
         return keep(path, bytes, sizeOf(bytes)).catch(() => {}); // near is only a copy: a copy that fails is made again by fill()
       }
       return near.write(path, bytes); // away: the device holds it whole until fill()

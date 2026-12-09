@@ -1,24 +1,24 @@
-// dune-text.js — a spot written as text (29.11., user: „Ort in Vollbild oder via Text, ///whatthreewords, Koordinaten,
+// dune-text.js — a dune written as text (29.11., user: „Ort in Vollbild oder via Text, ///whatthreewords, Koordinaten,
 //            Links“): what of a typed or pasted text says where.
 //
-// Purpose:   beside choosing a spot on the map, a spot can be written. Read without asking anyone:
+// Purpose:   beside choosing a dune on the map, a dune can be written. Read without asking anyone:
 //              50.94, 6.96 · 50.94 6.96 · 50.94N 6.96E · N 50.94 E 6.96      decimal degrees (a point, not a comma, in a number)
 //              50°56'24"N 6°57'36"E · 50°56.4'N 6°57.6'E                     degrees, minutes, seconds
 //              geo:50.94,6.96                                                the link every map app takes
-//              …/maps/@50.94,6.96,15z · ?q=50.94,6.96 · ?ll= · !3d50.94!4d6.96   a map link with the spot written in it
+//              …/maps/@50.94,6.96,15z · ?q=50.94,6.96 · ?ll= · !3d50.94!4d6.96   a map link with the dune written in it
 //              …openstreetmap.org/#map=15/50.94/6.96 · ?mlat=50.94&mlon=6.96
-//            Recognised, but not turned into a spot here:
+//            Recognised, but not turned into a dune here:
 //              ///wort.wort.wort · w3w.co/wort.wort.wort    three words name a 3 m square only what3words itself can
 //                                                           look up (their service, their key) – kept as { w3w }
-//              a short link (maps.app.goo.gl/…)             says where only after the service was asked: no spot
+//              a short link (maps.app.goo.gl/…)             says where only after the service was asked: no dune
 // In / out:  duneOf(text) → { lat, lon } | { w3w: 'a.b.c' } | null ·
-//            dunesIn(words) → { rest: [words that are no spot], spots: [{ lat, lon } | { w3w }] } – two numbers
-//            written apart ("50.94 6.96", "50.94, 6.96") are one spot
+//            dunesIn(words) → { rest: [words that are no dune], dunes: [{ lat, lon } | { w3w }] } – two numbers
+//            written apart ("50.94 6.96", "50.94, 6.96") are one dune
 // Depends:   nothing
-// Test:      tests/ui.test.mjs ("a spot written as text …")
-// Limits:    latitude −90…90, longitude −180…180, else no spot · two bare numbers count only when both have a decimal
+// Test:      tests/ui.test.mjs ("a dune written as text …")
+// Limits:    latitude −90…90, longitude −180…180, else no dune · two bare numbers count only when both have a decimal
 //            point (so "3 4" or "2026 11" stay words) · no names of towns here (they come from the base map,
-//            9-ui/similar-flow.js) · which cell a spot is: 5-take/where.js cellAt.
+//            9-ui/similar-flow.js) · which cell a dune is: 5-take/where.js cellAt.
 
 const NUM = '[-+]?\\d{1,3}(?:\\.\\d+)?';
 const ok = (lat, lon) => (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null);
@@ -43,7 +43,7 @@ export function duneOf(text) {
   if (m) return { w3w: m[1].toLowerCase() };
   m = new RegExp(`^geo:(${NUM}),(${NUM})`, 'i').exec(t);
   if (m) return pair(m[1], m[2]);
-  if (/^https?:\/\//i.test(t)) { // a map link: the spot as it stands in it
+  if (/^https?:\/\//i.test(t)) { // a map link: the dune as it stands in it
     for (const re of [`!3d(${NUM})!4d(${NUM})`, `/@(${NUM}),(${NUM})`, `[?&](?:q|ll|sll|center|query|destination|daddr)=(?:loc:)?(${NUM})(?:,|%2C)(${NUM})`, `/place/(${NUM}),(${NUM})`, `#map=\\d+(?:\\.\\d+)?/(${NUM})/(${NUM})`]) {
       const hit = new RegExp(re, 'i').exec(t);
       if (hit && pair(hit[1], hit[2])) return pair(hit[1], hit[2]);
@@ -61,9 +61,9 @@ export function duneOf(text) {
   return m ? pair(m[1], m[2]) : null;
 }
 
-/** The written words, and which of them say where. Two or three words that only together are a spot count as one. */
+/** The written words, and which of them say where. Two or three words that only together are a dune count as one. */
 export function dunesIn(words) {
-  const rest = [], spots = [], ws = (words ?? []).map(String);
+  const rest = [], dunes = [], ws = (words ?? []).map(String);
   for (let i = 0; i < ws.length; i++) {
     let found = null, used = 0;
     for (const n of [4, 3, 2, 1]) { // "50°56'24"N 6°57'36"E" and "N 50.94 E 6.96" are several words
@@ -71,7 +71,7 @@ export function dunesIn(words) {
       const p = duneOf(ws.slice(i, i + n).join(' '));
       if (p) { found = p; used = n; break; }
     }
-    if (found) { spots.push(found); i += used - 1; } else rest.push(ws[i]);
+    if (found) { dunes.push(found); i += used - 1; } else rest.push(ws[i]);
   }
-  return { rest, spots };
+  return { rest, dunes };
 }

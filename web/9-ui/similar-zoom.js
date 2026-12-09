@@ -1,22 +1,22 @@
 // similar-zoom.js — the metadata of Similar by zooming (21.11., user): where two fingers spread or squeeze decides
 // which metadata, how far decides how fine.
 //
-// Purpose:   zones in the lagoon: left = initial letters · right = date · top = spot (where it was) · bottom (next to
+// Purpose:   zones in the lagoon: left = initial letters · right = date · top = dune (where it was) · bottom (next to
 //            the take) = who (sharing point, person) · the middle stays the lagoon's own zoom (similar-view.js zoomed).
 //            Each has a ladder from coarse to fine; spread = finer, squeeze = coarser, quite together = bundled, quite
 //            apart = one by one, sorted by it (the arrow of its selection view turns the order):
 //              date     year → month → day → one by one
 //              initial  first letter → two letters → whole word → one by one
 //              who      sharing point → person → one by one
-//              spot     cell (o_) → name (°) → one by one
-//              template its elements, in its order (spread on a template tile, 21.11.)
+//              dune     cell (o_) → name (°) → one by one
+//              template its elements, in its order (spread on a template card, 21.11.)
 //            A bundle tapped or spread open = only it (value.bundle), one step finer; squeezed again = back.
 //            The rails (26.11., user): the zone that is open shows its values as a bar along its edge – letters left,
 //            the calendar right (years, months or days, each under its year or month) – at the step the lagoon is
 //            bundled by, so one sees what a zoom does; one by one = the finest step that still fits the bar
 //            (RAIL_MAX values). A value tapped = only that (letters: several; calendar: one span, a second value = from … to).
 //            Several at once (28.11., user: "Metadatenauswahl sollen mehrere gleichzeitig möglich sein"): the rails of
-//            letters, date and spot stay open beside one another (opened; open = the one touched last, it takes a
+//            letters, date and dune stay open beside one another (opened; open = the one touched last, it takes a
 //            zoom in the middle), what is chosen on each narrows together. And the lagoon is arranged by up to two
 //            senses: group (the first) and cross (a second one zoomed while the lagoon is bundled by the first;
 //            always bundled). A third comes instead of the second – the lagoon turns (similar-arrange.js, turn.js).
@@ -30,24 +30,24 @@ import { initialOf, MANY } from './similar-view.js';
 import { parentCell } from './similar-range.js';
 import { MAP_RES } from './dune-map.js';
 
-export const LADDERS = { date: ['year', 'month', 'day'], initial: ['letter', 'two', 'word'], who: ['sharing', 'person'], spot: ['cell', 'name'], template: ['element'] };
-export const ZONES = ['initial', 'date', 'spot', 'who']; // template: spread on a template tile (its elements, value.template)
+export const LADDERS = { date: ['year', 'month', 'day'], initial: ['letter', 'two', 'word'], who: ['sharing', 'person'], dune: ['cell', 'name'], template: ['element'] };
+export const ZONES = ['initial', 'date', 'dune', 'who']; // template: spread on a template card (its elements, value.template)
 
 /** Which zone of the lagoon a point is in (box: Similar's box): 15 % of each side, at least 44 / 36 px. → zone or null */
 export function zoneOf(box, pt, k = 1) {
   if (!box || !pt) return null;
   const x = pt.x - box.x, y = pt.y - box.y, side = Math.max(44 * k, box.w * 0.15), band = Math.max(36 * k, box.h * 0.15), top = Math.max(90 * k, box.h * 0.45);
   if (x < 0 || y < 0 || x > box.w || y > box.h) return null;
-  if (y < top && Math.abs(x - box.w / 2) < box.w * 0.3) return 'spot'; // the map: the upper third under ◎ (02.12., user: „die Karte lässt sich nicht aufzoomen“ – the band was 15 %, ≈ 60 px)
+  if (y < top && Math.abs(x - box.w / 2) < box.w * 0.3) return 'dune'; // the map: the upper third under ◎ (02.12., user: „die Karte lässt sich nicht aufzoomen“ – the band was 15 %, ≈ 60 px)
   if (x < side) return 'initial';
   if (x > box.w - side) return 'date';
-  if (y < band) return 'spot';
+  if (y < band) return 'dune';
   if (y > box.h - band) return 'who';
   return null;
 }
 
 /** The senses that have a rail (who has none, 28.11.: it is the button). */
-export const RAILED = ['initial', 'date', 'spot'];
+export const RAILED = ['initial', 'date', 'dune'];
 /**
  * The rails open at once (28.11.), in the order they were opened; the last is f.open. A filter object that only says
  * open (older code, tests) has that one rail; open = null means none.
@@ -63,7 +63,7 @@ export function railsOpen(f) {
   return RAILED.includes(f.open) ? [...list, f.open] : list;
 }
 /** Is the lagoon bundled by this group (not one by one)? */
-export const MORE = 2; // senses beyond the second: four at once at most (letters, date, spot, who)
+export const MORE = 2; // senses beyond the second: four at once at most (letters, date, dune, who)
 export const bundled = (g) => Boolean(g && LADDERS[g.by] && g.level < LADDERS[g.by].length);
 
 /**
@@ -191,8 +191,8 @@ export function bundleKey(e, by, step, f = null) {
   if (by === 'date') { const d = new Date(e.t || 0); return step === 'year' ? `${d.getFullYear()}` : step === 'month' ? `${d.getFullYear()}.${two(d.getMonth() + 1)}` : `${d.getFullYear()}.${two(d.getMonth() + 1)}.${two(d.getDate())}`; }
   if (by === 'initial') { const w = String(e.words?.[0] ?? '').trim(); return step === 'letter' ? initialOf(w) || '–' : step === 'two' ? w.slice(0, 2).toLocaleUpperCase('de') || '–' : w || '–'; }
   if (by === 'who') return (step === 'sharing' ? e.sharing?.[0] : e.person) || '–';
-  if (by === 'spot' && /^area\d$/.test(step)) { const id = e.spot ? parentCell(e.spot, MAP_RES[Number(step.slice(4))]) : null; return id ? `o_${id}` : '–'; } // the map's areas (28.11.): region (area0), surroundings (area1), the cell (area2)
-  if (by === 'spot') return (step === 'cell' ? e.spot : e.where ?? e.spot) || '–';
+  if (by === 'dune' && /^area\d$/.test(step)) { const id = e.dune ? parentCell(e.dune, MAP_RES[Number(step.slice(4))]) : null; return id ? `o_${id}` : '–'; } // the map's areas (28.11.): region (area0), surroundings (area1), the cell (area2)
+  if (by === 'dune') return (step === 'cell' ? e.dune : e.where ?? e.dune) || '–';
   if (by === 'template') { const have = new Set((e.words ?? []).map((w) => w.toLowerCase())); const ws = (f?.value?.template ?? []).find((x) => x.some((w) => have.has(w.toLowerCase()))); return ws ? ws.join(' ') : '–'; }
   return '–';
 }
@@ -213,14 +213,14 @@ export function bundlesOf(entries, f, { near = null } = {}) {
   const m = new Map();
   for (const e of entries) { const k = bundleKey(e, g.by, ladder[g.level]); if (!m.has(k)) m.set(k, []); m.get(k).push(e); }
   const down = backwards(f, g.by), list = [...m].map(([key, list]) => ({ key, label: key, entries: list }));
-  if (g.by === 'spot' && near) return list.sort((a, b) => (down ? -1 : 1) * (nearness(b.entries[0]?.spot, near) - nearness(a.entries[0]?.spot, near))); // near → far (26.11.)
+  if (g.by === 'dune' && near) return list.sort((a, b) => (down ? -1 : 1) * (nearness(b.entries[0]?.dune, near) - nearness(a.entries[0]?.dune, near))); // near → far (26.11.)
   return list.sort((a, b) => (down ? -1 : 1) * a.key.localeCompare(b.key, 'de', { numeric: true }));
 }
 
 /**
- * How near two spots are, without a map library (26.11.): the finest H3 resolution at which they share their cell –
+ * How near two dunes are, without a map library (26.11.): the finest H3 resolution at which they share their cell –
  * 5 = the same cell (≈ 250 km²), 4 its surroundings (≈ 1,800 km²), 3 the region (≈ 12,000 km²) … 0 the same base cell,
- * −1 not even that (another part of the world), −2 one of them has no spot. Ort's arrow: near → far.
+ * −1 not even that (another part of the world), −2 one of them has no dune. Ort's arrow: near → far.
  */
 export function nearness(a, b) {
   if (!a || !b) return -2;
@@ -228,14 +228,14 @@ export function nearness(a, b) {
   return -1;
 }
 
-/** One by one, sorted by the zone that was zoomed (date, initial; who and spot by their name), else as found. */
+/** One by one, sorted by the zone that was zoomed (date, initial; who and dune by their name), else as found. */
 /** The view's arrow turned (22.11.): date newest first by default, the others A → Z. */
 export const backwards = (f, by) => (by === 'date' ? f.order?.date !== 'old' : f.order?.[by] === 'za');
 export function sortedBy(entries, f, { near = null } = {}) {
   const by = f.group?.by, dir = backwards(f, by) ? -1 : 1;
   if (!by) return entries;
   if (by === 'date') return [...entries].sort((a, b) => dir * (a.t - b.t));
-  if (by === 'spot' && near) return [...entries].sort((a, b) => dir * (nearness(b.spot, near) - nearness(a.spot, near))); // near → far from the take's spot (26.11.), turned: far → near
+  if (by === 'dune' && near) return [...entries].sort((a, b) => dir * (nearness(b.dune, near) - nearness(a.dune, near))); // near → far from the take's dune (26.11.), turned: far → near
   const step = LADDERS[by].at(-1);
   return [...entries].sort((a, b) => dir * bundleKey(a, by, step, f).localeCompare(bundleKey(b, by, step, f), 'de'));
 }

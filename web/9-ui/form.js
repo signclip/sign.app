@@ -6,7 +6,7 @@
 //            so the window, its clip and the arcs around it are always the same curve, at every size.
 //            Size (20.11., user): never larger than the 1:1 window, the greatest square the room between the button
 //            above and the row below allows; one side can get narrower (aspect < 1: narrower, > 1: lower).
-//            A picture inside (the live camera, always 1:1; a take; an imported file of any format) is placed as
+//            A picture inside (the live camera, always 1:1; a take; an imported wavelet of any format) is placed as
 //            large as needed to fill the window completely and no larger (cover). Only what lies inside the window
 //            is seen (20.11., user): everything around it is hidden, never greyed or cut off at a corner.
 //            The form by hand (20.11., user): standard is the 1:1 rectangle. Two fingers slanted = corners only
@@ -111,7 +111,7 @@ export function inside(F, x, y, pad = 0) {
 }
 
 /**
- * Walk along points by length: the spot s px from the middle of the run (negative = before it).
+ * Walk along points by length: the point s px from the middle of the run (negative = before it).
  * → { x, y, rot (degrees of the run's direction there) }
  */
 export function along(pts, s) {

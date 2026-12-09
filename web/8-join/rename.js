@@ -1,28 +1,28 @@
 // rename.js — a person renames herself (15.11.): the ID (n_, the account) stays, only the name changes.
-//   device   sayRename(): a note (rename)@(new name) in the tide's hello/, sealed by the device key; the new name sign
+//   device   sayRename(): a note (rename)@(new name) in the tide's hello/, waveletmarked by the mark knot; the new name sign
 //            goes along as a take of its own, like at the hello (join.js takesAlong, 15.11.); it names the account
 //            and the old name.
-//   moon    renames(): the notes whose device belongs to that account (seal + device in within/) · adoptRename():
+//   moon    renames(): the notes whose device belongs to that account (amber + device in within/) · adoptRename():
 //            the account folder within/@(old)!(n_) becomes within/@(new)!(n_), note and name sign go in ·
 //            declineRename(): both to quiet/. The Nextcloud display name is set by the caller (provision.js).
-// Depends:   1-model (file, ids, crypto, filename), join.js, state.js
+// Depends:   1-model (wavelet, ids, crypto, wavelet-name), join.js, state.js
 // Test:      tests/join.test.mjs
-// Limits:    one list of the tide per look; old files keep @(old) in their names (names are a view, B4).
+// Limits:    one list of the tide per look; old wavelets keep @(old) in their names (names are a view, B4).
 
-import { readFile, headLine, defLine, fileText } from '../1-model/file.js';
+import { readWavelet, headLine, defLine, waveletText } from '../1-model/wavelet.js';
 import { newId, writeId, uOf } from '../1-model/ids.js';
 import { signed, checkWitness } from '../1-model/crypto.js';
-import { timeLabel, buildName, readName } from '../1-model/filename.js';
+import { timeLabel, buildName, readName } from '../1-model/wavelet-name.js';
 import { devicesOf, takesAlong, withHello } from './join.js';
 import { withState, nameOf } from './state.js';
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 
 /** Device: say the new name. drop: the tide's hello/ (drop link) · account: the Nextcloud user (n_ small) · old: the old name. */
-export async function sayRename({ store, device, deviceKey, person, account, old, takes = [], now = Date.now() }) {
+export async function sayRename({ store, device, markKnot, person, account, old, takes = [], now = Date.now() }) {
   const id = newId({ q: device.id, n: person.id, now }), at = timeLabel(now);
   const { defs, refs } = await takesAlong({ store, takes, person }); // the new name sign, first
-  const text = await signed(deviceKey ?? null, fileText(headLine('chain', { '!': writeId(id), '@': person.label, "'t": at }),
+  const text = await signed(markKnot ?? null, waveletText(headLine('chain', { '!': writeId(id), '@': person.label, "'t": at }),
     [defLine('sharing-point.1', { hint: device.label, id: `${device.id} z_${device.key}` }), ...defs],
     [`((rename) (${old}) (account ${account})${refs.length ? ` {${refs.join(' ')}}` : ''})'t(${at})`]));
   const name = buildName({ words: ['rename'], person: person.label, time: at, u: uOf(id), kind: 'chain', ext: 'sign' });
@@ -32,12 +32,12 @@ export async function sayRename({ store, device, deviceKey, person, account, old
 
 /** → { name (new), old, account, device: { id, key } } or null. */
 export function readRename(text) {
-  const f = readFile(text), d = f.defs.get('sharing-point.1');
+  const f = readWavelet(text), d = f.defs.get('sharing-point.1');
   const m = /\(\(rename\) \(([^()]*)\) \(account ([^()]*)\)/.exec(f.rows[0]?.text ?? '');
   return m && d?.id?.z ? { name: f.head['@'], old: m[1], account: m[2].toLowerCase(), device: { id: d.id.q, key: d.id.z.slice(2) } } : null;
 }
 
-/** Moon: the rename notes that may count: sealed by a device of that very account. → [{ path, name, old, account, folder }] */
+/** Moon: the rename notes that may count: waveletmarked by a device of that very account. → [{ path, name, old, account, folder }] */
 export async function renames(store) {
   const paths = (await store.list('hello/')).map((f) => f.path).filter((p) => /^\(rename\)/.test(nameOf(p)) && p.endsWith('.chain.sign'));
   const inside = (await store.list('within/').catch(() => [])).map((f) => f.path);

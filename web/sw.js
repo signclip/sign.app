@@ -8,7 +8,7 @@ self.addEventListener('activate', (e) => e.waitUntil(caches.keys()
   .then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== 'sign-shared').map((k) => caches.delete(k))))
   .then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
-  // shared to the installed app (manifest share_target, 27.11.): the files wait in their own cache, the app takes them in (9-ui/intake.js)
+  // shared to the installed app (manifest share_target, 27.11.): the wavelets wait in their own cache, the app takes them in (9-ui/intake.js)
   if (e.request.method === 'POST' && new URL(e.request.url).pathname.endsWith('/share')) {
     e.respondWith((async () => {
       const form = await e.request.formData(), cache = await caches.open('sign-shared');

@@ -1,5 +1,5 @@
 // swipe.js — what a finger did, from raw pointer points (no DOM, time passed in): tap, double tap, hold, swipe,
-// drag and pinch. One finger = start spot + direction (15.11., "Anfangsort plus Geste wohin"); two fingers = spread
+// drag and pinch. One finger = start point + direction (15.11., "Anfangsort plus Geste wohin"); two fingers = spread
 // or squeeze around their middle.
 //
 // Purpose:   the same classifier for the take, Similar and the sharing menu, so a gesture means the same everywhere.
@@ -18,7 +18,7 @@
 
 export const TAP_PX = 10, SWIPE_PX = 28, HOLD_MS = 450, DOUBLE_MS = 320, FAR = 0.45;
 
-/** The pinch between two fingers a, b (with their spots at the pinch's start in p). */
+/** The pinch between two fingers a, b (with their points at the pinch's start in p). */
 function pinchOf(p, a, b, phase) {
   const x0 = Math.abs(p.at[0].x - p.at[1].x), y0 = Math.abs(p.at[0].y - p.at[1].y);
   const ratio = (now, then) => (then < 24 ? 1 : Math.max(0.2, now / then)); // too close in that direction to say

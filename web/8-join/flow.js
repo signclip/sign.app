@@ -1,14 +1,14 @@
-// flow.js — the onboarding and the moon's tide as plain steps (15.11., approved): no screen, no files, no network.
+// flow.js — the onboarding and the moon's tide as plain steps (15.11., approved): no screen, no wavelets, no network.
 //
-// Purpose:   one file that says what comes next, so the surface only draws it and a test can play the whole way:
+// Purpose:   one wavelet that says what comes next, so the surface only draws it and a test can play the whole way:
 //              person    name → name sign → password gesture 1 → 2 → own (each one take) → hello to the tide
-//                        (project.json) → join (her answer) → within (her own Sign/ replaces the tide tile)
+//                        (project.json) → join (her answer) → within (her own Sign/ replaces the tide card)
 //              moon     the four piles hello · join · within · quiet, always there (0 = faint); in the Doppel
 //                        ↑ = on, ↓ = back; a new device stands as a Doppel beside the original (known.js)
 //              accounts  every person on this device is an account: a small circle upper left, the current one
 //                        ringed. A person whose list holds the Moon, Atlas or Groups login (project.json) is that
-//                        role: she says no hello at the tide, her login is no storage tile (decided 15.11.)
-// Depends:   nothing (the tide's moves are done by tide.js, share-group.js; this file only names them)
+//                        role: she says no hello at the tide, her login is no storage card (decided 15.11.)
+// Depends:   nothing (the tide's moves are done by tide.js, share-group.js; this wavelet only names them)
 // Test:      tests/flow.test.mjs
 // Limits:    3 password gestures · 4 piles + index (Atlas) · 3 roles; a person has at most one role (the first found).
 

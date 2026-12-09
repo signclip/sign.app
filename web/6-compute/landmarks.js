@@ -16,24 +16,24 @@
 //            definition, of = the :v, the picture's size, pictures per second, PARTS) and, since 04.12. (user: „in
 //            den landmarks sollte doch alles drin sein … die Bewegung liegt auch gerne mit rein“), the movement of
 //            the whole take as vectors: `sign.vector motion 2` (the hands, 6-compute/motion.js, 256 numbers) and
-//            `sign.vector body 1` (the whole body, 6-compute/body.js, 136 numbers), each Base64 of float32 little
-//            endian – made when the file is made, so the index and Similar need not read every picture for them.
+//            `sign.vector jump 1` (jump: the whole body, 6-compute/jump.js, 136 numbers), each Base64 of float32 little
+//            endian – made when the wavelet is made, so the index and Similar need not read every picture for them.
 //            landmarkWriter packs every 300 pictures (10 s) and keeps the packed bytes, and of each picture the pose
 //            and the hands (≈ 1 KB) for the vectors.
 // In / out:  landmarkWriter(meta) → { add(frame), finish() → bytes, frames } · writeLandmarks(frames, meta) → bytes
 //            readLandmarks(bytes) → { method, of, width, height, fps, parts, vectors: { 'motion 2': Float32Array, … },
 //            frames: [{ t, pose, … }] }
-// Depends:   parquet.js, motion.js, body.js
+// Depends:   parquet.js, motion.js, jump.js
 // Test:      tests/compute.test.mjs
 // Limits:    all parts seen = 1,969 floats = 7,876 bytes a picture unpacked; a take of 4 s at 30 pictures a second
-//            ≈ 0.95 MB unpacked, ≈ 0.85 MB as a file (gzip gains ≈ 10 % on floats; measured with made-up moving
+//            ≈ 0.95 MB unpacked, ≈ 0.85 MB as a wavelet (gzip gains ≈ 10 % on floats; measured with made-up moving
 //            points, not yet with a real take) – about two thirds of its visual at 2.5 Mbit/s. 1,000 hours ≈ 0.8 TB
-//            (the 75 GB in INFRASTRUCTURE were hands, pose and lips as 16 bit). In memory: the packed file plus one
-//            group (≤ 2.4 MB). A take of 10 min ≈ 140 MB: read and written as one file, as every strand is.
+//            (the 75 GB in INFRASTRUCTURE were hands, pose and lips as 16 bit). In memory: the packed wavelet plus one
+//            group (≤ 2.4 MB). A take of 10 min ≈ 140 MB: read and written as one wavelet, as every strand is.
 
 import { parquetWriter, readParquet } from './parquet.js';
 import { motionVector, METHOD as MOTION } from './motion.js';
-import { bodyVector, METHOD as BODY } from './body.js';
+import { jumpVector, METHOD as JUMP } from './jump.js';
 
 const toB64 = (v) => { const b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
 const fromB64 = (s) => { const bin = atob(s), b = new Uint8Array(bin.length); for (let i = 0; i < b.length; i++) b[i] = bin.charCodeAt(i); return new Float32Array(b.buffer); }; // float32 in the order of the platform: little endian on every device we run on
@@ -74,9 +74,9 @@ export function landmarkWriter(meta = {}) {
       'sign.kind': ':~l', 'sign.method': info.method ?? '', 'sign.of': info.of ?? '', 'sign.width': info.width ?? '', 'sign.height': info.height ?? '',
       'sign.fps': info.fps ?? '', 'sign.parts': JSON.stringify(PARTS),
     };
-    const hands = motionVector(light), body = bodyVector(light); // the movement of the whole take, when there is one
+    const hands = motionVector(light), jump = jumpVector(light); // the movement of the whole take, when there is one
     if (hands) m[`sign.vector ${MOTION}`] = toB64(hands);
-    if (body) m[`sign.vector ${BODY}`] = toB64(body);
+    if (jump) m[`sign.vector ${JUMP}`] = toB64(jump);
     return m;
   };
   const flush = async () => {
@@ -112,12 +112,12 @@ export async function writeLandmarks(frames, meta = {}) {
 
 /** bytes of a .l.parquet → what it says; a part not seen is null. */
 export async function readLandmarks(bytes) {
-  const file = await readParquet(bytes), m = file.meta;
+  const wavelet = await readParquet(bytes), m = wavelet.meta;
   if (m['sign.kind'] !== ':~l') throw new Error('landmarks: not a landmarks strand');
-  const names = file.columns.filter((c) => c.type === 'floats').map((c) => c.name), frames = [];
-  for (let i = 0; i < file.rows; i++) {
-    const f = { t: file.data.t[i] };
-    for (const name of names) f[name] = file.data[name][i].length ? file.data[name][i] : null;
+  const names = wavelet.columns.filter((c) => c.type === 'floats').map((c) => c.name), frames = [];
+  for (let i = 0; i < wavelet.rows; i++) {
+    const f = { t: wavelet.data.t[i] };
+    for (const name of names) f[name] = wavelet.data[name][i].length ? wavelet.data[name][i] : null;
     frames.push(f);
   }
   const num = (k) => (m[k] === '' || m[k] == null ? null : Number(m[k]));

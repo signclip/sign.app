@@ -1,21 +1,21 @@
 // near-wire.js — two devices next to each other, without any net: who I am in a few bytes, a nearcard to touch, and a
-//                sealed pipe over the phones' own Wi-Fi link (30.11., user: „Verbindung ganz ohne Netz“, „per NFC wie
+//                ambered pipe over the phones' own Wi-Fi link (30.11., user: „Verbindung ganz ohne Netz“, „per NFC wie
 //                bei Apple Kontakte übertragen … seamless“).
 //
 // Purpose:   The native part (sign.app native/android/NearbyPlugin.java) finds devices with Sign nearby (Bluetooth LE,
 //            Wi-Fi Aware) and opens a socket straight between two phones. Its Wi-Fi key comes from the two tags, which
-//            anyone nearby can see – so the pipe here seals everything once more, end to end:
+//            anyone nearby can see – so the pipe here ambers everything once more, end to end:
 //              tag        16 hex = SHA-256("sign-tag " + device id): what the phone shows nearby, says nothing more
-//              nearcard       { v, tag, device, key, pickup, label, person } – what a touch (NFC) or a #near= link carries:
-//                         enough to keep her as a contact and to know her device key
-//                         enough to keep her as a contact and to know her device key; once: a random word made anew
+//              nearcard       { v, tag, device, key, viewKnot, label, person } – what a touch (NFC) or a #near= link carries:
+//                         enough to keep her as a contact and to know her mark knot
+//                         enough to keep her as a contact and to know her mark knot; once: a random word made anew
 //                         at every start – who read my nearcard knows it, nobody else
-//              hi         first frame each way: a fresh ECDH key (P-256), my nearcard, my device key's signature over
+//              hi         first frame each way: a fresh ECDH key (P-256), my nearcard, my mark knot's signature over
 //                         "sign-near <fresh key> <my tag> <her tag>" (bound to these two devices: not replayable to a third);
 //                         touch: SHA-256 of her once and my fresh key, when I read her nearcard – her proof that I held
 //                         my phone to hers (pipe.touched), so a touch can count as yes without a time window to guess
 //              the pipe   ECDH → HKDF-SHA-256 (salt: both tags sorted) → one AES-GCM key per direction; nonce = a counter,
-//                         a frame with a counter not above the last is dropped (replayed). One sealed frame carries
+//                         a frame with a counter not above the last is dropped (replayed). One ambered frame carries
 //                         everything that waited while the one before went out (≤ BATCH = 1 MiB): few crossings of the
 //                         bridge to the native part, each a big one
 //              yes / no   the asked side decides (direct.js: asked first, 29.11.); the asking side opens only on yes
@@ -28,7 +28,7 @@
 //            pipe.touched · onhi · sendMedia(bytes) · onmedia
 // Depends:   WebCrypto (ECDH, HKDF, AES-GCM); 1-model/crypto.js (verify); 1-model/direct-wire.js (pack, unpack)
 // Test:      tests/near.test.mjs (two pipes wired together, a forged hi, a replayed frame, the nearcard link, a touch)
-// Limits:    a frame ≤ 4 MB (the plugin's MAX_FRAME; one sealed frame ≤ 1 MiB + the largest single message) · one
+// Limits:    a frame ≤ 4 MB (the plugin's MAX_FRAME; one ambered frame ≤ 1 MiB + the largest single message) · one
 //            pipe per pair of devices · the signature proves the key in her nearcard, not that the nearcard's device id is
 //            hers (a nearcard is believed as a link is; known from a hello it could be compared – not built).
 
@@ -51,7 +51,7 @@ export async function tagOf(id) {
 export async function nearcardLink(base, nearcard) {
   return `${String(base).replace(/#.*$/, '')}#near=${await pack({ v: V, ...nearcard })}`;
 }
-/** A nearcard from a link or a touch: { v, tag, device, key, pickup, label, person } or null. */
+/** A nearcard from a link or a touch: { v, tag, device, key, viewKnot, label, person } or null. */
 export async function fromNearcard(text) {
   const m = /#?near=([A-Za-z0-9_-]+)/.exec(String(text ?? ''));
   const c = m ? await unpack(m[1]) : null;
@@ -73,7 +73,7 @@ async function keysOf(myPrivate, herRaw, myTag, herTag) {
 }
 const nonce = (n) => { const b = new Uint8Array(12); new DataView(b.buffer).setBigUint64(4, BigInt(n)); return b; };
 
-/** A sealed pipe over any byte transport. send: async (Uint8Array) → void · sign: async (text) → signature (Base32). */
+/** An ambered pipe over any byte transport. send: async (Uint8Array) → void · sign: async (text) → signature (Base32). */
 export class Pipe {
   constructor({ send, me, myTag, herTag, sign, asked = false, once = '', touch = '', low = 256 * 1024 }) {
     Object.assign(this, { out: send, me, myTag, herTag, signText: sign, asked, once, touch });
@@ -140,7 +140,7 @@ export class Pipe {
     if (!this.busy) this.pumped = this.pump();
     return this.pumped;
   }
-  /** Everything that waits goes out, one sealed frame after the other; what came while one went travels in the next. */
+  /** Everything that waits goes out, one ambered frame after the other; what came while one went travels in the next. */
   async pump() {
     this.busy = true;
     try {
@@ -151,9 +151,9 @@ export class Pipe {
         const batch = this.queue.splice(0, count), plain = new Uint8Array(size), view = new DataView(plain.buffer);
         let at = 0, counted = 0, all = 0;
         for (const m of batch) { plain[at] = m.kind; view.setUint32(at + 1, m.body.length); plain.set(m.body, at + 5); at += 5 + m.body.length; all += m.body.length; if (m.counted) counted += m.body.length; }
-        const n = this.sent++, sealed = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv: nonce(n) }, this.keys.out, plain));
-        const out = new Uint8Array(8 + sealed.length);
-        new DataView(out.buffer).setBigUint64(0, BigInt(n)); out.set(sealed, 8);
+        const n = this.sent++, ambered = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv: nonce(n) }, this.keys.out, plain));
+        const out = new Uint8Array(8 + ambered.length);
+        new DataView(out.buffer).setBigUint64(0, BigInt(n)); out.set(ambered, 8);
         await this.out(out);
         this.queued -= all; this.bufferedAmount -= counted;
         if (counted && this.bufferedAmount <= this.bufferedAmountLowThreshold) this.emit('bufferedamountlow');

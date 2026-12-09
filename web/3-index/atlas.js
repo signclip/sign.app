@@ -5,8 +5,8 @@
 //            reading anyone's files. atlas itself is the index over all sharing points (SCHEMA B6).
 // Depends:   a store per account (WebDAV on atlas's view of the share), index.js, parts.js
 // Test:      tests/connect.test.mjs
-// Limits:    one full listing per account per count (≈ 1 s per 1,000 files over WebDAV); counted at most
-//            once an hour; the summary ≈ 120 bytes per account and ≈ 30 per active day (05.12.: room used and streams per day, a year) · no count of accounts or atlases (29.11., user: every one
+// Limits:    one full listing per account per count (≈ 1 s per 1,000 wavelets over WebDAV); counted at most
+//            once an hour; the summary ≈ 120 bytes per account and ≈ 30 per active day (05.12.: fjord used and streams per day, a year) · no count of accounts or atlases (29.11., user: every one
 //            comes in; a pass cut off goes on where it stopped: keepParts, copyAtlases).
 
 import { buildIndex } from './index.js';
@@ -20,14 +20,14 @@ export const EVERY_MS = 60 * 60 * 1000;
 
 const KIND = /\.([vaxl])\.(mp4|png|wav|sign|parquet)$/;
 
-/** How many days of an account atlas keeps (05.12.): room used and streams per day, a year. */
+/** How many days of an account atlas keeps (05.12.): fjord used and streams per day, a year. */
 export const KEEP_DAYS = 366;
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 /**
- * What lies in one account: { v, a, x, l, chains, bytes, days } (strands by kind, chain files, bytes of all, and per day
+ * What lies in one account: { v, a, x, l, chains, bytes, days } (strands by kind, chain wavelets, bytes of all, and per day
  * (05.12.) [used, in, out, reads, writes]: used = bytes at this count, the streams its devices counted, read from the
- * names in .flow/ – the same listing, no file opened).
+ * names in .flow/ – the same listing, no wavelet opened).
  */
 export async function countAccount(store, { now = Date.now() } = {}) {
   const out = { v: 0, a: 0, x: 0, l: 0, chains: 0, bytes: 0, days: {} }, oldest = dayOf(now - KEEP_DAYS * 864e5);
@@ -51,7 +51,7 @@ export async function summarize(shares, { now = Date.now(), before = null } = {}
   for (const s of shares) {
     try {
       const c = await countAccount(s.store, { now }), days = {};
-      for (const [d, v] of Object.entries(was.get(s.owner)?.days ?? {})) if (d >= oldest) days[d] = v; // room used on days gone by: kept from the summary before
+      for (const [d, v] of Object.entries(was.get(s.owner)?.days ?? {})) if (d >= oldest) days[d] = v; // fjord used on days gone by: kept from the summary before
       for (const [d, v] of Object.entries(c.days)) days[d] = [v[0] ?? days[d]?.[0] ?? null, ...v.slice(1)];
       accounts.push({ user: s.owner, label: s.label, ...c, days });
     } catch { /* not reachable now */ }
@@ -68,8 +68,8 @@ export function readSummary(text) {
  * atlas's index over every account (14.11.): the same index as on a device, read through the parts. An account's
  * Sign/ is shared read only with atlas, so atlas keeps its parts in its own account under index/<user>/;
  * parts the account's devices wrote into Sign/index/ are taken when fresh. keys: roots of trust (the tide's
- * signer); null = no checking. → Index (tables over all accounts; where a file lies: tables.sharingPoints).
- * Limits: ~200–300 B per file in memory → 10⁵ Takes ≈ 150 MB; beyond ~10⁶ files SQLite (EXTEND S14).
+ * signer); null = no checking. → Index (tables over all accounts; where a wavelet lies: tables.sharingPoints).
+ * Limits: ~200–300 B per wavelet in memory → 10⁵ Takes ≈ 150 MB; beyond ~10⁶ wavelets SQLite (EXTEND S14).
  */
 export function atlasIndex(shares, atlasStore, { keys = null } = {}) {
   return buildIndex(shares.map((s) => ({ name: s.owner, store: s.store, id: s.owner })), { keys, cache: atlasStore, keepAll: true });
@@ -82,7 +82,7 @@ export const NEXT = `${PARTS}.next`; // where a cut-off pass goes on: the owner 
  * after another, its parts into own index/<user>/ (all, also the fresh ones its devices wrote), only what changed is
  * written. A pass that stops (restart, power) goes on at the account it was at: own index/.next; after a whole pass
  * it is gone. → { accounts: done in this pass, skipped: [{ owner, error }] }
- * Limits: memory of one account's parts at a time · time grows with the files (≈ 1 s per 1,000 files over WebDAV).
+ * Limits: memory of one account's parts at a time · time grows with the wavelets (≈ 1 s per 1,000 wavelets over WebDAV).
  */
 export async function keepParts(shares, own) {
   const order = [...shares].sort((a, b) => (a.owner < b.owner ? -1 : a.owner > b.owner ? 1 : 0));
@@ -103,7 +103,7 @@ export async function keepParts(shares, own) {
 
 /**
  * Other atlases' parts into own index/<atlas>.<user>/ as they are, without tables in memory (29.11.): what the atlas
- * beside the bucket does every hour; seals are checked by whoever reads (a device, an atlas above with composeAtlas),
+ * beside the bucket does every hour; ambers are checked by whoever reads (a device, an atlas above with composeAtlas),
  * never believed. Only parts whose size changed are read and written; what left an atlas below goes here too.
  * atlases: [{ name, store, under = 'index/' }] → { copied, removed, skipped }
  */
@@ -131,20 +131,20 @@ export async function copyAtlases(atlases, own) {
 
 /**
  * A store made of one source's parts as another atlas keeps them (no media, only what the parts list): list gives
- * every file the parts name, read gives a .sign's text; anything else is not there. → { list, read }
+ * every wavelet the parts name, read gives a .sign's text; anything else is not there. → { list, read }
  */
 function partsStore(parts) {
-  const files = [], texts = new Map();
+  const wavelets = [], texts = new Map();
   for (const p of parts) {
     for (const [n, size] of p.files ?? []) {
       const path = p.folder ? `${p.folder}/${n}` : n;
-      files.push({ path, size });
+      wavelets.push({ path, size });
       if (p.texts?.[n] != null) texts.set(path, p.texts[n]);
     }
   }
   const enc = new TextEncoder();
   return {
-    list: async (prefix = '') => files.filter((f) => f.path.startsWith(prefix)),
+    list: async (prefix = '') => wavelets.filter((f) => f.path.startsWith(prefix)),
     read: async (path) => { if (!texts.has(path)) throw new Error(`not in the parts: ${path}`); return enc.encode(texts.get(path)); },
   };
 }
@@ -157,7 +157,7 @@ function partsStore(parts) {
  * so it can in turn share its index/ further up: any number of steps, also built afterwards.
  * atlases: [{ name, store, under = 'index/' }] (under: where the parts lie in that store; '' when the share is the
  * index/ folder itself) · own: this atlas's store (its index/) · keys: roots of trust (the signers of every tide
- * below; seals are checked again here, a part is not trusted for what it claims). → Index
+ * below; ambers are checked again here, a part is not trusted for what it claims). → Index
  * A source gone from an atlas below is taken out of own index/ on the next composing.
  * Limits: no count of atlases; every part is read once per composing (≈ 1 part per folder per account; 500 accounts ×
  * 30 folders = 15,000 reads ≈ 15 s over WebDAV); memory as atlasIndex (10⁵ Takes ≈ 150 MB).

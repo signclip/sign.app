@@ -5,13 +5,13 @@
 // Purpose:   the fourth way into a project, beside the three of a swarm (a Startpoint takes in, a touch on site, a
 //            touch by someone within from outside): records of another system – a cinema with how many came on which
 //            evening, a list of people who bought a ticket – read as arrivals at a sharing point of the project.
-//            Nobody said hello, nobody sealed a touch: what such a record says is what that system says, no more.
+//            Nobody said hello, nobody ambered a touch: what such a record says is what that system says, no more.
 //            This module only reads and shapes; it fetches nothing. Each system is an adapter:
 //              { name, read(text, { name }) → [record] }
 //            record: { label (the sharing point, e.g. the cinema) · where: { lat, lon } | { text } | null ·
 //                      at, to (ms; to = at for one moment) · n (how many, e.g. admissions; 0 = not said) ·
 //                      who: [names] · project (the group it belongs to, e.g. the film) }
-//            Built in: `table` – a file of rows (CSV with , ; or tab, or JSON as a list of objects) with a header
+//            Built in: `table` – a wavelet of rows (CSV with , ; or tab, or JSON as a list of objects) with a header
 //            the user's system writes; the columns are found by their names in German or English (COLUMNS).
 //            Not built: an adapter that asks a service itself (e.g. Comscore Movies – a service for subscribers;
 //            its key would lie at the gateway, never in the repo or the app). Its records would come in the same shape.
@@ -20,15 +20,15 @@
 // In / out:  readTable(text, { name }) → [record] · asWheres(records, { source }) → what the map reads beside the
 //            swarms (dune-map.js swarmMarks: arrivals) · ADAPTERS
 // Test:      tests/ui.test.mjs ("via API …")
-// Limits:    a file is read whole (≈ 100 B per row: 100,000 rows ≈ 10 MB) · a row without a sharing point or a time
+// Limits:    a wavelet is read whole (≈ 100 B per row: 100,000 rows ≈ 10 MB) · a row without a sharing point or a time
 //            is skipped (counted in `skipped`) · times: 2026-11-20, 20.11.2026, 2026.11.20 (with or without hh:mm) or
-//            ms; a date without a time = the whole day · the spot of a record is resolved by the caller (a town's
+//            ms; a date without a time = the whole day · the dune of a record is resolved by the caller (a town's
 //            name, coordinates – 9-ui/share-api.js); one that cannot be resolved stays off the map.
 
 /** Which column says what, by its name (lower case, without spaces, dots and hyphens). */
 export const COLUMNS = {
   label: ['name', 'label', 'kino', 'cinema', 'theater', 'theatre', 'venue', 'spielstatte', 'spielstaette', 'haus', 'sharingpoint', 'standort'],
-  where: ['ort', 'stadt', 'city', 'town', 'location', 'adresse', 'address', 'spot'],
+  where: ['ort', 'stadt', 'city', 'town', 'location', 'adresse', 'address', 'point'],
   lat: ['lat', 'latitude', 'breite'],
   lon: ['lon', 'lng', 'long', 'longitude', 'lange', 'laenge'],
   at: ['datum', 'date', 'tag', 'day', 'zeit', 'time', 'von', 'from', 'start', 'beginn', 'at'],
@@ -65,8 +65,8 @@ function rowsOf(text) {
 }
 
 /**
- * The built-in adapter: a table from another system. name: the file's name – a row that names no project belongs to
- * the project called like the file (as a contacts file's group). → records, with `skipped` (rows left out) on the list
+ * The built-in adapter: a table from another system. name: the wavelet's name – a row that names no project belongs to
+ * the project called like the wavelet (as a contacts wavelet's group). → records, with `skipped` (rows left out) on the list
  */
 export function readTable(text, { name = '' } = {}) {
   const rows = rowsOf(text), out = [];

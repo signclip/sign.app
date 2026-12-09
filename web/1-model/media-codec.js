@@ -1,14 +1,14 @@
-// media-codec.js — what is inside a video file, said the way a browser asks for it (27.11.).
+// media-codec.js — what is inside a video wavelet, said the way a browser asks for it (27.11.).
 //
-// Purpose:   to play a file while it is still coming (9-ui/stream.js) the browser wants to know beforehand what it
+// Purpose:   to play a wavelet while it is still coming (9-ui/stream.js) the browser wants to know beforehand what it
 //            will be fed: 'video/mp4; codecs="avc1.640028"'. The recorder was asked for a type, but what it really
-//            wrote (profile, level, a file brought in from elsewhere with sound) stands only in the file: in an MP4
+//            wrote (profile, level, a wavelet brought in from elsewhere with sound) stands only in the file: in an MP4
 //            in the moov at its beginning (stsd of every track), in a WebM as the names of its codecs in the head.
-//            Read from the first bytes of the file; nothing is decoded.
+//            Read from the first bytes of the wavelet; nothing is decoded.
 // Depends:   mp4-duration.js (boxes)
 // Test:      tests/stream.test.mjs
 // Limits:    MP4: avc1 / avc3 (H.264), hvc1 / hev1 (H.265), vp09, mp4a (AAC), Opus; WebM: VP8, VP9, Opus, Vorbis.
-//            Anything else (AV1, a track this does not know) → null: such a file is played whole, as before.
+//            Anything else (AV1, a track this does not know) → null: such a wavelet is played whole, as before.
 //            The moov must lie in the bytes given (a browser recording: within the first few KB; a classic MP4
 //            with its moov at the end → null).
 
@@ -70,7 +70,7 @@ export function webmCodecs(bytes) {
   return out;
 }
 
-/** The type to feed a browser with, from the file's first bytes and its ending: 'video/mp4; codecs="avc1.640028"' or null. */
+/** The type to feed a browser with, from the wavelet's first bytes and its ending: 'video/mp4; codecs="avc1.640028"' or null. */
 export function feedType(bytes, ext) {
   const codecs = ext === 'mp4' ? mp4Codecs(bytes) : ext === 'webm' ? webmCodecs(bytes) : null;
   return codecs ? `video/${ext}; codecs="${codecs.join(', ')}"` : null;

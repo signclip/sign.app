@@ -9,12 +9,12 @@
 //            guessing easier, they say nothing at all.
 //              splitKey   key → parts [{ x, need, of, part }]; x = 1 … of, part as long as the key
 //              joinParts  ≥ need parts → the key
-//            Where the parts lie and for whom each is sealed: 2-storage/sealed-keys.js.
+//            Where the parts lie and for whom each is ambered: 2-storage/amber-keys.js.
 // Depends:   Web Crypto (getRandomValues). No library.
 // Test:      tests/shares.test.mjs
 // Limits:    need 2 … of, of ≤ 255 · a part = the length of the key (32 bytes) plus its number · split and join of a key
 //            ≈ 0.004 ms (measured, server CPU) · joinParts cannot notice a changed part, a part of another split or too few parts with a wrong
-//            `need`: it then returns other bytes. The caller compares the name of what comes out (sealed.js keyName).
+//            `need`: it then returns other bytes. The caller compares the name of what comes out (ambered.js keyName).
 
 export const MOST_PARTS = 255;
 

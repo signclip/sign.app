@@ -4,11 +4,11 @@
 //            · join ↓ = back: answer and hello to quiet/, an again-note (join u_ again) asks the device to say hello anew
 //            · within ↓ = quiet · quiet ↑ = within again. Nothing is deleted, every move changes the state word.
 //
-// Depends:   1-model/filename, state.js, join.js, known.js
+// Depends:   1-model/wavelet-name, state.js, join.js, known.js
 // Test:      tests/join.test.mjs
 // Limits:    one list of the tide per look; an account folder by ID or by the moon's choice in the Doppel (16.11.).
 
-import { buildName, readName, timeLabel } from '../1-model/filename.js';
+import { buildName, readName, timeLabel } from '../1-model/wavelet-name.js';
 import { withState, nameOf, accountFolder } from './state.js';
 import { answerFor, readHello, withHello } from './join.js';
 import { knownFolder } from './known.js';
@@ -42,17 +42,17 @@ const groupOf = async (store, helloPath) => {
  * the device reads it there through the tide; once its ((join)) is in hello/, groupUpkeep moves both after (15.11.).
  */
 export async function toWithin(store, helloPath, { into } = {}) { // into: the account the moon confirmed in the Doppel (16.11.), null = her own new one
-  const { person, files } = await groupOf(store, helloPath);
-  const answer = files.find((p) => p.startsWith('join/'));
+  const { person, files: wavelets } = await groupOf(store, helloPath);
+  const answer = wavelets.find((p) => p.startsWith('join/'));
   const folder = into !== undefined ? into : await knownFolder(store, person.label, person.id);
-  return moveAll(store, files.filter((p) => p !== answer), 'within', folder ?? accountFolder(person), 'within');
+  return moveAll(store, wavelets.filter((p) => p !== answer), 'within', folder ?? accountFolder(person), 'within');
 }
 
 /** join ↓: answer and hello to quiet/; the again-note in join/ tells the device to say hello anew (new takes). */
 export async function backToHello(store, helloPath, { now = Date.now() } = {}) {
-  const { person, files } = await groupOf(store, helloPath);
+  const { person, files: wavelets } = await groupOf(store, helloPath);
   const u = readName(nameOf(helloPath)).u;
-  await moveAll(store, files, 'quiet', accountFolder(person), 'quiet');
+  await moveAll(store, wavelets, 'quiet', accountFolder(person), 'quiet');
   const note = buildName({ words: ['join', u, 'again'], time: timeLabel(now), u, kind: 'chain', ext: 'sign' });
   await store.write(`join/${note}`, enc.encode(`:chain't(${timeLabel(now)})\n((again))\n`));
   return `join/${note}`;
@@ -60,15 +60,15 @@ export async function backToHello(store, helloPath, { now = Date.now() } = {}) {
 /** Is this answer an again-note? (device: say hello anew) */
 export const isAgain = (answerPath) => Boolean(readName(nameOf(answerPath ?? ''))?.words.includes('again'));
 
-/** quiet ↓ twice (15.11., GDPR): every file of the account folder in quiet/ is deleted for good. → how many */
+/** quiet ↓ twice (15.11., GDPR): every wavelet of the account folder in quiet/ is deleted for good. → how many */
 export async function deleteFolder(store, folder, base = 'quiet') {
-  const files = (await store.list(`${base}/`)).map((f) => f.path).filter((p) => p.startsWith(`${base}/${folder}/`));
-  for (const p of files) await store.remove(p);
-  return files.length;
+  const wavelets = (await store.list(`${base}/`)).map((f) => f.path).filter((p) => p.startsWith(`${base}/${folder}/`));
+  for (const p of wavelets) await store.remove(p);
+  return wavelets.length;
 }
 
 /** within ↓ quiet · quiet ↑ within: the whole account folder. */
 export async function moveAccount(store, folder, from, to) {
-  const files = (await store.list(`${from}/`)).map((f) => f.path).filter((p) => p.startsWith(`${from}/${folder}/`));
-  return moveAll(store, files, to, folder, to);
+  const wavelets = (await store.list(`${from}/`)).map((f) => f.path).filter((p) => p.startsWith(`${from}/${folder}/`));
+  return moveAll(store, wavelets, to, folder, to);
 }

@@ -35,7 +35,7 @@ import { similarHtml, railHtml } from './paint-similar.js';
 import { morph } from './morph.js';
 import { arrangementOf, turnOf, layoutOf } from './similar-arrange.js';
 import { leaving, turn } from './turn.js';
-import { overHtml } from './paint-over.js';
+import { overHtml, quickHtml, personMarks } from './paint-over.js';
 import { sharingView } from './paint-sharing.js';
 import { seriesRow, nowWords } from './chips.js';
 import { takeWords } from '../1-model/context-edit.js';
@@ -77,6 +77,8 @@ import { installDavFetch } from '../2-storage/dav-fetch.js';
 import { adjustAll, limitsNow, limit } from '../1-model/limits.js';
 import { keptLimits, keepLimit } from './limits-kept.js';
 import { pocket } from './pocket.js';
+import { openAsk, passkeyOf } from './open-ask.js';
+import { askKnowledge } from './knowledge-ask.js';
 
 installDavFetch(); // native app: PROPFIND, MKCOL, MOVE through the app's own plugin (17.11.: lost in the rewrite, so the tide never answered in the APK)
 installDebug();
@@ -92,7 +94,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   const device = kept('sign.device', newSource);
   // My own takes (06.12., user: „den Speicher … auswählen … auch ein Ordner irgendwo dateisystem“): in the app's private
   // storage, or in a folder I chose – then the folder holds everything and the private storage keeps the small things
-  // too (chains, words, small pictures, a stub per large file), for the index and the lagoon at the device's speed.
+  // too (chains, words, small pictures, a stub per large wavelet), for the index and the lagoon at the device's speed.
   const near = new LocalStorage(await navigator.storage.getDirectory());
   const chosen = settings.own?.folder ? await folders.open(settings.own.folder).catch(() => null) : null;
   // the folder away (06.12., user: „ohne Neustart und das hinüber kopieren im Background“): takes land whole on the
@@ -101,7 +103,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   store.lasting = chosen ? true : await lasting();
   const A = { t, settings, person, device, store, sources: [{ name: 'own', store, write: true }], index: null, engine: null,
     st: initial(), data: { thumbs: {}, buttonPic: null, entries: [], typing: '', hint: null, sharing: null, drag: null } };
-  const ownKeys = await deviceKeys().then((k) => ({ [device]: k.device.public }), () => ({}));
+  const ownKeys = await deviceKeys().then((k) => ({ [device]: k.markKnot.public }), () => ({}));
   let indexedAt = Date.now();
   // The index follows this device (26.11., user: the app hung): a take just written is in it when the write returns –
   // no build after every take. A.reindex() after own writes only waits for those; A.reindex({ all: true }) reads every
@@ -153,7 +155,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.index = follower.index;
   A.reindex({ all: true }).catch(() => {}); // beside the start, never in its way (26.11.)
   A.media = mediaOf(store, () => A);
-  /** The chain whose file lies at a path of a sharing point (a take's id on the line), found once per index. */
+  /** The chain whose wavelet lies at a path of a sharing point (a take's id on the line), found once per index. */
   const byPath = new WeakMap();
   A.chainAt = (path) => {
     if (!A.index) return null;
@@ -196,7 +198,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   st = { ...st, onboard: { ...st.onboard, on: settings.onboarding && (!nameSign || gestures < PASSWORD_PARTS.length), name: person.label, nameSign, gestures, words } };
   if (st.onboard.on) st = { ...st, context: onboardingSeries({ ...st.onboard, own: '' }) };
   A.st = st;
-  A.keepLines = () => keep('sign.lines', A.st.lines.filter((l) => !l.guest).map((l) => ({ ...l, takes: l.takes.filter((x) => !x.saving).map(({ thumb, ...x }) => x) }))); // a take still being written is not kept: it has no file yet (27.11.)
+  A.keepLines = () => keep('sign.lines', A.st.lines.filter((l) => !l.guest).map((l) => ({ ...l, takes: l.takes.filter((x) => !x.saving).map(({ thumb, ...x }) => x) }))); // a take still being written is not kept: it has no wavelet yet (27.11.)
 
   let frame = 0, up = false; // up: the start is through (26.11.: the index or a sharing point may answer before the first paint)
   A.paint = () => { if (up && !frame) frame = requestAnimationFrame(() => { frame = 0; paint(); }); };
@@ -288,7 +290,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.lang = lang;
   A.t = t; // the texts of the line below, for parts that say something (29.11.)
   A.take = takeFlow(A);
-  A.intake = intakeOf(A); A.intake.listen(); // files dropped onto the app or shared to it become Takes (27.11.)
+  A.intake = intakeOf(A); A.intake.listen(); // wavelets dropped onto the app or shared to it become Takes (27.11.)
   A.heard = heardOf(A); // words from the sound by Whisper (26.11.): the audio arc dragged onto the context arc
   if (A.heard.on()) A.heard.ensure(); // switched on before: the model comes from the browser's cache
   A.computed = computedOf(A); // landmarks and mask of one's own takes, after the take, on this device (27.11.)
@@ -297,8 +299,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.seen = seenOf(A); // what a take shows, EmbeddingGemma 2 in the APK's plugin (01.12.); nothing in a browser
   A.cutsMusic = cutsMusicOf(A); // how a take is cut and what music it carries (04.12.)
   A.alike = alikeOf(A); // the plane of Similar laid by likeness, UMAP of Embedding Atlas in a worker (02.12.)
-  let live = null; // in a direct connection my signing is read all the time and its words go to everyone in it (swell-words.js, 01.12.)
-  setInterval(() => { const open = (A.direct?.open().length ?? 0) > 0; if (open && !live) live = swellWords(A); else if (!open && live) { live.stop(); live = null; } }, 1500);
+  let swell = null; // in a direct connection my signing is read all the time and its words go to everyone in it (swell-words.js, 01.12.)
+  setInterval(() => { const open = (A.direct?.open().length ?? 0) > 0; if (open && !swell) swell = swellWords(A); else if (!open && swell) { swell.stop(); swell = null; } }, 1500);
   A.pass = passFlow(A); // passing on others' takes: free, or a request to the author (21.11.)
   A.calm = calmOf(A); // the button's times: start when calm, end by itself (20.11.)
   A.level = levelMeter(A); // the sound level on the audio arc while audio is on (21.11.)
@@ -308,7 +310,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // (before, the live picture stayed); back on the take that runs or waits = the camera again, opened anew if it went still (take-flow.js liveAgain).
   // 27.11. (user: "Takes der Line sollen beim Durchgehen abspielen"): an earlier take plays once as soon as it is in the
   // button – stepped to, pulled to, tapped on the line; muted while a take records (its sound would go into it); a tap
-  // pauses. play = false: its first picture only (the timeline just closed). A take still being written has no file yet.
+  // pauses. play = false: its first picture only (the timeline just closed). A take still being written has no wavelet yet.
   A.showAt = (play = true) => { const s = A.st; if (isLive(s)) { A.player.stop(); return A.take.liveAgain?.(); } const take = s.lines.at(-1).takes[Math.min(s.at, takesOn(s) - 1)]; return take ? A.player.show(take, 0, play && !take.saving ? { play: true, muted: s.rec === 'recording', onEnd: () => { A.paint(); const next = A.data.afterTake; A.data.afterTake = null; if (next && next.at === A.st.at) next(); } } : {}) : A.player.stop(); }; // afterTake: a chosen line plays on (gestures-take.js playLine, 28.11.)
   A.similar = similarFlow(A);
   A.cove = coveOf(A); // cove (05.12.): similar over sharing points and streams
@@ -346,10 +348,10 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.limits = { now: limitsNow, keep: keepLimit };
   A.engine = await mountSharing({
     panel, project, own: store, keychain, person, device, t, onOwnFolder: () => A.chooseOwn(),
-    onReadFolder: async () => { if (!canReadOnce()) return false; const files = await folders.readOnce(); if (files.length) await A.intake.take(files); return true; }, // Safari: a folder read once (06.12.)
+    onReadFolder: async () => { if (!canReadOnce()) return false; const wavelets = await folders.readOnce(); if (wavelets.length) await A.intake.take(wavelets); return true; }, // Safari: a folder read once (06.12.)
     onDraw: (snap) => { A.data.snap = snap; paintSharing(); },
     chosen: () => A.st.filters.value.sharing ?? [], onChoose: (name) => A.chooseWho?.(name), // who in Similar is this same view (28.11.): a tap there chooses
-    onInside: (name) => A.lookInside?.(name), // a tile spread open: Similar with that sharing point as who
+    onInside: (name) => A.lookInside?.(name), // a card spread open: Similar with that sharing point as who
     onCove: (src) => A.cove?.open(src), // a card zoomed together: cove where similar lies (05.12., cove-app.js)
     lastChain: async () => A.take.lastChain(),
     selection: () => Object.keys(A.st.strands).filter((k) => A.st.strands[k]),
@@ -364,7 +366,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     onRole: () => { if (A.st.onboard.on) { A.dispatch({ type: 'onboard', patch: { on: false } }); A.dispatch({ type: 'context', text: '' }); keep('sign.series', ''); } }, // Moon, Atlas, Groups: their login is their account, no steps
     index: () => A.index,
     direct: () => A.direct, // a direct connection from a bubble (30.11., direct.js)
-    near: () => A.near, // who is found nearby (30.11., near.js): the tile of who is here, and in a group the way without a net
+    near: () => A.near, // who is found nearby (30.11., near.js): the card of who is here, and in a group the way without a net
     context: () => A.st.context, // the row as written: someones and groups made from it in my contacts (30.11.)
     nameSign: async () => { const p = pocket.get('sign.nameSign'); return p ? store.read(p).catch(() => null) : null; },
     helloTakes: async ({ tide = false } = {}) => {
@@ -376,7 +378,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     onLook: () => {}, onLookAll: (items) => { A.engine.show(false); A.similar.lookAt(items); },
   }).catch((err) => { console.warn('sharing', err); return null; });
   // a direct connection, device to device (30.11., direct.js): calls lie at the tides of my groups, or come as a link
-  A.direct = directPart(A, { tides: () => A.engine?.directTides?.() ?? [], keys: deviceKeys, ice: Array.isArray(project?.ice) ? project.ice : DEFAULT_ICE, base: project?.web ?? '', onChange: () => A.engine?.nearChanged?.() });
+  A.direct = directPart(A, { tides: () => A.engine?.directTides?.() ?? [], keys: deviceKeys, ice: Array.isArray(project?.ice) ? project.ice : DEFAULT_ICE, base: project?.web ?? '', onChange: () => { A.engine?.nearChanged?.(); if (A.st.filters.full === 'dune') A.paint(); } }); // a dune in the moment moved (08.12.): her card on the large map follows
   if (/[#&]direct=/.test(location.hash)) { const h = location.hash; location.hash = ''; A.direct.fromLink(h).catch(() => {}); }
   addEventListener('hashchange', () => { if (/[#&]direct=/.test(location.hash)) { const h = location.hash; location.hash = ''; A.direct.fromLink(h).catch(() => {}); } });
   // nearby without a net (30.11., near.js): in the app only, while it is in front; a touched card (#near=) also in the browser
@@ -415,7 +417,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   /**
    * The take moves as one (26.11., user: the picture ran a little behind the arcs when the keyboard came or Similar
    * opened). Before, the picture slid by CSS (left, top, width, height, clip-path) and the drawing by a transform
-   * started beside it: two clocks, and a change in mid-flight began from the wrong spot. Now everything of the take
+   * started beside it: two clocks, and a change in mid-flight began from the wrong dune. Now everything of the take
    * stands where it belongs at once, and one way – counted here, once per frame – carries all of it from where it was
    * seen: #window, #focus, #take and #now by the same translate + scale about the take's middle, #row by its own way
    * up or down. A change that comes while it still moves (the keyboard grows in steps) goes on from where it is.
@@ -497,7 +499,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     win.classList.toggle('off', !st.strands.v);
     win.classList.toggle('gone', st.similar === 'full');
     A.data.fanRows = L.stackRows ?? 0; // how many older lines stand between button and window at once (27.11.)
-    A.data.stackOrder = L.stackRows ? stackOrder(st.lines, st.filters, (t) => ({ t: t.t ?? 0, words: chipTexts(t.context ?? '').flat(), person: A.person?.id ?? A.person?.label ?? '', sharing: ['own'], spot: t.spot ?? t.o ?? null })) : null; // chosen and ordered by the same rails as the lagoon // Similar full glides by itself (glideFull)
+    A.data.stackOrder = L.stackRows ? stackOrder(st.lines, st.filters, (t) => ({ t: t.t ?? 0, words: chipTexts(t.context ?? '').flat(), person: A.person?.id ?? A.person?.label ?? '', sharing: ['own'], dune: t.dune ?? t.o ?? null })) : null; // chosen and ordered by the same rails as the lagoon // Similar full glides by itself (glideFull)
     const svg = takeSvg(st, L, { w: innerWidth, fan: A.data.fan, fanOff: A.data.fanOff, fanShift: A.data.fanShift, stackDrag: A.data.stackDrag, stackOrder: A.data.stackOrder, /* the stacked lines follow the finger and the rails (27.11.) */ playing: Boolean(A.player?.playing), thumbs: A.data.thumbs, thumbOf: A.thumbOf, buttonPic: A.data.buttonPic, cut: A.data.cut, lineShift: A.data.lineShift, split: A.data.split, calm: A.data.calm, timers: A.data.timers, flow: A.heard?.state, auto: A.settings.restartMs != null, autoWaits: A.settings.restartMs != null && Boolean(A.calm?.waiting), meter: A.settings.restartMs != null || A.settings.stillEndMs > 0, range: st.filters.range ?? {}, ranging: A.data.ranging, series: isLive(st) && !st.typing ? A.data.kindCounts?.series ?? 0 : 0 });
     if ($('#take').dataset.svg !== svg) { $('#take').innerHTML = svg; $('#take').dataset.svg = svg; const ring = $('#take .motion'); if (ring) ring.style.opacity = (A.data.motionSeen ?? 0).toFixed(2); } // the motion ring as bright as it was (28.11.: it flickered)
     slide(L); // the picture, the drawing, the words and the row: one way, one clock (26.11.)
@@ -532,7 +534,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
       clearTimeout(A.data.lagoonTimer);
       A.data.lagoonTimer = setTimeout(() => { lagoon.classList.remove('arriving', 'leaving'); A.paint(); }, lagoonOpen ? 420 : 240);
     }
-    const opening = st.similar === 'single' && A.data.lastLevel !== 'single' ? lagoon.querySelector(`[data-key="tile:${CSS.escape(String(st.pick ?? ''))}"]`)?.getBoundingClientRect() ?? null : null; // where the result stood in the lagoon
+    const opening = st.similar === 'single' && A.data.lastLevel !== 'single' ? lagoon.querySelector(`[data-key="card:${CSS.escape(String(st.pick ?? ''))}"]`)?.getBoundingClientRect() ?? null : null; // where the result stood in the lagoon
     // arranged by another sense than before (28.11., user): the lagoon turns round its middle (turn.js) – what stood there turns away as copies
     const arranged = (st.similar === 'many' || st.similar === 'full') && L.similarBox ? arrangementOf(st.filters) : null;
     const how = lagoon.dataset.text !== sim && !lagoon.classList.contains('leaving') && !matchMedia?.('(prefers-reduced-motion: reduce)').matches ? turnOf(A.data.arranged ?? null, arranged) : null;
@@ -540,16 +542,18 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     if (!lagoon.classList.contains('leaving') && lagoon.dataset.text !== sim) { morph(lagoon, sim); lagoon.dataset.text = sim; A.data.arranged = arranged; }
     const scene = A.similar?.plane?.(), dots = lagoon.querySelector('canvas.lagoon-dots'); // the lagoon of likeness: its points drawn after every paint (similar-lagoon.js, 04.12.)
     if (dots && scene?.lagoon) drawLagoon(dots, scene, { entries: A.data.entries ?? [], marked: A.data.marked ?? null, lasso: A.data.lasso ?? null, pan: panWithin(A.data.pan, scene.range), k: L.k });
-    if (how) turn(lagoon, ghosts, how, layoutOf(L.similarBox, st.filters, L.k, A.data.duneMap ?? null, L.bottom).parts.inner); // only what differs is changed (morph.js, 26.11.): a tile that stays keeps its element, nothing trembles
-    if (opening && !matchMedia?.('(prefers-reduced-motion: reduce)').matches) { // the result opens out of its tile into the single view (27.11., user): 0.32 s, eased
+    if (how) turn(lagoon, ghosts, how, layoutOf(L.similarBox, st.filters, L.k, A.data.duneMap ?? null, L.bottom).parts.inner); // only what differs is changed (morph.js, 26.11.): a card that stays keeps its element, nothing trembles
+    if (opening && !matchMedia?.('(prefers-reduced-motion: reduce)').matches) { // the result opens out of its card into the single view (27.11., user): 0.32 s, eased
       const one = lagoon.querySelector('.single'), r = one?.getBoundingClientRect();
       one?.style.setProperty('transform-origin', '0 0');
       if (one && r?.width) one.animate([{ transform: `translate(${opening.x - r.x}px, ${opening.y - r.y}px) scale(${opening.width / r.width}, ${opening.height / r.height})`, opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
     }
     A.data.lastLevel = st.similar;
     A.cove?.paint(L); // cove where similar lies, the rails above it (05.12.)
-    const over = overHtml(st, { w: innerWidth, h: innerHeight }, { ...(A.data.similarLists ?? {}), duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, me: A.person?.label ?? '', lang, k: L.k, here: hereNow(), looks: A.data.looks ?? {}, space: A.st.space ?? null, rail: (z, r) => railHtml(z, r, st.filters, A.data.similarLists?.all ?? [], { k: L.k, lang, reach: A.data.similarLists?.reach ?? [] }) }); // a sense over everything (26.11.); the letters and the date beside the large map (06.12.)
+    const over = overHtml(st, { w: innerWidth, h: innerHeight }, { ...(A.data.similarLists ?? {}), duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, me: A.person?.label ?? '', lang, k: L.k, here: hereNow(), looks: A.data.looks ?? {}, space: A.st.space ?? null, marks: [...(A.data.similarLists?.marks ?? []), ...personMarks(A.direct?.dunes?.() ?? [], Date.now())], rail: (z, r) => railHtml(z, r, st.filters, A.data.similarLists?.all ?? [], { k: L.k, lang, reach: A.data.similarLists?.reach ?? [] }) }); // a sense over everything (26.11.); the letters and the date beside the large map (06.12.)
     if ($('#over').dataset.text !== over) { morph($('#over'), over); $('#over').dataset.text = over; }
+    if (!st.filters.full) A.data.overShare = false;
+    $('#over').classList.toggle('on-share', Boolean(A.data.overShare && st.share)); // opened from the row in the sharing menu (08.12.): the map over the swarm, closed = the swarm again
     const cg = $('#carry'), c = A.data.carry; // what is carried follows the finger
     cg.hidden = !c;
     if (c) Object.assign(cg.style, { left: `${c.x - 34}px`, top: `${c.y - 34}px`, backgroundImage: c.pic ? `url("${c.pic}")` : 'none' });
@@ -595,7 +599,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   }
   function paintSharing() {
     if (!A.data.snap) return;
-    const v = sharingView(A.data.snap, { w: innerWidth, h: innerHeight }, { drag: A.data.drag, rise: A.data.rise });
+    const qb = A.L?.similarBox ? layoutOf(A.L.similarBox, A.st.filters, A.L.k, A.data.duneMap ?? null, A.L.bottom).parts.quick : null; // the row of the senses: in the menu where it stands in Similar (08.12.)
+    const v = sharingView(A.data.snap, { w: innerWidth, h: innerHeight }, { drag: A.data.drag, rise: A.data.rise, quick: qb ? { box: qb, html: quickHtml(A.st.filters, qb, { here: hereNow() }) } : null });
     A.data.sharing = v;
     $('#sharing').classList.toggle('choose', A.data.snap.meaning === 'choose');
     if ($('#sharing-svg').dataset.text !== v.svg) { $('#sharing-svg').innerHTML = v.svg; $('#sharing-svg').dataset.text = v.svg; }
@@ -603,7 +608,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
       const at = $('#sharing-html .row')?.scrollLeft ?? 0;
       $('#sharing-html').innerHTML = v.html; $('#sharing-html').dataset.text = v.html;
       const row = $('#sharing-html .row'); if (row && at) row.scrollLeft = at;
-    }    for (const el of $('#sharing-html').querySelectorAll('.tile')) el.classList.toggle('suggest', Boolean(A.data.suggest) && el.textContent.trim().startsWith(A.data.suggest)); // the person of the single view first in sight (21.11.)
+    }    for (const el of $('#sharing-html').querySelectorAll('.card')) el.classList.toggle('suggest', Boolean(A.data.suggest) && el.textContent.trim().startsWith(A.data.suggest)); // the person of the single view first in sight (21.11.)
 
     A.paint();
   }
@@ -613,12 +618,12 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   const g = gesturesOf(A);
   A.gesture = (ev) => { // a gesture from another channel than the finger: voice, a hand in the picture (channels.js, 28.11.) – it means what it means on the button
     A.calm.poke();
-    if (A.st.share) return ev.type === 'swipe' && ev.dir === 'down' ? A.engine?.show(false) : null; // the sharing menu open: only ↓ (closed); its tiles need a finger
+    if (A.st.share) return ev.type === 'swipe' && ev.dir === 'down' ? A.engine?.show(false) : null; // the sharing menu open: only ↓ (closed); its cards need a finger
     return g.onEvent(ev, null);
   };
   A.touch = (ev) => { A.calm.poke(); return g.onEvent(ev, null); }; // a finger in the air (a hand, channels.js): the finger's own handler, wherever it points
   A.channels = channelsOf(A).start();
-  // what the window shows decides how the picture covers it (20.11.): the camera (asked 1:1, the device decides), a take, a file
+  // what the window shows decides how the picture covers it (20.11.): the camera (asked 1:1, the device decides), a take, a wavelet
   const picture = () => { const r = $('#replay'), v = r && !r.hidden && r.videoWidth ? r : $('#live'); const a = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 1; if (Math.abs(a - (A.data.picture ?? 1)) > 0.01) { A.data.picture = a; A.paint(); } };
   for (const v of [$('#live'), $('#replay')]) for (const e of ['loadedmetadata', 'resize', 'play']) v.addEventListener(e, picture);
   for (const e of ['play', 'pause', 'ended']) $('#replay').addEventListener(e, () => A.paint()); // the button shows ▶ or ❚❚ for an earlier take (21.11.)
@@ -665,13 +670,22 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   });
   addEventListener('hashchange', () => { if (location.hash) return; if (A.st.share) A.engine?.show(false); else if (A.st.similar !== 'closed') A.dispatch({ type: 'similar', level: 'closed' }); });
 
+  // the start check (09.12., open-ask.js): what is turned on is asked at every start and every time Sign goes away
+  // (closed, another app, the screen locked: the page is hidden) – a warm veil over the window until it is passed
+  A.open = openAsk({ keychain, device, say: (k) => t(k), note: (x) => A.say(x),
+    askText: (o) => askKnowledge({ say: o, twice: o.twice }),
+    faceNow: async () => { const v = document.querySelector('#live'); if (!v?.videoWidth) return null; const f = await (await (await import('../6-compute/face.js')).loadFace()).detect(v); return f.length === 1 ? f[0].v : null; },
+    passkey: passkeyOf(location.hostname) });
+  await A.open.lock().catch(() => false);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && !A.open.asking) A.open.lock().catch(() => {}); });
+
   // the small pictures of the kept lines are asked for as they are painted (A.thumbOf, 26.11.); the camera after the first paint (15.11.)
   measure();
   up = true;
   paint();
   requestAnimationFrame(() => document.body.classList.add('ready'));
   setTimeout(() => Promise.resolve(A.take.openCamera()).catch(() => {}).finally(() => setTimeout(() => A.startNear?.(), 1500)), 350);
-  (globalThis.requestIdleCallback ?? ((f) => setTimeout(f, 1)))(() => setTimeout(() => A.similar?.warmMap?.(), 4000)); // the map's library and tiles ahead (02.12.) // Nearby after the camera's question was answered (01.12.)
+  (globalThis.requestIdleCallback ?? ((f) => setTimeout(f, 1)))(() => setTimeout(() => A.similar?.warmMap?.(), 4000)); // the map's library and cards ahead (02.12.) // Nearby after the camera's question was answered (01.12.)
   A.engine?.runRules?.().catch(() => {});
   globalThis.SIGN = A; // for the debugging console only
 }

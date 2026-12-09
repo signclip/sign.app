@@ -7,24 +7,24 @@
 //                 first took away by the spare's own list of what came from the first (.mirror, one u_ per line)
 //              2. each spare becomes like the first: what is missing is copied, what moved (hello → within, a state
 //                 word in the name changed) is moved, what the first took away (an older move note) is taken away
-//            A file is known by its u_ (the state word in its name changes, the u_ stays). Run by the moon's device,
+//            A wavelet is known by its u_ (the state word in its name changes, the u_ stays). Run by the moon's device,
 //            which may write in every tide; the steps themselves are written by the moon and the devices as before.
-// Depends:   1-model/filename.js; any store with list/read/write/move/remove (Nextcloud, object storage, memory)
+// Depends:   1-model/wavelet-name.js; any store with list/read/write/move/remove (Nextcloud, object storage, memory)
 // Test:      tests/mirror.test.mjs
 // Limits:    every change in one round, however many (29.11., user: no count; a round cut off is simply done again – each step is the same twice) · the four folders only · a spare's own time of
-//            a file is when the copy came (join/signer/: its 48 h start again there – only counts when it stands alone).
+//            a wavelet is when the copy came (join/signer/: its 48 h start again there – only counts when it stands alone).
 
-import { readName } from '../1-model/filename.js';
+import { readName } from '../1-model/wavelet-name.js';
 
 export const FOLDERS = ['hello/', 'join/', 'within/', 'quiet/'];
 const nameOf = (p) => p.slice(p.lastIndexOf('/') + 1);
 const keyOf = (p) => readName(nameOf(p))?.u ?? nameOf(p);
 const folderOf = (p) => p.slice(0, p.lastIndexOf('/') + 1);
-export const SEEN = '.mirror'; // in each spare: the u_ of every file that came from the first
+export const SEEN = '.mirror'; // in each spare: the u_ of every wavelet that came from the first
 const enc = new TextEncoder(), dec = new TextDecoder();
 const seenOf = async (spare) => new Set(dec.decode(await spare.read(SEEN).catch(() => new Uint8Array())).split('\n').filter(Boolean));
 
-/** Every file of the four folders → Map(key → path). */
+/** Every wavelet of the four folders → Map(key → path). */
 async function filesOf(store) {
   const out = new Map();
   for (const f of FOLDERS) for (const x of await store.list(f).catch(() => [])) if (!x.path.endsWith('/')) out.set(keyOf(x.path), x.path);

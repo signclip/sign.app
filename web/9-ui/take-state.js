@@ -2,17 +2,18 @@
 //
 // Purpose:   the one module that knows the take window, the button, the line, the context row, Similar and the
 //            sharing menu at the same time, so a gesture can be checked against all of it (tests). The devices (camera,
-//            files) are app.js; it reads the state and does what changed. Events:
+//            wavelets) are app.js; it reads the state and does what changed. Events:
 //              strand {kind}        an arc tapped: that strand on/off (visual off = the picture fades out)
 //              form {round, aspect} the window's form (double tap on the picture, two fingers with one still)
 //              rec {to}             'recording' | 'paused' | 'idle' (what the recorder did)
 //              kept {take, step}    ← on the button (27.11.): the take onto the line at once, left of the button, marked
 //                                   saving; the series moves on – step 'inner' (← a little: the innermost, prefixes stay) ·
-//                                   'whole' (← far: the gesture) · unkept {id} its files failed: off the line again
-//              took {take, replace} its files are written: the real take where the one kept lies (replace = its id);
+//                                   'whole' (← far: the gesture) · unkept {id} its wavelets failed: off the line again
+//              took {take, replace} its wavelets are written: the real take where the one kept lies (replace = its id);
 //                                   without replace: onto the line and the series moves on, as kept
 //              discard              ↓ on the button while recording: the take is dropped, the button starts fresh
-//              clear-context        ↓ far on the button: the context of the take goes too
+//              clear-context        ↓ far while recording: the context of the take goes too
+//              fresh                ↓ on the button, not recording (09.12.): context away, the live picture, nothing chosen
 //              step {dir}           ← / → on the button: the next / the one before on the line · at {at} a take tapped
 //              select-line {n}      tap the line or an older line's arc: chosen (outlined) / not chosen
 //              lines {lines}        joined, cut, put on, taken off (line.js)
@@ -55,16 +56,16 @@ export function next(s, e) {
     case 'dstrand': return { ...s, dstrands: { ...s.dstrands, [e.kind]: !s.dstrands[e.kind] } };
     case 'form': return { ...s, form: { round: e.round ?? s.form.round, aspect: e.aspect ?? s.form.aspect } };
     case 'rec': return { ...s, rec: e.to, ...(e.to === 'recording' ? { at: count(s), wide: 0, sel: null } : {}) };
-    case 'kept': { // ← on the button (27.11.): the take lies on the line at once and the series moves on; its files are written behind
+    case 'kept': { // ← on the button (27.11.): the take lies on the line at once and the series moves on; its wavelets are written behind
       const lines = addTake(s.lines, { ...e.take, saving: true }, s.sticky);
       return { ...s, lines, at: s.rec === 'idle' ? lines.at(-1).takes.length : s.at, context: stepAfter(s.context, e.step ?? 'inner'), wide: 0, caret: null };
     }
-    case 'unkept': { // its files could not be written: it leaves the line again
+    case 'unkept': { // its wavelets could not be written: it leaves the line again
       const lines = s.lines.map((l) => (l.takes.some((t) => t.id === e.id) ? { ...l, takes: l.takes.filter((t) => t.id !== e.id) } : l));
       return { ...s, lines, at: Math.min(s.at, lines.at(-1).takes.length) };
     }
     case 'took': {
-      if (e.replace != null) { // written: the real take where the one kept lies – nothing else changes (gone meanwhile: stays gone, its files are kept)
+      if (e.replace != null) { // written: the real take where the one kept lies – nothing else changes (gone meanwhile: stays gone, its wavelets are kept)
         const lines = s.lines.map((l) => (l.takes.some((t) => t.id === e.replace) ? { ...l, takes: l.takes.map((t) => (t.id === e.replace ? e.take : t)) } : l));
         return { ...s, lines };
       }
@@ -74,6 +75,7 @@ export function next(s, e) {
     }
     case 'discard': return { ...s, rec: 'idle', wide: 0 };
     case 'clear-context': return { ...s, context: '', caret: null };
+    case 'fresh': return { ...s, context: '', caret: null, chosenLine: null, sel: null, at: count(s), wide: 0 }; // ↓ on the button, not recording (09.12.)
     case 'step': {
       const n = count(s), at = e.to != null ? Math.max(0, Math.min(n, e.to)) : e.dir === 'left' ? Math.min(n, s.at + 1) : e.dir === 'right' ? Math.max(0, s.at - 1) : s.at; // to: a nesting's start (26.11.)
       return { ...s, at, wide: 0, sel: null };
@@ -108,11 +110,11 @@ export function next(s, e) {
  * What a gesture on the button means now (the user's table, 16.11.; directions 26.11.). g: swipe.js event on role 'button'
  * (far = beyond FAR of the way to the screen's edge). → { do, step? } with do one of: 'photo' 'photo-share' 'share-element'
  * 'share-lagoon' 'start' 'pause' 'resume' 'play' 'keep' 'keep-play' 'next' 'before' 'share' 'share-line' 'line-with'
- * 'line-without' 'with' 'without' 'clear-context' 'anew' 'anew-all' 'play-line' 'peel' 'next-nest' 'before-nest' or null.
+ * 'line-without' 'with' 'without' 'clear-context' 'fresh' 'anew' 'anew-all' 'play-line' 'peel' 'next-nest' 'before-nest' or null.
  *   recording or paused: ← a little = kept, the innermost of the series goes (step 'inner') · ← far = kept, the whole
  *     gesture goes ('whole') · → = kept and played at once · ↓ a little = the video anew (context stays) · ↓ far = anew,
  *     the context goes too
- *   a line chosen, or Similar's cloud / the element shown single chosen (sel): ↑ = share it · ← far = the words written
+ *   a line chosen, or Similar's lagoon / the element shown single chosen (sel): ↑ = share it · ← far = the words written
  *     now onto every take of it · ↓ far = out of every take that has them; a little = nothing (a shake)
  *   ready: ← a little = the innermost out, far = the whole nesting out – nothing saved; nothing written: ← = one picture ·
  *     ↑ = one picture to share · ↓ far = the context goes · → = the take before, far = the nesting before

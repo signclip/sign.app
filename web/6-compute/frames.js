@@ -2,9 +2,9 @@
 //
 // Purpose:   compute.js asks for pictures of a take's :v (mp4, webm, a single picture). A <video> is set to each
 //            moment in turn and its picture taken – exact and in order, not in real time: an engine slower than the
-//            video loses nothing. A picture file gives one picture at t = 0.
+//            video loses nothing. A picture wavelet gives one picture at t = 0.
 // In / out:  framesOf(blob, { fps, most }) → async iterator of { t (ms), image (ImageBitmap), width, height, of (count) }
-//            stillsOf(blob, { each, most, side }) → a few pictures as JPEG files (for an engine that takes files: embed.js)
+//            stillsOf(blob, { each, most, side }) → a few pictures as JPEG wavelets (for an engine that takes files: embed.js)
 // Depends:   document, createImageBitmap
 // Test:      needs a browser (tests/compute.test.mjs runs compute.js with pictures of its own)
 // Limits:    30 moments a second by default, each in the middle of its step: a video of 60 pictures a second gives

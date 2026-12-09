@@ -141,7 +141,7 @@ export function tempoOf(samples, rate = RATE) {
   return tempoBins(flux).bpm;
 }
 
-/** The sound of a file (browser): mono, at its own rate. */
+/** The sound of a wavelet (browser): mono, at its own rate. */
 export async function soundOf(blob) {
   const ctx = new (globalThis.OfflineAudioContext ?? globalThis.AudioContext)(1, 1, RATE);
   const buf = await ctx.decodeAudioData(await blob.arrayBuffer());

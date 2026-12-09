@@ -9,7 +9,7 @@
 //              webdav     any WebDAV server, read and write or read only
 //              link       public read-only link (/public.php/dav/files/<token>/), no account
 //              local      the device (OPFS / app folder)
-//              gateway    an object storage through the Sign gateway (21.11.): the device's access key signs,
+//              gateway    an object storage through the Sign gateway (21.11.): the device's line knot signs,
 //                         the gateway gives links (gateway-store.js); the keychain holds the signer's grant (no secret)
 //            Secrets stay in the keychain, found by the sharing point id (q_); entries hold none.
 //            acceptExpected(): shares waiting in the own Nextcloud are taken in by themselves only
@@ -30,7 +30,7 @@ export class ReadOnlyError extends Error {}
 
 /** A store that only reads: list and read pass through, everything else is refused. */
 export class ReadOnlyStore {
-  constructor(store) { // what the store can beyond the five calls is passed on, as far as it only reads: a range (pieces.js), the file itself (local-storage.js)
+  constructor(store) { // what the store can beyond the five calls is passed on, as far as it only reads: a range (pieces.js), the wavelet itself (local-storage.js)
     this.inner = store; this.readOnly = true;
     if (store.readPiece) this.readPiece = (path, from, to) => store.readPiece(path, from, to);
     if (store.blob) this.blob = (path) => store.blob(path);
@@ -42,7 +42,7 @@ export class ReadOnlyStore {
   async move(path) { throw new ReadOnlyError(`read only: ${path}`); }
 }
 
-/** A store you can only drop into ("File drop" link): writing works, nothing can be seen or read. */
+/** A store you can only drop into ("Wavelet drop" link): writing works, nothing can be seen or read. */
 export class DropStore {
   constructor(store) { this.inner = store; this.dropOnly = true; }
   async list() { return []; }
@@ -67,18 +67,18 @@ export function pathOfSpec(spec) {
 /**
  * spec: { kind, label, id (q_), server, user, folder, url, token, readOnly } · secret: password or
  * app password from the keychain (link: the link password) · local: a store for kind 'local' ·
- * access: async () => the access key (kind 'gateway'; secret = its grant, 8-join/grant.js).
+ * lineKnot: async () => the line knot (kind 'gateway'; secret = its grant, 8-join/grant.js).
  * → { entry: { label, path, id, kind, readOnly }, store }
  */
-export function connect(spec, { secret = null, local = null, fetch = globalThis.fetch, access = null } = {}) {
+export function connect(spec, { secret = null, local = null, fetch = globalThis.fetch, lineKnot = null } = {}) {
   const path = pathOfSpec(spec);
   const readOnly = (spec.kind === 'link' && !spec.write) || Boolean(spec.readOnly); // write: a link that allows editing
   let store;
   if (spec.kind === 'local') store = local;
-  else if (spec.kind === 'gateway') store = new GatewayStore({ path, access, grant: secret, fetch, name: spec.label }); // access: async () => the device's access key
+  else if (spec.kind === 'gateway') store = new GatewayStore({ path, lineKnot, grant: secret, fetch, name: spec.label }); // lineKnot: async () => the device's line knot
   else if (spec.kind === 'link') store = new WebDavStore({ base: path, user: spec.token, password: secret ?? '', fetch, name: spec.label });
   else store = new WebDavStore({ base: path, user: spec.user, password: secret, fetch, name: spec.label });
-  const wrapped = spec.drop ? new DropStore(store) : readOnly ? new ReadOnlyStore(store) : store; // drop: a "File drop" link
+  const wrapped = spec.drop ? new DropStore(store) : readOnly ? new ReadOnlyStore(store) : store; // drop: a "Wavelet drop" link
   return { entry: { label: spec.label, path, id: spec.id, kind: spec.kind, readOnly, dropOnly: Boolean(spec.drop) }, store: wrapped };
 }
 
@@ -122,7 +122,7 @@ export async function takeIn(nc, share, { newId }) {
 }
 
 /**
- * Where the other side accepts a share: the files page of its Nextcloud (its server comes from the
+ * Where the other side accepts a share: the wavelets page of its Nextcloud (its server comes from the
  * cloud id); it asks to log in first when needed, then shows the share to accept.
  * name@uni-koeln.de@uni-koeln.sciebo.de → https://uni-koeln.sciebo.de/index.php/apps/files/pendingshares
  */
@@ -130,7 +130,7 @@ export function acceptPage(cloudId) {
   return pendingPage(cloudIdParts(cloudId).remote);
 }
 
-/** The page of a server that lists shares waiting to be accepted (Nextcloud 28+; older ones open Files). */
+/** The page of a server that lists shares waiting to be accepted (Nextcloud 28+; older ones open Wavelets). */
 export const pendingPage = (server) => `${server.replace(/\/$/, '')}/index.php/apps/files/pendingshares`;
 
 /** My cloud id on a Nextcloud: user@host, what another cloud shares to. */

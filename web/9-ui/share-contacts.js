@@ -5,16 +5,16 @@
 //            aus der App exportieren"). What a contact is: connections.js.
 //
 // Purpose:   where they lie (LocalStorage of this device, one folder per person, never in a sharing point – only my
-//            own sealed backup takes it along, as it takes everything of the device):
+//            own ambered backup takes it along, as it takes everything of the device):
 //              connections/<person>/connections.<ms>.json everything: contacts, groups, birthdays, connections put to
-//                                                           someone by hand – the newest file counts (a file is never
+//                                                           someone by hand – the newest wavelet counts (a wavelet is never
 //                                                           written over: the new one first, then the old one goes)
 //              connections/<person>/pictures/<hash>.jpg   each picture once, named by its content
 //            Until 29.11. they lay in the browser's own storage ('sign.connections', 5 MB): read once, moved, removed.
-//            On the surface, where the tiles are (the same drawing as a group's swarm, swarm-view.js):
-//              tile with the people icon        my contacts – a tap opens their groups · faint while there are none:
+//            On the surface, where the cards are (the same drawing as a group's swarm, swarm-view.js):
+//              card with the people icon        my contacts – a tap opens their groups · faint while there are none:
 //                                               a tap opens the empty view: my bubble alone, a note; my bubble
-//                                               tapped opens the phone's file chooser for a .vcf (01.12.: not at once)
+//                                               tapped opens the phone's wavelet chooser for a .vcf (01.12.: not at once)
 //              the groups                       one bubble per group of the contacts app, with how many are in it;
 //                                               the cake bubble = everyone with a birthday, the next one first
 //              a group tapped                   its people round me: her picture, else her name, the ring of her
@@ -23,16 +23,16 @@
 //              swiped towards an icon           that app opens at her · from my bubble: everyone in the group
 //              + carried onto her bubble        a date written as context or copied (17.5.1990 · 17.5.) = her
 //                                               birthday · a number, a mail address, a link = her connection
-//              ↑ on the row below, save, an app  the open group (in the groups: all of them) out as one .vcf file –
+//              ↑ on the row below, save, an app  the open group (in the groups: all of them) out as one .vcf wavelet –
 //                                               3.0, with pictures, groups and birthdays, for any contacts app
-//              my bubble in the groups tapped   another .vcf from the file chooser
-//              tap beside, back                 one step up: people → groups → tiles
+//              my bubble in the groups tapped   another .vcf from the wavelet chooser
+//              tap beside, back                 one step up: people → groups → cards
 // Depends:   browser; connections.js, 1-model/vcard.js, swarm-view.js (swarmLayout, for how many fit), pocket.js (what lay there until 29.11.)
-// Test:      the contacts in tests/ui.test.mjs ("contacts …"); this file needs a browser.
+// Test:      the contacts in tests/ui.test.mjs ("contacts …"); this wavelet needs a browser.
 // Limits:    no count is cut · everything is read at the start and written anew on every change (10,000 contacts
 //            without pictures ≈ 3.3 MB JSON, measured: put in 0.17 s, found by name in < 1 ms) · a picture is read when
 //            its bubble is first drawn and kept as a link of this page while it is open · a page shows as many as fit
-//            (phone upright ≈ 40, tablet 48) · export: a group of 10,000 with pictures is one file of tens of MB,
+//            (phone upright ≈ 40, tablet 48) · export: a group of 10,000 with pictures is one wavelet of tens of MB,
 //            built in memory – not tried on a phone.
 
 import { readCards, writeCards } from '../1-model/vcard.js';
@@ -54,17 +54,17 @@ export function contactsPart(ctx, { own, person, words = () => [], row = () => '
   const urls = new Map(); // picture path → object URL (this page only)
   const st = { open: false, group: null, from: 0, focus: null };
 
-  /** The newest file of this person, else what lay in pocket until 29.11. */
+  /** The newest wavelet of this person, else what lay in pocket until 29.11. */
   async function load() {
-    const files = (await own.list(folder).catch(() => [])).map((f) => f.path).filter((p) => /\/connections\.\d+\.json$/.test(p)).sort((a, b) => Number(b.match(/(\d+)\.json$/)[1]) - Number(a.match(/(\d+)\.json$/)[1]));
-    for (const path of files) { try { all = JSON.parse(dec.decode(await own.read(path))); return all; } catch { /* half written: the one before */ } }
+    const wavelets = (await own.list(folder).catch(() => [])).map((f) => f.path).filter((p) => /\/connections\.\d+\.json$/.test(p)).sort((a, b) => Number(b.match(/(\d+)\.json$/)[1]) - Number(a.match(/(\d+)\.json$/)[1]));
+    for (const path of wavelets) { try { all = JSON.parse(dec.decode(await own.read(path))); return all; } catch { /* half written: the one before */ } }
     const old = pocket.json(KEPT, null); // until 29.11. in pocket
     if (old && typeof old === 'object' && Object.keys(old).length) { all = old; await save(old); pocket.remove(KEPT); }
     return all;
   }
   const loaded = () => (ready ??= load().then(() => { ctx.draw?.(); }, () => {}));
 
-  /** Kept: at once in memory, then on the disk – a new file, then the older ones go. */
+  /** Kept: at once in memory, then on the disk – a new wavelet, then the older ones go. */
   function save(next) {
     all = next;
     const bytes = enc.encode(JSON.stringify(next)), path = `${folder}connections.${Date.now()}.json`;
@@ -75,7 +75,7 @@ export function contactsPart(ctx, { own, person, words = () => [], row = () => '
     return writing;
   }
 
-  /** A contacts app's export came in. name: the file's name (a card in no group belongs to the group called like it). → how many */
+  /** A contacts app's export came in. name: the wavelet's name (a card in no group belongs to the group called like it). → how many */
   async function take(text, { name = '' } = {}) {
     await loaded();
     const group = String(name).replace(/\.(vcf|vcard)$/i, '').trim() || null;
@@ -95,9 +95,9 @@ export function contactsPart(ctx, { own, person, words = () => [], row = () => '
   // ---------- the view ----------
   const people = () => (st.group === BORN ? contacts(all).filter((c) => c.born).sort((a, b) => daysToBirthday(a.born) - daysToBirthday(b.born) || a.label.localeCompare(b.label)) : inGroup(all, st.group));
   const groups = () => { const g = groupsOf(all), born = contacts(all).filter((c) => c.born).length; return [...(born ? [{ label: BORN, n: born }] : []), ...g]; };
-  /** How many contacts there are (the tile shows it; 0 = a faint tile, a tap chooses a .vcf). */
+  /** How many contacts there are (the card shows it; 0 = a faint card, a tap chooses a .vcf). */
   const count = () => contacts(all).length;
-  /** The phone's file chooser (also in the APK, which takes no share yet): one or more .vcf in. → how many contacts */
+  /** The phone's wavelet chooser (also in the APK, which takes no share yet): one or more .vcf in. → how many contacts */
   function pick() {
     const doc = globalThis.document;
     if (!doc) return Promise.resolve(0);
@@ -207,8 +207,8 @@ export function contactsPart(ctx, { own, person, words = () => [], row = () => '
     return came;
   }
 
-  /** The open group (in the groups: everyone) as one .vcf file. → { file: File, n: how many } */
-  async function file() {
+  /** The open group (in the groups: everyone) as one .vcf file. → { file: Wavelet, n: how many } */
+  async function wavelet() {
     await loaded();
     const list = st.group == null ? contacts(all) : people();
     const cards = [];
@@ -221,10 +221,10 @@ export function contactsPart(ctx, { own, person, words = () => [], row = () => '
     return { file: new File([writeCards(cards)], fileName(label), { type: 'text/vcard' }), n: cards.length };
   }
 
-  return { loaded, all: () => all, save, take, create, pick, view, open, back, close, opened: () => st.open, tap, count, waysOf, waysOfAll, marks, addTo, file };
+  return { loaded, all: () => all, save, take, create, pick, view, open, back, close, opened: () => st.open, tap, count, waysOf, waysOfAll, marks, addTo, file: wavelet };
 }
 
 // Material icon "cake" (Apache 2.0): the birthdays
 export const CAKE = 'M12 6c1.11 0 2-.9 2-2 0-.38-.1-.73-.29-1.03L12 0l-1.71 2.97c-.19.3-.29.65-.29 1.03 0 1.1.9 2 2 2zm4.6 9.99l-1.07-1.07-1.08 1.07c-1.3 1.3-3.58 1.31-4.89 0l-1.07-1.07-1.09 1.07C6.75 16.64 5.88 17 4.96 17c-.73 0-1.4-.23-1.96-.61V21c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-4.61c-.56.38-1.23.61-1.96.61-.92 0-1.79-.36-2.44-1.01zM18 9h-5V7h-2v2H6c-1.66 0-3 1.34-3 3v1.54c0 1.08.88 1.96 1.96 1.96.52 0 1.02-.2 1.38-.57l2.14-2.13 2.13 2.13c.74.74 2.03.74 2.77 0l2.14-2.13 2.13 2.13c.37.37.86.57 1.38.57 1.08 0 1.96-.88 1.96-1.96V12C21 10.34 19.66 9 18 9z';
-// Material icon "group": the tile of my contacts
+// Material icon "group": the card of my contacts
 export const PEOPLE = 'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z';

@@ -1,13 +1,13 @@
 // share-tide.js — the moon's tide in the sharing menu (15.11., out of share-mount.js): the four piles
-// hello · join · within · quiet, each as Similar tiles; in the single view ↑ = on, ↓ = back (8-join/flow.js MOON_MOVES).
+// hello · join · within · quiet, each as Similar cards; in the single view ↑ = on, ↓ = back (8-join/flow.js MOON_MOVES).
 //
 // Purpose:   where the tide lies: its folder found from its links (provision.tideFolder → ctx.tide), else the moon's
-//            tile · hello: every signer's waiting hellos and the renames · join, within, quiet: the moon's tide ·
+//            card · hello: every signer's waiting hellos and the renames · join, within, quiet: the moon's tide ·
 //            an empty pile shakes and says 0; a tide not found says so (and sign-debug.txt has 'tide') · a moon device
 //            that is not project.json's signer says so in the menu and welcomes nobody (21.11.).
 // Depends:   8-join (tide, join, known, rename, provision), share-group.js (welcome, hellosToWelcome)
 // Test:      tests/flow.test.mjs (the way through, without screen), tests/ui.test.mjs
-// Limits:    40 tiles per look · the piles are looked at again every 20 s while the menu is open.
+// Limits:    40 cards per look · the piles are looked at again every 20 s while the menu is open.
 
 import { readHello, withHello } from '../8-join/join.js';
 import { helloTakes, firstPieces, knownFolder } from '../8-join/known.js';
@@ -29,7 +29,7 @@ export function tidePart(ctx, { panel, onLookAll }) {
   const { s, say, t } = ctx;
   const draw = () => ctx.draw();
   /** The moon's own folder with hello/ join/ within/ quiet/ (the tide), or null. */
-  const moonStore = () => ctx.tide ?? [...s.open.values()].find((sp) => sp.store && sp.spec?.kind === 'nextcloud' && sp.spec.server === ctx.moon?.server && sp.spec.user === ctx.moon?.user)?.store ?? null; // the tide's folder (from its links), else the moon's tile
+  const moonStore = () => ctx.tide ?? [...s.open.values()].find((sp) => sp.store && sp.spec?.kind === 'nextcloud' && sp.spec.server === ctx.moon?.server && sp.spec.user === ctx.moon?.user)?.store ?? null; // the tide's folder (from its links), else the moon's card
   ctx.moonStore = moonStore; // share-add.js (another signer) reaches the tide through it
   /** A tide in the object storage beside the Nextcloud tide (27.11.): both are looked at, every item knows its tide. */
   // the first tide of project.json first (28.11.), then the Nextcloud tide and every bucket's (29.11.): the spares hold the
@@ -72,7 +72,7 @@ export function tidePart(ctx, { panel, onLookAll }) {
     const tide = moonStore();
     if (!p || !tide) return say(t('notReachable'));
     const me = await deviceKeys();
-    const v = await verdict({ by: { id: ctx.device, label: ctx.person?.label ?? '', privateKey: me.device.privateKey }, u: p.u, ok, person: ctx.person });
+    const v = await verdict({ by: { id: ctx.device, label: ctx.person?.label ?? '', privateKey: me.markKnot.privateKey }, u: p.u, ok, person: ctx.person });
     await tide.write(v.path, new TextEncoder().encode(v.text));
     navigator.vibrate?.(ok ? 20 : [15, 60, 15]);
     s.note = '';
@@ -80,7 +80,7 @@ export function tidePart(ctx, { panel, onLookAll }) {
   }
   const pileList = (name) => (name === 'hello' ? [...s.hellos, ...(s.renames ?? [])] : s.tide?.[name] ?? []);
   /**
-   * Moon (15.11.): one pile as Similar tiles; each person's name sign and password gestures together, a new device of a
+   * Moon (15.11.): one pile as Similar cards; each person's name sign and password gestures together, a new device of a
    * known person with the originals (single view: new above, original below). In the single view ↑ = on to the next pile, ↓ = back:
    * hello ↑ join (welcome) ↓ quiet · join ↑ within ↓ hello anew · within ↓ quiet · quiet ↑ within. ← → = the next take.
    */
@@ -88,7 +88,7 @@ export function tidePart(ctx, { panel, onLookAll }) {
     if (name === 'index') return ctx.showIndex?.();
     const store = name === 'hello' ? null : moonStore(), items = [], again = () => refreshTide();
     for (const x of pileList(name)) {
-      if (items.length >= 40) break; // the tiles of one look; decided ones make room
+      if (items.length >= 40) break; // the cards of one look; decided ones make room
       if (x.account && x.old) { // a rename (15.11.): the new name sign above beside the first one; ↑ = the new name, ↓ = not
         const from = x.store ?? moonStore(), first = from && (await firstPieces(from, x.folder).catch(() => new Map())).get('');
         if (!from) continue;
@@ -106,7 +106,7 @@ export function tidePart(ctx, { panel, onLookAll }) {
         : name === 'join' ? { up: () => toWithin(from, x.helloPath, { into: choices.get(x.helloPath) }), down: () => takeBack(from, x) }
         : name === 'within' ? { down: () => moveAccount(from, x.folder, 'within', 'quiet').then(() => setEnabled(ctx.moon, userOfFolder(x.folder), false, only(from)).catch(() => {})) }
         : { up: () => moveAccount(from, x.folder, 'quiet', 'within').then(() => setEnabled(ctx.moon, userOfFolder(x.folder), true, only(from)).catch(() => {})),
-          down: async (choices = {}) => { // ↓ = it asks (Backup · Modell as chips); ↓ again within 15 s = deleted for good: account and files (GDPR, 15.11.)
+          down: async (choices = {}) => { // ↓ = it asks (Backup · Modell as chips); ↓ again within 15 s = deleted for good: account and wavelets (GDPR, 15.11.)
             if (!(s.armed?.folder === x.folder && Date.now() - s.armed.at < 15000)) { s.armed = { folder: x.folder, at: Date.now() }; return 'wait'; }
             s.armed = null;
             await keepCopy(userOfFolder(x.folder), x.folder, choices); // first the copies asked for; if one fails, nothing is deleted

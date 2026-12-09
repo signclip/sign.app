@@ -1,13 +1,13 @@
-// t.js — every text the person sees, in her language. Code and files stay language-neutral.
+// t.js — every text the person sees, in her language. Code and wavelets stay language-neutral.
 //
 // Purpose:   multilingual from the start (decision 06.11.): the UI asks t('key'), never a
-//            German or English sentence in code · one file per language in locales/ ·
+//            German or English sentence in code · one wavelet per language in locales/ ·
 //            a missing text falls back to English, then to the key itself (never empty).
-// Depends:   nothing (JSON files are passed in or imported by the app).
+// Depends:   nothing (JSON wavelets are passed in or imported by the app).
 // Test:      tests/i18n.test.mjs (every language has every key and the same {placeholders})
 // Limits:    ~100–300 keys for wave 1, ~5–15 KB per language · sign languages are not
 //            "translations" of these texts: DGS explanations are Takes, found by Similar.
-// EXTEND(S3, languages): more locales (fr, nl, tr, ar, uk …) are new files, no code change.
+// EXTEND(S3, languages): more locales (fr, nl, tr, ar, uk …) are new wavelets, no code change.
 
 const FALLBACK = 'en';
 

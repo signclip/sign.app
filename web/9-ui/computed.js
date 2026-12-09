@@ -3,7 +3,7 @@
 //
 // Purpose:   ← keeps a take; as soon as nothing records, its visual is read picture by picture (6-compute): the
 //            landmarks :~l and the mask :~m lie beside the take in echo/, one chain on top of both. From there they
-//            go on like every file of a take – engine.afterTake sends them at once where a sharing point is
+//            go on like every wavelet of a take – engine.afterTake sends them at once where a sharing point is
 //            reachable, the rules catch up later what could not be written (sharing-points.js runRules). Nothing
 //            new is sent, asked or shared: a sharing point gets them only if its rule takes landmarks.
 //              order   the take just kept first, then earlier takes of this person on this device that have none
@@ -15,7 +15,7 @@
 //                      in the console.
 //              off     settings.flowsOff holds 'v>l' (toggle()); no gesture switches it yet (md/TODO.md)
 // In / out:  computedOf(A, { load, frames }) → { on(), toggle(), after(out), idle(), state: { status, done, failed } }
-//            A: the app (store, device, person, index, reindex, engine, sealKey, st.rec, settings, keepSettings)
+//            A: the app (store, device, person, index, reindex, engine, amberKey, st.rec, settings, keepSettings)
 // Depends:   6-compute (compute, holistic, frames), 1-model/ids
 // Test:      tests/compute.test.mjs (an engine and pictures of the test's own)
 // Limits:    one take at a time · ≈ 0.1–0.2 s a picture on a phone (estimate, not measured): 4 s of take ≈ 15–25 s
@@ -62,7 +62,7 @@ export function computedOf(A, { load = loadHolistic, frames = framesOf, pause = 
       const item = due.sort((a, b) => idTime(b.id) - idTime(a.id))[0]; // the newest first
       s.budget -= 1; s.status = 'computing';
       try {
-        const r = await computeLandmarks({ item, stores: new Map([['own', A.store]]), own: A.store, engine, frames: quietly, device: A.device, person: A.person, deviceKey: await A.sealKey?.() });
+        const r = await computeLandmarks({ item, stores: new Map([['own', A.store]]), own: A.store, engine, frames: quietly, device: A.device, person: A.person, markKnot: await A.amberKey?.() });
         s.done += 1;
         A.engine?.afterTake([r.echo, r.mask, r.chain].filter(Boolean)).catch(() => {}); // on by the rules, like the take itself
       } catch (err) { s.failed.add(item.key); console.warn('landmarks', err?.message ?? err); }

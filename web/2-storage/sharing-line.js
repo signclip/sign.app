@@ -1,4 +1,4 @@
-// relations.js — one sentence form for everything between sharing points (decision 08.11., 20.13–20.21):
+// sharing-line.js — one sentence form for everything between sharing points (decision 08.11., 20.13–20.21):
 //
 //   {what} {from} {to} (marks)'t(…)        read left to right
 //     what   strands with a number (:v.1 :x.1) = these, once · kinds without (:v :x) = every one, a rule
@@ -30,7 +30,7 @@ export const MARKS = ['always', 'ask', 'show', 'write', 'backup', 'consent', 'qu
 const SP = /^:sharing-point\.(\d+)$/;
 
 /** { what: ['v', 'x'] | ['v.1'] | [] (everything) | null (none), from, to, marks, time } → line text. */
-export function relationLine({ what = null, from = null, to = null, marks = [], time = null }) {
+export function writeSharingLine({ what = null, from = null, to = null, marks = [], time = null }) {
   for (const m of marks) if (!MARKS.includes(m)) throw new Error(`unknown mark: ${m}`);
   const parts = [];
   if (what) parts.push(`{${what.map((k) => `:${k.includes('.') ? k : artOf(k)}`).join(' ')}}`); // [] = everything: {} · kind l → :~l, name ~w.1 as it is
@@ -39,8 +39,8 @@ export function relationLine({ what = null, from = null, to = null, marks = [], 
   return parts.join(' ') + (time ? `'t(${time})` : '');
 }
 
-/** Line text → { what, from, to, marks, time } or null if it is no relation line. */
-export function readRelation(text) {
+/** Line text → { what, from, to, marks, time } or null if it is no sharingLine line. */
+export function readSharingLine(text) {
   const time = /'t\(([^()]*)\)\s*$/.exec(text)?.[1] ?? null;
   const body = text.replace(/'t\([^()]*\)\s*$/, '').trim();
   const tokens = body.match(/\{[^{}]*\}|\([^()]*\)/g) ?? [];

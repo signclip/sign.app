@@ -42,7 +42,7 @@ const TONES = ['now', 'next'];
  * The series as a row. text: written context (gestures in our notation) · sticky: words held for the whole series.
  * → [node]: { bubble: true, depth, at, nest, head: [{ text, tone }], children: [node] }
  *         | { take: true, at, i (0 = now, 1 = next …), tone, nest?, words: [{ text, tone }] }
- * at = the path of the element in contextTree(text) (for writing at a tapped spot); nest = its edge colour (nestColor:
+ * at = the path of the element in contextTree(text) (for writing at a tapped point); nest = its edge colour (nestColor:
  * the main nesting's colour, darker inside).
  */
 export function seriesRow(text, sticky = '') {

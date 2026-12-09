@@ -2,7 +2,7 @@
 //
 // Purpose:   Similar is the one way to find (DESIGN: a Take is a similar). Next to words and pictures it takes
 //            filters, each one more chip: wer (@ person) · wo (sharing points; of a person = where her
-//            files lie or that are hers) · wann ('t range, prefix or from_to) · was (kinds).
+//            wavelets lie or that are hers) · wann ('t range, prefix or from_to) · was (kinds).
 //            Without words it lists everything that fits, newest first ("all of Anna from 1.–14.11.").
 //            Notation (proposal, SCHEMA after approve): meta on the similar, G5/G7:
 //              ?((Kaffee) {:v :x} {:sharing-point.2 :sharing-point.5})@(Anna)'t(2026.11.01_2026.11.14)
@@ -49,7 +49,7 @@ export function facets(index) {
   };
 }
 
-/** The sharing points of a person: where her files lie, and those named as hers (owners: name → n_). */
+/** The sharing points of a person: where her wavelets lie, and those named as hers (owners: name → n_). */
 export function sharingPointsOf(index, n, { owners = {} } = {}) {
   const names = new Set(facets(index).sharingPoints.filter((x) => x.persons.includes(n)).map((x) => x.name));
   for (const [name, owner] of Object.entries(owners)) if (owner === n) names.add(name);

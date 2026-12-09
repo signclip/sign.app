@@ -1,12 +1,12 @@
-// dune-map.js — Similar's spots as a map (22.11., user: "Ort oben … wie bei Ort die Karte").
+// dune-map.js — Similar's dunes as a map (22.11., user: "Ort oben … wie bei Ort die Karte").
 //
-// Purpose:   the cells where the takes in the cloud were (o_, H3 resolution 5, ≈ 250 km²) drawn as hexagons where they
-//            lie, fitted into the cloud; how fine follows the zoom on the cloud's top edge (similar-zoom.js): bundled
+// Purpose:   the cells where the takes in the lagoon were (o_, H3 resolution 5, ≈ 250 km²) drawn as hexagons where they
+//            lie, fitted into the lagoon; how fine follows the zoom on the lagoon's top edge (similar-zoom.js): bundled
 //            = region (resolution 3), one step finer = surroundings (4), finest = the cell (5). A hexagon tapped =
-//            that spot chosen (data-role value:spot:<cell>), takes in a finer cell inside it count. Under them the base
+//            that dune chosen (data-role value:dune:<cell>), takes in a finer cell inside it count. Under them the base
 //            map (26.11., basemap.js: land, lakes, borders, rivers, towns from tiles inside the app – nothing leaves the
 //            phone); mapView gives the projection both share.
-// In / out:  areasOf(spots, level) → [{ id, n }] · fitMap(shapes, box) → [{ id, n, d, x, y }] (svg paths) ·
+// In / out:  areasOf(dunes, level) → [{ id, n }] · fitMap(shapes, box) → [{ id, n, d, x, y }] (svg paths) ·
 //            swarmMarks(wheres) · pointMarks(entries) → groups with their swarms and sharing points, each where it lands ·
 //            mapView(shapes, box) → { hexes, at, view, scale } · aroundOf(shapes) → the stretch to load the base map for
 // Depends:   similar-range.js (parentCell); the outlines come from where.js outlineOf (h3-js, loaded once)
@@ -33,12 +33,12 @@ export function resSeen(scale, min = 17, most = 5) {
   for (let r = Math.max(0, Math.min(5, most)); r > 0; r--) if ((EDGE_KM[r] / 111.32) * scale >= min) return r;
   return 0;
 }
-export const NO_SPOT = 'none'; // the id of the shape that only says where the map looks, when no take carries a spot (29.11.)
+export const NO_DUNE = 'none'; // the id of the shape that only says where the map looks, when no take carries a dune (29.11.)
 
 /** The areas at a level (0 coarse … 2 cell) with how many takes lie in each. */
-export function areasOf(spots, level = 2) {
+export function areasOf(dunes, level = 2) {
   const res = MAP_RES[Math.max(0, Math.min(2, level))], n = new Map();
-  for (const s of spots) {
+  for (const s of dunes) {
     const id = s ? parentCell(s, res) : null;
     if (id) n.set(id, (n.get(id) ?? 0) + 1);
   }
@@ -49,16 +49,16 @@ export function areasOf(spots, level = 2) {
  * The map's areas counted anew for a part of the takes (29.11., user: „Zeitverlauf sichtbar, indem ich durch Zeit
  * scrolle“ · „via Metadatenauswahl die Ansicht eingegrenzt“): the same areas where they lie, each with how many of
  * these takes it holds – 0 = only its outline, so the map stays where it is while the time moves.
- * shapes: [{ id, n, poly }] · entries: [{ spot }] · → shapes with n · cost: one pass, ≤ 3 steps of H3 per take
+ * shapes: [{ id, n, poly }] · entries: [{ dune }] · → shapes with n · cost: one pass, ≤ 3 steps of H3 per take
  */
 export function countedIn(shapes, entries) {
   const resOf = (id) => { const hex = String(id).replace(/^o_/, ''); return /^[0-9a-f]{15,16}$/i.test(hex) ? Number((BigInt(`0x${hex}`) >> 52n) & 15n) : -1; };
   const res = [...new Set(shapes.map((s) => resOf(s.id)).filter((r) => r >= 0))], n = new Map();
   for (const e of entries ?? []) {
-    if (!e.spot) continue;
-    for (const r of res) { const id = parentCell(e.spot, r); if (id) n.set(id, (n.get(id) ?? 0) + 1); }
+    if (!e.dune) continue;
+    for (const r of res) { const id = parentCell(e.dune, r); if (id) n.set(id, (n.get(id) ?? 0) + 1); }
   }
-  return shapes.map((s) => (s.id === NO_SPOT ? s : { ...s, n: n.get(String(s.id).replace(/^o_/, '').toLowerCase()) ?? 0 }));
+  return shapes.map((s) => (s.id === NO_DUNE ? s : { ...s, n: n.get(String(s.id).replace(/^o_/, '').toLowerCase()) ?? 0 }));
 }
 
 /**
@@ -90,7 +90,7 @@ export function nestOf(wheres) {
  * How someone came in (29.11., user: „swarm direkt über Startpoint, via API zugeordnet, oder vor Ort connection“ · „wie
  * jemand dazu kam, differenziert aufzeigen“), the first that holds:
  *   startpoint  she is a Startpoint of that sharing point (a signer of its description)
- *   site        taken in on the spot – the touch carries the cell (a touch she gave on the spot counts the same)
+ *   site        taken in on the dune – the touch carries the cell (a touch she gave on the dune counts the same)
  *   direct      taken in from outside by a Startpoint (a touch without a cell, its giver a Startpoint)
  *   relay       taken in from outside by someone within who is no Startpoint
  *   api         came from another system, without a hello (via-api.js)
@@ -101,7 +101,7 @@ export const HOW = ['startpoint', 'site', 'direct', 'relay', 'api'];
  * Groups and their swarms on the map (29.11., user: „auf der Karte someones und sharing points … in groups vorangemeldet
  * oder im swarm vor Ort dabei gewesen“ · „mit wem, die an den verschiedenen Orten dann dem sharing point dazukommen“),
  * from what a group holds already: its join rule names where and when it takes in, every touch carries the time and –
- * given on the spot – the cell of the device that took someone in; a sharing point from another system brings its
+ * given on the dune – the cell of the device that took someone in; a sharing point from another system brings its
  * arrivals (via-api.js asWheres).
  * wheres: [{ label, id, starts: [device ids of its Startpoints], api, in, rule: { where, window } | null, touches: [{ at,
  * where, giver, taken }], arrivals: [{ at, to, where, n, who, source }] }] · span: [from, to] ms, null = every time ·
@@ -109,7 +109,7 @@ export const HOW = ['startpoint', 'site', 'direct', 'relay', 'api'];
  * → [{ label, cell, n, who: [{ label, id, how, by }], ways: { how: count }, edges: [{ from, to, how }], extra, api, rule,
  *   on }] – one per sharing point and cell. who: the someones there in that time, each once, by HOW (by = who took her
  *   in); a sharing point of another group taken in is no someone (nestOf). Someone taken in from outside is expected at
- *   the sharing point's own spot while its window meets the span. extra: how many came by another system without a
+ *   the sharing point's own dune while its window meets the span. extra: how many came by another system without a
  *   name (e.g. admissions). n = who + extra. edges: who took whom in, between the keys (id or name) of who. The fullest
  *   first, ≤ max.
  */
@@ -157,7 +157,7 @@ export function swarmMarks(wheres, { span = null, chosen = [], max = Infinity } 
  * sharing points“): a sharing point lands where its takes were made. One card per sharing point, at the cell that holds
  * most of its takes in the time chosen (even: where its newest take was made). A group that shows as a swarm keeps that
  * bubble (skip) – one mark per sharing point.
- * entries: [{ sharing: [labels], spot, t }] (what Similar holds) · span: [from, to] ms, null = every time · chosen:
+ * entries: [{ sharing: [labels], dune, t }] (what Similar holds) · span: [from, to] ms, null = every time · chosen:
  * what is chosen at wer · skip: labels drawn already · texts: { label: the name to show } (this device: the person)
  * → [{ label, text, cell, n (its takes there), takes (all its takes with a dune in that time), dunes (in how many cells),
  *      point: true, on, who: [], ways: {}, edges: [], extra: 0, api: null, rule: false }] – in the form of swarmMarks,
@@ -167,7 +167,7 @@ export function swarmMarks(wheres, { span = null, chosen = [], max = Infinity } 
 export function pointMarks(entries, { span = null, chosen = [], skip = [], texts = {} } = {}) {
   const by = new Map();
   for (const e of entries ?? []) {
-    const hex = parentCell(e.spot, 15); // the cell as it is, in one writing
+    const hex = parentCell(e.dune, 15); // the cell as it is, in one writing
     if (!hex || (span && !(e.t >= span[0] && e.t <= span[1]))) continue;
     for (const label of e.sharing ?? []) {
       if (!label || skip.includes(label)) continue;
@@ -185,7 +185,7 @@ export function pointMarks(entries, { span = null, chosen = [], skip = [], texts
 
 /**
  * A group whose rule names no dune stands where its takes were made – with its swarm (05.12.): the card of such a
- * group gets the someones its touches name, as swarmMarks sets them at a group's own spot.
+ * group gets the someones its touches name, as swarmMarks sets them at a group's own dune.
  * points: pointMarks · wheres: as for swarmMarks · → the points, those of groups with who, ways, edges, extra
  */
 export function withSwarms(points, wheres, { span = null, chosen = [] } = {}) {
@@ -198,17 +198,17 @@ export function withSwarms(points, wheres, { span = null, chosen = [] } = {}) {
   });
 }
 
-/** Does a spot lie in a chosen area (the same cell or a finer one inside it)? */
-export function inArea(spot, area) {
-  if (!spot || !area) return false;
-  if (spot === area) return true;
+/** Does a dune lie in a chosen area (the same cell or a finer one inside it)? */
+export function inArea(dune, area) {
+  if (!dune || !area) return false;
+  if (dune === area) return true;
   const hex = String(area).replace(/^o_/, '');
   const res = /^[0-9a-f]{15,16}$/i.test(hex) ? Number((BigInt(`0x${hex}`) >> 52n) & 15n) : -1;
-  return res >= 0 && parentCell(spot, res) === hex.toLowerCase();
+  return res >= 0 && parentCell(dune, res) === hex.toLowerCase();
 }
 
 /**
- * Outlines [{ id, n, poly: [[lat, lon]] }] fitted into box → svg paths and label spots. Where they lie is true to the
+ * Outlines [{ id, n, poly: [[lat, lon]] }] fitted into box → svg paths and label points. Where they lie is true to the
  * earth; how large is not, when they are far apart (26.11.: Berlin and Köln in one band made each cell 2 px): an
  * area smaller than `min` px (middle to corner) is drawn that large, round its own middle, and areas that then lie
  * over one another move apart until they touch (≤ 12 rounds), staying inside the box. min 0 = true to scale.
@@ -221,13 +221,41 @@ export function fitMap(shapes, box, pad = 14, min = 17) {
 export const BESIDE = (Math.sqrt(3) / 2) * 1.25;
 /** The narrowest stretch the map shows (projected degrees, ≈ 25–40 km): closer in, the base map has nothing to say. */
 export const MIN_SPAN = 0.35;
+/**
+ * The world as a globe (06.12., user: „Ja die Welt wird zur Kugel“): zoomed out by the fingers until the whole earth as a
+ * ball fits into the map (its diameter ≤ 92 % of the shorter side), the map turns into the globe – at the same scale where I look
+ * (1 radian = the radius), so the land does not jump. One finger on the empty globe turns it (look.globe: its middle).
+ * What lies on the far side is hidden; land that reaches round the rim is drawn up to it.
+ */
+export const GLOBE = Object.freeze({ fit: 0.92, tilt: 80 }); // tilt: the middle stays between 80° south and 80° north
+const rad = (d) => (d * Math.PI) / 180;
+/**
+ * The orthographic projection round { lon, lat }, radius R, middle cx, cy → ([lat, lon]) → [x, y, behind]. A point on
+ * the far side lies on the rim in its direction (behind = true): so a land that reaches round is cut at the rim.
+ */
+export function globeAt({ lon, lat }, R, cx, cy) {
+  const s0 = Math.sin(rad(lat)), c0 = Math.cos(rad(lat)), l0 = rad(lon);
+  return ([la, lo]) => {
+    const p = rad(la), l = rad(lo) - l0, cp = Math.cos(p);
+    let x = cp * Math.sin(l), y = c0 * Math.sin(p) - s0 * cp * Math.cos(l);
+    const behind = s0 * Math.sin(p) + c0 * cp * Math.cos(l) < 0;
+    if (behind) { const n = Math.hypot(x, y) || 1; x /= n; y /= n; }
+    return [cx + R * x, cy - R * y, behind];
+  };
+}
+/** The globe's middle after a finger moved dx, dy px on a globe of radius R: dragged right = the earth turns east to me. */
+export function globeTurn(c, dx, dy, R) {
+  const lon = ((((c.lon - (dx / R) * (180 / Math.PI)) + 540) % 360) - 180);
+  const lat = Math.max(-GLOBE.tilt, Math.min(GLOBE.tilt, c.lat + (dy / R) * (180 / Math.PI)));
+  return { lon, lat };
+}
 
 /**
  * The map's view (26.11.): the hexagons as fitMap draws them, and the projection the base map uses with them.
  * → { hexes, at([lat, lon]) → [x, y], view: { lon0, lat0, lon1, lat1 } (what the box shows), scale (px per degree) }
- * room: every middle keeps that many px free round it (the cloud's own map, 28.11.: a bubble lies on each area).
+ * room: every middle keeps that many px free round it (the lagoon's own map, 28.11.: a bubble lies on each area).
  */
-export function mapView(shapes, box, pad = 14, min = 17, room = 0, look = null, clear = []) { // clear (30.11.): [{ x, y, r }] – spots no area may cover (the map's arrow under ◎) // look (30.11., user: „Karte mit zwei Fingern ziehen“): { zoom, dx, dy } – the fitted view enlarged round the box's middle and moved by px // room (28.11.): px kept free round every middle (a bubble lies there), without drawing the area larger
+export function mapView(shapes, box, pad = 14, min = 17, room = 0, look = null, clear = []) { // clear (30.11.): [{ x, y, r }] – dunes no area may cover (the map's arrow under ◎) // look (30.11., user: „Karte mit zwei Fingern ziehen“): { zoom, dx, dy } – the fitted view enlarged round the box's middle and moved by px // room (28.11.): px kept free round every middle (a bubble lies there), without drawing the area larger
   const pts = shapes.flatMap((s) => s.poly);
   if (!pts.length) return { hexes: [], at: null, view: null, scale: 0 };
   const lat0 = pts.reduce((a, p) => a + p[0], 0) / pts.length, kx = Math.cos((lat0 * Math.PI) / 180);
@@ -239,13 +267,21 @@ export function mapView(shapes, box, pad = 14, min = 17, room = 0, look = null, 
   let ox = box.x + box.w / 2 - ((x0 + x1) / 2) * scale, oy = box.y + box.h / 2 - ((y0 + y1) / 2) * scale;
   const shifted = Boolean(look && (look.zoom !== 1 || look.dx || look.dy));
   if (shifted) { const cx = box.x + box.w / 2, cy = box.y + box.h / 2, z = look.zoom ?? 1; ox = cx + z * (ox - cx) + (look.dx ?? 0); oy = cy + z * (oy - cy) + (look.dy ?? 0); scale *= z; }
-  const at = ([lat, lon]) => [ox + lon * kx * scale, oy - lat * scale];
-  const view = { lon0: (box.x - ox) / (kx * scale), lon1: (box.x + box.w - ox) / (kx * scale), lat1: (oy - box.y) / scale, lat0: (oy - box.y - box.h) / scale };
+  let at = ([lat, lon]) => [ox + lon * kx * scale, oy - lat * scale];
+  let view = { lon0: (box.x - ox) / (kx * scale), lon1: (box.x + box.w - ox) / (kx * scale), lat1: (oy - box.y) / scale, lat0: (oy - box.y - box.h) / scale };
+  const R = (scale * 180) / Math.PI;
+  let globe = null;
+  if ((look?.zoom ?? 1) < 1 && 2 * R <= GLOBE.fit * Math.min(box.w, box.h)) { // zoomed out by me until the whole earth fits as a ball: the globe, round where I looked (fitted by itself the map stays flat: every take in sight)
+    const mid = look?.globe ?? { lon: ((((view.lon0 + view.lon1) / 2) + 540) % 360) - 180, lat: Math.max(-GLOBE.tilt, Math.min(GLOBE.tilt, (view.lat0 + view.lat1) / 2)) };
+    globe = { ...mid, R, cx: box.x + box.w / 2, cy: box.y + box.h / 2 };
+    at = globeAt(mid, R, globe.cx, globe.cy);
+    view = { lon0: -180, lon1: 180, lat0: -90, lat1: 90 }; // the base map: the whole world
+  }
   // each area where it lies: p its corners, c its middle, r from the middle to its farthest corner
   const drawn = shapes.map((s) => {
     const p = s.poly.map(at);
     const c = p.reduce((a, q) => [a[0] + q[0] / p.length, a[1] + q[1] / p.length], [0, 0]);
-    return { s, p, c: [...c], r: Math.max(...p.map((q) => Math.hypot(q[0] - c[0], q[1] - c[1]))) };
+    return { s, p, c: [...c], r: Math.max(...p.map((q) => Math.hypot(q[0] - c[0], q[1] - c[1]))), behind: p.every((q) => q[2]) };
   });
   // areas side by side belong together (05.12.): one body per group of neighbours – drawn larger round its common
   // middle when one of them is smaller than min, and moved only as a whole. So they stay a honeycomb: edge on edge,
@@ -294,8 +330,8 @@ export function mapView(shapes, box, pad = 14, min = 17, room = 0, look = null, 
   }
   for (const l of lumps) for (const a of l.of) { a.dx = l.dx; a.dy = l.dy; }
   const order = [...drawn.filter((a) => a.s.exact), ...drawn.filter((a) => !a.s.exact)]; // what a finger marked lies under the areas that hold takes: those stay to be tapped
-  const hexes = order.map(({ s, p, c, dx = 0, dy = 0 }) => ({ id: s.id, n: s.n, d: `M${p.map((q) => `${(q[0] + dx).toFixed(1)} ${(q[1] + dy).toFixed(1)}`).join('L')}Z`, x: c[0] + dx, y: c[1] + dy }));
-  return { hexes, at, view, scale };
+  const hexes = order.filter((a) => !a.behind).map(({ s, p, c, dx = 0, dy = 0 }) => ({ id: s.id, n: s.n, d: `M${p.map((q) => `${(q[0] + dx).toFixed(1)} ${(q[1] + dy).toFixed(1)}`).join('L')}Z`, x: c[0] + dx, y: c[1] + dy })); // on the globe: the far side hidden
+  return { hexes, at, view, scale, globe };
 }
 
 /**

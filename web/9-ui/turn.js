@@ -1,7 +1,7 @@
 // turn.js — the lagoon turns when another sense arranges it (28.11., user: "Animation mehrdimensional,
 //           vierdimensionale Drehung der Wolke").
 //
-// Purpose:   the lagoon has four senses – letters, date, spot, who – and a screen shows two directions of them. When
+// Purpose:   the lagoon has four senses – letters, date, dune, who – and a screen shows two directions of them. When
 //            what runs across or what stands upright changes (similar-arrange.js turnOf), the lagoon turns round its
 //            own middle like a body one looks at from another side: what stood there turns away and fades, what comes
 //            turns in from the other side.
@@ -18,7 +18,7 @@
 //            no turn when the system asks for reduced motion (app.js).
 
 export const TURN_MS = 420;
-const PARTS = '.tile, .bundle, .cell, .axis, .area, .area-part, .lagoon-map';
+const PARTS = '.card, .bundle, .cell, .axis, .area, .area-part, .lagoon-map';
 const own = (lagoon) => [...lagoon.children].filter((el) => el.matches(PARTS) && !el.dataset.ghost);
 const spin = (how, deg) => (how === 'y' ? `rotateY(${deg}deg)` : how === 'x' ? `rotateX(${deg}deg)` : `rotate3d(1, 1, 0, ${deg}deg)`);
 /** One element's turn round the lagoon's middle (cx, cy): moved to the middle, turned there, moved back – its own style stays untouched. */

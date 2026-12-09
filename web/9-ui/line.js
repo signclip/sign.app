@@ -4,7 +4,7 @@
 //            takes made together with the same sticky context. A new line starts when the sticky context changes or
 //            after a pause (SERIES_GAP_MS); the line before becomes a small arc under the line. Takes of one line can
 //            be joined (squeeze two neighbours together) and cut (spread the button past its widest: cut at the moment
-//            in its middle). Files are never rewritten (SCHEMA): join and cut are new line versions in the chain
+//            in its middle). Wavelets are never rewritten (SCHEMA): join and cut are new line versions in the chain
 //            (4-save/add-line.js), this model only says which elements and where.
 //              take = { id, ms (length), thumb, context, kinds: ['v', 'a', 'x'], t (start, ms since 1970), parts?, heard? }
 //              heard = the words Whisper read from its sound, each with 't(from_to) (26.11., heard.js) – not its context
@@ -12,7 +12,7 @@
 //            A cut divides every strand at the same moment (17.11.): picture and sound by the reference '(from_to),
 //            the context by time — a word with its own time 't(from_to) (Whisper, ms inside the take) goes to the
 //            side its beginning lies on; a word without a time belongs to the whole take and stays on both sides.
-//            The small picture of a take (26.11.): the frame its first part begins with – thumbKey says which file
+//            The small picture of a take (26.11.): the frame its first part begins with – thumbKey says which wavelet
 //            and which moment, so a cut's right half shows the picture at the cut and a join the first take's.
 // Depends:   1-model/notation.js (the context's words and their times)
 // Test:      tests/ui.test.mjs
@@ -41,11 +41,11 @@ export function addTake(lines, take, sticky = '') {
 }
 
 /** The parts a take stands for: itself whole, or what it was joined or cut from. */
-export const partsOf = (take) => take.parts ?? [{ id: take.id, from: 0, to: take.ms ?? 0, len: take.ms ?? 0 }]; // len: the whole file's length (a part that covers it needs no '( ))
+export const partsOf = (take) => take.parts ?? [{ id: take.id, from: 0, to: take.ms ?? 0, len: take.ms ?? 0 }]; // len: the whole wavelet's length (a part that covers it needs no '( ))
 
 /**
- * Which small picture a take shows (26.11.): the file of its first part and the moment it begins there.
- * → { id (the take chain's path), at (ms inside its file), key (one string for both) }
+ * Which small picture a take shows (26.11.): the wavelet of its first part and the moment it begins there.
+ * → { id (the take chain's path), at (ms inside its wavelet), key (one string for both) }
  */
 export function thumbKey(take) {
   const p = partsOf(take)[0] ?? { id: take.id, from: 0 }, at = Math.max(0, Math.round(p.from ?? 0));
@@ -77,7 +77,7 @@ export function contextTimes(text) {
 }
 
 /**
- * A context divided at a moment (ms inside the take's file): → [left, right]. A word with its own time goes to the side
+ * A context divided at a moment (ms inside the take's wavelet): → [left, right]. A word with its own time goes to the side
  * its beginning lies on; a word without one stays on both. Text that does not parse stays whole on both sides.
  */
 export function splitContext(text, ms) {
@@ -94,7 +94,7 @@ export function joinTakes(lines, n, i) {
   const line = lines[n];
   const a = line?.takes[i], b = line?.takes[i + 1];
   if (!a || !b) return lines;
-  const heard = [a.heard, b.heard].filter(Boolean).join(' ') || undefined; // words from the sound: each keeps its time in its own file
+  const heard = [a.heard, b.heard].filter(Boolean).join(' ') || undefined; // words from the sound: each keeps its time in its own wavelet
   const joined = { ...a, id: `${a.id}+${b.id}`, ms: (a.ms ?? 0) + (b.ms ?? 0), parts: [...partsOf(a), ...partsOf(b)], context: [a.context, b.context].filter(Boolean).join(' '), heard };
   return lines.map((l, j) => (j !== n ? l : { ...l, takes: [...l.takes.slice(0, i), joined, ...l.takes.slice(i + 2)] }));
 }
@@ -112,7 +112,7 @@ export function cutTake(lines, n, i, ms) {
     else { left.push({ ...p, to: p.from + (ms - at) }); right.push({ ...p, from: p.from + (ms - at) }); }
     at += len;
   }
-  const where = locate(take, ms); // the context's times count inside the file the cut falls into
+  const where = locate(take, ms); // the context's times count inside the wavelet the cut falls into
   const [before, after] = partsOf(take).length === 1 ? splitContext(take.context, where.at) : [take.context, take.context];
   const [heardBefore, heardAfter] = partsOf(take).length === 1 ? splitContext(take.heard ?? '', where.at) : [take.heard ?? '', take.heard ?? '']; // the words from the sound go to the side they were said on (26.11.)
   const a = { ...take, id: `${take.id}<`, ms, parts: left, context: before, heard: heardBefore || undefined }, b = { ...take, id: `${take.id}>`, ms: take.ms - ms, parts: right, context: after, heard: heardAfter || undefined, thumb: null };

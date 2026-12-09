@@ -7,7 +7,7 @@
 //            Anzahl“):
 //              track       a take's movement as every moment with a hand, as many as the take has, each 32 numbers as
 //                          motion.js counts them (per hand: the path without where it is on the whole, the shape at half
-//                          weight) – made from the same file read once (motion.js motionTrack)
+//                          weight) – made from the same wavelet read once (motion.js motionTrack)
 //              distance    DTW: every moment of one track meets the moment of the other it fits best, in order, never
 //                          more than BAND (a quarter) of the longer track apart – the mean distance along the best way
 //              reranked    the hits of the vectors within the Weite, all of them, ordered anew by DTW. The likenesses

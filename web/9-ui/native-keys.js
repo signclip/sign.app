@@ -2,8 +2,8 @@
 //
 // Purpose:   in the APK the plugin SignKeys (sign.app native/android/SignKeysPlugin.java) makes and keeps the keys in the
 //            Android Keystore – StrongBox when the phone has one, else the TEE. The private halves never leave it:
-//              sign    P-256 ECDSA (device key, access key)    → handle { sign(bytes) → raw r‖s }   (1-model/crypto.js)
-//              agree   P-256 ECDH (pickup key)                  → handle { agree(peer65) → 32 bytes }
+//              sign    P-256 ECDSA (mark knot, line knot)    → handle { sign(bytes) → raw r‖s }   (1-model/crypto.js)
+//              agree   P-256 ECDH (view knot)                  → handle { agree(peer65) → 32 bytes }
 //              aes     AES-256-GCM (the keychain's key)        → encrypt / decrypt                  (keychain.js)
 //            The APK starts at Android 12 (01.12., user: sign.app minSdkVersion 31), so the Keystore can do all three; in
 //            the APK nothing falls back to the browser (device-keys.js, keychain.js: an error, asked again). The web app

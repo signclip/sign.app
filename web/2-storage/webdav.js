@@ -2,12 +2,12 @@
 //
 // Purpose:   same four functions as memory.js over HTTP (RFC 4918). Writing uses
 //            "If-None-Match: *" so the server refuses to overwrite (RFC 9110 → 412).
-//            27.11.: a Nextcloud takes a file of any size, piece by piece (writeFrom, pieces.js) – its "chunked
+//            27.11.: a Nextcloud takes a wavelet of any size, piece by piece (writeFrom, pieces.js) – its "chunked
 //            upload": a folder at …/remote.php/dav/uploads/<user>/<id>/, the pieces put there as 00001, 00002 …,
-//            then one MOVE of its .file to where the file belongs (Overwrite: F, so never over). Every request
+//            then one MOVE of its .file to where the wavelet belongs (Overwrite: F, so never over). Every request
 //            names that address (Destination), as version 2 of the protocol asks; version 1 ignores it.
-//            After a break the next try goes on where it stopped: the folder's name comes from the file's address
-//            and size, so the same file finds its folder again and asks which pieces lie there – nothing is kept
+//            After a break the next try goes on where it stopped: the folder's name comes from the wavelet's address
+//            and size, so the same wavelet finds its folder again and asks which pieces lie there – nothing is kept
 //            on the device for it.
 // Depends:   memory.js (errors), pieces.js (piece size, WHOLE), 1-model/hash.js (the folder's name), a fetch function
 //            (browser, Node, or CapacitorHttp in the app).
@@ -17,15 +17,15 @@
 //            switched off): one request per folder.
 //            Pieces: 8 MiB each (the server asks 5 MB to 5 GB, the last one may be smaller), at most 10,000 – so
 //            8 MiB up to 78 GiB, larger pieces above · one piece in memory at a time (in the native app with its
-//            Base64 ≈ 3.5 × that, dav-fetch.js) · a file of one piece or less goes as one PUT, as before · before
-//            a large file 2 small requests (is it there? is its folder there?), after it 1 (the MOVE) · the
+//            Base64 ≈ 3.5 × that, dav-fetch.js) · a wavelet of one piece or less goes as one PUT, as before · before
+//            a large wavelet 2 small requests (is it there? is its folder there?), after it 1 (the MOVE) · the
 //            server clears a folder of pieces 24 h after its last piece: a break longer than that starts anew ·
 //            a piece that lies there with the right size counts as arrived, it is not read back · only for an
 //            address …/remote.php/dav/files/<user>/…: any other server (NAS, Storage Box, a public link) and one
-//            that has no such uploads folder gets the file whole, up to WHOLE = 256 MiB.
+//            that has no such uploads folder gets the wavelet whole, up to WHOLE = 256 MiB.
 //            Every read and write is counted for this device (flow-count.js, 05.12.): bytes and how many.
 //            Not tried against a real Nextcloud yet (27.11.): built by its manual, tested against the fake server.
-// Security:  credentials are passed in, never stored here (they live in the device keychain).
+// Security:  credentials are passed in, never stored here (they live in the mark knotchain).
 // EXTEND(W2, storage): OC-Total-Length on every piece (the server then says "full" at the first piece, not at the
 //            MOVE) once the web app's CORS list is known to allow it · other WebDAV servers: one streamed PUT.
 
@@ -33,7 +33,7 @@ import { ExistsError, MissingError } from './memory.js';
 import { pieceSize, TooLargeError } from './pieces.js';
 import { limit } from '../1-model/limits.js';
 import { hashBytes } from '../1-model/hash.js';
-import { countFlow } from './flow-count.js';
+import { countFlow, untouch, retouch } from './flow-count.js';
 
 /** Where a Nextcloud takes the pieces of a file: …/remote.php/dav/files/<user>/… → …/remote.php/dav/uploads/<user>/ · any other address: null. */
 export function uploadsOf(base) {
@@ -51,8 +51,8 @@ export class WebDavStore {
     this.fetch = fetch;
     this.name = name;
     this.uploads = uploadsOf(this.base);
-    this.known = new Set(); // folders known to be there (asked once before a file goes in pieces)
-    if (this.uploads) this.writeFrom = (path, pieces, how) => this.writeInPieces(path, pieces, how); // a store without it gets a file whole (pieces.js)
+    this.known = new Set(); // folders known to be there (asked once before a wavelet goes in pieces)
+    if (this.uploads) this.writeFrom = (path, pieces, how) => this.writeInPieces(path, pieces, how); // a store without it gets a wavelet whole (pieces.js)
   }
 
   url(path) {
@@ -71,7 +71,7 @@ export class WebDavStore {
   }
 
   /** One level of a folder: [{ path, folder: true|false, size, at (ms, when the server has it), stored (ms, Nextcloud:
-   *  when it took the file; the writer cannot set it) }]. */
+   *  when it took the wavelet; the writer cannot set it) }]. */
   async propfind(folder) {
     const res = await this.request('PROPFIND', folder, {
       headers: { Depth: '1', 'Content-Type': 'application/xml' },
@@ -94,7 +94,7 @@ export class WebDavStore {
   }
 
   /**
-   * What may I do here? (a public Nextcloud link: read only, read and write, or drop only = "File drop").
+   * What may I do here? (a public Nextcloud link: read only, read and write, or drop only = "Wavelet drop").
    * Asks the folder's own permissions: oc:permissions G = read, C = create; nc:share-permissions bit 1 =
    * read, bit 4 = create. A server that names none (plain WebDAV) counts as read. → { read, write }
    */
@@ -114,10 +114,10 @@ export class WebDavStore {
   get where() { return this.base; }
 
   /**
-   * The room of this folder's account, as the server tells it (RFC 4331; 05.12.): → { used, free } in bytes, free
+   * The fjord of this folder's account, as the server tells it (RFC 4331; 05.12.): → { used, free } in bytes, free
    * null when it has no limit · null when the server tells nothing. One small request.
    */
-  async room() {
+  async fjord() {
     const body = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:quota-used-bytes/><d:quota-available-bytes/></d:prop></d:propfind>';
     const res = await this.request('PROPFIND', '', { headers: { Depth: '0', 'Content-Type': 'application/xml' }, body });
     if (res.status !== 207) return null;
@@ -137,11 +137,11 @@ export class WebDavStore {
     if (res.status === 404) throw new MissingError(path);
     if (!res.ok) throw new Error(`GET ${path}: ${res.status}`);
     const bytes = new Uint8Array(await res.arrayBuffer());
-    countFlow(this.where, 'out', bytes.length); // 05.12.: the streams, counted at every transfer (flow-count.js)
+    countFlow(this.where, 'out', bytes.length, Date.now(), path); // 05.12.: the streams, counted at every transfer (flow-count.js)
     return bytes;
   }
 
-  /** A range of a file (pieces.js): HTTP Range (RFC 9110); a server that ignores it sends the whole file, cut here. */
+  /** A range of a wavelet (pieces.js): HTTP Range (RFC 9110); a server that ignores it sends the whole wavelet, cut here. */
   async readPiece(path, from, to) {
     if (to <= from) return new Uint8Array();
     const res = await this.request('GET', path, { headers: { Range: `bytes=${from}-${to - 1}` } });
@@ -149,11 +149,11 @@ export class WebDavStore {
     if (res.status === 416) return new Uint8Array(); // the range lies behind the end
     if (!res.ok) throw new Error(`GET ${path}: ${res.status}`);
     const bytes = new Uint8Array(await res.arrayBuffer()), got = res.status === 206 ? bytes : bytes.subarray(from, to);
-    countFlow(this.where, 'out', got.length);
+    countFlow(this.where, 'out', got.length, Date.now(), path);
     return got;
   }
 
-  /** Is there a file (or folder) at this path? One small request, nothing is read. */
+  /** Is there a wavelet (or folder) at this path? One small request, nothing is read. */
   async has(path) {
     const res = await this.request('PROPFIND', path, { headers: { Depth: '0', 'Content-Type': 'application/xml' }, body: SIZE_ONLY });
     if (res.status === 207) return true;
@@ -174,7 +174,7 @@ export class WebDavStore {
     return there;
   }
 
-  /** A file the server takes only whole: up to WHOLE, said in numbers beyond. */
+  /** A wavelet the server takes only whole: up to WHOLE, said in numbers beyond. */
   async writeWhole(path, pieces) {
     const whole = limit('whole');
     if (pieces.size > whole) throw new TooLargeError(`${this.name} takes a file only whole: ${path} has ${pieces.size} bytes, more than ${whole}`);
@@ -182,13 +182,13 @@ export class WebDavStore {
   }
 
   /**
-   * A file of any size to a Nextcloud, piece by piece (pieces.js writeFrom): never over (ExistsError, asked before
+   * A wavelet of any size to a Nextcloud, piece by piece (pieces.js writeFrom): never over (ExistsError, asked before
    * the first byte goes and once more by the MOVE); after a break the next call sends only what did not arrive.
    * pieces: { size, slice(from, to) → Uint8Array } · piece: bytes per piece (tests pass a small one).
    */
   async writeInPieces(path, pieces, { piece = pieceSize(pieces.size) } = {}) {
     const size = pieces.size;
-    if (!this.uploads || size <= piece) return this.writeWhole(path, pieces); // one piece: one PUT, as every small file
+    if (!this.uploads || size <= piece) return this.writeWhole(path, pieces); // one piece: one PUT, as every small wavelet
     if (await this.has(path)) throw new ExistsError(path);
     const parent = path.slice(0, path.lastIndexOf('/') + 1);
     if (parent && !this.known.has(parent)) { if (!(await this.has(parent))) await this.makeFolders(path); this.known.add(parent); }
@@ -216,7 +216,7 @@ export class WebDavStore {
       throw new ExistsError(path);
     }
     if (!res.ok) throw new Error(`MOVE pieces of ${path}: ${res.status}`);
-    countFlow(this.where, 'in', size);
+    countFlow(this.where, 'in', size, Date.now(), path);
   }
 
   async write(path, bytes) {
@@ -228,7 +228,7 @@ export class WebDavStore {
     }
     if (res.status === 412) throw new ExistsError(path);
     if (!res.ok) throw new Error(`PUT ${path}: ${res.status}`);
-    if (!path.startsWith('.flow/')) countFlow(this.where, 'in', body.length);
+    if (!path.startsWith('.flow/')) countFlow(this.where, 'in', body.length, Date.now(), path);
   }
 
   async makeFolders(path) {
@@ -249,10 +249,12 @@ export class WebDavStore {
     if (res.status === 412) throw new ExistsError(to);
     if (res.status === 404) throw new MissingError(from);
     if (!res.ok) throw new Error(`MOVE ${from}: ${res.status}`);
+    retouch(this.where, from, to);
   }
 
   async remove(path) {
     const res = await this.request('DELETE', path);
     if (!res.ok && res.status !== 404) throw new Error(`DELETE ${path}: ${res.status}`);
+    untouch(this.where, path);
   }
 }

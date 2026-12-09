@@ -21,7 +21,7 @@
 //                      with these six weights, the vectors stay as they are. What it learned stands in
 //                      sign-debug.txt ('motion learned …') and in state.learned
 //              time    (04.12., user: „mehrere Takes vergleichen, Zeitanpassung DTW“) beside each vector a track of 32
-//                      as many moments as the take has (6-compute/dtw.js, from the same file read once): the hits of
+//                      as many moments as the take has (6-compute/dtw.js, from the same wavelet read once): the hits of
 //                      the vectors within the Weite, all of them, are ordered anew by DTW – used only when this
 //                      person's takes with a word show it finds the same word first at least as often (retime,
 //                      measured with the weights, until RETIME_MS); per word with ≥ 2 takes a template from all of
@@ -38,14 +38,14 @@
 //            session (≈ 200 × 0.85 MB read once) · explainable, trained only in six weights: a take is near one of the
 //            same form and path of the hands, not yet of the same meaning · the weights apply to the vectors this
 //            device made in this session (≤ 200); learning ≈ 50 ms for 200 takes (a phone 3–5 ×), never while a take records ·
-//            mimic (02.12.): from the same file read once, a second vector of face, head and upper body (6-compute/mimic.js,
+//            mimic (02.12.): from the same wavelet read once, a second vector of face, head and upper body (6-compute/mimic.js,
 //            echo 'mimic 1', 384 B fine + 48 B bits); kept beside, asked by Similar's map (mimicOf), not yet by the Weite ·
 //            time: tracks in memory only (128 B a moment, a take of 3 s ≈ 6 KB, 200 ≈ 1.2 MB); ordering 1,000 hits anew
 //            ≈ 0.1 s (a phone 3–5 ×); measuring stops after 1 s once after learning; the camera's live words stay by
 //            the vectors.
 
 import { motionVector, motionTrack, doneLandmarks, METHOD } from '../6-compute/motion.js';
-import { bodyVector, METHOD as BODY } from '../6-compute/body.js';
+import { jumpVector, METHOD as JUMP } from '../6-compute/jump.js';
 import { reranked, averaged, distance, likenessOf } from '../6-compute/dtw.js';
 import { mimicVector, METHOD as MIMIC } from '../6-compute/mimic.js';
 import { labelsOf, learn, weigh, likeness, wordsNear, NAMES } from '../6-compute/weigh.js';
@@ -59,7 +59,7 @@ export const FLOOR = Object.freeze({ 1: 0.85, 2: 0.7, 3: 0.5 });
 const MOST = 1000, BUDGET = 200, LEAST_ASKED = 6, RETIME_MS = 1000; // RETIME_MS: measuring the time fitted stops by time, not by a count (user 04.12.)
 
 export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGET } = {}) {
-  const s = { table, own: new Map(), body: new Map(), face: new Map(), track: new Map(), timed: false, timedBy: null, templates: new Map(), done: new Set(), failed: new Set(), filling: null, asking: null, budget, learned: null, learnedFrom: '' };
+  const s = { table, own: new Map(), jump: new Map(), face: new Map(), track: new Map(), timed: false, timedBy: null, templates: new Map(), done: new Set(), failed: new Set(), filling: null, asking: null, budget, learned: null, learnedFrom: '' };
   const calm = () => A.st.rec === 'idle';
   const vectors = async () => (s.table ??= await vectorsOf());
   const storeOf = (name) => (A.sources ?? []).find((x) => x.name === name)?.store ?? (name === 'own' ? A.store : null);
@@ -76,9 +76,9 @@ export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGE
         if (!store) { s.failed.add(d.key); continue; }
         s.budget -= 1;
         try {
-          const file = await read(await store.read(d.l.path)), frames = file.frames, kept = file.vectors ?? {}; // the movement as the landmarks file holds it (04.12.), else computed here
-          const v = kept[METHOD] ?? motionVector(frames), b = kept[BODY] ?? bodyVector(frames), m = mimicVector(frames);
-          if (b) { await t.put([{ key: d.key, part: 0, echo: BODY, store: d.l.store, vector: b }]); s.body.set(d.key, b); }
+          const wavelet = await read(await store.read(d.l.path)), frames = wavelet.frames, kept = wavelet.vectors ?? {}; // the movement as the landmarks wavelet holds it (04.12.), else computed here
+          const v = kept[METHOD] ?? motionVector(frames), b = kept[JUMP] ?? jumpVector(frames), m = mimicVector(frames);
+          if (b) { await t.put([{ key: d.key, part: 0, echo: JUMP, store: d.l.store, vector: b }]); s.jump.set(d.key, b); }
           if (m) { await t.put([{ key: d.key, part: 0, echo: MIMIC, store: d.l.store, vector: m }]); s.face.set(d.key, m); } // the face, head and body beside it (6-compute/mimic.js, 02.12.): also without hands
           if (!v) { s.failed.add(d.key); continue; } // no hand in it: no movement vector
           await t.put([{ key: d.key, part: 0, echo: METHOD, store: d.l.store, vector: v }]);
@@ -183,12 +183,12 @@ export function motionOf(A, { table = null, read = readLandmarks, budget = BUDGE
 
   /**
    * How alike other takes look, in every sense the device knows for this take (04.12., user: wie jemand sich bewegt,
-   * wie geschnitten ist): the hands (motion), the whole body (body.js), the cutting (cuts-music.js) and what is seen
+   * wie geschnitten ist): the hands (motion), the whole body, jump (jump.js), the cutting (cuts-music.js) and what is seen
    * (seen.js). A take's likeness = the mean of the senses both takes have. → [{ key, score }] nearest first | null
    */
   async function together(key) {
-    const body = s.body.get(key);
-    const lists = [await nearest(key), body ? (await (await vectors()).near(BODY, body, { limit: MOST })).filter((h) => h.key !== key) : null, await A.cutsMusic?.near?.(key, 'cuts'), await A.seen?.near?.(key)].filter((l) => l?.length);
+    const jump = s.jump.get(key);
+    const lists = [await nearest(key), jump ? (await (await vectors()).near(JUMP, jump, { limit: MOST })).filter((h) => h.key !== key) : null, await A.cutsMusic?.near?.(key, 'cuts'), await A.seen?.near?.(key)].filter((l) => l?.length);
     if (!lists.length) return null;
     const all = new Map();
     for (const l of lists) for (const h of l) (all.get(h.key) ?? all.set(h.key, []).get(h.key)).push(h.score);

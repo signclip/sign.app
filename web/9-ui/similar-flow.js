@@ -1,5 +1,5 @@
 // similar-flow.js — what Similar shows: results for what the take window holds now, or a sharing point's content
-// (a tile tapped in the sharing menu, the moon's piles), with pictures and chips filled in as they load.
+// (a card tapped in the sharing menu, the moon's piles), with pictures and chips filled in as they load.
 //
 // Purpose:   results = 7-similar/filter.js similar() over the index, for the words of the take now (sticky, the series'
 //            element, what is being typed), then the selection views (similar-view.js passes / ordered). A pile of the
@@ -11,16 +11,16 @@
 // Depends:   browser; 1-model (ids), 7-similar/filter.js, similar-view.js, chips.js, media.js
 // Test:      the filters in tests/ui.test.mjs and tests/similar.test.mjs; pictures need a browser.
 // Limits:    every take found (29.11.: no longer the first 40); ≤ 40 in the box at once – bundles by date or
-//            a plane that moves; pictures only for what is in sight (≈ 30–40 tiles, ≤ 4 per bundle × 40 = 160), one after another (≈ 10 ms each).
+//            a plane that moves; pictures only for what is in sight (≈ 30–40 cards, ≤ 4 per bundle × 40 = 160), one after another (≈ 10 ms each).
 
 import { idKey } from '../1-model/ids.js';
 import { similar } from '../7-similar/filter.js';
-import { passes, ordered, byPerson, EARLIER_MAX, lagoonSpots, planeSpots, panWithin, seenOn, duneNear, changedSince } from './similar-view.js';
+import { passes, ordered, byPerson, EARLIER_MAX, lagoonPoints, planePoints, panWithin, seenOn, duneNear, changedSince } from './similar-view.js';
 import { lagoonPlane } from './similar-lagoon.js';
 import { middleNow } from '../5-take/where.js';
 import { layoutOf } from './similar-arrange.js';
 import { inBundle, inCell, sortedBy, railsOpen, bundled, autoGroup, bundlesOf } from './similar-zoom.js';
-import { areasOf, aroundOf, NO_SPOT, swarmMarks, pointMarks, withSwarms, nestOf, MAP_RES } from './dune-map.js';
+import { areasOf, aroundOf, NO_DUNE, swarmMarks, pointMarks, withSwarms, nestOf, MAP_RES } from './dune-map.js';
 import { baseOf, middleOf, townsOf, townNamed } from './basemap.js';
 import { step as logStep } from './debug.js';
 import { dunesIn, duneOf } from '../1-model/dune-text.js';
@@ -31,7 +31,7 @@ import { saveSimilar, readSimilar } from '../4-save/save-similar.js';
 import { deviceKeys } from './device-keys.js';
 import { writeId as writeIdOf } from '../1-model/ids.js';
 
-const sealKey = async () => (await deviceKeys().catch(() => null))?.device ?? null;
+const amberKey = async () => (await deviceKeys().catch(() => null))?.markKnot ?? null;
 import { readContext } from '../1-model/context.js';
 import { takeWords } from '../1-model/context-edit.js';
 import { msOf } from '../1-model/time.js';
@@ -43,15 +43,15 @@ import { isEcho } from './media.js';
 
 export function similarFlow(A) {
   const s = { look: null, entries: [], playing: null, cmp: null, carried: null };
-  // 20.11.: what a tile shows (picture, chips) is kept per take, not per result: while one types, the results change
+  // 20.11.: what a card shows (picture, chips) is kept per take, not per result: while one types, the results change
   // with every letter (and are empty in between); a take that comes back gets its picture and chips at once. Before,
   // a key loaded once was never loaded again, and a take that came back stayed empty.
   const got = new Map(), loading = new Map(); // take → { thumb, words, at } · take → true while it loads
   const WAIT_MS = 8000, AT_ONCE = 4;
   const takeKey = (e) => e.chain?.key ?? e.pieces?.[0]?.path ?? e.key;
   const dress = (e) => { const g = got.get(takeKey(e)); if (g) Object.assign(e, g); return e; };
-  /** The words of a take straight from the index (30.11., user: in the browser the tiles showed no chips – they waited for
-   * the context file, which from a sharing point far away may come late or not at all). The file still fills in later. */
+  /** The words of a take straight from the index (30.11., user: in the browser the cards showed no chips – they waited for
+   * the context wavelet, which from a sharing point far away may come late or not at all). The wavelet still fills in later. */
   const wordsOfChain = (c) => { const out = []; for (const d of c?.defs?.values() ?? []) if (d.kind === 'x' && d.id) out.push(...(A.index.tables.strands.get(idKey(d.id))?.words ?? [])); return [...new Set(out)].slice(0, 6); };
 
   /** The take chain that holds a strand (x) key, from the index. */
@@ -83,7 +83,7 @@ export function similarFlow(A) {
    * window with its take or line (as a guest), the lagoon with its elements exactly so, the element shown single.
    */
   async function openSearch(e) {
-    const at = fileOf(e.chain);
+    const at = waveletOf(e.chain);
     let r = null;
     try { r = at ? readSimilar(new TextDecoder().decode(await at.store.read(at.path))) : null; } catch { r = null; }
     s.search = { key: e.key, words: r?.words ?? wordsOfSearch(e.chain) };
@@ -92,7 +92,7 @@ export function similarFlow(A) {
     if (r) {
       const f = A.st.filters, value = { ...f.value }, on = { ...f.on };
       const put = (k, list) => { if (list?.length) { value[k] = list; on[k] = true; } };
-      put('initial', r.letters); put('spot', r.spot ? [r.spot] : []); put('sharing', [...(r.persons ?? []), ...r.sharingPoints.map((x) => x.label)]); // who and sharing point are one (27.11.)
+      put('initial', r.letters); put('dune', r.dune ? [r.dune] : []); put('sharing', [...(r.persons ?? []), ...r.sharingPoints.map((x) => x.label)]); // who and sharing point are one (27.11.)
       A.dispatch({ type: 'filters', filters: { ...f, value, on, range: Object.keys(r.weite).length ? { ...wideOpen(), ...r.weite } : f.range } });
       const v = r.view, chainNamed = (name) => { const d = e.chain?.defs.get(name); return d?.id ? A.index.chain(writeIdOf(d.id)) : null; };
       const focus = v.focus ? chainNamed(v.focus) : null;
@@ -109,9 +109,9 @@ export function similarFlow(A) {
   /** A kind's bubble spread or tapped: its own lagoon in Similar (21.11.); pulled down = the lagoon of takes again. */
   function openKind(k) { A.data.kindLagoon = k; navigator.vibrate?.(8); if (A.st.similar === 'closed') A.dispatch({ type: 'similar', level: 'many' }); refresh(); }
   function closeKind() { A.data.kindLagoon = null; refresh(); }
-  /** Where a chain's file lies: { store, path } (the sharing point by its name). */
-  const fileOf = (c) => { const f = c?.from; const src = (A.sources ?? []).find((x) => x.name === f?.store); return src && f?.path ? { store: src.store, path: f.path } : null; };
-  /** A series tile: its takes into the line (an earlier sequence taken over, 21.11.), as someone else's (a guest line) until changed. */
+  /** Where a chain's wavelet lies: { store, path } (the sharing point by its name). */
+  const waveletOf = (c) => { const f = c?.from; const src = (A.sources ?? []).find((x) => x.name === f?.store); return src && f?.path ? { store: src.store, path: f.path } : null; };
+  /** A series card: its takes into the line (an earlier sequence taken over, 21.11.), as someone else's (a guest line) until changed. */
   async function seriesToLine(e) {
     const c = e.chain, top = c?.lines?.[0]?.text ?? '';
     const names = [...new Set(top.match(/:chain\.\d+/g) ?? [])].map((n) => n.slice(1));
@@ -123,7 +123,7 @@ export function similarFlow(A) {
     if (!chains.length) return false;
     A.data.guestAt ??= {};
     const takes = chains.map((tc, i) => {
-      const at = A.media.visualOf(tc), lies = fileOf(tc), id = `guest:${lies?.path ?? tc.key}`;
+      const at = A.media.visualOf(tc), lies = waveletOf(tc), id = `guest:${lies?.path ?? tc.key}`;
       A.data.guestAt[id] = { ...(at ?? {}), chainStore: lies?.store ?? null, chainPath: lies?.path ?? null };
       if (at) A.media.picOf(at).then((url) => { if (url) { A.data.thumbs[id] = url; A.paint(); } }, () => {});
       return { id, ms: 0, t: i, context: '', kinds: [...tc.defs.values()].map((d) => d.kind).filter((k) => ['v', 'a', 'x'].includes(k)) };
@@ -135,7 +135,7 @@ export function similarFlow(A) {
     if (close) A.dispatch({ type: 'similar', level: 'closed' });
     return true;
   }
-  /** A template tile: its context becomes one's own series – the takes are taken one after another (21.11.). */
+  /** A template card: its context becomes one's own series – the takes are taken one after another (21.11.). */
   async function takeOver(e) {
     const text = await A.media.contextTextOf(e.chain).catch(() => '');
     if (!text) return A.shake('context');
@@ -143,7 +143,7 @@ export function similarFlow(A) {
     A.dispatch({ type: 'context', text });
     return A.dispatch({ type: 'similar', level: 'closed' });
   }
-  /** Spread on a template tile: the lagoon bundled by its elements, in its order. */
+  /** Spread on a template card: the lagoon bundled by its elements, in its order. */
   async function bundleBy(e) {
     const text = await A.media.contextTextOf(e.chain).catch(() => '');
     const elements = seriesRow(text ?? '', '').flatMap(function flat(n) { return n.take ? [n.words.map((w) => w.text)] : n.children.flatMap(flat); });
@@ -157,7 +157,7 @@ export function similarFlow(A) {
    */
   /**
    * The lagoon chosen, ↑ (21.11., user: what goes over is the choice): its question – words, kinds, sharing points, who,
-   * time, letters, spot, how far – opening as it is seen (full or many, the take window empty for her own take); no
+   * time, letters, dune, how far – opening as it is seen (full or many, the take window empty for her own take); no
    * line of mine, no results: she sees what she may see (G4c).
    */
   async function shareLagoon() {
@@ -165,8 +165,8 @@ export function similarFlow(A) {
     const ws = s.search ? s.search.words : st.strands.x ? words() : [];
     const day = (ms) => new Date(ms).toISOString().slice(0, 10).replace(/-/g, '.');
     const meta = { words: ws, kinds: ['v', 'x', 'a'].filter((k) => st.strands[k]), persons: f.value.name ?? [], sharingPoints: (f.value.sharing ?? []).map((label) => ({ label })), // persons chosen are sharing points now (27.11.)
-      time: f.on.date && f.value.date ? `${day(f.value.date[0])}_${day(f.value.date[1])}` : null, letters: f.value.initial ?? [], spot: f.value.spot?.[0] ?? null, weite: f.range ?? null };
-    const saved = await saveSimilar(A.store, meta, { device: A.device, person: A.person, deviceKey: await sealKey(), empty: st.similar !== 'full' }).catch((err) => { console.warn('lagoon', err); return null; });
+      time: f.on.date && f.value.date ? `${day(f.value.date[0])}_${day(f.value.date[1])}` : null, letters: f.value.initial ?? [], dune: f.value.dune?.[0] ?? null, weite: f.range ?? null };
+    const saved = await saveSimilar(A.store, meta, { device: A.device, person: A.person, markKnot: await amberKey(), empty: st.similar !== 'full' }).catch((err) => { console.warn('lagoon', err); return null; });
     if (!saved) return null;
     A.data.shareChain = saved.path;
     A.reindex();
@@ -194,26 +194,26 @@ export function similarFlow(A) {
     // by date, chosen by the rails): one's own takes with that strand, newest first – only what is being typed narrows them
     const back = f.earlier ?? null;
     const wrote = back ? String(A.data.typing ?? '').split(/\s+/).filter(Boolean) : s.search ? s.search.words : A.st.strands.x ? words() : []; // the take's context strand on = its words count (21.11., user); a search chain opened: its words
-    let at = dunesIn(wrote); // a spot written as text (29.11., user: coordinates, a map link, geo:, ///): no word to look for – it chooses where, as a tap on the map does
-    if (!at.spots.length && !back && !s.search && A.st.strands.x) { // bare words are takes of their own: "50.94, 6.96" written with a blank lies in the first two to four of the series
+    let at = dunesIn(wrote); // a dune written as text (29.11., user: coordinates, a map link, geo:, ///): no word to look for – it chooses where, as a tap on the map does
+    if (!at.dunes.length && !back && !s.search && A.st.strands.x) { // bare words are takes of their own: "50.94, 6.96" written with a blank lies in the first two to four of the series
       const lead = String(A.st.context ?? '').trim().split(/\s+/);
-      for (const n of [4, 3, 2]) { const p = lead.length >= n ? duneOf(lead.slice(0, n).join(' ')) : null; if (p) { at = { rest: wrote.filter((w) => !lead.slice(0, n).includes(w)), spots: [p] }; break; } }
+      for (const n of [4, 3, 2]) { const p = lead.length >= n ? duneOf(lead.slice(0, n).join(' ')) : null; if (p) { at = { rest: wrote.filter((w) => !lead.slice(0, n).includes(w)), dunes: [p] }; break; } }
     }
     // a town's name written while a map is shown (29.11., user: „nach Ortsbezeichnungen suchen“ · „Instagram-Export … meist
     // Ortsnamen“): its surroundings are chosen, as written coordinates are, and it is no word to look for – with no map
     // shown the word stays a word (a take may be called so). The towns: those of the base map in the app (basemap.js townsOf)
     if (towns && !back && !s.search && mapShown(f)) {
       const named = at.rest.map((w) => [w, townNamed(towns, w)]);
-      if (named.some(([, t]) => t)) at = { rest: named.filter(([, t]) => !t).map(([w]) => w), spots: [...at.spots, ...named.filter(([, t]) => t).map(([, t]) => ({ lat: t.lat, lon: t.lon }))] };
+      if (named.some(([, t]) => t)) at = { rest: named.filter(([, t]) => !t).map(([w]) => w), dunes: [...at.dunes, ...named.filter(([, t]) => t).map(([, t]) => ({ lat: t.lat, lon: t.lon }))] };
     }
     const written = at.rest;
-    writtenDunes(at.spots);
+    writtenDunes(at.dunes);
     const typing = Boolean(A.st.typing); // the last word is still being typed: its beginning counts (28.11., Textsuche ①)
     if (A.st.similar !== 'closed') A.lantern?.ask(written, { typing }); // large sharing points are asked for these words from far (29.11., lantern.js)
-    if (A.st.similar !== 'closed' && A.lantern?.names.length) A.lantern.chosen(f).catch(() => {}); // … and for the spot or person chosen (30.11.: their takes come from the atolls by spot and by who)
+    if (A.st.similar !== 'closed' && A.lantern?.names.length) A.lantern.chosen(f).catch(() => {}); // … and for the dune or person chosen (30.11.: their takes come from the atolls by dune and by who)
     if (A.st.similar !== 'closed' && A.lantern?.names.length && !written.length) { A.lantern.span?.(f).catch(() => {}); A.lantern.letters?.(f).catch(() => {}); } // every search shows takes, never only numbers (04.12., user): a time span, letters – their takes, all of them
     s.written = written;
-    // every word with how near it is to what was written (29.11., user: „von direkt langsam abfaden“): the tile fades by it
+    // every word with how near it is to what was written (29.11., user: „von direkt langsam abfaden“): the card fades by it
     const weights = written.length ? wordWeights(written, range.x, A.index.tables.context, { typing, lang: A.lang ?? 'de' }) : null;
     const ws = weights ? [...weights.keys()] : written, nearOf = new Map();
     for (const [w, k] of weights ?? []) for (const key of A.index.tables.context.get(w) ?? []) if ((nearOf.get(key) ?? -1) < k) nearOf.set(key, k);
@@ -235,7 +235,7 @@ export function similarFlow(A) {
       const head = (heardBy ? chain.head : h.entry.head) ?? {};
       const old = before.get(h.key), near = weights ? (nearOf.get(h.key) ?? 0) * (heardBy ? 0.8 : 1) : null; // heard by Whisper: found through a model, a little further
       if (old) { old.near = near; return old; }
-      return dress({ key: h.key, words: wordsOfChain(chain), t: (() => { try { return msOf(String(head["'t"] ?? '')) || 0; } catch { return 0; } })(), person: head['@'] ?? '', sharing: [h.entry.from?.store].filter(Boolean), spot: head.id?.o ?? null, where: head['°'] ?? null, thumb: null, chain, heardBy, near });
+      return dress({ key: h.key, words: wordsOfChain(chain), t: (() => { try { return msOf(String(head["'t"] ?? '')) || 0; } catch { return 0; } })(), person: head['@'] ?? '', sharing: [h.entry.from?.store].filter(Boolean), dune: head.id?.o ?? null, where: head['°'] ?? null, thumb: null, chain, heardBy, near });
     });
     const seen = new Set(), one = list.filter((e) => { const k = e.chain?.key ?? e.key; if (seen.has(k)) return false; seen.add(k); return true; }); // a take once, however many of its strands matched
     const own = (c) => !c || [...c.defs.values()].some((d) => ['v', 'a', 'x', 'l'].includes(d.kind)); // a line (only references to takes) is no result of its own (17.11.: every take showed twice)
@@ -263,86 +263,86 @@ export function similarFlow(A) {
     return byDunes(shown, f);
   }
   /**
-   * The order of what is shown. Spots chosen (29.11., user: „abgefadet bei Ort; bei mehreren gewählten zuerst aus
+   * The order of what is shown. Dunes chosen (29.11., user: „abgefadet bei Ort; bei mehreren gewählten zuerst aus
    * allen gewählten und dann gleichmäßig von allen weiter weg“): nothing is cut off – what lies in a chosen area
    * comes first, then the others by how far they lie from the nearest chosen one, each fading with it (on top of how
    * alike its words are); the map's arrow turned = the farthest first. The lagoon sorted by another sense keeps that
-   * order and still fades. No spot chosen: as before – zoomed in a zone = sorted by it, Ort near → far from here.
+   * order and still fades. No dune chosen: as before – zoomed in a zone = sorted by it, Ort near → far from here.
    */
   function byDunes(shown, f) {
-    const chosen = f.on.spot ? f.value.spot ?? [] : [];
+    const chosen = f.on.dune ? f.value.dune ?? [] : [];
     if (!chosen.length) return f.group ? sortedBy(shown, f, { near: A.take?.here?.() }) : ordered(shown, f); // zoomed in a zone: sorted by it (21.11.); Ort: near → far from here (26.11.)
     const near = duneNear(shown, chosen, middleNow);
     for (const e of shown) e.near = (e.near ?? 1) * (near.get(e.key) ?? 0);
-    if (f.group && f.group.by !== 'spot') return sortedBy(shown, f, { near: A.take?.here?.() });
-    const dir = f.order?.spot === 'za' ? 1 : -1;
+    if (f.group && f.group.by !== 'dune') return sortedBy(shown, f, { near: A.take?.here?.() });
+    const dir = f.order?.dune === 'za' ? 1 : -1;
     return shown.map((e, i) => [e, i]).sort((a, b) => dir * ((near.get(a[0].key) ?? 0) - (near.get(b[0].key) ?? 0)) || a[1] - b[1]).map(([e]) => e);
   }
 
   /**
-   * What the selection views offer to choose (17.11., they were empty): every name, sharing point and spot among the
+   * What the selection views offer to choose (17.11., they were empty): every name, sharing point and dune among the
    * results before the selection narrows them, so a choice can always be taken back. ≤ 12 each (the strip).
    */
   function choices(all) {
     const uniq = (xs) => [...new Set(xs.filter(Boolean))].slice(0, 12).map((x) => ({ id: x, label: x }));
     const stores = (A.sources ?? []).map((x) => x.name);
-    A.data.similarLists = { ...(A.data.similarLists ?? {}), names: uniq(all.map((e) => e.person)), sharing: uniq([...stores, ...all.flatMap((e) => e.sharing ?? [])]), spots: uniq(all.map((e) => e.spot)) };
+    A.data.similarLists = { ...(A.data.similarLists ?? {}), names: uniq(all.map((e) => e.person)), sharing: uniq([...stores, ...all.flatMap((e) => e.sharing ?? [])]), dunes: uniq(all.map((e) => e.dune)) };
     A.data.similarLists.all = all; // what the rails list: every result before a choice narrows them (26.11.)
     marksNow();
     const members = {}; // who appears in which sharing point – a sharing point's persons in the who strip (26.11.; rings 21.11.)
     for (const e of all) for (const sp of e.sharing ?? []) if (e.person) (members[sp] ??= new Set()).add(e.person);
     A.data.similarLists.reach = (A.sources ?? []).map((x) => ({ name: x.name, write: Boolean(x.write), own: x.name === 'own', persons: [...(members[x.name] ?? [])].slice(0, 6) }));
-    mapOf(all.map((e) => e.spot));
+    mapOf(all.map((e) => e.dune));
   }
 
   /**
-   * Spots written as text (29.11., 1-model/dune-text.js) choose where: each becomes the area round it (H3 resolution 4,
+   * Dunes written as text (29.11., 1-model/dune-text.js) choose where: each becomes the area round it (H3 resolution 4,
    * ≈ 1,770 km² ≈ 42 km across – the cell of a take, ≈ 250 km², would miss what lies just over its edge), chosen like
-   * a tap on the map; the spot's rail opens so it is seen. Taken out of the text again = no longer chosen. Three
+   * a tap on the map; the dune's rail opens so it is seen. Taken out of the text again = no longer chosen. Three
    * words (///) cannot be looked up here: said once in the line below, nothing chosen.
    */
   let dunesKey = '', dunesOf = [];
   let towns = null; // the base map's towns, once a map was shown
-  const mapShown = (f) => railsOpen(f).includes('spot') || f.full === 'spot' || [f.group, f.cross, ...(f.more ?? [])].some((g) => g?.by === 'spot');
+  const mapShown = (f) => railsOpen(f).includes('dune') || f.full === 'dune' || [f.group, f.cross, ...(f.more ?? [])].some((g) => g?.by === 'dune');
   /**
-   * A spot written under the map (30.11.): coordinates, a map link, geo: (1-model/dune-text.js) or a town of the base map –
+   * A dune written under the map (30.11.): coordinates, a map link, geo: (1-model/dune-text.js) or a town of the base map –
    * its surroundings (H3 resolution 4, ≈ 1,800 km²) join what is chosen; ///what3words: said that it needs its key.
    * → true = chosen · false = not understood
    */
   async function chooseWritten(text) {
     const p = duneOf(text) ?? townNamed(await townsOf().catch(() => []), text);
-    if (p?.w3w) { A.say?.(A.t?.('spot.w3w') ?? '///'); return false; }
+    if (p?.w3w) { A.say?.(A.t?.('dune.w3w') ?? '///'); return false; }
     if (p?.lat == null) return false;
     const cell = await import('../5-take/where.js').then(({ cellAt }) => cellAt(p.lat, p.lon, 4)).catch(() => null);
     if (!cell) return false;
-    const f = A.st.filters, now = [...new Set([...(f.value.spot ?? []), cell])];
-    A.dispatch({ type: 'filters', filters: { ...f, value: { ...f.value, spot: now }, on: { ...f.on, spot: true }, open: 'spot', opened: [...railsOpen(f).filter((z) => z !== 'spot'), 'spot'] } });
+    const f = A.st.filters, now = [...new Set([...(f.value.dune ?? []), cell])];
+    A.dispatch({ type: 'filters', filters: { ...f, value: { ...f.value, dune: now }, on: { ...f.on, dune: true }, open: 'dune', opened: [...railsOpen(f).filter((z) => z !== 'dune'), 'dune'] } });
     return true;
   }
   function writtenDunes(list) {
     const key = JSON.stringify(list);
     if (key === dunesKey) return;
     dunesKey = key;
-    if (list.some((p) => p.w3w)) A.say?.(A.t?.('spot.w3w') ?? '///');
+    if (list.some((p) => p.w3w)) A.say?.(A.t?.('dune.w3w') ?? '///');
     const points = list.filter((p) => p.lat != null);
     import('../5-take/where.js').then(({ cellAt }) => Promise.all(points.map((p) => cellAt(p.lat, p.lon, 4)))).then((cells) => {
       if (key !== dunesKey) return;
-      const f = A.st.filters, kept = (f.value.spot ?? []).filter((id) => !dunesOf.includes(id)), now = [...new Set([...kept, ...cells])];
-      const same = now.length === (f.value.spot ?? []).length && now.every((id) => (f.value.spot ?? []).includes(id));
+      const f = A.st.filters, kept = (f.value.dune ?? []).filter((id) => !dunesOf.includes(id)), now = [...new Set([...kept, ...cells])];
+      const same = now.length === (f.value.dune ?? []).length && now.every((id) => (f.value.dune ?? []).includes(id));
       dunesOf = cells;
       if (same) return;
-      A.dispatch({ type: 'filters', filters: { ...f, value: { ...f.value, spot: now }, on: { ...f.on, spot: now.length > 0 }, ...(cells.length ? { open: 'spot', opened: [...railsOpen(f).filter((z) => z !== 'spot'), 'spot'] } : {}) } });
+      A.dispatch({ type: 'filters', filters: { ...f, value: { ...f.value, dune: now }, on: { ...f.on, dune: now.length > 0 }, ...(cells.length ? { open: 'dune', opened: [...railsOpen(f).filter((z) => z !== 'dune'), 'dune'] } : {}) } });
     }).catch(() => {});
   }
 
-  /** The spots as a map (22.11.): when Ort is open, the areas at its zoom step, their outlines from h3 (loaded once). */
+  /** The dunes as a map (22.11.): when Ort is open, the areas at its zoom step, their outlines from h3 (loaded once). */
   let mapKey = '';
   /**
    * The groups' bubbles for the map (29.11., user: „auf der Karte someones und sharing points“): what the engine last
    * read of every group (sharing-engine.js whereAll) as marks for the time chosen and what is chosen at wer; each with
    * the middle of its cell (null until the library is loaded: not drawn). Kept beside the lists the painters get.
    */
-  /** The land under a map moved by the fingers (30.11.): the tiles of what it shows now and of what lay round the takes, together. */
+  /** The land under a map moved by the fingers (30.11.): the cards of what it shows now and of what lay round the takes, together. */
   function landFor(id) {
     import('./paint-over.js').then(({ shownView }) => {
       const v = shownView(id), a = aroundOf(A.data.duneMap ?? []);
@@ -373,24 +373,24 @@ export function similarFlow(A) {
     const before = JSON.stringify(A.engine.whereAll?.() ?? []);
     Promise.resolve(A.engine.lookWhere()).then(() => { if (JSON.stringify(A.engine.whereAll?.() ?? []) !== before) { mapKey = ''; refresh(); } }, () => {});
   }
-  /** The map made ready ahead (02.12., user: „das Karten laden dauert sehr lange“): the h3 library (≈ 550 kB) and every tile of the
+  /** The map made ready ahead (02.12., user: „das Karten laden dauert sehr lange“): the h3 library (≈ 550 kB) and every card of the
    *  base map (12 tiles, ≈ 170 kB) are loaded in idle time a few seconds after the start – opening the map then only draws. */
   function warmMap() {
     if (!towns) townsOf().then((t) => { towns = t; }, () => {});
     import('../5-take/where.js').then((w) => w.warm?.(), () => {});
   }
   let askedHere = 0;
-  function mapOf(spots) {
+  function mapOf(dunes) {
     const f = A.st.filters;
-    const by = [f.group, f.cross, ...(f.more ?? [])].find((g) => g?.by === 'spot' && bundled(g)) ?? null; // the spot arranges the lagoon (28.11.): the map fills it, at that step
-    if (!by && !railsOpen(f).includes('spot')) return;
-    const level = by ? by.level : f.group?.by === 'spot' ? f.group.level : 2, taken = areasOf(spots, level);
+    const by = [f.group, f.cross, ...(f.more ?? [])].find((g) => g?.by === 'dune' && bundled(g)) ?? null; // the dune arranges the lagoon (28.11.): the map fills it, at that step
+    if (!by && !railsOpen(f).includes('dune')) return;
+    const level = by ? by.level : f.group?.by === 'dune' ? f.group.level : 2, taken = areasOf(dunes, level);
     lookWhere();
     if (A.settings?.showHere !== false && !A.take?.herePoint?.() && Date.now() - askedHere > 60_000) { askedHere = Date.now(); Promise.resolve(A.take?.hereAgain?.()).then(() => { if (A.take?.herePoint?.()) A.paint(); }, () => {}); } // the own position for the map, once a minute at most while it is shown (02.12.)
     if (!towns) townsOf().then((t) => { towns = t; }, () => {}); // for a town written by its name (compute)
     // where groups took someone in, at any time (29.11.): their areas belong to the map too, so it need not move when a group's bubble appears with the time
     const met = [...new Set(swarmMarks(A.engine?.whereAll?.() ?? []).map((m) => parentCell(m.cell, MAP_RES[Math.max(0, Math.min(2, level))])).filter(Boolean).map((id) => `o_${id}`))].filter((id) => !taken.some((a) => a.id === id));
-    const areas = [...taken, ...met.map((id) => ({ id, n: 0 })), ...(f.value.spot ?? []).filter((id) => /^o_[0-9a-f]{15,16}$/i.test(id) && !taken.some((a) => a.id === id) && !met.includes(id)).map((id) => ({ id, n: 0, exact: true }))]; // a chosen area without takes (a spot written as text, 29.11.; marked by a finger, 02.12.): its outline on the map all the same – as it lies, never drawn larger or moved (exact, 05.12.), so what a finger marked stays one piece
+    const areas = [...taken, ...met.map((id) => ({ id, n: 0 })), ...(f.value.dune ?? []).filter((id) => /^o_[0-9a-f]{15,16}$/i.test(id) && !taken.some((a) => a.id === id) && !met.includes(id)).map((id) => ({ id, n: 0, exact: true }))]; // a chosen area without takes (a dune written as text, 29.11.; marked by a finger, 02.12.): its outline on the map all the same – as it lies, never drawn larger or moved (exact, 05.12.), so what a finger marked stays one piece
     const here = areas.length ? null : A.take?.here?.() ?? null;
     const key = areas.length ? areas.map((a) => a.id + a.n + (a.exact ? 'x' : '')).join() : `none:${here ?? ''}`;
     if (key === mapKey) return;
@@ -400,29 +400,29 @@ export function similarFlow(A) {
       let lost = null;
       for (const [a, poly] of await Promise.all(areas.map(async (a) => [a, await outlineOf(a.id).catch((err) => { lost ??= err; return null; })]))) if (poly) shapes.push({ ...a, poly }); // all at once (02.12.)
       logStep('map', `areas ${areas.length} drawn ${shapes.length}`, areas.length && !shapes.length ? lost ?? 'no outline' : null, Date.now() - began); // 30.11.: in the APK the map stayed empty – the log says where it stopped
-      if (!shapes.length) { // no take carries a spot (29.11., user: in the APK the map stayed empty): the land all the same – round where this device is, else the middle of the base map – with no hexagon on it
+      if (!shapes.length) { // no take carries a dune (29.11., user: in the APK the map stayed empty): the land all the same – round where this device is, else the middle of the base map – with no hexagon on it
         const c = here ? await centre(here).then((x) => [x.lat, x.lon], () => null) : await middleOf().catch(() => null);
-        if (c) { const d = here ? 0.6 : 1; shapes.push({ id: NO_SPOT, n: 0, poly: [[c[0] - d, c[1] - d], [c[0] - d, c[1] + d], [c[0] + d, c[1] + d], [c[0] + d, c[1] - d]] }); }
+        if (c) { const d = here ? 0.6 : 1; shapes.push({ id: NO_DUNE, n: 0, poly: [[c[0] - d, c[1] - d], [c[0] - d, c[1] + d], [c[0] + d, c[1] + d], [c[0] + d, c[1] - d]] }); }
       }
       if (mapKey !== key) return;
       A.data.duneMap = shapes;
       marksNow(); // the library is there now: the groups' bubbles know their middles
       A.paint();
-      const mid = shapes[0]?.id === NO_SPOT ? shapes[0].poly : null; // no take with a spot: the tiles 9° up and down, 12° left and right of the middle (≤ 30) – the rail is far wider than high
-      const base = await baseOf(mid ? { lon0: mid[0][1] - 12, lon1: mid[2][1] + 12, lat0: mid[0][0] - 9, lat1: mid[2][0] + 9 } : aroundOf(shapes)).catch((err) => { logStep('map', 'land', err); return null; }); // the land under them, from the tiles in the app (26.11.)
-      logStep('map', `land ${base ? `${base.land?.length ?? 0} shapes, ${base.town?.length ?? 0} towns` : 'none'}`, base ? null : 'no tiles');
+      const mid = shapes[0]?.id === NO_DUNE ? shapes[0].poly : null; // no take with a dune: the cards 9° up and down, 12° left and right of the middle (≤ 30) – the rail is far wider than high
+      const base = await baseOf(mid ? { lon0: mid[0][1] - 12, lon1: mid[2][1] + 12, lat0: mid[0][0] - 9, lat1: mid[2][0] + 9 } : aroundOf(shapes)).catch((err) => { logStep('map', 'land', err); return null; }); // the land under them, from the cards in the app (26.11.)
+      logStep('map', `land ${base ? `${base.land?.length ?? 0} shapes, ${base.town?.length ?? 0} towns` : 'none'}`, base ? null : 'no cards');
       if (mapKey === key && base) { A.data.duneBase = base; A.paint(); }
     }).catch((err) => { logStep('map', 'where.js', err); A.data.duneMap = null; });
   }
 
   /**
    * Picture and chips of one take (20.11.), each as soon as it is there. Each read has its own time limit, so one
-   * slow or hanging file (a sharing point far away) no longer keeps every other tile empty; what is missing is asked
+   * slow or hanging wavelet (a sharing point far away) no longer keeps every other card empty; what is missing is asked
    * again at the next change. → { at, words?, thumb?, sound }
    */
   const limit = (job, ms) => Promise.race([job, new Promise((done) => setTimeout(() => done(null), ms))]);
   async function load(e, put) {
-    // 26.11. (user: tiles stayed without picture): what arrives after the limit is still put into its tile – the limit
+    // 26.11. (user: cards stayed without picture): what arrives after the limit is still put into its card – the limit
     // only frees its turn in the queue, it no longer throws the late answer away.
     if (e.chain) {
       const at = A.media.visualOf(e.chain);
@@ -435,12 +435,12 @@ export function similarFlow(A) {
     }
     if (e.pieces) { const pic = A.media.picOf({ store: e.pieces[0].from, path: e.pieces[0].path }).catch(() => null); pic.then((thumb) => { if (thumb) put({ thumb }); }); await limit(pic, WAIT_MS); }
   }
-  /** Fill the tiles, AT_ONCE takes at a time (before: one after another, and a hanging one stopped all). */
+  /** Fill the cards, AT_ONCE takes at a time (before: one after another, and a hanging one stopped all). */
   async function fill(list) {
     const todo = list.filter((e) => { const g = got.get(takeKey(e)); if (g) dress(e); return !(g?.thumb && g?.words) && !loading.has(takeKey(e)); });
     const put = (k) => (g) => {
       got.set(k, { ...got.get(k), ...g });
-      for (const x of [...s.entries, ...(s.look ?? [])]) if (takeKey(x) === k) Object.assign(x, x.pieces ? { thumb: g.thumb ?? x.thumb } : g); // every tile of this take, also the one shown now
+      for (const x of [...s.entries, ...(s.look ?? [])]) if (takeKey(x) === k) Object.assign(x, x.pieces ? { thumb: g.thumb ?? x.thumb } : g); // every card of this take, also the one shown now
       if (A.data.picked && takeKey(A.data.picked) === k) { Object.assign(A.data.picked, A.data.picked.pieces ? { thumb: g.thumb ?? A.data.picked.thumb } : g); sound(); }
       A.paint();
     };
@@ -464,17 +464,17 @@ export function similarFlow(A) {
   const planeKey = (f) => JSON.stringify([f.value?.bundle ?? null, f.value?.cell?.parts ?? null, f.group ?? null, s.written ?? []]);
   /**
    * The lagoon one by one as a larger plane (29.11., user: „statt +n weiter scrollen oder mich bewegen wie in einer größeren
-   * Ebene“): null while all tiles fit the box (lagoonSpots), else { spots, range, box } (similar-view.js planeSpots).
+   * Ebene“): null while all cards fit the box (lagoonPoints), else { points, range, box } (similar-view.js planePoints).
    * With a map of likeness (similar-alike.js) the lagoon of Embedding Atlas instead (04.12., similar-lagoon.js): every take
-   * a point where alike lies near, tiles where there is room, turned and zoomed by A.data.lagoonView.
+   * a point where alike lies near, cards where there is room, turned and zoomed by A.data.lagoonView.
    */
   function plane() {
     const L = A.L, c = A.data.lagoon, f = c?.of === A.st.filters ? c.eff : A.st.filters, n = s.entries.length;
     if (!L?.similarBox || !n || bundled(f.group) || A.st.similar === 'single' || A.st.similar === 'closed') return null;
     const box = layoutOf(L.similarBox, f, L.k, A.data.duneMap ?? null, L.bottom).parts.inner, opts = { beside: L.wide && !L.full, k: L.k };
-    if (lagoonSpots(n, box, opts).length >= n) return null;
+    if (lagoonPoints(n, box, opts).length >= n) return null;
     const C = lagoonPlane(s.entries, A.data.alike?.map ?? null, { box, view: A.data.lagoonView ?? {}, s: 52 * L.k, heaps: A.data.alike?.heaps ?? null, k: L.k });
-    return C ?? { ...planeSpots(n, box, opts), box };
+    return C ?? { ...planePoints(n, box, opts), box };
   }
   /** After the plane moved (and after a refresh): pictures for what is in sight; at its far edge a far sharing point gives its next takes of that time. */
   function seen() {
@@ -508,18 +508,18 @@ export function similarFlow(A) {
     A.paint();
   }
 
-  /** The moon's pile (or any sharing point's files) as Similar, grouped by person. */
+  /** The moon's pile (or any sharing point's wavelets) as Similar, grouped by person. */
   function lookAt(items) {
     s.look = byPerson(items.map((x) => ({ ...x, person: x.name ?? '' }))).map((g, i) => ({ key: `look:${i}`, person: g.person, words: [g.person].filter(Boolean), t: 0, sharing: [], pieces: g.entries, thumb: null }));
     A.dispatch({ type: 'similar', level: 'many' });
     refresh();
-    s.entries = compute(); A.data.entries = s.entries; // the tiles are there before one is picked
+    s.entries = compute(); A.data.entries = s.entries; // the cards are there before one is picked
     const known = s.look.findIndex((e) => e.pieces.some((p) => p.pair || p.candidates?.length));
     if (known >= 0) pick(s.look[known].key);
   }
 
   /**
-   * A tile tapped: the single view, it plays (a person's pieces one after another, from the first).
+   * A card tapped: the single view, it plays (a person's pieces one after another, from the first).
    * A hello whose person may be known already (her ID, or her name: known.js candidates), 16.11./17.11.: the account that
    * exists plays above (its first name sign and password gestures), the new device's takes play below in the take window.
    * ← → above = the next account of that name · ↑ on the button = the same person (her account, a new app password) ·
@@ -626,8 +626,8 @@ export function similarFlow(A) {
     A.data.guestAt ??= {};
     const takes = [];
     for (const e of list) {
-      const files = e.pieces ? e.pieces.map((p) => ({ store: p.from, path: p.path })) : e.at ? [e.at] : [], lies = fileOf(e.chain), context = e.words?.length ? `(${e.words.map((w) => `(${w})`).join(' ')})` : '';
-      for (const at of files) { const id = `guest:${at.path}`; A.data.guestAt[id] = { ...at, chainStore: lies?.store ?? null, chainPath: lies?.path ?? null }; takes.push({ id, ms: 0, t: takes.length, context, kinds: e.chain ? [...e.chain.defs.values()].map((d) => d.kind).filter((k) => ['v', 'a', 'x'].includes(k)) : ['v'] }); }
+      const wavelets = e.pieces ? e.pieces.map((p) => ({ store: p.from, path: p.path })) : e.at ? [e.at] : [], lies = waveletOf(e.chain), context = e.words?.length ? `(${e.words.map((w) => `(${w})`).join(' ')})` : '';
+      for (const at of wavelets) { const id = `guest:${at.path}`; A.data.guestAt[id] = { ...at, chainStore: lies?.store ?? null, chainPath: lies?.path ?? null }; takes.push({ id, ms: 0, t: takes.length, context, kinds: e.chain ? [...e.chain.defs.values()].map((d) => d.kind).filter((k) => ['v', 'a', 'x'].includes(k)) : ['v'] }); }
     }
     if (!takes.length) return false;
     for (const t of takes) A.media.picOf(A.data.guestAt[t.id]).then((url) => { if (url) { A.data.thumbs[t.id] = url; A.paint(); } }, () => {});
@@ -644,17 +644,17 @@ export function similarFlow(A) {
     if (e?.kind === 'template') return takeOver(e); // dragged into the take: a template becomes the series (21.11.)
     if (e?.kind === 'series') return seriesToLine(e); // a series lies in the line
     if (e?.kind === 'search') return openSearch(e);
-    const files = e?.pieces ? e.pieces.map((p) => ({ store: p.from, path: p.path })) : e?.at ? [e.at] : [];
-    if (!files.length) return false;
+    const wavelets = e?.pieces ? e.pieces.map((p) => ({ store: p.from, path: p.path })) : e?.at ? [e.at] : [];
+    if (!wavelets.length) return false;
     A.data.guestAt ??= {};
-    const lies = fileOf(e.chain), context = e.words?.length ? `(${e.words.map((w) => `(${w})`).join(' ')})` : ''; // its own context, to change afterwards (21.11.)
-    const takes = files.map((at, i) => { const id = `guest:${at.path}`; A.data.guestAt[id] = { ...at, chainStore: lies?.store ?? null, chainPath: lies?.path ?? null }; return { id, ms: 0, t: i, context, kinds: e.chain ? [...e.chain.defs.values()].map((d) => d.kind).filter((k) => ['v', 'a', 'x'].includes(k)) : ['v'] }; });
+    const lies = waveletOf(e.chain), context = e.words?.length ? `(${e.words.map((w) => `(${w})`).join(' ')})` : ''; // its own context, to change afterwards (21.11.)
+    const takes = wavelets.map((at, i) => { const id = `guest:${at.path}`; A.data.guestAt[id] = { ...at, chainStore: lies?.store ?? null, chainPath: lies?.path ?? null }; return { id, ms: 0, t: i, context, kinds: e.chain ? [...e.chain.defs.values()].map((d) => d.kind).filter((k) => ['v', 'a', 'x'].includes(k)) : ['v'] }; });
     for (const t of takes) A.media.picOf(A.data.guestAt[t.id]).then((url) => { if (url) { A.data.thumbs[t.id] = url; A.paint(); } }, () => {});
     s.carried = e; s.cmp = null; stopBelow(); tell();
     navigator.vibrate?.(15);
     A.dispatch({ type: 'lines', lines: [...A.st.lines.filter((l) => !l.guest), { id: 'guest', guest: true, sticky: '', takes }] });
     A.dispatch({ type: 'at', at: 0 });
-    // its context as it is written in its file, brackets and all (26.11.): the words of the tile alone lost the nesting,
+    // its context as it is written in its wavelet, brackets and all (26.11.): the words of the card alone lost the nesting,
     // so "Arbeit (Computer Besprechung)" came back as one word "Arbeit Besprechung" when it was changed afterwards
     if (e.chain && takes.length === 1) A.media.contextTextOf(e.chain).then((text) => { if (text && A.st.lines.at(-1)?.guest && A.st.lines.at(-1).takes[0]?.id === takes[0].id) A.dispatch({ type: 'lines', lines: A.st.lines.map((l) => (l.guest ? { ...l, takes: l.takes.map((x, i) => (i === 0 ? { ...x, context: text } : x)) } : l)) }); }, () => {});
     if (A.st.similar === 'single') A.dispatch({ type: 'similar', level: 'many' });

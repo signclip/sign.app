@@ -8,7 +8,7 @@
 //              https://host/remote.php/dav/files/<user>/<folder>/   Nextcloud, Sciebo
 //              https://host/public.php/dav/files/<token>/           a read-only link
 //              https://<gateway>/s3/<prefix>             an object storage through the Sign gateway (21.11.;
-//                                                      gateway-store.js); #read / #add = a group's two tiles there
+//                                                      gateway-store.js); #read / #add = a group's two cards there
 //                                                      (22.11.); pasted as #read=… / #add=… with the tide's grant
 //              any other https                         WebDAV, user in the address (https://lena@dav.example/…)
 //            never a password in a path: passwords live in the keychain by q_.
@@ -25,7 +25,7 @@ export function specOf({ label, id, path, key }) {
   if (path.startsWith('folder:')) return { kind: 'folder', label, id }; // a picked folder or disk (9-ui/folders.js)
   if (path.startsWith('cloud:')) return { kind: 'cloud', label, id, cloudId: path.slice(6) }; // an account whose shares to me are taken in
   const gw = gatewayParts(path);
-  if (gw) return { kind: 'gateway', label, id, path: `${gw.base}/s3/${gw.prefix}${gw.side ? `#${gw.side}` : ''}`, ...(gw.side === 'read' ? { readOnly: true } : {}), ...(gw.side === 'add' ? { drop: true } : {}) }; // object storage through the gateway; a group's read tile reads, its add tile only adds
+  if (gw) return { kind: 'gateway', label, id, path: `${gw.base}/s3/${gw.prefix}${gw.side ? `#${gw.side}` : ''}`, ...(gw.side === 'read' ? { readOnly: true } : {}), ...(gw.side === 'add' ? { drop: true } : {}) }; // object storage through the gateway; a group's read card reads, its add card only adds
   const u = new URL(path);
   const where = u.origin + u.pathname;
   let m = /^(.*)\/public\.php\/dav\/files\/([^/]+)\/?$/.exec(where);

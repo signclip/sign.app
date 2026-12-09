@@ -1,12 +1,12 @@
 // note-view.js — a note shown whole in the single view: as Logseq shows it, and as it is written (05.12., user: „Import
 //            von Logseq … mit eigenständigen Videodateien eingebettet … vollständig anzeigen können, md und wie in Logseq“).
 //
-// Purpose:   a note brought in is a Take of words; its own file lies beside its context (4-save/save-take.js note).
+// Purpose:   a note brought in is a Take of words; its own wavelet lies beside its context (4-save/save-take.js note).
 //            Tapped in Similar it fills the single view's window – the window's form, as the picture of a take does:
 //              outline   its title, the page's properties, then block by block with a bullet, nested by its depth;
-//                        [[pages]] and #tags, links, TODO · DONE, headings, quotes, code; a file it embeds that is a
+//                        [[pages]] and #tags, links, TODO · DONE, headings, quotes, code; a wavelet it embeds that is a
 //                        Take plays where it is embedded, one that is no Take yet stands there by its name (dashed)
-//              written   the file's own text, sign by sign (Markdown)
+//              written   the wavelet's own text, sign by sign (Markdown)
 //            Touch (DESIGN grammar of touch: Position · touch = what happens):
 //              the note · drag up or down = it scrolls (the browser's own scrolling)
 //              the note · double tap = outline ↔ as written
@@ -16,17 +16,17 @@
 //              an embedded Take · tap = it plays there, with its sound · again = it rests
 //              the note · swipe across = the next result or the one before (as every result shown single)
 //              the note · tap = it is what ↑ on the button shares (as every result shown single)
-//            Which Takes a note embeds: the lines laid on it (5-take/intake.js linePages) name them; a file that
+//            Which Takes a note embeds: the lines laid on it (5-take/intake.js linePages) name them; a wavelet that
 //            came in apart from its note is found by the name at its strand.
-//              noteHtml(page, { takes })  → { html, links: [{ kind: 'words' | 'url', value }], embeds: [{ key, file, as }] }
+//              noteHtml(page, { takes })  → { html, links: [{ kind: 'words' | 'url', value }], embeds: [{ key, wavelet, as }] }
 //              notePageOf(A)              → { open(entry), close(), shown(), turn(), tap(role), paint(L) }
 // Depends:   browser; 1-model/markdown.js, 5-take/intake.js (nameKey), media.js, form.js, share-add.js (openPage)
 // Test:      tests/outline.test.mjs (noteHtml, takesBeside); scrolling and playing need a browser.
 // Limits:    the first 1 MiB of a note is read (media.js NOTE_READ) · ≤ BLOCKS_SHOWN = 2,000 blocks drawn, the rest
 //            is said as a number (as written shows all that was read) · one embedded Take plays at a time ·
 //            pictures and sound a note embeds stand there by name until a strand holds them (5-take/intake.js
-//            sortFile) · a picture on the web is never loaded: its address stands there as a link · looking for a
-//            file by its name walks every chain once per note opened (10⁵ chains ≈ 20–50 ms on a phone) · a note has
+//            sortWavelet) · a picture on the web is never loaded: its address stands there as a link · looking for a
+//            wavelet by its name walks every chain once per note opened (10⁵ chains ≈ 20–50 ms on a phone) · a note has
 //            no picture strand, so – as every take of words – it is not carried into the take window (similar-flow.js
 //            toLine); its embedded takes are, each as the take it is.
 
@@ -43,7 +43,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const plainOf = (parts) => parts.map((p) => (p.t === 'text' || p.t === 'code' ? p.text : p.t === 'page' ? p.text || p.page : p.t === 'tag' ? p.tag : '')).join('').trim();
 
 /**
- * The note as HTML. page: { outline, text, raw } · takes: Map(nameKey → chain) – the files it embeds that are Takes.
+ * The note as HTML. page: { outline, text, raw } · takes: Map(nameKey → chain) – the wavelets it embeds that are Takes.
  * → { html, links, embeds } – links[i] and embeds[i] are what data-role="nlink:i" and "nembed:i" stand for.
  */
 export function noteHtml(page, { takes = null } = {}) {

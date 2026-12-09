@@ -17,7 +17,7 @@
 // Test:      tests/swarm.test.mjs ("light")
 // Limits:    27 colours a round · at 150 ms a colour ≈ 4 s a round (the ring repeats it; the reader takes the first round
 //            whose CRC holds) · CRC-7 lets ≈ 1 in 128 wrong rounds through: a found mark is only a hint – the touch
-//            itself still names the card and is sealed (swarm.js) · colours read from the middle of the picture: the
+//            itself still names the card and is ambered (swarm.js) · colours read from the middle of the picture: the
 //            ring must stand there · in bright sun the colours fade: to be measured (TODO „Wege“).
 
 export const COLOURS = Object.freeze(['coral', 'blue', 'mint', 'yellow']);

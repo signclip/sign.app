@@ -4,22 +4,22 @@
 //            into the sharing point itself, so every reader gets a folder with one read. Whoever may write there
 //            may build them — a device while it reads (buildIndex with write), or a builder that runs where the
 //            sharing point lies: first on the server of the gateway, beside the object storage (gateway/index.mjs).
-//            Both write the same file by the same rule; a part is a cache, so two builders never disagree for long.
+//            Both write the same wavelet by the same rule; a part is a cache, so two builders never disagree for long.
 //              often    only the folders of this month (and of the last, in its first two days): where new Takes land
 //              rarely   everything: finds new sharing points in the store, repairs parts of older months
 //            A large store holds many sharing points (one per account: <n_…>/Sign/, groups/<name>/): rootsOf finds them
 //            by their folders, under() gives each as a store of its own.
-//            The builder reads .sign texts only. Sealed groups (e2e/) it cannot read and leaves alone: their index
+//            The builder reads .sign texts only. Ambered groups (amber/) it cannot read and leaves alone: their index
 //            is built by their members' devices.
 //            Atolls of words (29.11., atolls.js): a sharing point whose parts reach 8 MiB (ATOLLS_FROM) also gets its
 //            words cut into atolls, so a device asks it from far instead of reading it whole – all of it in the whole
-//            pass (index/words/), the open months in every often pass (index/words/now/). The seals y_ stay in the texts: a builder that lies is found out
+//            pass (index/words/), the open months in every often pass (index/words/now/). The waveletmarks y_ stay in the texts: a builder that lies is found out
 //            by every reader (index.js trust()).
 // Depends:   parts.js, 2-storage/layout.js; any store with list, read, write, remove
 // Test:      tests/tables.test.mjs
 // Limits:    often: 6–10 listings per sharing point (one per folder of the month) + one read per new .sign:
 //            500 accounts ≈ 5,000 listings ≈ 1–3 min against an object storage, so "often" = every 5 min ·
-//            rarely: one listing of the whole store (1,000 names per page: 10⁶ files ≈ 1,000 pages ≈ 2–5 min) +
+//            rarely: one listing of the whole store (1,000 names per page: 10⁶ wavelets ≈ 1,000 pages ≈ 2–5 min) +
 //            one listing per folder: once a day · a part ≈ 0.25 MB per person and month · atolls: one listing of index/
 //            per sharing point in the whole pass, the words of its texts once more in memory (≈ 200 B per take).
 
@@ -32,7 +32,7 @@ import { timeLabel } from '../1-model/time.js';
 export const OFTEN_MS = 5 * 60 * 1000, RARELY_MS = 24 * 60 * 60 * 1000;
 
 const ROOT = /^((?:[^/]+\/)*?)(?:(?:take|echo)\/[a-z-]+\/[^/]+\/|chain\/[^/]+\/)[^/]+$/;
-const SKIP = /(^|\/)(index|e2e|backup|\.gateway)\//;
+const SKIP = /(^|\/)(index|amber|backup|\.gateway)\//;
 
 /** The sharing points inside a store, found by their folders. paths → ['', 'n_ABC/Sign/', 'groups/Kurs 3/'] */
 export function rootsOf(paths) {
@@ -63,7 +63,7 @@ export function monthFolders(month) {
   ];
 }
 
-/** The months that still get new files at this moment (UTC): this one, and the last during its first two days. */
+/** The months that still get new wavelets at this moment (UTC): this one, and the last during its first two days. */
 export function openMonths(now = Date.now()) {
   const months = new Set([monthOf(timeLabel(now)), monthOf(timeLabel(now - 2 * 24 * 60 * 60 * 1000))]);
   return [...months];
@@ -102,15 +102,15 @@ export async function selfBuild(store, { roots = null, whole = false, now = Date
 export const nextPass = (last, now = Date.now()) => (!last?.whole || now - last.whole >= RARELY_MS ? 'whole' : 'often');
 
 /**
- * The index of a sealed group, built by whoever holds its view all: a member's device, or the moon once a member
- * passed the key on in a key note (2-storage/sealed-keys.js passKey; 27.11. and 01.12., user). The parts are written through the sealed store, so they lie sealed
- * like every other file and every member reads them. backing: the group's store as it lies · key: the view all.
+ * The index of an ambered group, built by whoever holds its view all: a member's device, or the moon once a member
+ * passed the key on in a key note (2-storage/amber-keys.js passKey; 27.11. and 01.12., user). The parts are written through the ambered store, so they lie ambered
+ * like every other wavelet and every member reads them. backing: the group's store as it lies · key: the view all.
  * → { read, folders, skipped }
  */
-export async function sealedBuild(backing, key, { now = () => Date.now() } = {}) {
-  const { SealedStore } = await import('../2-storage/sealed-store.js');
-  const sealed = await new SealedStore({ store: backing, key, now }).load();
-  if (sealed.closed && !sealed.files.size) throw new Error('this key opens no run here'); // every run under another key: build nothing (and write no parts)
-  const got = await readThroughParts(sealed, { write: true });
+export async function amberedBuild(backing, key, { now = () => Date.now() } = {}) {
+  const { AmberedStore } = await import('../2-storage/amber-store.js');
+  const ambered = await new AmberedStore({ store: backing, key, now }).load();
+  if (ambered.closed && !ambered.files.size) throw new Error('this key opens no run here'); // every run under another key: build nothing (and write no parts)
+  const got = await readThroughParts(ambered, { write: true });
   return { read: got.read, folders: new Set(got.files.map((f) => f.path.slice(0, f.path.lastIndexOf('/')))).size, skipped: got.skipped };
 }

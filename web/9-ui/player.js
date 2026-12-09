@@ -1,6 +1,6 @@
 // player.js — an earlier take of the line in the take window (17.11.): shown, played, moved through, part by part.
 //
-// Purpose:   a take of the line may be a whole file, a cut (one part of a file) or a join (several parts, line.js
+// Purpose:   a take of the line may be a whole wavelet, a cut (one part of a wavelet) or a join (several parts, line.js
 //            partsOf). This plays what the take really is: each part from its beginning to its end, one after another,
 //            and tells the moment inside the take (ms) while it runs, so the timeline in the spread button follows.
 //            show() without play = the picture at that moment (moving the timeline by hand). A photo shows as a still.
@@ -20,20 +20,20 @@ import { nextOf, fadeOver, shown } from './ahead.js';
 export const BLACK = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
 export function playerOf(A, video) {
-  const spots = new Map(); // take chain path → { store, path } of its picture or video (the file itself: A.media keeps the last few)
+  const points = new Map(); // take chain path → { store, path } of its picture or video (the wavelet itself: A.media keeps the last few)
   let cur = null;
 
   const whereOf = (id) => {
-    if (!spots.has(id)) {
-      if (A.data.guestAt?.[id]) return A.data.guestAt[id]; // a result carried into the window: its file, wherever it lies
+    if (!points.has(id)) {
+      if (A.data.guestAt?.[id]) return A.data.guestAt[id]; // a result carried into the window: its wavelet, wherever it lies
       const chain = A.chainAt?.(id) ?? [...(A.index?.tables.chains.values() ?? [])].find((c) => c.from?.path === id);
       const at = chain && A.media.visualOf(chain);
       if (!at) return null;
-      spots.set(id, at);
+      points.set(id, at);
     }
-    return spots.get(id);
+    return points.get(id);
   };
-  const fileOf = (id) => { const at = whereOf(id); return at ? A.media.playable(at).catch(() => null) : Promise.resolve(null); };
+  const waveletOf = (id) => { const at = whereOf(id); return at ? A.media.playable(at).catch(() => null) : Promise.resolve(null); };
   /** The next takes of the line are read while this one plays (21.11., user; ahead.js). */
   const readNext = (take) => A.media.ahead?.(nextOf(A.st.lines.at(-1)?.takes ?? [], take).flatMap(partsOf).map((p) => whereOf(p.id)).filter(Boolean));
   const ready = () => new Promise((done) => {
@@ -63,13 +63,13 @@ export function playerOf(A, video) {
     const me = cur = { take, i: where.i, raf: 0, onTime, onEnd, rate, playing: play };
     const still = A.thumbOf?.(take) || A.data.thumbs?.[take.id] || BLACK;
     const release = video.dataset.take !== take.id || video.dataset.file !== where.id ? fadeOver(video) : () => {}; // the last frame fades into the next (21.11.)
-    if (video.dataset.take !== take.id) { // another take (20.11.): its small picture at once, while its file is read – never the grey placeholder
+    if (video.dataset.take !== take.id) { // another take (20.11.): its small picture at once, while its wavelet is read – never the grey placeholder
       video.poster = still;
       if (video.getAttribute('src')) { video.removeAttribute('src'); delete video.dataset.file; video.load(); }
       video.dataset.take = take.id;
       video.hidden = false;
     }
-    const f = await fileOf(where.id);
+    const f = await waveletOf(where.id);
     if (cur !== me) { release(); return false; } // another call came meanwhile
     if (!f) { release(); stop(); return false; }
     if (f.picture) { video.removeAttribute('src'); video.poster = f.url; video.dataset.file = ''; video.load(); release(); return true; }

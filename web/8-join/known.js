@@ -1,12 +1,12 @@
 // known.js — what the tide already knows of a person (15.11.): her account folder in within/, and there her first
 //            name sign and password gestures, so the moon sees a new device's takes beside the originals (Doppel).
 //
-// Depends:   1-model/filename, join.js
+// Depends:   1-model/wavelet-name, join.js
 // Test:      tests/join.test.mjs
 // Limits:    an ID matches only by the ID; the name only offers candidates for the Doppel (16.11.: the moon decides by
 //            eye: ↑ = same person as the one above, Doppel squeezed away + ↑ = a new account); one list of within/ per look.
 
-import { readName } from '../1-model/filename.js';
+import { readName } from '../1-model/wavelet-name.js';
 import { withHello, readHello } from './join.js';
 
 const dec = new TextDecoder();
@@ -38,7 +38,7 @@ export async function candidates(store, label, id = null) {
 /** The account (Nextcloud user) behind a folder: its n_, small. */
 export const userOf = (folder) => /!\(([^()]*)\)$/.exec(folder)?.[1]?.toLowerCase() ?? null;
 
-/** Which piece a file shows: '' = name sign · 'password gesture 1' · '… 2' · '… own' (also the older '(hello password 1)'). */
+/** Which piece a wavelet shows: '' = name sign · 'password gesture 1' · '… 2' · '… own' (also the older '(hello password 1)'). */
 export function pieceOf(path) {
   const n = readName(nameOf(path));
   if (!n) return null;

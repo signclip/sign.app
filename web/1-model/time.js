@@ -1,6 +1,6 @@
 // time.js — the one way a time is written in Sign, and the one way it is shown.
 //
-// Purpose:   every 't( ) in a file, a file name, a month folder, a similar and a join rule is UTC
+// Purpose:   every 't( ) in a wavelet, a wavelet name, a month folder, a similar and a join rule is UTC
 //            (decision 06.11., step 1 of the storage review 15.11.): one moment = one text, on every
 //            device, in every time zone, also in the hour that repeats when clocks go back.
 //            Only the surface shows local time; it converts here and nowhere else.

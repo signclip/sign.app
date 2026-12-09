@@ -5,31 +5,31 @@
 //              {:_.1}                       "a mask that comes from v.1 is missing"
 //              {:chain.1}
 //            The index lists it under takes(); whoever fills it writes the next chain on top.
-// Depends:   1-model (file, ids, hash, json), 2-storage/layout
+// Depends:   1-model (wavelet, ids, hash, json), 2-storage/layout
 // Test:      tests/share.test.mjs
 // Limits:    one ask ≈ 0.5 KB · two devices may fill the same take: both results are valid
-//            files, the app shows the newest.
+//            wavelets, the app shows the newest.
 
-import { readFile, headLine, defLine, fileText } from '../1-model/file.js';
+import { readWavelet, headLine, defLine, waveletText } from '../1-model/wavelet.js';
 import { newId, writeId, uOf } from '../1-model/ids.js';
 import { hashBytes } from '../1-model/hash.js';
 import { signed } from '../1-model/crypto.js';
-import { timeLabel } from '../1-model/filename.js';
+import { timeLabel } from '../1-model/wavelet-name.js';
 import { pathOf, partsOf } from '../2-storage/layout.js';
 import { artOf } from '../1-model/symbols.js';
 
 const enc = new TextEncoder();
 
 /** own: store · chainPath: the chain · of: e.g. "v.1" · kind: what is missing, e.g. "m" or "l". */
-export async function askTake({ own, chainPath, of, kind, device, person, now = Date.now(), deviceKey = null }) {
+export async function askTake({ own, chainPath, of, kind, device, person, now = Date.now(), markKnot = null }) {
   const bytes = await own.read(chainPath);
-  const file = readFile(new TextDecoder().decode(bytes));
-  const src = file.defs.get(of);
+  const wavelet = readWavelet(new TextDecoder().decode(bytes));
+  const src = wavelet.defs.get(of);
   if (!src?.id) throw new Error(`not defined in this chain: :${of}`);
   const id = newId({ q: device, n: person.id, now });
   const at = timeLabel(now);
-  const text = await signed(deviceKey, fileText(headLine('chain', { '!': writeId(id), '@': person.label, "'t": at }), [
-    defLine('chain.1', { id: writeId(file.head.id, await hashBytes(bytes)) }),
+  const text = await signed(markKnot, waveletText(headLine('chain', { '!': writeId(id), '@': person.label, "'t": at }), [
+    defLine('chain.1', { id: writeId(wavelet.head.id, await hashBytes(bytes)) }),
     defLine(of, { id: writeId(src.id, src.id.hash), echo: ':chain.1' }),
     defLine('_.1', { body: `(:${artOf(kind)})`, echo: `:${of}` }), // what is missing: (:~m), G10
   ], [`{:_.1}'t(${at})`, '{:chain.1}']));

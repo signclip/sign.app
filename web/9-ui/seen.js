@@ -2,7 +2,7 @@
 //
 // Purpose:   motion.js knows how the hands move; this knows what is seen – who, where, what is held up – and what is
 //            written: a picture finds pictures, a typed word a picture (6-compute/embed.js, the same label as on the
-//            server for the same model file). Only in the APK, through its plugin (6-compute/embed-native.js):
+//            server for the same model wavelet). Only in the APK, through its plugin (6-compute/embed-native.js):
 //              order   this person's takes on this device, newest first, ≤ BUDGET = 60 a session; a take that
 //                      failed is not tried again in this session
 //              take    ≤ 8 pictures, one a second (frames.js stillsOf), each a vector; their middle is the whole
@@ -80,7 +80,7 @@ export function seenOf(A, { load = loadNative, native = hasNative, stills = stil
           const text = t.words ? await e.text(t.words) : null, visual = each.length ? [middle(each), ...each] : null;
           await (await vectors()).put(rowsOf({ label: e.label, keys: { v: t.key, x: text ? t.x : null }, vectors: { text, visual }, store: 'own' }));
           if (visual) s.own.set(t.key, visual[0]);
-          if (text) s.words.set(t.key, text); // what the words mean, for the cloud by words (similar-alike.js, 04.12.)
+          if (text) s.words.set(t.key, text); // what the words mean, for the lagoon by words (similar-alike.js, 04.12.)
           logStep('embed', `take ${pics.length} pictures${text ? ' + words' : ''}`, null, Date.now() - began);
         } catch (err) { s.failed.add(t.key); console.warn('embed', err?.message ?? err); if (!s.engine) break; } // no engine: not again this session
       }

@@ -26,7 +26,7 @@ import { pieces, placeWords, joinWords, contextOf, readPiece } from '../5-take/w
 import { loadSpeech } from '../5-take/whisper-native.js';
 import { toMono, resample } from '../5-take/resample.js';
 import { addEcho } from '../4-save/add-echo.js';
-import { readFile } from '../1-model/file.js';
+import { readWavelet } from '../1-model/wavelet.js';
 import { allowed } from './ahead.js';
 import { step as logStep } from './debug.js';
 import { apart } from '../5-take/voice.js';
@@ -121,10 +121,10 @@ export function heardOf(A, { load = (o) => loadSpeech(o, { onNative: (why) => lo
     if (!words.length) return null;
     const chainPath = out.saved.chain.path;
     try {
-      const file = readFile(new TextDecoder().decode(await A.store.read(chainPath)));
-      const sound = [...file.defs.entries()].find(([, d]) => d.kind === 'a' && !d.echo)?.[0];
+      const wavelet = readWavelet(new TextDecoder().decode(await A.store.read(chainPath)));
+      const sound = [...wavelet.defs.entries()].find(([, d]) => d.kind === 'a' && !d.echo)?.[0];
       if (!sound) return null;
-      const r = await addEcho({ own: A.store, chainPath, from: sound, kind: 'x', row: contextOf(words), echo: s.label, device: A.device, person: A.person, deviceKey: await A.sealKey?.() });
+      const r = await addEcho({ own: A.store, chainPath, from: sound, kind: 'x', row: contextOf(words), echo: s.label, device: A.device, person: A.person, markKnot: await A.amberKey?.() });
       const heard = contextOf(words);
       const mark = (t) => (t.id === chainPath || (t.parts ?? []).some((p) => p.id === chainPath) ? { ...t, heard } : t);
       A.dispatch({ type: 'lines', lines: A.st.lines.map((l) => ({ ...l, takes: l.takes.map(mark) })) });

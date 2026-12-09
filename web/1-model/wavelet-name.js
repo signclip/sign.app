@@ -1,7 +1,7 @@
-// filename.js — file names as a view: readable, findable by any file manager.
+// filename.js — wavelet names as a view: readable, findable by any wavelet manager.
 //
 // Purpose:   ^(to)(context words)~(echo)@(person)°(where)'t(date time 0_length)!(u_ 16 chars)(part).kind.ext
-//            (part): one more piece of the same file group, e.g. (password gesture 1) beside a hello (15.11.):
+//            (part): one more piece of the same wavelet group, e.g. (password gesture 1) beside a hello (15.11.):
 //            it sorts right after its group, so one hello and its gestures stand together.
 //            The name is never read to decide meaning; the content is the truth (LOOM.md B4).
 //            Renaming is allowed: nothing points to paths, only to !( ).
@@ -33,7 +33,7 @@ export function flatWords(contextText) {
   return [...new Set(words.map(clean).filter(Boolean))];
 }
 
-/** Build a file name. Words are cut (whole words) until the name fits 255 bytes. */
+/** Build a wavelet name. Words are cut (whole words) until the name fits 255 bytes. */
 export function buildName({ to = [], words = [], echo, person, where, time, u, part, kind, ext }) {
   const meta = (echo ? `~(${clean(echo)})` : '') + (person ? `@(${clean(person)})` : '') +
     (where ? `°(${clean(where)})` : '') + (time ? `'t(${clean(time)})` : '');
@@ -49,7 +49,7 @@ export function buildName({ to = [], words = [], echo, person, where, time, u, p
 
 const PART = /(\^|~|@|°|'t|!)\(([^()]*)\)/g;
 
-/** Read a name back into its parts (for listing without opening files). */
+/** Read a name back into its parts (for listing without opening wavelets). */
 export function readName(name) {
   const m = /^(.*)\.([a-z-]+)\.([a-z0-9]+)$/.exec(name);
   if (!m) return null;

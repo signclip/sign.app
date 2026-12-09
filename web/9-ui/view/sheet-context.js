@@ -18,7 +18,7 @@
 import { textWidth } from '../../1-model/pdf.js';
 import { INK, short } from './sheet-charts.js';
 
-import { AGES, ageOf } from '../age.js'; // the same scale as the tiles and the date's rail in Similar (02.12.)
+import { AGES, ageOf } from '../age.js'; // the same scale as the cards and the date's rail in Similar (02.12.)
 
 /** map: contextMap() result. */
 export function contextPicture(p, { x, y, w, h }, map, now = Date.now()) {

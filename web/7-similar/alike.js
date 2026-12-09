@@ -1,20 +1,20 @@
 // alike.js — the takes as a map of likeness: what is alike lies together (02.12., user: „Bau das in similar mal ein“ –
 //            Embedding Atlas, Apple, MIT).
 //
-// Purpose:   Similar fades every tile by how alike it is to the take (near) and lays the best match nearest the take, the
+// Purpose:   Similar fades every card by how alike it is to the take (near) and lays the best match nearest the take, the
 //            rest in rings in that order. Vectors say more than one order: which takes are alike among themselves. This
-//            file turns vectors of many numbers (motion.js: how the hands move, seen.js: what is seen) into two numbers
+//            wavelet turns vectors of many numbers (motion.js: how the hands move, seen.js: what is seen) into two numbers
 //            per take, so that alike = near on the plane – one sign's takes in one heap, the next sign's beside it:
 //              in      rows [{ key, vector }] of one echo (only vectors of one echo are compared, as in vectors.js)
 //              out     Map key → [x, y, z] (DIMS = 3, 04.12., user: „jetzt mit 3 Dimensionen“: the lagoon turns and
 //                      shows another side), the middle of all at 0, the farthest at 1 – the same measure on every axis,
 //                      so a turn bends nothing; null for fewer than LEAST rows
-//              how     UMAP of Embedding Atlas (createUMAP from embedding-atlas/umap; WebAssembly inside the file):
+//              how     UMAP of Embedding Atlas (createUMAP from embedding-atlas/umap; WebAssembly inside the wavelet):
 //                      neighbours by angle (cosine), NEIGHBOURS each, the whole anneal (run). It starts the same way
 //                      every time (spectral) but samples by chance: the same rows lie a little differently each run –
 //                      9-ui/similar-alike.js keeps the picture as long as the takes stay the same
 //              where   in a worker (alike-worker.js), so the screen never waits (inWorker); in Node and in tests on the
-//                      spot with a library given in (layoutOf { load })
+//                      dune with a library given in (layoutOf { load })
 //            Then the heaps themselves (02.12., user: „die Funktionsweise vollständig übernommen: die Clusterung, die
 //            Beschriftung, die Visualisierung“), as Embedding Atlas finds and names them (clustering.worker.js):
 //              density   every point a soft hill (densityOf: a Gaussian on a GRID × GRID grid, σ by how many points)
@@ -48,7 +48,7 @@ export const LEAST = 8, NEIGHBOURS = 15, GRID = 128, CALL_MS = 30_000, DIMS = 3;
 
 const loadLibrary = (url = LIBRARY) => import(/* @vite-ignore */ url);
 
-/** dims numbers per key, each axis stretched to −1 … 1 around the middle of all (a single spot stays at 0). */
+/** dims numbers per key, each axis stretched to −1 … 1 around the middle of all (a single dune stays at 0). */
 export function spread(keys, xy, dims = 2) {
   const n = keys.length, out = new Map(), lo = Array(dims).fill(Infinity), hi = Array(dims).fill(-Infinity);
   for (let i = 0; i < n; i++) for (let a = 0; a < dims; a++) { lo[a] = Math.min(lo[a], xy[dims * i + a]); hi[a] = Math.max(hi[a], xy[dims * i + a]); }

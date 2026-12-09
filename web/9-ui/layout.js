@@ -1,7 +1,7 @@
 // layout.js — where everything sits on the screen, as numbers only (no DOM): the take window with its three arcs,
 // the button on the line, the context rows, Similar and the sharing menu.
 //
-// Purpose:   one spot for every position, so the drawing (paint.js) and the touches (touch.js) agree. The take window
+// Purpose:   one point for every position, so the drawing (paint.js) and the touches (touch.js) agree. The take window
 //            has a form (form.js, 20.11.: circle · ellipse · rounded rectangle · rectangle, any aspect), as large as
 //            the screen allows for it; around it, by degrees (0° = top, clockwise, as in the version until 16.11.):
 //              line   −60…60   through the button (top), the takes of the line left and right of it
@@ -54,7 +54,7 @@ export function similarShare(t) {
 
 /**
  * The take. size { w, h, keyboard (px covered at the bottom) } · similar: 'closed' | 'many' | 'single' | 'full' ·
- * form { round 0…1, aspect } · picture: the aspect of what the window shows (camera 1:1, a take, a file).
+ * form { round 0…1, aspect } · picture: the aspect of what the window shows (camera 1:1, a take, a wavelet).
  * → { k, cx, cy, rx, ry, R (= ry), n, button: { x, y, r }, lineOff, nowOff, queueY, lift, scale, media,
  *     similarBox, singleBox, single (the result's form in the single view) }
  */
@@ -242,7 +242,7 @@ export function arcsOf(L, olderLines = 0) {
 }
 
 /**
- * The takes of the line around the button: index i (0 = oldest) and at (the button's spot, = takes.length when
+ * The takes of the line around the button: index i (0 = oldest) and at (the button's point, = takes.length when
  * recording new). Left = older (08.11.: the take just made goes left of the button). → [{ i, x, y, r }]
  */
 /**

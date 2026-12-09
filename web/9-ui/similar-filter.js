@@ -1,9 +1,9 @@
 // similar-filter.js — the filter chips of Similar: wer · wo · wann · was, chosen like strands.
 //
 // Purpose:   chips only, no fields: tap = on/off. Rows (no labels on screen, the order says it):
-//              wer   persons (@): files BY her
+//              wer   persons (@): wavelets BY her
 //              wo    @Anna = every sharing point of Anna, then each sharing point on its own
-//              wann  heute · 7 Tage · this month · the last months with files
+//              wann  heute · 7 Tage · this month · the last months with wavelets
 //              was   v a x l
 //            The chosen chips are the meta of the similar: ?(… {:v :x} {:sharing-point.2})@(Anna)'t(…)
 //            (7-similar/filter.js); without words Similar lists everything that fits, newest first.
@@ -35,12 +35,12 @@ export function filterChips(index, chosen = EMPTY, t = (k) => k, now = new Date(
   const isOn = (key, value) => (key === 'time' ? chosen.time === value : chosen[key].includes(value));
   const chip = (row, key, value, label) => ({ row, key, value, label, on: isOn(key, value) });
   return [
-    // wer: files by her
+    // wer: wavelets by her
     ...persons.map((p) => chip('wer', 'persons', p.n, `@${p.label ?? '?'}`)),
     // wo: @Anna = all her sharing points, then each sharing point
     ...persons.map((p) => chip('wo', 'at', p.n, `@${p.label ?? '?'}`)),
     ...f.sharingPoints.slice(0, 12).map((sp) => chip('wo', 'sharingPoints', sp.name, sp.name)),
-    // wann: today, 7 days, this month, the last months with files
+    // wann: today, 7 days, this month, the last months with wavelets
     ...times.map((k) => chip('wann', 'time', k, k.includes('.') ? k : t(`time.${k}`))),
     // was: kinds
     ...['v', 'a', 'x', 'l'].map((k) => chip('was', 'kinds', k, t(`kind.${k}`))),

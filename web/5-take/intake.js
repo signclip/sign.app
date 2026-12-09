@@ -1,40 +1,40 @@
-// intake.js — a file from outside becomes a Take (27.11., user): dropped onto the window, shared from another app.
+// intake.js — a wavelet from outside becomes a Take (27.11., user): dropped onto the window, shared from another app.
 //
 // Purpose:   three ways bring content in, and each does one thing:
 //              Plus (sharing menu)      a whole folder, disk or account as a sharing point: stays where it lies
 //              drop onto the Take       single files: each becomes a Take here, ← was already done, ↑ shares it on
 //              shared from another app  the same as a drop (installed web app: manifest share_target; native: later)
-//            What a file becomes:
-//              .mp4 (video)             a Take with :v, its context = the words of the file name
+//            What a wavelet becomes:
+//              .mp4 (video)             a Take with :v, its context = the words of the wavelet name
 //              .md .markdown .txt       a Take of words: title, [[pages]] and #tags (1-model/markdown.js)
 //              .html .htm, a shared post a Take of words too (28.11., user: "Seiten und Social Media hinzufügen"): title,
 //                                       description, headings, #tags and the most frequent words of the text (readPage);
 //                                       a post shared from another app (text, link) arrives as such a page (sw.js)
 //              anything else            refused with its reason — no strand holds it yet (pictures, PDF, DCP, sound
-//                                       in other forms): which strand does is a decision of the schema, not of this file
+//                                       in other forms): which strand does is a decision of the schema, not of this wavelet
 //            Its own name stands at its strand as Bezeichnung: :v.1(Urlaub_Ostsee.mp4). Where it came from – source,
 //            earlier folder, path – is written as sharing writes where something went (G4a, from → to), lowest in the
 //            chain because it is the first step: {:v.1} {:sharing-point.1} {:sharing-point.2}, to = this device.
-//            The browser never says from which folder a dropped or shared file came (name, size, type, date only):
-//            then there is no such line. The file stays an original (no ~).
-//            sortFile decides, takeFromFile saves; both know no screen.
+//            The browser never says from which folder a dropped or shared wavelet came (name, size, type, date only):
+//            then there is no such line. The wavelet stays an original (no ~).
+//            sortWavelet decides, takeFromFile saves; both know no screen.
 //            05.12. (user: „Import von Logseq … mit eigenständigen Videodateien eingebettet … vollständig anzeigen“):
-//              a note keeps its own file beside its context (:x.2(Name.md), save-take.js note) – so it is shown whole;
+//              a note keeps its own wavelet beside its context (:x.2(Name.md), save-take.js note) – so it is shown whole;
 //              its time is the day it is from, where the note says it (a journal's name, date::), else now;
-//              a file a note embeds (![…](../assets/clip.mp4)) stays a Take of its own – its context: the words of
+//              a wavelet a note embeds (![…](../assets/clip.mp4)) stays a Take of its own – its context: the words of
 //              its name, the note's title and the words of the block that embeds it (besideOf);
-//              the note and the files it embeds are joined by a line on top of the note (linePages, add-line.js):
+//              the note and the wavelets it embeds are joined by a line on top of the note (linePages, add-line.js):
 //                :chain.1!(the note)  :chain.2!(clip one)  :chain.3!(clip two)
 //                {:chain.2} {:chain.3}'t(…)      in the order the note embeds them
 //                {:chain.1}
-//              a file that came in earlier is found by its name at its strand and joined the same way.
+//              a wavelet that came in earlier is found by its name at its strand and joined the same way.
 // Depends:   4-save/save-take.js, 4-save/add-line.js, 1-model/markdown.js
 // Test:      tests/intake.test.mjs, tests/outline.test.mjs
 // Limits:    a note up to OUTLINE_MOST = 4 MiB is read for what it embeds and for its day, a longer one by its words ·
-//            a file is read whole into memory: ≈ 2 × its size for a moment, so a phone takes ≈ 200–500 MB at once;
-//            larger files need reading in pieces (the sealed pieces of 8 MiB are there, the stores still take a file
-//            whole) · the length of a video is given by the caller (the browser reads it from the file) ·
-//            at most 12 words of a file name go into the context.
+//            a wavelet is read whole into memory: ≈ 2 × its size for a moment, so a phone takes ≈ 200–500 MB at once;
+//            larger wavelets need reading in pieces (the ambered pieces of 8 MiB are there, the stores still take a wavelet
+//            whole) · the length of a video is given by the caller (the browser reads it from the wavelet) ·
+//            at most 12 words of a wavelet name go into the context.
 
 import { saveTake } from '../4-save/save-take.js';
 import { addLine } from '../4-save/add-line.js';
@@ -46,7 +46,7 @@ const dec = new TextDecoder();
 export const MOST_AT_ONCE = LIMITS.intake.value; // the preselection, 500 MiB; what counts: limit('intake')
 export const OUTLINE_MOST = 4 * 2 ** 20; // a note up to 4 MiB is read block by block when it comes in (≈ 0.3 s, a phone ≈ 1 s); a longer one comes in by its words alone
 
-/** The words of a file name, without its ending: 'Urlaub_Ostsee 2024.mp4' → '(Urlaub Ostsee 2024)'. */
+/** The words of a wavelet name, without its ending: 'Urlaub_Ostsee 2024.mp4' → '(Urlaub Ostsee 2024)'. */
 export function nameContext(name) {
   const words = [...new Set(String(name).replace(/\.[A-Za-z0-9]{1,8}$/, '').replace(/_/g, ' ').normalize('NFC').match(WORD) ?? [])].slice(0, 12);
   return words.length ? `(${words.join(' ')})` : '';
@@ -78,8 +78,8 @@ export function readPage(html, name = '') {
   return { title: title.trim(), links: [...new Set([description, ...heads.slice(0, 4)].filter(Boolean).map((x) => x.slice(0, 80)))], tags: [...new Set([...hashtags, ...often])], lines: body.length };
 }
 
-/** What a file becomes. file: { name, type, size } → { as: 'v' | 'note' } or { refused: reason } */
-export function sortFile({ name = '', type = '', size = 0 }) {
+/** What a wavelet becomes. file: { name, type, size } → { as: 'v' | 'note' } or { refused: reason } */
+export function sortWavelet({ name = '', type = '', size = 0 }) {
   const ext = /\.([A-Za-z0-9]{1,8})$/.exec(name)?.[1]?.toLowerCase() ?? '';
   if (size > limit('intake')) return { refused: 'too large to read at once' };
   if (ext === 'mp4' || type === 'video/mp4') return { as: 'v' };
@@ -88,14 +88,14 @@ export function sortFile({ name = '', type = '', size = 0 }) {
   return { refused: `no strand for .${ext || type || '?'} yet` };
 }
 
-/** A file's name as notes and strands are compared by it: its last part, as it stands at a strand, small letters. */
+/** A wavelet's name as notes and strands are compared by it: its last part, as it stands at a strand, small letters. */
 export const nameKey = (name) => nameLabel(String(name).split(/[\\/]/).pop()).toLowerCase();
 const noteEnding = (name) => { const end = /\.([A-Za-z0-9]{1,8})$/.exec(name)?.[1]?.toLowerCase(); return ['md', 'markdown', 'txt'].includes(end) ? end : 'md'; };
 
 /**
- * What the notes of one intake say about the files beside them (05.12.). notes: [{ name, text }] →
+ * What the notes of one intake say about the wavelets beside them (05.12.). notes: [{ name, text }] →
  * { outlines: [outline] (one per note, in their order) · words: Map(nameKey → words) · made: Map(nameKey → ms) · wanted: Set(nameKey) }
- * – per embedded file the words of the first note that embeds it and that note's day; wanted = every file a note embeds.
+ * – per embedded wavelet the words of the first note that embeds it and that note's day; wanted = every wavelet a note embeds.
  */
 export function besideOf(notes) {
   const outlines = [], words = new Map(), made = new Map(), wanted = new Set(), at = new Map();
@@ -143,15 +143,15 @@ export function duneOfNote(outline, dunes) {
 }
 
 /**
- * Save one file as a Take. file: { name, type, size, bytes } · lengthMs: of a video · from: where it came from
+ * Save one wavelet as a Take. file: { name, type, size, bytes } · lengthMs: of a video · from: where it came from
  * ({ label, path, id }: a folder brought in by Plus, later a sending app or a link) – missing = not known (the browser
- * names no folder for a dropped or shared file) · made: when it was made, if known (ms) · beside: words a note says
- * about this file (besideOf) – they join the words of its name · outline: the note read already (else it is read here) ·
+ * names no folder for a dropped or shared wavelet) · made: when it was made, if known (ms) · beside: words a note says
+ * about this wavelet (besideOf) – they join the words of its name · outline: the note read already (else it is read here) ·
  * the rest as saveTake.
- * → { saved (what saveTake gives), as, embeds: [nameKey] (a note: the files it embeds) } or { refused }
+ * → { saved (what saveTake gives), as, embeds: [nameKey] (a note: the wavelets it embeds) } or { refused }
  */
-export async function takeFromFile(file, { store, device, person, deviceKey = null, now = Date.now(), lengthMs = 0, cell = null, from = null, made = null, beside = [], outline = null }) {
-  const sorted = sortFile(file);
+export async function takeFromFile(file, { store, device, person, markKnot = null, now = Date.now(), lengthMs = 0, cell = null, from = null, made = null, beside = [], outline = null }) {
+  const sorted = sortWavelet(file);
   if (sorted.refused) return sorted;
   const text = sorted.as === 'v' ? null : dec.decode(file.bytes);
   const seen = new Set(), own = [...nameContext(file.name).slice(1, -1).split(' '), ...beside].filter((w) => w && !seen.has(w.toLowerCase()) && seen.add(w.toLowerCase())); // a video: the words of its name, then what a note says about it – each once, however it is written
@@ -160,27 +160,27 @@ export async function takeFromFile(file, { store, device, person, deviceKey = nu
   // its name stands at its strand (:v.1(name)); where it came from is the from → to line of sharing (G4a), only when known
   const kind = sorted.as === 'v' ? 'v' : 'x'; // a page, a post: words, like a note
   const read = sorted.as !== 'note' ? null : outline ?? (file.bytes.length <= OUTLINE_MOST ? readOutline(text, file.name) : null);
-  const note = sorted.as === 'note' ? { bytes: file.bytes, name: nameLabel(file.name), ext: noteEnding(file.name) } : null; // the note's own file, kept as it came (05.12.): :x.2(name)
-  const origin = from ? { label: from.label ?? null, path: from.path ?? null, id: from.id ?? null, what: [note ? 'x.2' : `${kind}.1`] } : null; // what came from there: the file itself
-  const saved = await saveTake({ store, device, person, deviceKey, now, made: made ?? (note ? whenOf(read, file.name) : null), cell, lengthMs, context, video: kind === 'v' ? file.bytes : null, from: origin, names: note ? {} : { [kind]: nameLabel(file.name) }, note });
+  const note = sorted.as === 'note' ? { bytes: file.bytes, name: nameLabel(file.name), ext: noteEnding(file.name) } : null; // the note's own wavelet, kept as it came (05.12.): :x.2(name)
+  const origin = from ? { label: from.label ?? null, path: from.path ?? null, id: from.id ?? null, what: [note ? 'x.2' : `${kind}.1`] } : null; // what came from there: the wavelet itself
+  const saved = await saveTake({ store, device, person, markKnot, now, made: made ?? (note ? whenOf(read, file.name) : null), cell, lengthMs, context, video: kind === 'v' ? file.bytes : null, from: origin, names: note ? {} : { [kind]: nameLabel(file.name) }, note });
   return { saved, as: sorted.as, embeds: (read?.embeds ?? []).map((e) => nameKey(e.file)) };
 }
 
 /**
- * Notes and the files they embed, joined (05.12.): for every note a line on top of it, its embedded Takes in the
+ * Notes and the wavelets they embed, joined (05.12.): for every note a line on top of it, its embedded Takes in the
  * note's order (add-line.js). pages: [{ chain: path in own, embeds: [nameKey] }] · takes: Map(nameKey → { store, path })
- * – the chains of the files that are Takes (this intake's, and earlier ones found by their name) · own: where the
- * notes lie and the lines go. A note none of whose files is a Take gets no line.
+ * – the chains of the wavelets that are Takes (this intake's, and earlier ones found by their name) · own: where the
+ * notes lie and the lines go. A note none of whose wavelets is a Take gets no line.
  * → [{ page, chain (the line's path), joined: how many }]
  */
-export async function linePages({ own, pages, takes, device, person, deviceKey = null, now = Date.now() }) {
+export async function linePages({ own, pages, takes, device, person, markKnot = null, now = Date.now() }) {
   const out = [];
   for (const page of pages) {
     const found = [...new Set(page.embeds)].map((key) => takes.get(key)).filter(Boolean);
     if (!found.length) continue;
     const elements = [];
     for (const t of found) elements.push({ bytes: await (t.store ?? own).read(t.path) });
-    const { chain } = await addLine({ own, chainPath: page.chain, elements, together: false, device, person, deviceKey, now });
+    const { chain } = await addLine({ own, chainPath: page.chain, elements, together: false, device, person, markKnot, now });
     out.push({ page: page.chain, chain, joined: elements.length });
   }
   return out;

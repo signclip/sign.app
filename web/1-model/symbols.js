@@ -1,14 +1,14 @@
 // symbols.js — the one list of symbols, kinds, ID parts and folders (LOOM.md §3).
 //
-// Purpose:   every other file reads its symbols from here; nothing is spelled twice.
+// Purpose:   every other wavelet reads its symbols from here; nothing is spelled twice.
 // Depends:   nothing.
 // Test:      tests/model.test.mjs
 // Limits:    adding a symbol or kind is an addition here plus a line in LOOM.md; existing
-//            files stay valid because no symbol changes its meaning.
+//            wavelets stay valid because no symbol changes its meaning.
 
 /** Meta symbols in the order they are written: ^ which sharing point (its name), = its full path, ~ came from, ! id, @ whose (person), ° where it was, 't time, ' part.
  *  26.11. (user): ~ before ! – where it came from stands next to its name, the long id and hash behind: :~w.1~(wake :v.1)!(q_… u_… HASH).
- *  Reading does not depend on the order (files written before keep !( )~( )). */
+ *  Reading does not depend on the order (wavelets written before keep !( )~( )). */
 export const META = ['^', '=', '~', '!', '@', '°', "'t", "'"];
 
 /** Symbols that wrap or filter: without, must contain (reserved), similar ?( ), gap (Take). */
@@ -18,13 +18,13 @@ export const WRAP = ['-', '+', '?', '_'];
 export const SYMBOLS = ["'t", ...META.filter((s) => s !== "'t"), ...WRAP];
 
 /** Parts of an identity !( ), coarse to fine: source (device or sharing point), person, H3 cell, time, random. */
-export const ID_PARTS = ['q', 'n', 'o', 't', 'u']; // o_ = Ort (H3 cell), renamed from e_ on 13.11. (no file had it)
+export const ID_PARTS = ['q', 'n', 'o', 't', 'u']; // o_ = Ort (H3 cell), renamed from e_ on 13.11. (no wavelet had it)
 
 /**
- * Kinds of files. folder: where the file lies inside a sharing point (2-storage/layout.js).
+ * Kinds of files. folder: where the wavelet lies inside a sharing point (2-storage/layout.js).
  * echo kinds are always computed; x is an original when typed and an echo when computed.
  * ~ before the letter (26.11., user, SCHEMA G10) = this strand is computed, an echo in echo/: :~x Whisper text, later :~v from
- * modeling. computed: kinds that exist only computed, always written with ~ (:~w :~l :~m). In folders, file names
+ * modeling. computed: kinds that exist only computed, always written with ~ (:~w :~l :~m). In folders, wavelet names
  * and code the letter stays (echo/w/, .w.jpg, kind 'w').
  * follows: a kind that goes wherever its source goes – the wake shows the same as its :v, so it never goes alone
  * and never stays behind (no own consent, no own chip).
@@ -73,14 +73,14 @@ export function withFollowers(kinds) {
   return out;
 }
 
-/** Kinds that may stand in a definition besides file kinds: similar (?) and take (waits for a Take). */
+/** Kinds that may stand in a definition besides wavelet kinds: similar (?) and take (waits for a Take). */
 export const DEF_KINDS = ['?', '_'];
 
 /** Folders inside every sharing point. Secrets never live here (they live in the keychain). */
 export const FOLDERS = ['take', 'echo', 'chain', 'index'];
 
-/** Characters never allowed in a file name (Windows, macOS, Linux, WebDAV). */
+/** Characters never allowed in a wavelet name (Windows, macOS, Linux, WebDAV). */
 export const NAME_FORBIDDEN = /[:{}/\\*?"<>|#%\u0000-\u001f]/g;
 
-/** Longest file name in bytes (UTF-8) that every file system accepts. */
+/** Longest wavelet name in bytes (UTF-8) that every wavelet system accepts. */
 export const NAME_MAX_BYTES = 255;

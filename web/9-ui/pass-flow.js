@@ -3,7 +3,7 @@
 // Purpose:   ↑ on an element shown single that is not hers to pass on (8-join/pass-request.js mayPassOn) = a request
 //            into hello/ of the sharing point where it lies, instead of the sharing menu. The author's app looks for
 //            requests about her takes after every index (5 min while seen): a ↗ bubble with their number at the top
-//            of Similar; spread or tap = the requested takes as a cloud (who asks = the name on the tile); in the
+//            of Similar; spread or tap = the requested takes as a lagoon (who asks = the name on the card); in the
 //            single view ↑ on the button = allowed for that person, ↓ = not.
 // In / out:  passFlow(A) → { scan, ask(e) → 'asked' | null, decide(yes), entries(dress) }
 // Depends:   8-join/pass-request.js, 1-model/ids.js, device-keys.js
@@ -13,7 +13,7 @@ import { mayPassOn, askPassOn, asksFor, allowPassOn, declinePassOn } from '../8-
 import { writeId } from '../1-model/ids.js';
 import { deviceKeys } from './device-keys.js';
 
-const sealKey = async () => (await deviceKeys().catch(() => null))?.device ?? null;
+const amberKey = async () => (await deviceKeys().catch(() => null))?.markKnot ?? null;
 
 export function passFlow(A) {
   const storeOf = (name) => (A.sources ?? []).find((x) => x.name === name)?.store ?? null;
@@ -26,7 +26,7 @@ export function passFlow(A) {
     if (!c || mayPassOn([c, ...around(c)], A.person.id)) return null;
     if (!store || !from?.path) { A.say('nicht erreichbar'); return 'asked'; }
     try {
-      await askPassOn({ store, chainBytes: await store.read(from.path), device: A.device, person: A.person, deviceKey: await sealKey() });
+      await askPassOn({ store, chainBytes: await store.read(from.path), device: A.device, person: A.person, markKnot: await amberKey() });
       navigator.vibrate?.(20);
       A.say(`gefragt: ${e.person || '…'}`);
     } catch (err) { console.warn('ask', err); A.say('Anfrage ging nicht'); }
@@ -57,7 +57,7 @@ export function passFlow(A) {
     const e = A.data.picked ?? (A.data.entries ?? []).find((x) => x.key === A.st.pick), a = e?.ask;
     if (!a) return null;
     try {
-      if (yes) await allowPassOn({ store: a.store, ask: a, device: A.device, person: A.person, deviceKey: await sealKey() });
+      if (yes) await allowPassOn({ store: a.store, ask: a, device: A.device, person: A.person, markKnot: await amberKey() });
       else await declinePassOn({ store: a.store, ask: a });
       navigator.vibrate?.(yes ? 20 : [12, 50, 12]);
     } catch (err) { A.say(String(err?.message ?? err).slice(0, 60)); return null; }

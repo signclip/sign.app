@@ -1,9 +1,9 @@
-// media-head.js — video, sound and picture carry their own head with ID and seal (14.11., SCHEMA §11 → B5).
+// media-head.js — video, sound and picture carry their own head with ID and amber (14.11., SCHEMA §11 → B5).
 //
-// Purpose:   a file that travels alone still says where it began: the head line (:v!(q_ n_ o_ t_ u_ y_)@(…)'t(…))
-//            sits inside the file where players skip it. The seal y_ covers the head and the hash of the content
+// Purpose:   a wavelet that travels alone still says where it began: the head line (:v!(q_ n_ o_ t_ u_ y_)@(…)'t(…))
+//            sits inside the wavelet where players skip it. The waveletmark y_ covers the head and the hash of the content
 //            (the bytes without the head): the content stays as recorded, the head is added around it.
-//            The hash stays neutral (only bytes, no maker, no folder): files may move; y_ / z_ prove the origin.
+//            The hash stays neutral (only bytes, no maker, no folder): wavelets may move; y_ / z_ prove the origin.
 //              .a.wav   chunk "sign" (wav.js)
 //              .v.png   chunk tEXt with the keyword "sign", right after IHDR
 //              .v.mp4   a top-level box "uuid" at the end (players skip unknown boxes)
@@ -11,7 +11,7 @@
 // Depends:   1-model/hash.js, crypto.js, wav.js
 // Test:      tests/model.test.mjs
 // Limits:    the head is ≤ 1 KB · reading walks the top-level boxes / chunks once (a few µs per 1000 boxes) ·
-//            hashing the content: SHA-256 over the whole file in memory (a 10 min take ≈ 1 s on a phone).
+//            hashing the content: SHA-256 over the whole wavelet in memory (a 10 min take ≈ 1 s on a phone).
 
 import { hashBytes } from './hash.js';
 import { witness, checkWitness } from './crypto.js';
@@ -20,25 +20,25 @@ import { readWav } from './wav.js';
 const enc = new TextEncoder(), dec = new TextDecoder();
 const UUID = enc.encode('signclip.head.01'); // 16 bytes: our box among other uuid boxes
 
-/** The text the seal covers: the head line, then the hash of the content. */
-const sealedText = async (head, content) => `${head}\n${await hashBytes(content)}`;
+/** The text the waveletmark covers: the head line, then the hash of the content. */
+const waveletmarkText = async (head, content) => `${head}\n${await hashBytes(content)}`;
 
-/** Seal a head for this content. deviceKey: { privateKey } or null (then the head stays unsealed). */
-export async function sealHead(deviceKey, head, content) {
-  if (!deviceKey) return head;
-  return (await witness(deviceKey.privateKey, await sealedText(head, content))).split('\n')[0];
+/** Amber a head for this content. markKnot: { privateKey } or null (then the head stays unambered). */
+export async function waveletmarkHead(markKnot, head, content) {
+  if (!markKnot) return head;
+  return (await witness(markKnot.privateKey, await waveletmarkText(head, content))).split('\n')[0];
 }
 
-/** Is the seal in this head right for the content and the device's check key z_? */
+/** Is the waveletmark in this head right for the content and the device's check key z_? */
 export async function checkHead(publicB32, head, content) {
-  return Boolean(head) && checkWitness(publicB32, await sealedText(head, content));
+  return Boolean(head) && checkWitness(publicB32, await waveletmarkText(head, content));
 }
 
 // ---------- PNG ----------
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = (bytes) => { let c = 0xffffffff; for (const b of bytes) c = CRC[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 const be32 = (x) => [(x >>> 24) & 255, (x >>> 16) & 255, (x >>> 8) & 255, x & 255];
-const join = (...parts) => { // byte arrays one after another, without spreading big files into lists
+const join = (...parts) => { // byte arrays one after another, without spreading big wavelets into lists
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
@@ -80,14 +80,14 @@ function mp4Read(bytes) {
   return { head: '', content: bytes };
 }
 
-/** Put a (sealed) head into the file. ext: 'png' | 'mp4' (wav: encodeWav writes it). Other formats unchanged. */
+/** Put a (ambered) head into the file. ext: 'png' | 'mp4' (wav: encodeWav writes it). Other formats unchanged. */
 export function withHead(ext, bytes, head) {
   if (ext === 'png') return pngWith(bytes, head);
   if (ext === 'mp4') return mp4With(bytes, head);
   return bytes;
 }
 
-/** The head and the content (the file without its head) → { head, content }; head '' when there is none. */
+/** The head and the content (the wavelet without its head) → { head, content }; head '' when there is none. */
 export function readHead(ext, bytes) {
   if (ext === 'png') return pngRead(bytes);
   if (ext === 'mp4') return mp4Read(bytes);
@@ -95,7 +95,7 @@ export function readHead(ext, bytes) {
   return { head: '', content: bytes };
 }
 
-/** Seal a head and put it in: the content is what was recorded. → the file with its head. */
-export async function headed(ext, bytes, head, deviceKey) {
-  return withHead(ext, bytes, await sealHead(deviceKey, head, bytes));
+/** Amber a head and put it in: the content is what was recorded. → the wavelet with its head. */
+export async function headed(ext, bytes, head, markKnot) {
+  return withHead(ext, bytes, await waveletmarkHead(markKnot, head, bytes));
 }

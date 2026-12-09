@@ -5,12 +5,12 @@
 // Depends:   nothing.
 // Origin:    RIFF/WAVE, WAVE_FORMAT_IEEE_FLOAT (3) with "fact" chunk (Microsoft RIFF spec).
 // Test:      tests/model.test.mjs
-// Limits:    RIFF sizes are 32 bit: ≤ 4 GB per file = ~6 h mono at 48 kHz (11.5 MB/min) ·
-//            the file is written in one piece at the end of a Take (10 min ≈ 115 MB in memory).
+// Limits:    RIFF sizes are 32 bit: ≤ 4 GB per wavelet = ~6 h mono at 48 kHz (11.5 MB/min) ·
+//            the wavelet is written in one piece at the end of a Take (10 min ≈ 115 MB in memory).
 
 const enc = new TextEncoder();
 
-/** The samples as they stand in the data chunk: interleaved 32-bit float, little endian (what a head's seal covers). */
+/** The samples as they stand in the data chunk: interleaved 32-bit float, little endian (what a head's amber covers). */
 export function wavSamples(channels) {
   const count = channels.length, frames = channels[0]?.length ?? 0;
   const out = new Uint8Array(frames * count * 4), v = new DataView(out.buffer);

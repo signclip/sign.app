@@ -7,13 +7,13 @@
 // Purpose:   three coordinates per node in −1 … 1:
 //              axes      the first three senses of the graph lie on x (across), y (upright), z (depth); a date always
 //                        across. On an axis a node lies where its value stands in that sense's order: letters A → Z,
-//                        dates early → late, spots west → east, who by name, a template (a chosen sequence of words,
+//                        dates early → late, dunes west → east, who by name, a template (a chosen sequence of words,
 //                        "Reihenfolge") in the order it was given; the rail's arrow turns the order (backwards)
 //              lines     every line pulls its two nodes together, the more the stronger it is (graph-lines.js)
 //              room      every two nodes push apart, so none lies on another
 //            Each axis pulls with AXIS, the lines with LINE: the metadata say roughly where, the content what lies
 //            next to what. The same takes lie the same way every time (fixed start, fixed number of rounds).
-//            turn = { yaw, pitch, roll } in degrees: the view's rotation; project() gives screen spots, a size factor
+//            turn = { yaw, pitch, roll } in degrees: the view's rotation; project() gives screen points, a size factor
 //            by depth (nearer = larger) and the order to draw in (far first).
 // In / out:  space(nodes, axes, lines, { rounds }) → [[x, y, z]] · project(points, turn, box) → [{ i, x, y, s, z }]
 //            axesOf(nodes, senses, f) → [{ by, at: (node) → −1…1, ticks }] · snap / twistOf for the gestures
@@ -80,7 +80,7 @@ export function rotate([x, y, z], { yaw = 0, pitch = 0, roll = 0 } = {}) {
 }
 
 /**
- * Screen spots in a box: turned, seen in perspective (nearer = larger), then fitted into the box (minus pad) – one
+ * Screen points in a box: turned, seen in perspective (nearer = larger), then fitted into the box (minus pad) – one
  * scale for both directions, a flat box stretches the longer one up to STRETCH × – so nothing leaves it however it is turned. → [{ i, x, y, z, s }] far first
  */
 export function project(points, turn, box, { pad = 0, fit = null } = {}) {

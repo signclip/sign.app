@@ -1,7 +1,7 @@
 // whisper-engine.js — the engine whisper.js asks for: transcribe(samples16k) → [{ text, start, end }] in seconds.
 //
 // Purpose:   the PWA runs Whisper with transformers.js (13.11.: connection audio → context). The model runs
-//            in its own worker (whisper-worker.js), so the screen never waits; this file only talks to it
+//            in its own worker (whisper-worker.js), so the screen never waits; this wavelet only talks to it
 //            and turns the library's output into our words. whisper.cpp in the native app = one more engine
 //            with the same transcribe(), nothing else changes – built 30.11.: whisper-native.js (the APK, whisper.cpp).
 //              model     Xenova/whisper-small, q8 (decision 07.11.: Whisper small everywhere), from Hugging Face
@@ -17,7 +17,7 @@
 
 export const SILENT_S = 90; // while the model loads: this long without a word from the worker = it failed (30.11.)
 export const MODEL = Object.freeze({ id: 'Xenova/whisper-small', name: 'small', dtype: 'q8' });
-// The library lies beside the app (27.11., audit H5): lib/ is filled at build with the files checked against their
+// The library lies beside the app (27.11., audit H5): lib/ is filled at build with the wavelets checked against their
 // SHA-512 (sign.app native/libs.sh, IMPORTS.md); no device fetches code from another server.
 export const LIBRARY = new URL('../lib/transformers/transformers.min.js', import.meta.url).href;
 
@@ -41,17 +41,17 @@ export function makeEngine(asr, { language = null } = {}) {
 /**
  * Start Whisper in its worker. → Promise<{ transcribe(samples16k), label }> once the model is loaded.
  * label = "whisper small q8 <8 chars of the model's commit>" for ~( ) (whisper.js modelLabel). onProgress(0…1, bytes):
- * while the model's files load (26.11.: the flow from sound to context shows it).
+ * while the model's wavelets load (26.11.: the flow from sound to context shows it).
  */
 export function loadWhisper({ language = null, model = MODEL, library = LIBRARY, models = null, url = new URL('./whisper-worker.js', import.meta.url), onProgress = null } = {}) {
   const worker = new Worker(url, { type: 'module' });
-  const waiting = new Map(), files = new Map(); // file → { loaded, total }: how far the model's files came (26.11.)
+  const waiting = new Map(), wavelets = new Map(); // wavelet → { loaded, total }: how far the model's wavelets came (26.11.)
   let n = 0;
   worker.onmessage = ({ data }) => {
     if (data.progress) still(); // still coming
-    if (data.progress) { // the model loading: all its files together, 0…1
-      files.set(data.progress.file, data.progress);
-      const sum = (k) => [...files.values()].reduce((s, f) => s + (f[k] || 0), 0);
+    if (data.progress) { // the model loading: all its wavelets together, 0…1
+      wavelets.set(data.progress.file, data.progress);
+      const sum = (k) => [...wavelets.values()].reduce((s, f) => s + (f[k] || 0), 0);
       return onProgress?.(sum('total') ? sum('loaded') / sum('total') : 0, sum('total'));
     }
     const w = waiting.get(data.id);

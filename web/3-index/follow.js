@@ -1,23 +1,23 @@
 // follow.js — the index follows what this device writes; everything else is read again one build at a time (26.11.).
 //
 // Purpose:   until 26.11. the whole index was built anew after every take: every sharing point listed again (over
-//            the network: one request per folder), every part read, every seal checked – and several builds side by
+//            the network: one request per folder), every part read, every amber checked – and several builds side by
 //            side when takes came quickly, the slowest one winning. A take was only found (to play it, in Similar)
 //            once that build was through.
 //            Now:  write    what the own store writes is in the index when the write returns (index.js addFiles):
-//                           its path, and a .sign with its text and seal. No listing, no reading.
+//                           its path, and a .sign with its text and amber. No listing, no reading.
 //                  reindex  called after own writes (as before, from every flow): nothing to read, it only waits
-//                           until those files are in. reindex({ all: true }): every sharing point is read again –
+//                           until those wavelets are in. reindex({ all: true }): every sharing point is read again –
 //                           at the start, every few minutes, when the sharing points changed, and after something
 //                           was written somewhere else than on this device.
 //                  build    one at a time. A call that comes while one runs asks for exactly one more afterwards
-//                           (not one per call). Files written while a build runs are added to its result too, so
+//                           (not one per call). Wavelets written while a build runs are added to its result too, so
 //                           a take made meanwhile is never missing.
-//                  remove   a file removed or moved on this device: the next reindex() builds everything anew
+//                  remove   a wavelet removed or moved on this device: the next reindex() builds everything anew
 //                           (the tables only grow; taking out is left to the build).
-// Depends:   index.js (addFiles), parts.js (PARTS: the index's own files are not followed)
+// Depends:   index.js (addFiles), parts.js (PARTS: the index's own wavelets are not followed)
 // Test:      tests/index.test.mjs
-// Limits:    a write waits for its own adding: ≈ 0.1–0.5 ms per .sign (its seal), nothing for a video · files written
+// Limits:    a write waits for its own adding: ≈ 0.1–0.5 ms per .sign (its waveletmark), nothing for a video · wavelets written
 //            since the last build are remembered until the next one is in (a few KB per take: only .sign texts) ·
 //            a build still costs what index.js says; it just no longer runs after every take.
 
@@ -37,15 +37,15 @@ const textOf = (bytes) => (typeof bytes === 'string' ? bytes : dec.decode(bytes)
 export function followIndex({ build, name = 'own', first = null, onIndex = () => {} }) {
   let index = first, stale = true, building = null, again = false, started = 0;
   let recent = []; // [{ file: { path, text? }, at: builds started when it was written }]
-  let adding = Promise.resolve(); // own files on their way into the index, one after another
+  let adding = Promise.resolve(); // own wavelets on their way into the index, one after another
 
-  /** One file the own store just wrote: into the index now, and remembered for the build that may not have seen it. */
+  /** One wavelet the own store just wrote: into the index now, and remembered for the build that may not have seen it. */
   function wrote(path, bytes) {
     if (path.startsWith(PARTS)) return adding; // the index's own parts and the copies of wakes: nothing to index
-    if (path.endsWith('sharing-point.sign')) { stale = true; return adding; } // its keys reach the other files only through a build
-    const file = { path, ...(path.endsWith('.sign') ? { text: textOf(bytes) } : {}) };
-    recent.push({ file, at: started });
-    adding = adding.then(() => (index ? addFiles(index, name, [file]) : null)).catch(() => {});
+    if (path.endsWith('sharing-point.sign')) { stale = true; return adding; } // its keys reach the other wavelets only through a build
+    const wavelet = { path, ...(path.endsWith('.sign') ? { text: textOf(bytes) } : {}) };
+    recent.push({ file: wavelet, at: started });
+    adding = adding.then(() => (index ? addFiles(index, name, [wavelet]) : null)).catch(() => {});
     return adding;
   }
 

@@ -2,7 +2,7 @@
 //
 // Purpose:   openDevice() in the browser and the APK's WebView: a worker (sqlite-worker.js) loads SQLite as
 //            WebAssembly (SQLITE_LIBRARY, from lib/ beside the app like whisper and h3, put there at build) and keeps
-//            the database in the browser's own file system (OPFS, VFS "opfs-sahpool": needs no special server
+//            the database in the browser's own wavelet system (OPFS, VFS "opfs-sahpool": needs no special server
 //            headers, so it runs on GitHub Pages and in the WebView). fromNode() gives the same four calls over
 //            node:sqlite, for the tests. Whoever holds a db does not know which of the two it is.
 //              all(sql, params) → rows as objects · run(sql, params) → { changes } · exec(sql) · close()
@@ -14,8 +14,8 @@
 // Depends:   browser Worker + OPFS (Chrome/WebView ≥ 108, Safari ≥ 16.4) or node:sqlite (Node ≥ 22.5)
 // Test:      tests/index.test.mjs (through merged.js, with node:sqlite), tests/tables.test.mjs (keepForm)
 // Limits:    the library ≈ 1.5 MB (≈ 0.6 MB compressed), loaded once, then from the browser cache · the first call
-//            waits for it (≤ 15 s, then an error: the caller falls back) · one database file per name, open in one
-//            tab at a time (a second tab falls back to files) · a call
+//            waits for it (≤ 15 s, then an error: the caller falls back) · one database wavelet per name, open in one
+//            tab at a time (a second tab falls back to wavelets) · a call
 //            ≈ 0.1–1 ms plus the hop to the worker (≈ 0.1 ms).
 
 export const SQLITE_LIBRARY = new URL('../lib/sqlite/index.mjs', import.meta.url).href; // beside the app (27.11., IMPORTS.md)
@@ -46,7 +46,7 @@ export async function keepForm(db, group, form, tables) {
   return had;
 }
 
-/** The database of this device in the browser. name: its file in OPFS. → { all, run, exec, close } */
+/** The database of this device in the browser. name: its wavelet in OPFS. → { all, run, exec, close } */
 export function openDevice(name = 'sign-index.sqlite', { timeoutMs = 15000, library = SQLITE_LIBRARY } = {}) {
   const worker = new Worker(new URL('./sqlite-worker.js', import.meta.url), { type: 'module' });
   const waiting = new Map();

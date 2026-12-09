@@ -1,20 +1,20 @@
 // sharing-points.js — makes the list work: open every sharing point, and do what its rules say.
 //
-// Purpose:   the list says what goes where (list.js rulesOf); this file does it:
-//              (always) no from    after a take: write the new files there        afterTake
-//              (ask)               offered as a tile, sent only on a tap            offers
+// Purpose:   the list says what goes where (list.js rulesOf); this wavelet does it:
+//              (always) no from    after a take: write the new wavelets there        afterTake
+//              (ask)               offered as a card, sent only on a tap            offers
 //              (show) [(write)]    brought into Similar, read only [writing too]    sources
 //                                  (a public link writes only when it allows editing)
 //              (always) [from →] to  what is NEW since the rule's time, again and again (catches up
 //                                  what a take could not write, e.g. disk unplugged); a copy took the rest
 //                                  once when it was made (share-mount)              runRules
-//              (backup) from → to  everything, every 7 days, onto a sealed target (01.12.: a copy like any other,
-//                                  routes.js; the target is sealed by its tile, share-seal.js)  runRules
+//              (backup) from → to  everything, every 7 days, onto an ambered target (01.12.: a copy like any other,
+//                                  routes.js; the target is waveletmarked by its card, share-amber.js)  runRules
 //              (show) from → to    give: a share of the folder, no copy (routes.give, Nextcloud) runRules
 //              (consent)           nothing to do here: atlas reads it
 //            Where a sharing point lies is its =(full path); the kind follows from it (spec.js).
 //            Passwords live in the keychain by q_ (keychain.js), never in the list.
-// Depends:   connect.js, spec.js, list.js, routes.js, sealed-store.js, sharing-point.js, layout.js, memory.js
+// Depends:   connect.js, spec.js, list.js, routes.js, amber-store.js, sharing-point.js, layout.js, memory.js
 // Test:      tests/list.test.mjs
 //            A picked folder or disk that is not there = waiting; there again → reconnect, runRules.
 // Limits:    opening = one read of sharing-point.sign per sharing point (~0.2 s each over WebDAV), all at once
@@ -23,8 +23,8 @@
 //            tried again like any that failed (upkeep.js reopen, every 30 s while online);
 //            a run lists source and target once; a failed sharing point is reported, the rest go on.
 
-import { keyId, SealedStore } from './sealed-store.js';
-import { SealedBeside, keysOfText, isView } from './sealed-beside.js';
+import { keyId, AmberedStore } from './amber-store.js';
+import { AmberedBeside, keysOfText, isView } from './amber-beside.js';
 import { connect, ReadOnlyStore } from './connect.js';
 import { wants } from './list.js';
 import { copyRoute } from './routes.js';
@@ -47,36 +47,36 @@ const within = (ms, work) => new Promise((done, fail) => {
 });
 
 /** Open one sharing point of the list. → { entry, spec, store, description } · { entry, spec, waiting } · throws */
-async function openOne(entry, spec, { keychain, own, folders, fetch, access, wake }) {
+async function openOne(entry, spec, { keychain, own, folders, fetch, lineKnot, wake }) {
   if (spec.kind === 'folder') {
     const store = await folders?.open(entry.id);
     return store ? { entry, spec, store } : { entry, spec, waiting: true }; // not plugged in = waiting
   }
-  const secret = spec.kind === 'local' ? null : spec.kind === 'gateway' ? await Promise.resolve(keychain?.get?.(entry.id)).catch(() => null) ?? null // the signer's grant (no secret; the access key signs)
+  const secret = spec.kind === 'local' ? null : spec.kind === 'gateway' ? await Promise.resolve(keychain?.get?.(entry.id)).catch(() => null) ?? null // the signer's grant (no secret; the line knot signs)
     : await keychain.get(entry.id);
-  let { store } = connect(spec, { secret, local: own, fetch, access });
-  if (spec.kind === 'link') { // a public link: read only, read and write, or drop only ("File drop")
+  let { store } = connect(spec, { secret, local: own, fetch, lineKnot });
+  if (spec.kind === 'link') { // a public link: read only, read and write, or drop only ("Wavelet drop")
     const { read, write } = await store.inner.rights().catch(() => ({ read: true, write: false }));
     if (write) ({ store } = connect({ ...spec, write: true, drop: !read }, { secret, fetch }));
   }
-  // two stores (29.11., project.json "wake"): the wake of every take (its first picture, the first seconds of each file, its context) also on a fast store – LocalStorage, an SSD
-  // bucket, a server beside a NAS (tiered.js); outside the seal, so the fast store holds sealed bytes only
+  // two stores (29.11., project.json "wake"): the wake of every take (its first picture, the first seconds of each wavelet, its context) also on a fast store – LocalStorage, an SSD
+  // bucket, a server beside a NAS (tiered.js); outside the amber, so the fast store holds ambered bytes only
   const fastAt = wakeFor(entry, wake);
   if (fastAt) {
     const fast = fastAt === LOCAL ? (own ? under(own, `wake/${entry.id ?? entry.label}/`) : null) : connect(specOf({ path: fastAt }), { access, fetch, local: own }).store;
     if (fast) store = tieredStore({ slow: store, fast });
   }
-  // end to end (27.11.): view alls in the keychain = this sharing point is sealed. Its description stays in the open
-  // (28.11.): a device needs the signers before it holds any key; the join's folders too (sealed-beside.js).
+  // end to end (27.11.): view alls in the keychain = this sharing point is ambered. Its description stays in the open
+  // (28.11.): a device needs the signers before it holds any key; the join's folders too (amber-beside.js).
   let description = null;
   try {
     const text = dec.decode(await store.read(SELF));
     description = readDescription(text);
-    // verified = sealed (y_) by one of its signers; null = no signer named (a plain folder someone described)
+    // verified = waveletmarked (y_) by one of its signers; null = no signer named (a plain folder someone described)
     description.trusted = description.signers.length ? await trusted(text, signerKeys(description)) : null;
   } catch { /* not described yet */ }
   const kept = await Promise.resolve(keychain?.get?.(keyId(entry.id))).catch(() => null) ?? null, keys = keysOfText(kept); // anything else under that id is no key
-  if (keys) store = await new SealedBeside({ store, keys, name: store.name, view: isView(kept) }).load(); // view: what its owner shows this device (28.11.)
+  if (keys) store = await new AmberedBeside({ store, keys, name: store.name, view: isView(kept) }).load(); // view: what its owner shows this device (28.11.)
   return { entry, spec, store, description };
 }
 
@@ -85,11 +85,11 @@ async function openOne(entry, spec, { keychain, own, folders, fetch, access, wak
  * description }) or { entry, error } · own: store of this device · keychain: { get(q_) } · devices are skipped.
  * The numbers n and their order are those of the list, whichever answered first.
  */
-export async function openAll(entries, { keychain, own, folders = null, fetch = globalThis.fetch, access = null, wake = [], limitMs = OPEN_MS }) {
+export async function openAll(entries, { keychain, own, folders = null, fetch = globalThis.fetch, lineKnot = null, wake = [], limitMs = OPEN_MS }) {
   const opened = await Promise.all(entries.map((entry) => {
     const spec = specOf(entry);
     if (!spec || spec.kind === 'cloud') return null; // devices and expected accounts have no store here
-    return within(limitMs, openOne(entry, spec, { keychain, own, folders, fetch, access, wake })).catch((err) => ({ entry, error: String(err.message ?? err) }));
+    return within(limitMs, openOne(entry, spec, { keychain, own, folders, fetch, lineKnot, wake })).catch((err) => ({ entry, error: String(err.message ?? err) }));
   }));
   const open = new Map();
   opened.forEach((sp, i) => { if (sp) open.set(i + 1, sp); });
@@ -98,13 +98,13 @@ export async function openAll(entries, { keychain, own, folders = null, fetch = 
 
 /**
  * Make a sharing point of a folder that is not one yet: write its sharing-point.sign, this device as its signer,
- * sealed (y_). Never overwrites: a described folder stays as it is. signer: { device (q_), label, deviceKey }.
+ * waveletmarked (y_). Never overwrites: a described folder stays as it is. signer: { device (q_), label, markKnot }.
  * → the description, or null when it was described already or cannot be written.
  */
 export async function describeNew(store, { id, label, path = null, signer, time, kinds = ALL }) {
   if (store.readOnly || store.dropOnly) return null;
-  const text = await signed(signer.deviceKey, describe({ id, by: signer.label, time, label, path, kinds,
-    signers: [{ label: signer.label, id: signer.device, key: signer.deviceKey.public }] }));
+  const text = await signed(signer.markKnot, describe({ id, by: signer.label, time, label, path, kinds,
+    signers: [{ label: signer.label, id: signer.device, key: signer.markKnot.public }] }));
   try { await store.write(SELF, new TextEncoder().encode(text)); } catch (err) { if (err instanceof ExistsError) return null; throw err; }
   const description = readDescription(text);
   description.trusted = true;
@@ -118,7 +118,7 @@ const kindsFor = (rule, target) => {
 };
 
 /**
- * Does this (always) rule send this file to its sharing point? The rule's kinds inside what the sharing point's
+ * Does this (always) rule send this wavelet to its sharing point? The rule's kinds inside what the sharing point's
  * description allows, and what follows a kind goes with it (26.11.: the wake with its :v – before, a rule that named
  * its kinds sent the picture without its wake). A description that allows none of the rule's kinds: nothing goes.
  * target: the opened sharing point, or none yet (then the rule alone decides; asked again when it is open).
@@ -128,7 +128,7 @@ export function afterTakeWants(rule, target, path) {
   return kinds.length ? wants(kinds, path) : false;
 }
 
-/** After a take: which of its files go to which (always) sharing point – the decision only, nothing is written. → [{ n, path }] */
+/** After a take: which of its wavelets go to which (always) sharing point – the decision only, nothing is written. → [{ n, path }] */
 export function afterTakeTargets(rules, open, paths) {
   const out = [];
   for (const rule of rules.filter((r) => r.mark === 'always' && r.from == null)) for (const path of paths) if (afterTakeWants(rule, open.get(rule.to), path)) out.push({ n: rule.to, path });
@@ -136,15 +136,15 @@ export function afterTakeTargets(rules, open, paths) {
 }
 
 /**
- * After a take: files [{ path, bytes }] to every (always) target, written at once. → { saved, failed }
+ * After a take: wavelets [{ path, bytes }] to every (always) target, written at once. → { saved, failed }
  * The app itself sends through sending.js since 26.11. (in the background, kept until it is there); this is the same
  * decision without a list, for tools and tests.
  */
-export async function afterTake(rules, open, files) {
+export async function afterTake(rules, open, wavelets) {
   const result = { saved: [], failed: [] };
   for (const rule of rules.filter((r) => r.mark === 'always' && r.from == null)) {
     const target = open.get(rule.to);
-    for (const { path, bytes } of files.filter((f) => afterTakeWants(rule, target, f.path))) {
+    for (const { path, bytes } of wavelets.filter((f) => afterTakeWants(rule, target, f.path))) {
       try {
         if (!target?.store) throw new Error(target?.error ?? 'not open');
         await target.store.write(path, bytes);
@@ -156,7 +156,7 @@ export async function afterTake(rules, open, files) {
   return result;
 }
 
-/** Tiles offered on a tap: (ask) targets → [{ n, kinds }]. */
+/** Cards offered on a tap: (ask) targets → [{ n, kinds }]. */
 export const offers = (rules) => rules
   .filter((r) => r.mark === 'ask' && r.from == null)
   .map((r) => ({ n: r.to, kinds: r.kinds }));
@@ -184,8 +184,8 @@ export function sources(rules, open, own) {
 }
 
 /**
- * Copy and backup rules, one after another. A backup is a copy of everything (or of the kinds it names) onto a sealed
- * target: a target that is not sealed is an error here – the surface seals it first (share-seal.js on) ·
+ * Copy and backup rules, one after another. A backup is a copy of everything (or of the kinds it names) onto an ambered
+ * target: a target that is not ambered is an error here – the surface ambers it first (share-amber.js on) ·
  * skip(path): removed ones (remove.quietIds) · give(rule, from, to): a share instead of a copy.
  * → [{ rule, result } | { rule, error }]
  */
@@ -200,7 +200,7 @@ export async function runRules(rules, open, { own, skip = () => false, give = nu
       if (waiting) report.push({ rule, waiting: true }); // disk not plugged in: no error, it runs when it is back
       else if (rule.mark === 'always') report.push({ rule, result: await copyRoute(from, to, { kinds, skip, since: rule.all ? null : rule.time }) }); // all: everything (a full copy keeps itself whole) · else new since the connection
       else if (rule.mark === 'backup') {
-        if (!(to instanceof SealedStore)) throw new Error('a backup goes onto a sealed sharing point');
+        if (!(to instanceof AmberedStore)) throw new Error('a backup goes onto an ambered sharing point');
         report.push({ rule, result: await copyRoute(from, to, { kinds: rule.kinds?.length ? kinds : null, skip }) });
       } else if (rule.mark === 'show' && rule.from != null && give) {
         report.push({ rule, result: await give(rule, open.get(rule.from), open.get(rule.to)) });

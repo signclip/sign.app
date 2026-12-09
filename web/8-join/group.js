@@ -3,27 +3,27 @@
 // Purpose:   decided 13.11.: groups are no accounts on our Nextcloud. The person who owns the folder is
 //            its signer and makes two public links once:
 //              read link   everyone sees the group in Similar; join/ is read through it
-//              drop link   "File drop": takes go in, nobody sees what is there; hello lands here too
-//            Members get both links sealed in their join (hello back). Nobody is added or removed by
+//              drop link   "Wavelet drop": takes go in, nobody sees what is there; hello lands here too
+//            Members get both links ambered in their join (hello back). Nobody is added or removed by
 //            hand: the links are not personal. When a link is no longer safe, the signer renews both with
-//            one tap: new links, old ones stopped, a new sealed join for every member still in.
+//            one tap: new links, old ones stopped, a new ambered join for every member still in.
 // Depends:   2-storage/nextcloud.js (readOnlyLink, dropLink, stopShare), join.js (helloBack)
 // Test:      tests/join.test.mjs
 // Tide:      the project's tide (project.json) splits the links (decided 13.11.): the read link shows only the
 //            folder join/ (with a copy of the description, for the signer's keys), the drop link takes only
 //            into hello/. So nobody reads the hellos and name signs through the tide. tideLinks() maps both.
 // Object storage (22.11., user: "auch für die Gruppen"): the folder lies in the owner's sharing point behind the gateway;
-//            instead of two links two tide grants (grant.js: access *, r and a), chained to the owner's own grant and
-//            sealed by her device key, travel in the invitation. A member's hello back carries her own grant (her access
-//            key, ra) for both tiles: renewing the tide (new tide grants, the old ones revoked) leaves members as they are.
+//            instead of two links two tide grants (grant.js: line *, r and a), chained to the owner's own grant and
+//            waveletmarked by her mark knot, travel in the invitation. A member's hello back carries her own grant (her access
+//            key, ra) for both cards: renewing the tide (new tide grants, the old ones revoked) leaves members as they are.
 // Limits:    two shares per group on the owner's server; renewing = 2 + n requests (n members) · a drop is open
-//            to anyone: every hello is read, each once (once.js; 29.11.: no count), only sealed ones are shown; the
+//            to anyone: every hello is read, each once (once.js; 29.11.: no count), only ambered ones are shown; the
 //            rest is counted as junk (set a small quota on the drop's account so a flood cannot fill more).
 
-import { keyText } from '../1-model/sealed.js';
+import { keyText } from '../1-model/amber.js';
 import { helloBack, answerFor, readHello } from './join.js';
 import { nameOf } from './state.js';
-import { readName } from '../1-model/filename.js';
+import { readName } from '../1-model/wavelet-name.js';
 import { checkWitness } from '../1-model/crypto.js';
 import { SELF } from '../2-storage/layout.js';
 import { ExistsError } from '../2-storage/memory.js';
@@ -38,7 +38,7 @@ const dec = new TextDecoder();
 /**
  * Make the two links of a group folder. nc: the owner's Nextcloud · folder: path in the owner's tree ·
  * label: name of the group. → { read: { id, webdav }, drop: { id, webdav }, sharingPoints }
- * sharingPoints: the two definitions a member gets (same name = one tile in the app).
+ * sharingPoints: the two definitions a member gets (same name = one card in the app).
  */
 export async function makeGroup(nc, { folder, label, password = undefined }) {
   const read = await nc.readOnlyLink({ path: folder, password });
@@ -52,20 +52,20 @@ export async function makeGroup(nc, { folder, label, password = undefined }) {
  */
 export async function gatewayGroup({ path, grants, label, signer, now = Date.now() }) {
   const p = gatewayParts(path), own = chainOf(grants);
-  const tide = async (rights) => [...own, await makeGrant({ signer, access: '*', prefix: p.prefix, rights, now })];
+  const tide = async (rights) => [...own, await makeGrant({ signer, lineKnot: '*', prefix: p.prefix, rights, now })];
   const at = `${p.base}/s3/${p.prefix}`;
   return { gateway: { grants: own }, read: { chain: await tide('r') }, drop: { chain: await tide('a') }, sharingPoints: [{ label, path: `${at}#read`, id: null }, { label, path: `${at}#add`, id: null }] };
 }
 
 /**
  * The project's tide in the object storage (27.11., user: "die tide ist einfach ein Ordner im moon-Konto oder auf dem
- * Objektspeicher"): the moon's own folder there, <gateway>/s3/moon/. Two grants sealed by the signer, for any access
+ * Objektspeicher"): the moon's own folder there, <gateway>/s3/moon/. Two grants waveletmarked by the signer, for any access
  * key: read only join/, add only into hello/ – so nobody reads the hellos and name signs through the tide, as with the
  * two links of a Nextcloud tide. → { read, drop }: the two lines project.json keeps in "tides", like a group's invitation.
  */
 export async function gatewayTide({ gateway, signer, folder = TIDE_THERE, now = Date.now() }) {
   const at = `${String(gateway).replace(/\/$/, '')}/s3/${folder}`;
-  const line = async (part, side, rights) => `${at}${part}/#${side}=${packGrant([await makeGrant({ signer, access: '*', prefix: `${folder}${part}/`, rights, now })])}`;
+  const line = async (part, side, rights) => `${at}${part}/#${side}=${packGrant([await makeGrant({ signer, lineKnot: '*', prefix: `${folder}${part}/`, rights, now })])}`;
   return { read: await line('join', 'read', 'r'), drop: await line('hello', 'add', 'a') };
 }
 export const TIDE_THERE = 'moon/';
@@ -84,29 +84,42 @@ export const gatewaysOf = (project) => (Array.isArray(project?.gateways) ? proje
 /** The first object storage of the project, or null. */
 export const gatewayOf = (project) => gatewaysOf(project)[0] ?? null;
 
+/**
+ * What project.json takes from a moon device, as one text to paste (08.12., TODO tide: „the copied tide text carries the
+ * signer line“): "tides" – the Nextcloud tide first (where people come in), then one per bucket in the order of
+ * "gateways" – and "signer" – this device's tidemark and the paper's, each `q_… z_…`, one line each.
+ * tides: [{ read, drop }] (null and doubles drop out) · signers: ['q_… z_…'] → text, or null when there is nothing to say
+ */
+export function tideText({ tides = [], signers = [] } = {}) {
+  const seen = new Set(), t = tides.filter((d) => d?.read && d?.drop && !seen.has(d.read) && seen.add(d.read)).map((d) => ({ hello: d.drop, join: d.read }));
+  const s = [...new Set(signers.map((x) => String(x ?? '').trim()).filter((x) => /^q_\S+ z_\S+$/.test(x)))];
+  const parts = [...(t.length ? [`"tides": ${JSON.stringify(t, null, 2)}`] : []), ...(s.length ? [`"signer": ${JSON.stringify(s.join('\n'))}`] : [])];
+  return parts.length ? parts.join(',\n') : null;
+}
+
 export const tidesOf = (project) => (Array.isArray(project?.tides) ? project.tides : []).filter((d) => d?.hello && d?.join).map((d) => ({ read: d.join, drop: d.hello }));
 
 const linksOf = (label, read, drop) => [{ label, path: read.webdav, id: null }, { label, path: drop.webdav, id: null }];
 
 /**
- * Hello back for one member: the group's two links, sealed for the asking device. store: the group
+ * Hello back for one member: the group's two links, ambered for the asking device. store: the group
  * folder as the signer reaches it (own account) · helloPath: the member's hello in hello/.
  */
 export async function welcomeToGroup({ store, helloPath, group, signer, now = Date.now() }) {
   await describeJoin(store);
-  // group.key (27.11., user: end to end everywhere): the view all travels in the sealed hello back, per sharing point
+  // group.key (27.11., user: end to end everywhere): the view all travels in the ambered hello back, per sharing point
   const keysFor = (sps) => (group.key ? { keys: Object.fromEntries(sps.map((x) => [x.id ?? x.path, keyText(group.key)])) } : {});
   if (!group.gateway) return helloBack({ store, helloPath, secret: group.key ? JSON.stringify(keysFor(group.sharingPoints)) : '', sharingPoints: group.sharingPoints, signer, now });
   const ask = readHello(dec.decode(await store.read(helloPath))), p = gatewayParts(group.sharingPoints[0].path);
   const sharingPoints = group.sharingPoints.map((x) => ({ ...x, id: newSource() }));
-  const mine = ask.access ? JSON.stringify([...chainOf(group.gateway.grants), await makeGrant({ signer, device: ask.device, access: ask.access, prefix: p.prefix, rights: 'ra', now })]) : null; // her own grant; a device without access key keeps the tide's
+  const mine = ask.lineKnot ? JSON.stringify([...chainOf(group.gateway.grants), await makeGrant({ signer, device: ask.device, lineKnot: ask.lineKnot, prefix: p.prefix, rights: 'ra', now })]) : null; // her own grant; a device without line knot keeps the tide's
   const grants = Object.fromEntries(sharingPoints.map((x, i) => [x.id, mine ?? JSON.stringify((i ? group.drop : group.read)?.chain ?? [])]));
   return helloBack({ store, helloPath, secret: JSON.stringify({ grants, ...keysFor(sharingPoints) }), sharingPoints, signer, now });
 }
 
 /**
  * Renew both links (a link was passed on, someone has to go): new links, the old ones stopped, and a
- * new sealed join for every member still in. members: hello paths of those who stay. tokens: [token of the
+ * new ambered join for every member still in. members: hello paths of those who stay. tokens: [token of the
  * group's own links] (16.11.: only those stop; a link given out to view, outside the app, stays as it is).
  * → { group (the new links), joins: [path] }
  */
@@ -119,7 +132,7 @@ export async function renewGroup(nc, { folder, label, tokens = [], store, member
   return { group, joins };
 }
 
-/** The invitation a signer hands out (one paste brings the whole group in): name, read link, drop link (object storage: the two tiles with their tide grants). */
+/** The invitation a signer hands out (one paste brings the whole group in): name, read link, drop link (object storage: the two cards with their tide grants). */
 export const invitation = (label, group) => (group.gateway
   ? [label, ...group.sharingPoints.map((x, i) => `${x.path}=${packGrant((i ? group.drop : group.read).chain)}`)]
   : [label, group.read.webdav, group.drop.webdav]).join('\n');
@@ -132,16 +145,16 @@ export async function waitingHellos(store) {
   const listed = await store.list(), paths = listed.map((f) => f.path), size = new Map(listed.map((f) => [f.path, f.size]));
   const named = paths.filter((p) => p.startsWith('hello/') && p.endsWith('.chain.sign') && /\(hello /.test(p) && !answerFor(paths, p));
   // the drop is open to anyone (spam): every hello is read, each once (once.js, 29.11.: all, one after another),
-  // newest first; only a hello sealed by the device key it names counts; everything else is only counted (junk)
+  // newest first; only a hello waveletmarked by the mark knot it names counts; everything else is only counted (junk)
   const newest = named.sort((a, b) => (readName(nameOf(b))?.time ?? '').localeCompare(readName(nameOf(a))?.time ?? ''));
   const out = [];
-  for (const h of newest) if (await once(store, { path: h, size: size.get(h) }, async () => sealedHello(dec.decode(await store.read(h))))) out.push(h);
+  for (const h of newest) if (await once(store, { path: h, size: size.get(h) }, async () => waveletmarkedHello(dec.decode(await store.read(h))))) out.push(h);
   Object.defineProperty(out, 'junk', { value: named.length - out.length }); // named like a hello, but not one
   return out;
 }
 
-/** A hello counts only when it is sealed (y_) by the device key it carries (it can only come from that device). */
-export async function sealedHello(text) {
+/** A hello counts only when it is waveletmarked (y_) by the mark knot it carries (it can only come from that device). */
+export async function waveletmarkedHello(text) {
   try { return await checkWitness(readHello(text).device.key, text); } catch { return false; }
 }
 

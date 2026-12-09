@@ -124,7 +124,7 @@ export class Page {
   bytes() { return new Uint8Array(this.ops.flat()); }
 }
 
-/** pages: [Page] → Uint8Array (the PDF file). title goes into the document info. */
+/** pages: [Page] → Uint8Array (the PDF wavelet). title goes into the document info. */
 export function makePages(pages, { title = 'Sign' } = {}) {
   const n = pages.length, FONT0 = 3 + 2 * n; // 1 catalog · 2 pages · then page + content per page · fonts · info
   const objects = [

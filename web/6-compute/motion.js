@@ -17,7 +17,7 @@
 //                        shape at half weight too (measured on made-up hands: at full weight one shape made every two
 //                        paths 0.88 alike)
 //              length    one length for every vector (numbers around zero, as 3-index/vectors.js needs for its bits)
-//            doneLandmarks() lists from the index which visual has its :~l and where that file lies.
+//            doneLandmarks() lists from the index which visual has its :~l and where that wavelet lies.
 //            A first method, chosen to be simple and explainable; better ones (a trained model, sl2t) come as a new echo
 //            beside it – vectors of different methods are never compared (vectors.js). What counts how much – which
 //            hand, path, shape, where – a device learns from its takes with a word and applies when it asks (weigh.js).
@@ -113,7 +113,7 @@ export function motionTrack(frames) {
 }
 
 /**
- * Which visuals have landmarks, and where their file lies: one pass over the index. → [{ key (of the :v), l: { store,
+ * Which visuals have landmarks, and where their wavelet lies: one pass over the index. → [{ key (of the :v), l: { store,
  * path }, method }] – the newest :~l of each visual (by its chain's time).
  */
 export function doneLandmarks(index) {

@@ -1,9 +1,9 @@
 // passkey.js — 32 bytes from a passkey, or from a card or stick: one more holder of a key (27.11., user: every way
-//            back to a sealed file).
+//            back to an ambered wavelet).
 //
 // Purpose:   a passkey can do more than sign in: asked with the same input it always gives the same 32 bytes
 //            (WebAuthn extension prf; on a stick: hmac-secret), and nobody gets them without the person's finger, face
-//            or code on that device. These bytes seal a line of a key note (2-storage/sealed-keys.js, holder
+//            or code on that device. These bytes amber a line of a key note (2-storage/amber-keys.js, holder
 //            `passkey <26>` or `thing <26>`), whole or as one of the parts. A passkey kept by the phone's account
 //            (iCloud Keychain, Google Password Manager) comes along to the next phone: a way back without paper.
 //              passkeyReady   can this app ask here? true | false | null (the platform does not say)

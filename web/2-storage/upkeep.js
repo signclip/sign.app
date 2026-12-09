@@ -1,22 +1,22 @@
 // upkeep.js — keeps the sharing points up to date by themselves: no button, no settings page.
 //
 // Purpose:   the list says what goes where (list.js), sharing-points.js knows how to do one run.
-//            This file says WHEN and WITH WHAT, so nothing waits for the next start of the app:
+//            This wavelet says WHEN and WITH WHAT, so nothing waits for the next start of the app:
 //              due        a rule is due: copies daily (catch up what a take could not write) and at once
 //                         when a take could not be written there (retry), backups every 7 days
 //                         (decision 08.11.), any rule right after it was made
 //              summary    a run → one state per sharing point: ok · waiting (disk away) · error,
-//                         and how many files went; the menu shows it on the tile and in one line
+//                         and how many wavelets went; the menu shows it on the card and in one line
 //              reopen     a sharing point that could not be opened (offline at start) is tried again
-//              bring home a sharing point dropped on this device (tile 0): copy what is missing here (once, no
-//                         rule) – a backup too: it is a sealed sharing point (01.12.), opened with its key note
+//              bring home a sharing point dropped on this device (card 0): copy what is missing here (once, no
+//                         rule) – a backup too: it is an ambered sharing point (01.12.), opened with its key note
 //                         (this device, the paper) like every other, so bringing it home = a copy back
 // Depends:   sharing-points.js (openAll), routes.js (copyRoute)
 // Test:      tests/upkeep.test.mjs
-// Limits:    a run lists source and target: ~500 B per file over WebDAV, so 20,000 takes × 4 files ≈ 40 MB;
+// Limits:    a run lists source and target: ~500 B per wavelet over WebDAV, so 20,000 takes × 4 wavelets ≈ 40 MB;
 //            hence copies daily (plus retries), backups weekly (both changeable per call) · one run at a time ·
-//            a backup opens like every sealed sharing point: with a line of its key note (a device, the paper,
-//            a passkey, 2 of 3) – losing all of them = the backup is lost (sealed-keys.js deposits says before).
+//            a backup opens like every ambered sharing point: with a line of its key note (a device, the paper,
+//            a passkey, 2 of 3) – losing all of them = the backup is lost (amber-keys.js deposits says before).
 
 import { openAll } from './sharing-points.js';
 import { copyRoute } from './routes.js';
@@ -70,7 +70,7 @@ export function summary(report) {
     else if (x.result) {
       s.copied += x.result.copied?.length ?? 0;
       s.failed += x.result.failed?.length ?? 0;
-      if (x.result.differs?.length) s.differs = (s.differs ?? 0) + x.result.differs.length; // there, but not the same file (routes.js, 26.11.); only named when there are some
+      if (x.result.differs?.length) s.differs = (s.differs ?? 0) + x.result.differs.length; // there, but not the same wavelet (routes.js, 26.11.); only named when there are some
       if ((s.failed || s.differs) && s.state === 'ok') s.state = 'error';
     }
     out.set(n, s);
@@ -90,7 +90,7 @@ export async function reopen(open, entries, opts) {
 }
 
 /**
- * A sharing point dropped on this device: bring its files here, once – a backup as anything else (it is a sealed
- * sharing point, opened before by its tile). skip(path): removed ones never come back. → { copied, kept, failed, differs }
+ * A sharing point dropped on this device: bring its wavelets here, once – a backup as anything else (it is an ambered
+ * sharing point, opened before by its card). skip(path): removed ones never come back. → { copied, kept, failed, differs }
  */
 export const bringHome = (from, own, { skip = () => false } = {}) => copyRoute(from, own, { kinds: null, skip });

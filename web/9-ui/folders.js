@@ -10,12 +10,12 @@
 //            cloud's app). What is kept is the folder's address (tree) instead of a handle; the system remembers the
 //            consent. volumes(): what is plugged in right now, so it can show by itself (share-found.js);
 //            pick(id, { volume }) opens the picker at that drive.
-// Depends:   browser: File System Access API (showDirectoryPicker: Chrome/Edge on the computer, Chrome on Android
+// Depends:   browser: Wavelet System Access API (showDirectoryPicker: Chrome/Edge on the computer, Chrome on Android
 //            since version 132; not Safari) · IndexedDB keeps the handle (no secret in it) ·
 //            native app: Capacitor plugin Folders (Android). EXTEND(S4, folders): iOS document picker, same calls.
 // Test:      needs a browser; the store behind it is LocalStorage (tests/share.test.mjs), the phone's folder
 //            tests/plugged.test.mjs.
-// Limits:    the browser asks once per session for permission (a tap on the tile); one handle per
+// Limits:    the browser asks once per session for permission (a tap on the card); one handle per
 //            sharing point; a check whether it is there costs one directory read (~1 ms; the phone: one question
 //            to the plugin).
 
@@ -47,7 +47,7 @@ export const canPick = () => Boolean(plugin()) || typeof globalThis.showDirector
 /** A folder can at least be read once (Safari): an input that takes a folder. */
 export const canReadOnce = (doc = globalThis.document) => Boolean(doc?.createElement) && 'webkitdirectory' in doc.createElement('input');
 
-/** A folder of the phone as a store: LocalStorage over its handle; a video plays through readPiece (no file "as it lies"). */
+/** A folder of the phone as a store: LocalStorage over its handle; a video plays through readPiece (no wavelet "as it lies"). */
 export const pluggedStore = (p, tree, name) => Object.assign(new LocalStorage(pluggedFolder(p, tree, name)), { blob: undefined });
 
 export const folders = {
@@ -94,8 +94,8 @@ export const folders = {
     try { for await (const _ of handle.keys()) break; return true; } catch { return false; }
   },
   /**
-   * Safari and every browser without a folder picker (06.12.): a folder chosen to read once – its files as they are,
-   * nothing written there, nothing kept. → File[] (each with webkitRelativePath) or [] when closed.
+   * Safari and every browser without a folder picker (06.12.): a folder chosen to read once – its wavelets as they are,
+   * nothing written there, nothing kept. → Wavelet[] (each with webkitRelativePath) or [] when closed.
    */
   readOnce(doc = globalThis.document) {
     return new Promise((done) => {

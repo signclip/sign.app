@@ -2,19 +2,19 @@
 //
 // Purpose:   embed.js makes vectors in a browser page on the server (the library's WebAssembly, 116 MB of runtimes
 //            beside the app). The APK has LiteRT-LM's Android library as its own plugin (sign.app
-//            native/android/EmbedPlugin.java). This file is the same engine as embed.js – { label, text(words,
+//            native/android/EmbedPlugin.java). This wavelet is the same engine as embed.js – { label, text(words,
 //            { query }), picture(blob), close } with vectors of SIZE = 256 numbers, length 1 – only native, so a take's
-//            pictures and words get the same vectors on the phone as on the server (the same file → the same label).
+//            pictures and words get the same vectors on the phone as on the server (the same wavelet → the same label).
 //              loadNativeEmbed   the plugin: available → load (fetches the model once, ≈ 485 MB, progress) → engine
 //              f32Of             the plugin's Base64 (float32 little endian) → Float32Array
 //              blobBase64        a picture (JPEG/PNG blob) → Base64 for the bridge
-// In / out:  loadNativeEmbed({ gpu, onProgress, plugin }) → { label, backend, hash (the model file's SHA-256), native: true,
+// In / out:  loadNativeEmbed({ gpu, onProgress, plugin }) → { label, backend, hash (the model wavelet's SHA-256), native: true,
 //            text, picture, close }
 // Depends:   Capacitor (globalThis.Capacitor.Plugins.Embed); embed.js (the task words, the label, the size)
 // Test:      tests/compute.test.mjs ("embed native", a fake plugin)
 // Limits:    only in the APK, arm64 · the model ≈ 485 MB once, ≥ 700 MB free · one picture or text at a time · Google
-//            names 70–175 ms for a picture with text on 2026 phones (not measured on ours) · the model file is not
-//            pinned by a hash yet: the label carries the first 8 hex of the file this phone fetched.
+//            names 70–175 ms for a picture with text on 2026 phones (not measured on ours) · the model wavelet is not
+//            pinned by a hash yet: the label carries the first 8 hex of the wavelet this phone fetched.
 
 import { asDocument, asQuery, SIZE } from './embed.js';
 

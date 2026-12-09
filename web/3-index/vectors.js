@@ -12,7 +12,7 @@
 //              fine      1 byte per number (−127 … 127): 256 bytes. Stays in the database, read only for the best.
 //            near(): bits of all (count the bits that differ) → the best 1,000 → their fine (angle) → the best few.
 //            Where vectors come from is not decided here: put() takes them from whoever computed them (6-compute on
-//            this device, later a file form in the sharing points). The table does not care which model it was.
+//            this device, later a wavelet form in the sharing points). The table does not care which model it was.
 // Depends:   a db from sqlite.js (browser or node) to keep them; without one they live in memory only
 // Test:      tests/vectors.test.mjs
 // Limits:    in memory 32 B + 4 B per vector of 256 numbers: 20,000 Takes of one person = 0.7 MB, 10⁶ = 36 MB ·
@@ -89,7 +89,7 @@ function inMemory() {
   };
 }
 
-/** The same in the database of this device (beside the parts of merged.js: one file for the whole index). */
+/** The same in the database of this device (beside the parts of merged.js: one wavelet for the whole index). */
 async function inDatabase(db) {
   await keepForm(db, 'vector', VECTOR_FORM, ['vector', 'vector_fine']); // another build's form: the vectors leave and are put again by whoever computes or reads them
   for (const sql of VECTOR_SCHEMA) await db.exec(sql);

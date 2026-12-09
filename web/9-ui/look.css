@@ -35,7 +35,7 @@ body.ready #take, body.ready #now, body.ready #row, body.ready #window, body.rea
 #window.off video { opacity: 0; transform: scale(.35); } /* visual off: the picture fades out into the middle */
 video::-webkit-media-controls { display: none !important; }
 
-/* arcs: strands only differ by their spot around the window */
+/* arcs: strands only differ by their dune around the window */
 .strand { fill: none; stroke-width: 7; stroke-linecap: round; transition: stroke .2s, stroke-width .2s, opacity .2s; }
 .strand.on { stroke: var(--rc-stroke); }
 .strand.off { stroke: var(--mut); stroke-width: 3; opacity: .5; }
@@ -68,6 +68,8 @@ video::-webkit-media-controls { display: none !important; }
 .playhead { stroke: var(--b-now); stroke-width: 3; stroke-linecap: round; }
 .cut-bow { fill: none; stroke: var(--b-now); stroke-width: 3; stroke-linecap: round; } /* the mark bending into the two round ends (21.11.) */
 @keyframes run { to { stroke-dashoffset: -22; } }
+#take.fresh, #row.fresh { animation: fresh .32s ease-out; } /* ↓ on the button, not recording (09.12.): dropped a little and back, new */
+@keyframes fresh { 40% { transform: translateY(14px); opacity: .35; } 100% { transform: none; opacity: 1; } }
 
 /* chips (20.11.): background = when (the take now and sticky: the window's colour · next lighter · later lighter still),
    edge = which nesting (--nc, set on each bubble; loose words: the edge of their tone) · brackets = pastel-yellow bubbles */
@@ -116,20 +118,20 @@ video::-webkit-media-controls { display: none !important; }
 @keyframes lagoon-in { from { opacity: 0; transform: translateY(-18px) scale(.94); } to { opacity: 1; transform: none; } }
 @keyframes lagoon-out { to { opacity: 0; transform: translateY(-12px) scale(.96); } }
 #similar > * { position: absolute; pointer-events: all; }
-.tile { border-radius: 14px; overflow: hidden; background: var(--heap, var(--sc)); border: 2px solid var(--sc-stroke); animation: appear .3s ease-out both; }
-.tile img, .single img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.tile.picked { border-color: var(--hold); border-width: 3px; }
-#similar .tile, #similar .bundle { transition: opacity .6s ease; } /* how alike: the tile fades slowly, never jumps (29.11., user: „von direkt langsam abfaden“) */
+.card { border-radius: 14px; overflow: hidden; background: var(--heap, var(--sc)); border: 2px solid var(--sc-stroke); animation: appear .3s ease-out both; }
+.card img, .single img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card.picked { border-color: var(--hold); border-width: 3px; }
+#similar .card, #similar .bundle { transition: opacity .6s ease; } /* how alike: the card fades slowly, never jumps (29.11., user: „von direkt langsam abfaden“) */
 #similar > .plane { inset: 0; pointer-events: none; } /* all takes on a larger plane, cut at the lagoon's edge (29.11.) */
-#similar .plane > * { position: absolute; pointer-events: all; } /* as #similar > *: the tiles keep their place on the page */
+#similar .plane > * { position: absolute; pointer-events: all; } /* as #similar > *: the cards keep their place on the page */
 #similar .bundle.lantern { border-style: dashed; } /* takes of a far sharing point not here yet: no pictures until it is opened */
-#similar .tile { border: 0; border-radius: 0; } /* in the window's form (21.11.): a clip path, the edge an SVG; chips kept inside the rounder corners */
-#similar .tile.small .tags { left: 1px; right: 1px; bottom: 18%; } #similar .tile.small .tags .chip.tag { display: block; padding: 0 2px; height: 14px; line-height: 14px; border: 0; border-radius: 7px; white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: unset; } /* a small tile (a bundle of one, 29.11.): its first word in one line */
-#similar .tile .tags { left: calc(4px + var(--r, 0) * 14%); right: calc(4px + var(--r, 0) * 14%); bottom: calc(4px + var(--r, 0) * 8%); justify-content: center; }
-.tile-edge { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } .tile-edge path { fill: none; stroke: var(--age, var(--sc-stroke)); stroke-width: 4; } /* the edge in the colour of the take's age (02.12., age.js) */ .tile.picked .tile-edge path { stroke: var(--hold); stroke-width: 6; }
+#similar .card { border: 0; border-radius: 0; } /* in the window's form (21.11.): a clip path, the edge an SVG; chips kept inside the rounder corners */
+#similar .card.small .tags { left: 1px; right: 1px; bottom: 18%; } #similar .card.small .tags .chip.tag { display: block; padding: 0 2px; height: 14px; line-height: 14px; border: 0; border-radius: 7px; white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: unset; } /* a small card (a bundle of one, 29.11.): its first word in one line */
+#similar .card .tags { left: calc(4px + var(--r, 0) * 14%); right: calc(4px + var(--r, 0) * 14%); bottom: calc(4px + var(--r, 0) * 8%); justify-content: center; }
+.card-edge { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } .card-edge path { fill: none; stroke: var(--age, var(--sc-stroke)); stroke-width: 4; } /* the edge in the colour of the take's age (02.12., age.js) */ .card.picked .card-edge path { stroke: var(--hold); stroke-width: 6; }
 .tags { position: absolute; left: 4px; right: 4px; bottom: 4px; display: flex; flex-wrap: wrap; gap: 2px; pointer-events: none; }
 .chip.tag { height: 19px; font-size: 11px; padding: 0 6px; background: var(--c-next); border-width: 1px; }
-#similar .tile .tags .chip.tag { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; height: auto; overflow: hidden; white-space: normal; overflow-wrap: anywhere; hyphens: auto; line-height: 1.15; font-weight: 600; padding: 1px 4px; text-align: center; pointer-events: all; } /* each word its own chip; too long = smaller, then a second line (26.11.); tapped = its context into the take */
+#similar .card .tags .chip.tag { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; height: auto; overflow: hidden; white-space: normal; overflow-wrap: anywhere; hyphens: auto; line-height: 1.15; font-weight: 600; padding: 1px 4px; text-align: center; pointer-events: all; } /* each word its own chip; too long = smaller, then a second line (26.11.); tapped = its context into the take */
 .single-words { position: absolute; display: flex; justify-content: safe center; gap: 3px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; padding: 0 10px; pointer-events: all; } .single-words::-webkit-scrollbar { display: none; } .single-words .chip.tag { flex: none; height: 24px; font-size: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.18); } /* all words of the result shown single (26.11.) */
 .single { overflow: hidden; background: transparent; pointer-events: all; } /* its form is a clip path (the take's form), its edge an SVG */
 .single-edge { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } .single-edge path { fill: none; stroke: var(--sc-stroke); stroke-width: 6; }
@@ -171,7 +173,7 @@ video::-webkit-media-controls { display: none !important; }
 /* Similar's four senses (26.11.): a pale grip in the middle of each edge, filled while something of it is chosen;
    open = its rail along that edge, one arrow at its head for the order */
 /* the four senses in one row at the top (27.11.): sign alone = nothing chosen · filled with what is chosen = chosen · dark = open. 28 px high, a finger gets 39 px (::after) */
-.quick, #similar > .quick { position: absolute; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 6px; pointer-events: none; z-index: 2; } /* letters far left · spot and who in the middle · date far right; only the four take a finger */
+.quick, #similar > .quick { position: absolute; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 6px; pointer-events: none; z-index: 2; } /* letters far left · dune and who in the middle · date far right; only the four take a finger */
 .quick > .q:first-child { justify-self: start; } .quick > .q:last-child { justify-self: end; } .quick .q-mid { display: flex; gap: 6px; min-width: 0; justify-content: center; }
 .quick .q { position: relative; pointer-events: auto; flex: 0 1 auto; min-width: 36px; max-width: 108px; height: 28px; padding: 0 9px; box-sizing: border-box; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; font: 600 13px Inter, system-ui, sans-serif; color: color-mix(in srgb, var(--ink) 62%, var(--paper)); background: color-mix(in srgb, var(--paper) 88%, transparent); border: 1.5px solid color-mix(in srgb, var(--sc-stroke) 50%, transparent); white-space: nowrap; transition: background-color .18s ease, border-color .18s ease, color .18s ease, transform .12s ease; }
 .quick .q::after { content: ''; position: absolute; inset: -3px -3px -8px; }
@@ -182,7 +184,7 @@ video::-webkit-media-controls { display: none !important; }
 .quick .q.on { background: var(--sc); border-color: var(--sc-stroke); color: #0C447C; box-shadow: 0 0 0 3px color-mix(in srgb, var(--sc-stroke) 35%, transparent); }
 .quick .q.open { background: var(--sc-stroke); border-color: var(--sc-stroke); color: #fff; }
 /* a finger rests on it (touch.js, 27.11.): a little darker; the senses in the row a little smaller too */
-.chip.down, .kind-bubble.down, .bundle.down, #similar .tile.down, .rail-list span.down, .rail-order.down, .key.down, .cal-day.down, .cal-title.down, .cal-year.down, .quick .q.down, #sharing-html .tile.down { filter: brightness(.88); }
+.chip.down, .kind-bubble.down, .bundle.down, #similar .card.down, .rail-list span.down, .rail-order.down, .key.down, .cal-day.down, .cal-title.down, .cal-year.down, .quick .q.down, #sharing-html .card.down { filter: brightness(.88); }
 .quick .q.down { transform: scale(.93); }
 .rail { position: absolute; display: flex; background: color-mix(in srgb, var(--nest) 70%, var(--heap-sand)); border: 1.5px solid color-mix(in srgb, var(--nest-b) 35%, var(--nest)); /* 06.12. (user: „die leisten sollen in einem gelbpastell beige sein“) */ border-radius: 16px; overflow: hidden; animation: rail-in .22s ease-out both; }
 .rail.upright { flex-direction: column; align-items: stretch; animation: rail-down .24s ease-out both; } /* unfolds from its sign in the row */ .rail.upright { z-index: 3; } /* 30.11.: it begins in its sign of the row and reaches down over the take window to the screen's edge */
@@ -213,15 +215,15 @@ video::-webkit-media-controls { display: none !important; }
 /* the map's order (near → far) is a small round sign in its corner, the map fills the rail (29.11., user: „warum öffnet sich da das Feld mit Richtungspfeil“) */
 .rail.map { position: relative; } .rail.lying.map .rail-order { position: absolute; left: 6px; top: 3px; width: 24px; height: 24px; align-self: auto; border: 1.5px solid var(--sc-stroke); border-radius: 50%; font-size: 13px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 .map-space { position: absolute; left: 0; top: 0; perspective: 1100px; perspective-origin: 50% 30%; } .map-plane { position: absolute; inset: 0; transform-style: preserve-3d; transform-origin: 50% 55%; transition: transform .25s ease-out; will-change: transform; } .map-plane .dune-map { position: absolute; left: 0; top: 0; } .map-plane .disc { position: absolute; border-radius: 50%; background: color-mix(in srgb, var(--sc-stroke) 30%, var(--paper)); border: 1px solid var(--sc-stroke); pointer-events: none; } .map-plane .disc.on { background: var(--sc-stroke); } .map-plane .stem { position: absolute; width: 1px; transform-origin: 0 0; transform: rotateX(-90deg); background: color-mix(in srgb, var(--sc-stroke) 45%, transparent); pointer-events: none; } .map-time { position: absolute; transform-style: preserve-3d; pointer-events: none; } .map-time .axis { position: absolute; left: 0; top: 0; width: 1.5px; transform-origin: 0 0; transform: rotateX(-90deg); background: #0C447C; } .map-time .tick { position: absolute; left: 4px; top: -7px; white-space: nowrap; font: 600 10px Inter, system-ui, sans-serif; color: #0C447C; background: color-mix(in srgb, var(--paper) 85%, transparent); padding: 0 3px; border-radius: 4px; transform-origin: 0 50%; }/* the map in space, time above it (30.11.): only CSS transforms change while it turns */
-.dune-took line { stroke: var(--nest-b); stroke-width: 1.2; opacity: .6; pointer-events: none; } .dune-took .took.direct, .dune-took .took.relay { stroke-dasharray: 3 2.5; } .dune-took .took.api { stroke-dasharray: 1 2.5; } .dune-one circle, .dune-one rect { fill: var(--paper); stroke: var(--nest-b); stroke-width: 1.5; } .dune-one circle.inner { fill: none; stroke-width: 1; } .dune-one.startpoint circle:not(.inner) { stroke-width: 1.8; } .dune-one.direct circle { stroke-dasharray: 3.5 2; } .dune-one.relay circle { stroke-dasharray: 1.2 2; } .dune-one.api rect { fill: var(--nest-paper); } .dune-one.on circle:not(.inner), .dune-one.on rect { fill: var(--nest-paper); stroke-width: 2.5; } .dune-map .dune-one text { font: 600 8px Inter, system-ui, sans-serif; fill: var(--ink); } .dune-map .spot-ways text { font: 600 9px Inter, system-ui, sans-serif; fill: var(--ink); text-anchor: start; paint-order: stroke; stroke: var(--paper); stroke-width: 3px; } .spot-ways .dune-one circle, .spot-ways .dune-one rect { stroke-width: 1.2; } .dune-who.api rect { fill: var(--nest-paper); stroke: var(--nest-b); stroke-width: 1.5; } .spot-way circle { fill: var(--paper); stroke: var(--sc-stroke); stroke-width: 1.2; } .spot-way path { fill: #0C447C; } /* how someone came in (29.11.): double ring = Startpoint, solid = on site, dashed = from outside by a Startpoint, dotted = from outside by someone within, square = another system; a line = who took whom in */
-.dune-who.point rect { fill: var(--paper); stroke: var(--sc-stroke); stroke-width: 1.5; } .dune-who.point.on rect { fill: var(--sc-stroke); } /* a sharing point where its takes were made (05.12.): a card, blue as every card */ .dune-who circle { fill: var(--nest-paper); stroke: var(--nest-b); stroke-width: 1.5; } .dune-who.rule circle { stroke-dasharray: 3 2.5; } .dune-who.on circle { fill: var(--nest-b); } .dune-map .dune-who text { font: 600 8.5px Inter, system-ui, sans-serif; fill: var(--ink); } .dune-map .dune-who text.n { font-size: 8px; fill: #0C447C; text-anchor: start; paint-order: stroke; stroke: var(--paper); stroke-width: 2.5px; } /* a group where it took someone in (29.11.): yellow as who everywhere, dashed = its rule names the spot and nobody is there in this time; the small number = the someones who met there */
+.dune-took line { stroke: var(--nest-b); stroke-width: 1.2; opacity: .6; pointer-events: none; } .dune-took .took.direct, .dune-took .took.relay { stroke-dasharray: 3 2.5; } .dune-took .took.api { stroke-dasharray: 1 2.5; } .dune-one circle, .dune-one rect { fill: var(--paper); stroke: var(--nest-b); stroke-width: 1.5; } .dune-one circle.inner { fill: none; stroke-width: 1; } .dune-one.startpoint circle:not(.inner) { stroke-width: 1.8; } .dune-one.direct circle { stroke-dasharray: 3.5 2; } .dune-one.relay circle { stroke-dasharray: 1.2 2; } .dune-one.api rect { fill: var(--nest-paper); } .dune-one.on circle:not(.inner), .dune-one.on rect { fill: var(--nest-paper); stroke-width: 2.5; } .dune-map .dune-one text { font: 600 8px Inter, system-ui, sans-serif; fill: var(--ink); } .dune-map .dune-ways text { font: 600 9px Inter, system-ui, sans-serif; fill: var(--ink); text-anchor: start; paint-order: stroke; stroke: var(--paper); stroke-width: 3px; } .dune-ways .dune-one circle, .dune-ways .dune-one rect { stroke-width: 1.2; } .dune-who.api rect { fill: var(--nest-paper); stroke: var(--nest-b); stroke-width: 1.5; } .dune-way circle { fill: var(--paper); stroke: var(--sc-stroke); stroke-width: 1.2; } .dune-way path { fill: #0C447C; } /* how someone came in (29.11.): double ring = Startpoint, solid = on site, dashed = from outside by a Startpoint, dotted = from outside by someone within, square = another system; a line = who took whom in */
+.dune-who.point rect { fill: var(--paper); stroke: var(--sc-stroke); stroke-width: 1.5; } .dune-who.point.on rect { fill: var(--sc-stroke); } /* a sharing point where its takes were made (05.12.): a card, blue as every card */ .dune-who circle { fill: var(--nest-paper); stroke: var(--nest-b); stroke-width: 1.5; } .dune-who.rule circle { stroke-dasharray: 3 2.5; } .dune-who.on circle { fill: var(--nest-b); } .dune-map .dune-who text { font: 600 8.5px Inter, system-ui, sans-serif; fill: var(--ink); } .dune-map .dune-who text.n { font-size: 8px; fill: #0C447C; text-anchor: start; paint-order: stroke; stroke: var(--paper); stroke-width: 2.5px; } /* a group where it took someone in (29.11.): yellow as who everywhere, dashed = its rule names the dune and nobody is there in this time; the small number = the someones who met there */
 .dune-me { fill: var(--sc-stroke); stroke: #fff; stroke-width: 2; pointer-events: none; } .dune-me-halo { fill: color-mix(in srgb, var(--sc-stroke) 25%, transparent); pointer-events: none; } .dune-me-ring { fill: none; stroke: var(--sc-stroke); stroke-width: 2.5; pointer-events: none; } /* the dot takes no touch: the hexagon under it is tapped */ .dune-hex.none { fill: transparent; stroke-dasharray: 3 3; }
-.map-land { position: absolute; top: 0; left: 0; right: 0; } /* the land in its rail, the line to write a spot under it (30.11.) */
+.map-land { position: absolute; top: 0; left: 0; right: 0; } /* the land in its rail, the line to write a dune under it (30.11.) */
 .map-nodune { position: absolute; left: 3px; top: 50%; transform: translateY(-50%); cursor: pointer; } .map-nodune svg { width: 100%; height: 100%; display: block; overflow: visible; } .map-nodune polygon { fill: var(--paper); stroke: var(--sc-stroke); stroke-width: 1.5; stroke-dasharray: 3 3; } .map-nodune text { font: 600 12px Inter, system-ui, sans-serif; fill: #0C447C; text-anchor: middle; } .map-nodune.on polygon { fill: var(--sc-stroke); fill-opacity: .7; stroke-dasharray: none; } .map-nodune.on text { fill: #fff; } .map-nodune::after { content: ''; position: absolute; inset: -4px; }
-.over-panel.spot .map-nodune { left: 12px; top: 58px; transform: none; } .rail.map .map-nodune { left: 4px; top: 4px; transform: none; } .map-nodune.empty { opacity: .45; pointer-events: none; } /* the free corner, always (30.11.) */
+.over-panel.dune .map-nodune { left: 12px; top: 58px; transform: none; } .rail.map .map-nodune { left: 4px; top: 4px; transform: none; } .map-nodune.empty { opacity: .45; pointer-events: none; } /* the free corner, always (30.11.) */
 .quick .q-head { position: relative; display: inline-flex; pointer-events: auto; } .quick .q-head .q { box-shadow: none; width: 24px; min-width: 24px; max-width: 24px; height: 24px; margin: 1px 0 0; font-size: 12px; } .quick .q-head::before { content: ''; position: absolute; left: -1px; right: -1px; top: -3px; height: 59px; border-radius: 14px; background: color-mix(in srgb, var(--paper) 86%, transparent); border: 1.5px solid var(--sc-stroke); z-index: -1; } .quick .q-head .rail-order { position: absolute; left: 0; top: 29px; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--sc); border: 0; color: #0C447C; font-size: 13px; font-style: normal; pointer-events: auto; } .quick .q i .arrowhead { width: 15px; height: 15px; fill: currentColor; display: block; } /* the map's sign = the own position, ringed while on; its arrow under it as the date's (30.11.) */
 .rail.upright .rail-sign { position: relative; flex: none; align-self: center; margin: 2px 0 3px; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--sc-stroke); color: #fff; font: 600 12px Inter, system-ui, sans-serif; pointer-events: auto; } .rail.upright .rail-sign i { font-style: normal; } .rail.upright .rail-sign + .rail-order { border-top: 1.5px solid var(--sc-stroke); } /* the sign at the rail's top, its arrow under it (30.11.) */
-.map-write { position: absolute; left: 6px; right: 6px; bottom: 3px; height: 22px; box-sizing: border-box; border: 1.5px solid var(--nest-b); border-radius: 11px; padding: 0 10px; font: 500 12px Inter, system-ui, sans-serif; color: var(--ink); background: var(--nest); outline: none; pointer-events: auto; } .map-write::placeholder { color: var(--mut); } .area-trail { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 30; } .area-trail polyline { fill: none; stroke: var(--sc-stroke); stroke-width: 22px; stroke-linecap: round; stroke-linejoin: round; opacity: .35; } .area-trail polygon { fill: var(--sc-stroke); fill-opacity: .45; stroke: var(--sc-stroke); stroke-width: 1.5; stroke-linejoin: round; } .area-trail polygon.off { fill: var(--paper); fill-opacity: .6; stroke-dasharray: 4 3; } /* 05.12.: each area shows under the finger at once – filled = it joins what is chosen, pale and dashed = it leaves */ /* the finger's way while it marks areas (02.12.) */ .over-panel.spot .map-write { left: 14px; right: 14px; bottom: 14px; height: 34px; border-radius: 20px; font-size: 14px; } /* a spot written at the map's lower edge (30.11.); as the nesting bubble – pastel yellow, its edge (02.12., user) */
+.map-write { position: absolute; left: 6px; right: 6px; bottom: 3px; height: 22px; box-sizing: border-box; border: 1.5px solid var(--nest-b); border-radius: 11px; padding: 0 10px; font: 500 12px Inter, system-ui, sans-serif; color: var(--ink); background: var(--nest); outline: none; pointer-events: auto; } .map-write::placeholder { color: var(--mut); } .area-trail { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 30; } .area-trail polyline { fill: none; stroke: var(--sc-stroke); stroke-width: 22px; stroke-linecap: round; stroke-linejoin: round; opacity: .35; } .area-trail polygon { fill: var(--sc-stroke); fill-opacity: .45; stroke: var(--sc-stroke); stroke-width: 1.5; stroke-linejoin: round; } .area-trail polygon.off { fill: var(--paper); fill-opacity: .6; stroke-dasharray: 4 3; } /* 05.12.: each area shows under the finger at once – filled = it joins what is chosen, pale and dashed = it leaves */ /* the finger's way while it marks areas (02.12.) */ .over-panel.dune .map-write { left: 14px; right: 14px; bottom: 14px; height: 34px; border-radius: 20px; font-size: 14px; } /* a dune written at the map's lower edge (30.11.); as the nesting bubble – pastel yellow, its edge (02.12., user) */
 @keyframes rail-in { from { opacity: 0; } to { opacity: 1; } }
 .sel.strand-sel { position: absolute; }
 .lagoon-chosen { position: absolute; background: var(--chosen); border-radius: 18px; pointer-events: none; } /* the lagoon chosen: its ground tinted (22.11.) */
@@ -237,13 +239,16 @@ video::-webkit-media-controls { display: none !important; }
 /* who (26.11.): a sharing point = a pastel bubble with its persons in it; what one only sees is pale */
 /* the base map under the hexagons (26.11., basemap.js): land pale, water blue, borders dashed, towns small */
 .dune-map { position: relative; display: block; overflow: hidden; border-radius: 10px; background: color-mix(in srgb, var(--sc) 55%, var(--paper)); }
+.dune-map.globe { background: var(--paper); } .globe-sea { fill: color-mix(in srgb, var(--sc) 55%, var(--paper)); stroke: var(--sc-stroke); stroke-width: 1.5px; } /* the world as a globe (06.12.) */
 .base-land { fill: var(--paper); stroke: none; } .base-water { fill: color-mix(in srgb, var(--sc) 70%, var(--sc-stroke)); stroke: none; }
 .base-border { fill: none; stroke: var(--mut); stroke-width: 1; stroke-dasharray: 4 3; opacity: .6; }
 .base-river { fill: none; stroke: color-mix(in srgb, var(--sc-stroke) 75%, var(--paper)); stroke-width: 1; stroke-linejoin: round; } .base-river.big { stroke-width: 1.8; }
 .base-town { fill: var(--ink); opacity: .55; } .dune-map .base-name { text-anchor: start; font: 500 11px Inter, system-ui, sans-serif; fill: var(--ink); opacity: .7; paint-order: stroke; stroke: var(--paper); stroke-width: 3px; pointer-events: none; }
 .dune-map .dune-hex { fill-opacity: .55; }
 /* a sense over everything (26.11., paint-over.js) */
-#over { inset: 0; pointer-events: none; z-index: 4; }
+.dune-who.person rect { fill: var(--rc); stroke: var(--rc-stroke); stroke-width: 1.5px; } .dune-who.person text { fill: var(--rc-stroke); font: 600 10px Inter, system-ui, sans-serif; text-anchor: middle; } .dune-who.person .name { font-weight: 500; font-size: 10px; } .dune-who.person.edge rect { stroke-dasharray: 3 2; } /* her dune in the moment (08.12.) */
+.sw-dune { position: absolute; width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 600 12px/1 system-ui, sans-serif; font-style: normal; color: var(--rc-stroke); background: var(--card); box-shadow: 0 0 0 1.5px var(--rc-stroke); pointer-events: auto; z-index: 2; } .sw-dune { background: var(--rc-stroke); color: var(--card); } /* the dune in the moment at her bubble (08.12.): mine goes to her */
+#over { inset: 0; pointer-events: none; z-index: 4; } #over.on-share { z-index: 7; } /* the map opened from the sharing menu lies over it (08.12.) */
 #over > * { position: absolute; pointer-events: all; }
 .over-panel { border-radius: 22px; background: var(--paper); box-shadow: 0 8px 30px rgba(0,0,0,.18); border: 1.5px solid var(--sc-stroke); overflow: hidden; animation: over-in .26s ease-out both; backdrop-filter: blur(6px); }
 @keyframes over-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
@@ -265,11 +270,11 @@ video::-webkit-media-controls { display: none !important; }
 .range-back { fill: var(--paper); fill-opacity: .93; stroke: var(--sc-stroke); stroke-width: 1.5; }
 .range-ring { fill: var(--paper); stroke: var(--sc-stroke); stroke-width: 1; } .range-ring.on { fill: var(--sc-stroke); fill-opacity: .45; } .range-ring.later { opacity: .35; }
 .range-sign { font: 700 14px Inter, system-ui, sans-serif; fill: #0C447C; text-anchor: middle; dominant-baseline: central; pointer-events: none; } .range-take { fill: var(--mut); pointer-events: none; } .sel.kind { font-weight: 700; }
-#sharing-html .tile.suggest { box-shadow: 0 0 0 4px var(--hold); animation: breathe 1.4s ease-in-out infinite; } /* the person of the single view (21.11.) */
+#sharing-html .card.suggest { box-shadow: 0 0 0 4px var(--hold); animation: breathe 1.4s ease-in-out infinite; } /* the person of the single view (21.11.) */
 .bundle { position: absolute; border-radius: 22%; background: var(--nest-paper); border: 2px solid var(--nest-b); display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: 3px; padding: 20px 4px 4px; overflow: hidden; animation: appear .3s ease-out both; }
 .bundle b { position: absolute; top: 3px; left: 6px; right: 6px; font: 600 11px Inter, system-ui, sans-serif; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 .bundle img { border-radius: 4px; object-fit: cover; } .bundle i { position: absolute; right: 6px; bottom: 3px; font: 600 10px Inter, system-ui, sans-serif; font-style: normal; color: var(--ink); background: var(--paper); border-radius: 8px; padding: 0 4px; }
-/* 28.11. (user): the lagoon arranged – a bubble's size says how many it holds; two senses = a grid; the spot = the map with a bubble on every area */
+/* 28.11. (user): the lagoon arranged – a bubble's size says how many it holds; two senses = a grid; the dune = the map with a bubble on every area */
 .bundle.small { padding: 0; align-content: center; gap: 0; border-radius: 30%; } .bundle.small b { position: static; flex: 0 0 100%; font-size: 10.5px; line-height: 1.15; padding: 0 2px; box-sizing: border-box; } .bundle.small i { position: static; background: none; padding: 0; font-size: 9.5px; opacity: .8; }
 #similar > .axis { display: flex; align-items: center; justify-content: center; font: 600 10.5px Inter, system-ui, sans-serif; color: color-mix(in srgb, var(--ink) 70%, var(--paper)); white-space: nowrap; overflow: hidden; box-sizing: border-box; }
 #similar > .axis.row { justify-content: flex-end; padding-right: 5px; text-overflow: ellipsis; } #similar > .axis.col { font-size: 9.5px; }
@@ -287,15 +292,15 @@ video::-webkit-media-controls { display: none !important; }
 #sharing-html .way svg { width: 10px; height: 10px; fill: var(--fg); opacity: .72; display: block; }
 /* she named where she receives in this group (29.11., group-points.js): a tap goes straight there – a dotted inner ring */
 .sw.receives { box-shadow: inset 0 0 0 2px var(--paper), inset 0 0 0 3.5px var(--mint-b); }
-/* my contacts (29.11., share-contacts.js): her picture fills her bubble · an icon instead of a name · the tile with the people icon */
+/* my contacts (29.11., share-contacts.js): her picture fills her bubble · an icon instead of a name · the card with the people icon */
 .sw.pic { background-size: cover; background-position: center; color: transparent; }
 .sw.icon { display: flex; align-items: center; justify-content: center; } .sw.icon svg { width: 52%; height: 52%; fill: var(--nest-b); }
 .sw-name svg.icon { width: 16px; height: 16px; fill: var(--nest-b); display: block; }
-#sharing-html .tile.contacts { display: flex; align-items: center; justify-content: center; background: var(--mint, #E1F5EE); border-color: var(--mint-b); }
-.tile.contacts svg { width: 38%; height: 38%; fill: var(--fg); opacity: .7; }
-#sharing-html .tile.contacts.faint { background: var(--card); border-style: dashed; } #sharing-html .tile.contacts.faint svg { opacity: .35; }
-#sharing-html .tile.contacts em { position: absolute; right: 9px; bottom: 6px; font-size: 14px; opacity: .7; } .sw.pic .sees { background: var(--paper); border-radius: 6px; padding: 0 3px; opacity: .9; }
-/* what she may see of my files (28.11., share-views.js): a small number inside her bubble, under her name (29.11.: the ring of connections lies outside) */
+#sharing-html .card.contacts { display: flex; align-items: center; justify-content: center; background: var(--mint, #E1F5EE); border-color: var(--mint-b); }
+.card.contacts svg { width: 38%; height: 38%; fill: var(--fg); opacity: .7; }
+#sharing-html .card.contacts.faint { background: var(--card); border-style: dashed; } #sharing-html .card.contacts.faint svg { opacity: .35; }
+#sharing-html .card.contacts em { position: absolute; right: 9px; bottom: 6px; font-size: 14px; opacity: .7; } .sw.pic .sees { background: var(--paper); border-radius: 6px; padding: 0 3px; opacity: .9; }
+/* what she may see of my wavelets (28.11., share-views.js): a small number inside her bubble, under her name (29.11.: the ring of connections lies outside) */
 .sw .sees { position: absolute; left: 50%; transform: translateX(-50%); bottom: 1.5px; font: 600 8.5px/10px Inter, system-ui, sans-serif; font-style: normal; color: var(--ink); opacity: .75; pointer-events: none; }
 /* three or four senses (28.11.): a graph by nearness – nodes as large as they hold takes, a line to the nearest */
 #similar > .graph-lines { position: absolute; pointer-events: none; overflow: visible; } .graph-lines line { stroke: var(--nest-b); stroke-linecap: round; }
@@ -307,7 +312,7 @@ video::-webkit-media-controls { display: none !important; }
 #similar > .line-kind.on { opacity: 1; } #similar > .line-kind.on.terms { border-color: var(--nest-b); } #similar > .line-kind.on.model { border-color: var(--mint-b); } #similar > .line-kind.on.links { border-color: var(--video); }
 #similar > .node { display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%; box-sizing: border-box; background: var(--nest-paper); border: 2px solid var(--nest-b); color: var(--ink); overflow: hidden; animation: appear .3s ease-out both; }
 .node b { font: 600 10px/1.1 Inter, system-ui, sans-serif; max-width: 88%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .node i { font: 600 10px/1.2 Inter, system-ui, sans-serif; font-style: normal; opacity: .75; }
-.tile .sign { position: absolute; top: 3px; left: 5px; font: 700 13px Inter, system-ui, sans-serif; font-style: normal; color: var(--ink); background: var(--paper); border-radius: 8px; padding: 0 5px; z-index: 1; } /* a chain in the lagoon: ? search · # choice · — series · _ template (21.11.) */
+.card .sign { position: absolute; top: 3px; left: 5px; font: 700 13px Inter, system-ui, sans-serif; font-style: normal; color: var(--ink); background: var(--paper); border-radius: 8px; padding: 0 5px; z-index: 1; } /* a chain in the lagoon: ? search · # choice · — series · _ template (21.11.) */
 .chip.pick { background: var(--paper); border-color: var(--sc-stroke); color: #0C447C; } .chip.pick.on { background: var(--sc); border-width: 2px; }
 
 /* the sharing menu */
@@ -322,7 +327,7 @@ video::-webkit-media-controls { display: none !important; }
 .acc.current { box-shadow: 0 0 0 2px var(--fg); } .acc sup { position: absolute; top: -7px; right: -9px; min-width: 15px; height: 15px; border-radius: 8px; background: var(--hold); color: var(--ink); font: 600 10px/15px Inter, system-ui, sans-serif; text-align: center; padding: 0 3px; } /* moon: persons who gave a view (27.11.) */ .acc.waiting { border-style: dashed; }
 .plus { border-radius: 50%; border: 1.5px dashed var(--mut); font: 400 22px Inter, system-ui, sans-serif; color: var(--mut); }
 .plus.ready { border: 2.5px solid var(--rc-stroke); color: var(--b-now); animation: breathe 1.4s ease-in-out infinite; }
-.tile.device { background: var(--rc); border-color: var(--rc-stroke); border-radius: 22px; }
+.card.device { background: var(--rc); border-color: var(--rc-stroke); border-radius: 22px; }
 .bubble-acc { border-radius: 50%; font: 600 12px Inter, system-ui, sans-serif; color: var(--ink); text-align: center; line-height: 1.1; padding: 2px; overflow: hidden; }
 .bubble-acc.front { background: var(--paper); border: 2.5px solid var(--rc-stroke); z-index: 2; }
 .bubble-acc.back { background: var(--c-next); border: 2px solid var(--b-later); }
@@ -330,13 +335,13 @@ video::-webkit-media-controls { display: none !important; }
 .bubble-acc.self.chosen { box-shadow: 0 0 0 3px #0C447C; }
 .bubble-acc.self.rise { animation: rise .32s ease-in forwards; } /* ↑ away from hello: the circle lifts, the paper opens from it (05.12.) */
 @keyframes rise { 0% { transform: translateY(0) scale(1); } 60% { transform: translateY(-18px) scale(1.06); } 100% { transform: translateY(-40px) scale(.9); opacity: .2; } }
-#sharing-html .tile { flex-direction: column; border-radius: 18px; background: var(--card); border: 2px solid var(--line); font: 500 12px Inter, system-ui, sans-serif; animation: none; }
-#sharing-html .tile span { padding: 0 6px; text-align: center; word-break: break-word; }
-#sharing-html .tile.shown { background: var(--sc); border-color: var(--sc-stroke); }
-#sharing-html .tile.mine { border: 3px solid var(--rc-stroke); }
-#sharing-html .tile.waiting, #sharing-html .tile.error, #sharing-html .tile.closed { border-style: dashed; opacity: .6; }
-#sharing-html .tile.sealed { box-shadow: inset 0 0 0 3px var(--video); }
-#sharing-html .tile.locked { outline: 3px dashed var(--video); outline-offset: -4px; } /* sealed, and no key for this device (yet): hello again brings its line (28.11.) */
+#sharing-html .card { flex-direction: column; border-radius: 18px; background: var(--card); border: 2px solid var(--line); font: 500 12px Inter, system-ui, sans-serif; animation: none; }
+#sharing-html .card span { padding: 0 6px; text-align: center; word-break: break-word; }
+#sharing-html .card.shown { background: var(--sc); border-color: var(--sc-stroke); }
+#sharing-html .card.mine { border: 3px solid var(--rc-stroke); }
+#sharing-html .card.waiting, #sharing-html .card.error, #sharing-html .card.closed { border-style: dashed; opacity: .6; }
+#sharing-html .card.ambered { box-shadow: inset 0 0 0 3px var(--video); }
+#sharing-html .card.locked { outline: 3px dashed var(--video); outline-offset: -4px; } /* ambered, and no key for this device (yet): hello again brings its line (28.11.) */
 .way-bubble { border-radius: 50%; font: 600 12px Inter, system-ui, sans-serif; background: var(--paper); border: 2px dashed var(--sc-stroke); color: #0C447C; }
 .way-bubble.offer { border-style: solid; animation: breathe 1.4s ease-in-out infinite; }
 .way-bubble.sent { border-style: dashed; } .way-bubble.hello.accepted, .way-bubble.hello.loading { border: 4px solid var(--sc-stroke); }
@@ -345,8 +350,8 @@ video::-webkit-media-controls { display: none !important; }
 .way.offer { stroke-dasharray: 2 7; stroke-linecap: round; opacity: .5; } .way.sending { stroke-dasharray: 2 6; stroke-linecap: round; animation: run 1s linear infinite; }
 .way.join-way.loading { stroke-dasharray: 8 6; animation: run 2.4s linear infinite reverse; } .dot-run { fill: var(--sc-stroke); }
 .pile { flex-direction: column; border-radius: 16px; background: var(--sc); border: 2.5px solid var(--sc-stroke); font: 600 12px Inter, system-ui, sans-serif; color: #0C447C; }
-.pile em, #sharing-html .tile em { font: 600 20px Inter, system-ui, sans-serif; font-style: normal; } .pile.faint { opacity: .4; background: var(--card); }
-.tile-arc { fill: none; stroke-width: 4; stroke-linecap: round; } .tile-arc.on { stroke: var(--rc-stroke); } .tile-arc.off { stroke: var(--mut); stroke-width: 2; opacity: .4; }
+.pile em, #sharing-html .card em { font: 600 20px Inter, system-ui, sans-serif; font-style: normal; } .pile.faint { opacity: .4; background: var(--card); }
+.card-arc { fill: none; stroke-width: 4; stroke-linecap: round; } .card-arc.on { stroke: var(--rc-stroke); } .card-arc.off { stroke: var(--mut); stroke-width: 2; opacity: .4; }
 .flow { fill: none; stroke: var(--rc-stroke); stroke-width: 3; } .flow.new { stroke-dasharray: 7 6; } .flow.all { stroke-width: 6; opacity: .7; }
 .carry { stroke: var(--rc-stroke); stroke-width: 3; stroke-dasharray: 6 5; fill: none; } .carry.all { stroke-width: 6; stroke-dasharray: none; opacity: .7; }
 .native { border-radius: 14px; background: var(--card); border: 1.5px solid var(--line); font-size: 20px; color: var(--fg); }
@@ -364,13 +369,13 @@ video::-webkit-media-controls { display: none !important; }
 .sw-net { fill: var(--nest); stroke: var(--nest-b); stroke-width: 1.5; stroke-dasharray: 5 5; }
 /* cove (05.12., cove-view.js): one line where similar lies – the overview, cards as wide as their room given, streams, ways */
 #cove { position: absolute; inset: 0; pointer-events: none; }
-.ripple { position: fixed; pointer-events: none; z-index: 29; overflow: hidden; } /* the rings of nearness over a map (06.12., ripple.js) */
-.ripple-ring { fill: none; stroke: var(--sc-stroke); stroke-width: 2px; vector-effect: non-scaling-stroke; opacity: 0; animation-timing-function: cubic-bezier(.2,.6,.3,1); animation-fill-mode: both; }
-.ripple-ring.out { animation-name: ripple-out; } .ripple-ring.in { animation-name: ripple-in; }
-@keyframes ripple-out { 0% { transform: scale(0); opacity: .9; } 100% { transform: scale(1); opacity: 0; } }
-@keyframes ripple-in { 0% { transform: scale(1); opacity: 0; } 100% { transform: scale(0); opacity: .9; } }
-.ripple-lit { fill: var(--sc-stroke); fill-opacity: 0; stroke: none; animation: ripple-lit 900ms ease-out both; }
-@keyframes ripple-lit { 0% { fill-opacity: 0; } 25% { fill-opacity: .55; } 100% { fill-opacity: .12; } }
+.wave-map { position: fixed; pointer-events: none; z-index: 29; overflow: hidden; } /* the rings of nearness over a map (06.12., map-wave.js) */
+.wave-ring { fill: none; stroke: var(--sc-stroke); stroke-width: 2px; vector-effect: non-scaling-stroke; opacity: 0; animation-timing-function: cubic-bezier(.2,.6,.3,1); animation-fill-mode: both; }
+.wave-ring.out { animation-name: wave-out; } .wave-ring.in { animation-name: wave-in; }
+@keyframes wave-out { 0% { transform: scale(0); opacity: .9; } 100% { transform: scale(1); opacity: 0; } }
+@keyframes wave-in { 0% { transform: scale(1); opacity: 0; } 100% { transform: scale(0); opacity: .9; } }
+.wave-lit { fill: var(--sc-stroke); fill-opacity: 0; stroke: none; animation: wave-lit 900ms ease-out both; }
+@keyframes wave-lit { 0% { fill-opacity: 0; } 25% { fill-opacity: .55; } 100% { fill-opacity: .12; } }
 #similar.coved { visibility: hidden; } #similar.coved > .quick, #similar.coved > .rail { visibility: visible; } /* cove: the row and the open rails stay where they are (06.12.) */
 #cove .cv-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 #cove .cv-html > * { position: absolute; }
@@ -398,6 +403,31 @@ video::-webkit-media-controls { display: none !important; }
 .cv-end.in { stroke: var(--mint-b); stroke-dasharray: 1 0; }
 .cv-end-name { font: 600 10px Inter, system-ui, sans-serif; padding: 2px 7px; border-radius: 999px; background: var(--card); border: 1.5px solid var(--rc-stroke); white-space: nowrap; }
 .cv-end-name.in { border-color: var(--mint-b); }
+.cv-pieces { position: absolute; left: 0; top: 0; pointer-events: none; }
+.cv-avg { stroke: var(--sc-stroke); stroke-width: 3; stroke-linecap: round; }
+.cv-num.avg { fill: color-mix(in srgb, var(--sc-stroke) 35%, var(--fg)); } /* the average: dark blue, readable on the fill (06.12.) */
+.cv-avg-side { stroke: var(--sc-stroke); stroke-width: .5; opacity: .7; }
+.cv-num.in-fill { stroke: var(--sc); }
+.cv-dot-account { fill: var(--fg); }
+.cv-band { fill: var(--rc-stroke); opacity: .55; stroke: none; }
+.cv-band.in { fill: var(--mint-b); } .cv-band.copy { fill: var(--mut); opacity: .45; }
+.cv-end-name.below { transform: translateX(-50%); }
+.cv-scrub { position: absolute; z-index: 5; max-width: 180px; padding: 4px 8px; border-radius: 8px; background: var(--fg); color: var(--card); font: 600 12px Inter, system-ui, sans-serif; pointer-events: none; white-space: normal; } /* the number under the finger (07.12.) */ /* what of the in lies there: unknown without atlas's days (07.12.) */
+/* the regions and colours (07.12., user: „es gibt die drei Farben in, out, bereits drin · nominal Strich, wie viel einzelne Dateien · wie viel Bewegung als Kreise“) */
+.cv-files.in { fill: var(--mint-b); } .cv-files.out { fill: var(--rc-stroke); } .cv-files.there { fill: var(--sc-stroke); }
+.cv-inner.out { fill: color-mix(in srgb, var(--rc-stroke) 70%, var(--fg)); } .cv-inner.there { fill: color-mix(in srgb, var(--sc-stroke) 70%, var(--fg)); } .cv-inner.in { fill: color-mix(in srgb, var(--mint-b) 70%, var(--fg)); } /* how much of a line lies in another (07.12.) */
+.cv-moved { stroke-width: 1.5px; fill-opacity: .4; } .cv-moved.in { fill: var(--mint-b); stroke: var(--mint-b); } .cv-moved.out { fill: var(--rc-stroke); stroke: var(--rc-stroke); }
+.cv-moved.in-white { stroke: var(--card); stroke-width: 2px; } .cv-moved.in-above, .cv-moved.in-below { stroke: var(--mut); stroke-width: 2px; } /* the rim tells the region (07.12.) */
+.cv-base { stroke: none; } .cv-base.out { fill: var(--rc-stroke); } .cv-base.in { fill: var(--mint-b); }
+.cv-hit { fill: transparent; }
+.cv-num.open { fill: var(--mut); }
+.cv-num { font: 600 10px Inter, system-ui, sans-serif; fill: var(--fg); paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
+.cv-num.on-out { fill: var(--rc-stroke); stroke: var(--card); stroke-width: 3px; }
+.cv-num.on-in { fill: var(--mint-b); stroke: var(--card); stroke-width: 3px; }
+.cv-range { fill: var(--rc); fill-opacity: .35; stroke: var(--rc-stroke); stroke-width: 1.5; }
+#cove .cv-top { pointer-events: none; }
+#cove text[data-role] { cursor: pointer; }
+.cv-span { fill: none; stroke: var(--sc-stroke); stroke-width: 2; stroke-linecap: round; }
 .cv-pending { font: 600 11px Inter, system-ui, sans-serif; padding: 3px 9px; border-radius: 999px; background: var(--hold); color: #fff; white-space: nowrap; }
 .menu-note { left: 0; right: 0; bottom: 92px; color: var(--mut); font-size: 13px; text-align: center; }
 
@@ -418,18 +448,18 @@ video::-webkit-media-controls { display: none !important; }
 /* the sharing menu, completed 17.11.: choices after a login, what waits for me, the first circle, the share row */
 .breathe { animation: breathe 1.4s ease-in-out infinite !important; }
 .flash { box-shadow: 0 0 0 4px var(--hold) !important; }
-#sharing-html .tile.choice { background: var(--card); border: 2px solid var(--sc-stroke); }
-#sharing-html .tile.choice.found { background: var(--sc); border-width: 3px; }
-#sharing-html .tile.choice small { color: var(--mut); font-size: 10px; }
-#sharing-html .tile.faint { opacity: .45; border-style: dashed; }
-#sharing-html .tile.waits { background: var(--sc); border: 2.5px dashed var(--sc-stroke); }
-#sharing-html .tile.focus { border: 3px solid var(--rc-stroke); }
+#sharing-html .card.choice { background: var(--card); border: 2px solid var(--sc-stroke); }
+#sharing-html .card.choice.found { background: var(--sc); border-width: 3px; }
+#sharing-html .card.choice small { color: var(--mut); font-size: 10px; }
+#sharing-html .card.faint { opacity: .45; border-style: dashed; }
+#sharing-html .card.waits { background: var(--sc); border: 2.5px dashed var(--sc-stroke); }
+#sharing-html .card.focus { border: 3px solid var(--rc-stroke); }
 /* who (28.11.): the same view opened from ◯ in Similar – what is chosen is filled; in an open group: held by me = a coral ring, something of hers waits = dashed blue */
-#sharing-html .tile.chosen, .sw.chosen { background: var(--sc-stroke); border: 3px solid #0C447C; color: #082F57; }
-#sharing-html .tile.device.chosen { background: var(--rc); border-color: var(--rc-stroke); box-shadow: 0 0 0 3px #0C447C; }
+#sharing-html .card.chosen, .sw.chosen { background: var(--sc-stroke); border: 3px solid #0C447C; color: #082F57; }
+#sharing-html .card.device.chosen { background: var(--rc); border-color: var(--rc-stroke); box-shadow: 0 0 0 3px #0C447C; }
 .sw.always { box-shadow: 0 0 0 3px var(--rc-stroke); } .sw.brings { border: 2.5px dashed #0C447C; }
-#sharing-html .tile.waits.given .comes { position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%; background: #0C447C; }
-#sharing-html .tile.waits.sending { border-style: solid; }
+#sharing-html .card.waits.given .comes { position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%; background: #0C447C; }
+#sharing-html .card.waits.sending { border-style: solid; }
 #sharing-html .row { left: 0; right: 0; bottom: calc(10px + env(safe-area-inset-bottom)); height: calc(86px * var(--k, 1)); display: flex; justify-content: flex-start; align-items: flex-start; gap: calc(18px * var(--k, 1));
   padding: calc(12px * var(--k, 1)) calc(22px * var(--k, 1)) 0; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch;
   border-top: 1px solid var(--line); overscroll-behavior-x: contain; }
@@ -463,7 +493,7 @@ video::-webkit-media-controls { display: none !important; }
 .tl-join { stroke: var(--fg); stroke-width: 2; stroke-dasharray: 2 3; }
 .playhead { stroke: var(--b-now); stroke-width: 3; stroke-linecap: round; }
 #carry { width: 68px; height: 68px; border-radius: 16px; background: var(--sc) center / cover; border: 0; box-shadow: 0 0 0 7px rgba(110, 110, 104, .38), 0 6px 18px rgba(0,0,0,.22); pointer-events: none; z-index: 8; } #carry[data-n]:not([data-n=""])::after { content: attr(data-n); position: absolute; right: -10px; top: -10px; min-width: 22px; height: 22px; border-radius: 11px; background: #6e6e68; color: #fff; font: 700 12px/22px Inter, system-ui, sans-serif; text-align: center; } /* 30.11. (user): no green edge – the grey of what is chosen */
-#similar .tile.marked { box-shadow: none; outline: none; filter: none; } #similar .tile.marked::before { content: ''; position: absolute; inset: 0; background: rgba(110, 110, 104, .42); z-index: 1; pointer-events: none; } #focus.drop { background: rgba(110, 110, 104, .32); } #window.drop::after { content: ''; position: absolute; inset: 0; background: rgba(110, 110, 104, .38); pointer-events: none; } /* what is chosen, and where it goes: grey behind it (30.11.) */
+#similar .card.marked { box-shadow: none; outline: none; filter: none; } #similar .card.marked::before { content: ''; position: absolute; inset: 0; background: rgba(110, 110, 104, .42); z-index: 1; pointer-events: none; } #focus.drop { background: rgba(110, 110, 104, .32); } #window.drop::after { content: ''; position: absolute; inset: 0; background: rgba(110, 110, 104, .38); pointer-events: none; } /* what is chosen, and where it goes: grey behind it (30.11.) */
 /* the strands of the single view (20.11.) */
 #similar > svg.dstrands { left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .dstrands .hit { fill: none; stroke: transparent; stroke-width: 30; pointer-events: stroke; cursor: pointer; }
@@ -503,7 +533,7 @@ video::-webkit-media-controls { display: none !important; }
 .dp-signed .chip.s2 { opacity: .85; } .dp-signed .chip.s3 { opacity: .65; } /* the further the takes it came from, the fainter */
 .dp.big .dp-name { position: absolute; bottom: 8px; background: color-mix(in srgb, var(--paper, #fff) 85%, transparent); border-radius: 6px; padding: 0 4px; color: var(--ink, #222); } .dp.big .dp-words { left: 8px; top: 8px; max-width: calc(100% - 16px); }
 
-/* the emergency sheet, large, grown out of my tile (01.12., sheet-open.js): above the menu down to its share row */
+/* the emergency sheet, large, grown out of my card (01.12., sheet-open.js): above the menu down to its share row */
 #sheet-open { position: fixed; left: 0; right: 0; top: 0; z-index: 40; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; background: color-mix(in srgb, var(--bg) 96%, transparent); padding: calc(env(safe-area-inset-top, 0px) + 12px) 0 12px; }
 #sheet-open .pages { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 #sheet-open canvas { display: block; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 6px 18px rgba(0,0,0,.08); }
@@ -517,3 +547,14 @@ video::-webkit-media-controls { display: none !important; }
 .rail-list span u.mk { position: absolute; right: 1px; top: 50%; transform: translateY(-50%); z-index: 2; text-decoration: none; background: #D85A30; color: #fff; font: 600 9px Inter, system-ui, sans-serif; line-height: 13px; min-width: 13px; text-align: center; border-radius: 7px; padding: 0 3px; pointer-events: none; }
 .letters .rail-list span { position: relative; }
 canvas.lagoon-dots { position: absolute; pointer-events: none; }
+/* the start check (09.12., open-ask.js): a warm veil over the window until every ask that is on is passed – the live picture
+   warm and blurred beneath; passed = it melts in 0.3 s. Below the knowledge field (9999), above everything else. */
+.open-veil { position: fixed; inset: 0; z-index: 9990; background: color-mix(in srgb, var(--nest) 62%, transparent);
+  backdrop-filter: blur(18px) sepia(.5); -webkit-backdrop-filter: blur(18px) sepia(.5); animation: veil-in .22s ease-out; }
+.open-veil.melt { animation: veil-melt .3s ease-in forwards; }
+@keyframes veil-in { from { opacity: 0; } }
+@keyframes veil-melt { to { opacity: 0; backdrop-filter: blur(0); -webkit-backdrop-filter: blur(0); } }
+.open-chips { position: fixed; z-index: 9980; transform: translate(-50%, calc(-100% - 14px)); display: flex; gap: 4px; animation: veil-in .18s ease-out; }
+.open-chips .chip { background: var(--card); border: 1px solid var(--line); }
+.open-chips .chip.on { background: var(--nest); border-color: var(--nest-b); font-weight: 600; }
+.open-veil[data-say]::after { content: attr(data-say); position: absolute; left: 0; right: 0; bottom: 22%; text-align: center; color: var(--ink); font-size: 15px; }

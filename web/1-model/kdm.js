@@ -4,11 +4,11 @@
 // Purpose:   an encrypted DCP plays on a cinema server only with a KDM made for that server: an XML message that
 //              names   the composition (CPL id, title), the window the keys are valid in, the recipient's certificate,
 //                      the devices trusted to play (a list of thumbprints, or "any" as the server's own business)
-//              carries every content key (AES-128, one per picture, sound, subtitle track file) encrypted for the
+//              carries every content key (AES-128, one per picture, sound, subtitle track wavelet) encrypted for the
 //                      recipient's RSA key (RSA-OAEP, SHA-1), in a block of 138 bytes that repeats what it is for
 //              is signed (RSA-SHA256, XML signature over both parts) by a chain of ST 430-2 certificates (x509.js)
 //            A DKDM is the same message addressed to someone who makes KDMs: with it and the own private key,
-//            kdmFromDkdm() makes a KDM for each cinema server – the keys are opened here and sealed again for it.
+//            kdmFromDkdm() makes a KDM for each cinema server – the keys are opened here and ambered again for it.
 //            The message is written compact (no white space between elements) and already in canonical form, so
 //            what is signed is exactly what is written.
 // In / out:  makeKdm({ signer: { certs: [leaf, …root] DER, key: PKCS#8 }, recipient: DER, cpl: { id, title }, keys:
@@ -76,8 +76,8 @@ export async function makeKdm({ signer, recipient, cpl, keys, from, until, annot
   const chain = await Promise.all(signer.certs.map(readCert)), leaf = chain[0], to = await readCert(recipient);
   if (to.notBefore > from || to.notAfter < until) throw new Error(`kdm: the recipient's certificate is valid ${stamp(to.notBefore)} … ${stamp(to.notAfter)}, the window leaves it`);
   const key = await oaep(to.publicKey);
-  const sealed = [];
-  for (const k of keys) sealed.push(b64(new Uint8Array(await subtle().encrypt({ name: 'RSA-OAEP' }, key, keyBlock({ signerThumbprint: leaf.thumbprint, cplId: cpl.id, type: k.type, id: k.id, from, until, key: k.key })))));
+  const ambered = [];
+  for (const k of keys) ambered.push(b64(new Uint8Array(await subtle().encrypt({ name: 'RSA-OAEP' }, key, keyBlock({ signerThumbprint: leaf.thumbprint, cplId: cpl.id, type: k.type, id: k.id, from, until, key: k.key })))));
   const issuerSerial = (c) => `<ds:X509IssuerName>${esc(c.issuerText)}</ds:X509IssuerName><ds:X509SerialNumber>${c.serial}</ds:X509SerialNumber>`;
   const pub = [
     el('MessageId', `urn:uuid:${uuidOf(id)}`), el('MessageType', TYPE), el('AnnotationText', annotation ?? cpl.title), el('IssueDate', stamp(issued)),
@@ -91,7 +91,7 @@ export async function makeKdm({ signer, recipient, cpl, keys, from, until, annot
     forensic.length ? `<ForensicMarkFlagList>${forensic.map((f) => el('ForensicMarkFlag', `http://www.smpte-ra.org/430-1/2006/KDM#mrkflg-${f}-disable`)).join('')}</ForensicMarkFlagList>` : '',
     '</KDMRequiredExtensions></RequiredExtensions><NonCriticalExtensions></NonCriticalExtensions>',
   ].join('');
-  const priv = sealed.map((c) => `<enc:EncryptedKey><enc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"><ds:DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"></ds:DigestMethod></enc:EncryptionMethod><enc:CipherData><enc:CipherValue>${c}</enc:CipherValue></enc:CipherData></enc:EncryptedKey>`).join('');
+  const priv = ambered.map((c) => `<enc:EncryptedKey><enc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"><ds:DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"></ds:DigestMethod></enc:EncryptionMethod><enc:CipherData><enc:CipherValue>${c}</enc:CipherValue></enc:CipherData></enc:EncryptedKey>`).join('');
   const part = (name, body, canonical) => `<${name} ${canonical ? `${NSDECL} ` : ''}Id="ID_${name}">${body}</${name}>`;
   const digest = async (name, body) => b64(await sha256(enc.encode(part(name, body, true))));
   const ref = (name, d) => `<ds:Reference URI="#ID_${name}"><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"></ds:DigestMethod><ds:DigestValue>${d}</ds:DigestValue></ds:Reference>`;
@@ -120,7 +120,7 @@ export function readKdm(xml) {
     devices: all(pub, 'CertificateThumbprint').map((t) => t.trim()),
     keyIds: all(pub, 'TypedKeyId').map((t) => ({ type: one(t, 'KeyType'), id: uuidOf(one(t, 'KeyId') ?? '') })),
     forensic: all(pub, 'ForensicMarkFlag').map((t) => /mrkflg-(.+)-disable/.exec(t)?.[1] ?? t.trim()),
-    sealed: all(priv, 'CipherValue').map((t) => t.replace(/\s+/g, '')),
+    ambered: all(priv, 'CipherValue').map((t) => t.replace(/\s+/g, '')),
     certs: all(xml, 'X509Certificate').map((t) => fromB64(t)),
   };
 }
@@ -129,7 +129,7 @@ export function readKdm(xml) {
 export async function openKdm(xml, pkcs8) {
   const k = readKdm(xml), key = await subtle().importKey('pkcs8', pkcs8, { name: 'RSA-OAEP', hash: 'SHA-1' }, false, ['decrypt']);
   const keys = [];
-  for (const c of k.sealed) {
+  for (const c of k.ambered) {
     let plain;
     try { plain = new Uint8Array(await subtle().decrypt({ name: 'RSA-OAEP' }, key, fromB64(c))); } catch { throw new Error('kdm: this key does not open the message – it is addressed to another certificate'); }
     keys.push(readBlock(plain));
@@ -140,7 +140,7 @@ export async function openKdm(xml, pkcs8) {
 /**
  * Is a KDM whole and signed by whom it says? Checks: both digests, the signature with the first certificate, every
  * certificate signed by the next (the last by itself), the signer named = the first certificate, every key block's
- * thumbprint is not checked (it is sealed for the recipient). → { ok, why, checked } – checked: null when the message
+ * thumbprint is not checked (it is ambered for the recipient). → { ok, why, checked } – checked: null when the message
  * is not written compact like ours (see Limits).
  */
 export async function checkKdm(xml) {
@@ -160,7 +160,7 @@ export async function checkKdm(xml) {
 }
 
 /**
- * From a DKDM to a KDM for one cinema server: the keys opened with the own key, sealed again for the recipient.
+ * From a DKDM to a KDM for one cinema server: the keys opened with the own key, ambered again for the recipient.
  * dkdm: XML text · own: { certs, key } (the chain the DKDM was addressed to; it signs the new KDM) · recipient: DER
  * · from, until: inside the DKDM's window. → XML text
  */
@@ -172,7 +172,7 @@ export async function kdmFromDkdm({ dkdm, own, recipient, from, until, annotatio
 
 /** The certificates of a PEM text (a server's certificate, or a chain: leaf first). → [DER] */
 export const certsOf = (pem) => readPem(pem);
-/** A short name for a KDM's file, as the trade writes it: KDM_<title>_<recipient>_<from>_<until>.xml */
+/** A short name for a KDM's wavelet, as the trade writes it: KDM_<title>_<recipient>_<from>_<until>.xml */
 export function fileName(k, recipientName = 'server') {
   const safe = (t) => String(t ?? '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60), day = (ms) => new Date(ms).toISOString().slice(0, 10).replace(/-/g, '');
   return `KDM_${safe(k.cpl.title)}_${safe(recipientName)}_${day(k.from)}_${day(k.until)}.xml`;

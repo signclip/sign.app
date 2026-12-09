@@ -10,7 +10,7 @@
 //              butter    by hand: the paper password, password gestures, every line to write on
 //              teal      when: roadmap, sessions, the steps of a way, how new a take is (dark = new)
 //              dark      the picture (video window) · grey: no meaning (numbers, index, roles, clusters)
-//            Drawings: arcs (the field as a ring) · tile (a sharing point as in the sharing menu, no layers) ·
+//            Drawings: arcs (the field as a ring) · card (a sharing point as in the sharing menu, no layers) ·
 //            big numbers · weeks · index (folders → tables) · step (a pictured way).
 // Depends:   1-model/pdf.js (fit, textWidth)
 // Test:      tests/model.test.mjs (emergency sheet)
@@ -28,7 +28,7 @@ export const INK = {
   hand: '#e2bf4f', handSoft: '#ffe9a0', handTint: '#fff8e1',
   time: '#6fbcc0', timeSoft: '#cde9ea', timeTint: '#eef8f8',
 };
-/** Where the strands sit in the app: degrees from the top, clockwise (ring.js ARCS), and tile sides (SIDES). */
+/** Where the strands sit in the app: degrees from the top, clockwise (ring.js ARCS), and card sides (SIDES). */
 export const ARCS = { l: [-30, 30], a: [60, 140], x: [140, 220], v: [220, 300] };
 export const SIDES = { l: 'top', a: 'right', x: 'bottom', v: 'left' };
 export const KIND_DE = { v: 'visuell', a: 'Ton', x: 'Text', l: 'landmarks', m: 'Maske' }; // as the app says (locales/de.json kind.*)
@@ -64,12 +64,12 @@ export function arcs(p, cx, cy, r, { counts = null, width = 3, window = null, li
 }
 
 /**
- * A sharing point as a tile of the sharing menu (no layers, 14.11.): rounded square, a bar on the side of each strand
+ * A sharing point as a card of the sharing menu (no layers, 14.11.): rounded square, a bar on the side of each strand
  * (solid = always, dashed = on a tap, grey = not) with its number outside. outline blue = where it lies; fill blue = brought in ·
- * seal: dot upper left · consent: open rose dot on the bar of each consented strand (as in the app) · run: dot lower
- * right (mint = went through, open = failed) · friend: a person in rose. h: the tile may be lower than wide (the menu: 86 × 64).
+ * amber: dot upper left · consent: open rose dot on the bar of each consented strand (as in the app) · run: dot lower
+ * right (mint = went through, open = failed) · friend: a person in rose. h: the card may be lower than wide (the menu: 86 × 64).
  */
-export function tile(p, cx, cy, s, { h = s, counts = {}, bars = {}, fill = INK.card, stroke = INK.where, width = 1, dashed = false, seal = false, run = null, consent = [], friend = false, number = null, edges = true } = {}) {
+export function card(p, cx, cy, s, { h = s, counts = {}, bars = {}, fill = INK.card, stroke = INK.where, width = 1, dashed = false, amber = false, run = null, consent = [], friend = false, number = null, edges = true } = {}) {
   const x = cx - s / 2, y = cy - h / 2, r = Math.min(14, Math.min(s, h) * 0.22), o = 3, fs = Math.max(6, Math.min(7.5, h / 8));
   p.rect(x, y, s, h, { r, fill, stroke, width, dash: dashed ? [3, 2] : null });
   for (const k of edges ? ['l', 'a', 'x', 'v'] : []) {
@@ -85,7 +85,7 @@ export function tile(p, cx, cy, s, { h = s, counts = {}, bars = {}, fill = INK.c
     else if (side === 'left') p.text(x - o - 4, cy + 2.5, label, { size: fs, align: 'right' });
     else p.text(x + s + o + 4, cy + 2.5, label, { size: fs });
   }
-  if (seal) p.circle(x + 7, y + 7, 2.2, { fill: INK.fg });
+  if (amber) p.circle(x + 7, y + 7, 2.2, { fill: INK.fg });
   if (run) p.circle(x + s - 7, y + h - 7, 2.6, run === 'ok' ? { fill: INK.safe } : { stroke: INK.safe, width: 0.8 });
   if (friend) {
     p.circle(cx, cy - h * 0.1, h * 0.1, { fill: INK.who });
@@ -94,7 +94,7 @@ export function tile(p, cx, cy, s, { h = s, counts = {}, bars = {}, fill = INK.c
 }
 
 /** Big numbers in a row: [{ value, label }] (no colour: a number means nothing beyond itself). */
-export function tiles(p, { x, y, w, h }, list) {
+export function cards(p, { x, y, w, h }, list) {
   const gap = 8, tw = (w - gap * (list.length - 1)) / list.length;
   list.forEach((t, i) => {
     const tx = x + i * (tw + gap);

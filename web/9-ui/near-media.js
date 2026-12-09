@@ -1,10 +1,10 @@
-// near-media.js — picture and sound through the sealed pipe, where WebRTC cannot go (30.11., user: „Setze alle
+// near-media.js — picture and sound through the ambered pipe, where WebRTC cannot go (30.11., user: „Setze alle
 //                 vollständig um“ – „Bild und Ton über WLAN Aware“; 01.12.: „auch Bild hindurchgehen“ – also to and
 //                 from an iPhone; „Klappt Bild, Audio und Context von Android zu iPhone“ – sound too).
 //
 // Purpose:   Wi-Fi Aware gives the two phones only link-local IPv6 addresses; the browser's WebRTC takes none of those
 //            for a connection (it cannot bind them), so camera and microphone are packed here instead and go through
-//            the pipe (1-model/near-wire.js sendMedia / onmedia), sealed like everything else:
+//            the pipe (1-model/near-wire.js sendMedia / onmedia), ambered like everything else:
 //              out   camera → every frame made small (long side ≤ SIDE) → H.264 or VP8 (WebCodecs VideoEncoder), a
 //                    whole picture (key) every KEY_MS and whenever someone joins or fell behind · microphone → Opus.
 //                    The frames come from MediaStreamTrackProcessor (Chromium, the Android app) or, where it is missing

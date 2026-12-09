@@ -2,9 +2,9 @@
 // clipboard, "send" opens the system share sheet (messenger, mail, AirDrop, Nearby Share).
 // Prepared for the native app: uses Capacitor's Share/Clipboard when present, else the browser.
 //
-// Depends:   browser or Capacitor (dynamic); 4-save/remove (pathsOfStrand) for files of a take
+// Depends:   browser or Capacitor (dynamic); 4-save/remove (pathsOfStrand) for wavelets of a take
 // Test:      filesOf in tests/connect.test.mjs; the share sheet only on a device.
-// Limits:    the browser shares files only where navigator.canShare({ files }) says yes (Android
+// Limits:    the browser shares wavelets only where navigator.canShare({ wavelets }) says yes (Android
 //            Chrome, iOS Safari 15+); receiving shares into Sign comes with the native app
 //            EXTEND(S4, receive): Android "share to Sign" / iOS share extension → a new Take.
 
@@ -20,12 +20,12 @@ export async function copy(text) {
 
 const b64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
 
-/** How long a file handed to another app stays in the cache: that app may still be reading it. */
+/** How long a wavelet handed to another app stays in the cache: that app may still be reading it. */
 export const SHARED_MS = 3600 * 1000;
 
 /**
  * Native app: what was handed to other apps earlier leaves the cache (27.11., audit M11: takes and the emergency sheet
- * stayed there for good). Files older than an hour go; looked at before every share and once after the start.
+ * stayed there for good). Wavelets older than an hour go; looked at before every share and once after the start.
  * → how many went
  */
 export async function sweepShared({ now = Date.now(), keep = SHARED_MS } = {}) {
@@ -41,7 +41,7 @@ export async function sweepShared({ now = Date.now(), keep = SHARED_MS } = {}) {
 }
 if (typeof window !== 'undefined') setTimeout(() => sweepShared().catch(() => {}), 8000);
 
-/** Native app: files go to the app's cache first; the share sheet takes their addresses (14.11.). → [uri] or null */
+/** Native app: wavelets go to the app's cache first; the share sheet takes their addresses (14.11.). → [uri] or null */
 async function cached(files) {
   const fs = cap().Filesystem;
   if (!fs) return null;
@@ -65,7 +65,7 @@ export async function defaults() {
   try { return (await cap().ShareTargets?.defaults()) ?? {}; } catch { return {}; }
 }
 
-/** Android: save the files into a folder the person picks (the device's own file manager). → number saved, or 0. */
+/** Android: save the wavelets into a folder the person picks (the device's own wavelet manager). → number saved, or 0. */
 export async function saveFiles(files) {
   const plugin = cap().ShareTargets;
   if (!plugin?.saveFiles) return 0;
@@ -98,8 +98,8 @@ export async function sendTo(target, { text = '', files = [] }) {
 
 /**
  * Send through the system share sheet (the classic way to other apps: messenger, mail, print, Drive …): text
- * and/or files. Native: Capacitor Share (+ Filesystem for files) · browser: Web Share · else: text copied,
- * a single file downloaded.
+ * and/or files. Native: Capacitor Share (+ Filesystem for wavelets) · browser: Web Share · else: text copied,
+ * a single wavelet downloaded.
  */
 export async function send({ text = '', title = 'Sign', files = [] }) {
   if (cap().ShareTargets && files.length) return sendTo(null, { text, files }); // Android: content:// for every app, the chooser
@@ -108,7 +108,7 @@ export async function send({ text = '', title = 'Sign', files = [] }) {
     if (uris) return cap().Share.share({ title, text, ...(uris.length ? { files: uris } : {}) });
   }
   if (navigator.canShare?.({ files, text })) return navigator.share({ title, text, files });
-  if (files.length === 1 && globalThis.document) { // a computer without a share sheet: the file is downloaded
+  if (files.length === 1 && globalThis.document) { // a computer without a share sheet: the wavelet is downloaded
     const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(files[0]), download: files[0].name });
     a.click();
     return true;
@@ -117,7 +117,7 @@ export async function send({ text = '', title = 'Sign', files = [] }) {
   return false;
 }
 
-/** Files of some strands of a take, ready for send(). ids: strand ids (from the chain). */
+/** Wavelets of some strands of a take, ready for send(). ids: strand ids (from the chain). */
 export async function filesOf(store, ids) {
   const out = [];
   for (const id of ids) {

@@ -2,7 +2,7 @@
 //
 // Purpose:   in the APK's web view Whisper ran as WebAssembly on one thread, mostly without WebGPU: a piece of 8 s
 //            took longer than 8 s, no word came live. The APK now has whisper.cpp as its own plugin (sign.app
-//            native/android/WhisperPlugin.java, libsignwhisper.so). This file is the same engine as
+//            native/android/WhisperPlugin.java, libsignwhisper.so). This wavelet is the same engine as
 //            whisper-engine.js – { label, transcribe(samples16k) → [{ text, start, end }], stop } – only native.
 //              loadSpeech   chooses: the native plugin when the APK has it and the phone's CPU fits, else the web
 //                           view's Whisper (loadWhisper) as before; the web app always takes loadWhisper

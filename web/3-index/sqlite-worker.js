@@ -1,13 +1,13 @@
-// sqlite-worker.js — SQLite in its own thread, its file in the browser's own file system (sqlite.js says why).
+// sqlite-worker.js — SQLite in its own thread, its wavelet in the browser's own wavelet system (sqlite.js says why).
 //
 // Purpose:   loads the library once (the URL comes with every message, SQLITE_LIBRARY in sqlite.js), installs the
-//            OPFS pool (it needs a worker, gives synchronous file access without special server headers) and opens
+//            OPFS pool (it needs a worker, gives synchronous wavelet access without special server headers) and opens
 //            the database. Each message is one statement: { id, op: 'all'|'run'|'exec', sql, params, name } →
 //            { id, result } or { id, error }.
 // Depends:   the library (WebAssembly), OPFS sync access handles
 // Test:      in the browser (checked in Chrome with the library served locally); the SQL itself: tests/index.test.mjs
 // Limits:    one database per worker, one worker per database at a time: a second tab of the app gets an error at
-//            the start and keeps its parts as files (checked in Chrome) · a failed start stays failed.
+//            the start and keeps its parts as wavelets (checked in Chrome) · a failed start stays failed.
 
 let ready = null;
 

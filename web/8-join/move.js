@@ -1,38 +1,38 @@
 // move.js — a person's own sharing point goes to another location (28.11., user: "wie was und von nach wie beim sharing
 //            point geordnet", "bestätigt von jedem individuell oder im Hintergrund und die App erkennt es").
 //
-// Purpose:   the moon tells each device of a person where her sharing point goes – with the relation of SCHEMA G4a:
+// Purpose:   the moon tells each device of a person where her sharing point goes – with the sharing line of SCHEMA G4a:
 //              {} {:sharing-point.1} {:sharing-point.2} (always)   from her location to the new one, everything
-//            (ask) instead of (always) = she confirms it herself. The relation, both locations and the access to the new
-//            one (a grant for this device's access key) are sealed for the device's pickup key and laid in join/ as
-//              join/(join u_<her hello> sharing-point to<8>)…chain.sign   ·   ((sharing-point) (u_…) (sealed …))
+//            (ask) instead of (always) = she confirms it herself. The sharing line, both locations and the access to the new
+//            one (a grant for this device's line knot) are ambered for the device's view knot and laid in join/ as
+//              join/(join u_<her hello> sharing-point to<8>)…chain.sign   ·   ((sharing-point) (u_…) (ambered …))
 //            to<8>: the first 8 signs of the new path's hash – so the moon knows a note for this location is there,
 //            and nobody reading join/ learns the path.
-//            sealed by the moon (a signer), like the quiet note. join/ is readable through its link: outside the seal
+//            waveletmarked by the moon (a signer), like the quiet note. join/ is readable through its link: outside the amber
 //            stands only the u_ of her hello. Her device (share-group.js followJoins) takes the new sharing point and,
 //            with (always), connects the two – the copy runs in the background (2-storage/upkeep.js); with (ask) it
-//            waits as a tile until she taps it.
+//            waits as a card until she taps it.
 //            Where a person lies is never shown in the app: project.json "accounts" says where accounts go (all, or
 //            one person), the moon's device writes the notes by itself (moveTarget, movesFor).
 //            When everything is over (the rule old → new ran and copied nothing more), her device asks for the old
 //            location to go quiet – like a remove request (remove-request.js), dropped into the tide's hello/:
 //              hello/(quiet sharing-point)@(Name)…chain.sign   ·   :sharing-point.1=(…) · {:sharing-point.1} (quiet)
-//            sealed by her device; the moon honours it when the seal is one of her devices (askQuiet, quietAsks).
-// Depends:   join.js (readHello, devicesOf), grant.js, 1-model (file, ids, crypto, filename), 2-storage/relations.js
+//            waveletmarked by her device; the moon honours it when the waveletmark is one of her devices (askQuiet, quietAsks).
+// Depends:   join.js (readHello, devicesOf), grant.js, 1-model (wavelet, ids, crypto, wavelet-name), 2-storage/sharing-line.js
 // Test:      tests/move.test.mjs
 // Limits:    one note per device: a note for a new location replaces the earlier one · into a Nextcloud: one new login
 //            password for her account per move, one app password per device · the 20 newest notes for a device are
 //            read · a target is a bucket (a gateway of project.json "gateways") or the project's Nextcloud ("nextcloud").
 
-import { readFile, headLine, defLine, fileText } from '../1-model/file.js';
+import { readWavelet, headLine, defLine, waveletText } from '../1-model/wavelet.js';
 import { newId, writeId, uOf, newSource } from '../1-model/ids.js';
-import { signed, seal, unseal, checkWitness } from '../1-model/crypto.js';
-import { timeLabel, buildName, readName } from '../1-model/filename.js';
-import { relationLine, readRelation } from '../2-storage/relations.js';
+import { signed, amber, unamber, checkWitness } from '../1-model/crypto.js';
+import { timeLabel, buildName, readName } from '../1-model/wavelet-name.js';
+import { writeSharingLine, readSharingLine } from '../2-storage/sharing-line.js';
 import { nameOf } from './state.js';
 import { readHello, devicesOf } from './join.js';
 import { makeGrant } from './grant.js';
-import { givenGrant } from './room.js';
+import { givenGrant } from './fjord.js';
 import { hashBytes } from '../1-model/hash.js';
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -66,10 +66,10 @@ export async function moveNote({ store, helloPath, from, to, secret, mark = 'alw
   const payload = [secret,
     defLine('sharing-point.1', { hint: from.label, path: from.path }),
     defLine('sharing-point.2', { hint: to.label, path: to.path, id: to.id }),
-    relationLine({ what: [], from: 1, to: 2, marks: [mark] })].join('\n');
+    writeSharingLine({ what: [], from: 1, to: 2, marks: [mark] })].join('\n');
   const at = timeLabel(now), id = newId({ q: signer.device, n: signer.person.id, now }), to8 = await locationWord(to.path);
-  const text = await signed(signer.deviceKey, fileText(headLine('chain', { '!': writeId(id), '@': signer.person.label, "'t": at }), [],
-    [`((${MARK_WORD}) (${u}) (sealed ${await seal(ask.pickup, payload)}))'t(${at})`]));
+  const text = await signed(signer.markKnot, waveletText(headLine('chain', { '!': writeId(id), '@': signer.person.label, "'t": at }), [],
+    [`((${MARK_WORD}) (${u}) (ambered ${await amber(ask.viewKnot, payload)}))'t(${at})`]));
   const path = `join/${buildName({ words: ['join', u, MARK_WORD, to8], time: at, u: uOf(id), kind: 'chain', ext: 'sign' })}`;
   const before = await notesFor(store, u);
   await store.write(path, enc.encode(text));
@@ -86,20 +86,20 @@ const notesFor = async (store, u) => (await store.list('join/')).map((f) => f.pa
   .sort(); // one note per device (moveNote takes the earlier away); more only when that failed
 
 /**
- * Device: the newest note for it, sealed by a trusted signer (signers: { q_: z_ }), opened with its pickup key.
+ * Device: the newest note for it, waveletmarked by a trusted signer (signers: { q_: z_ }), opened with its view knot.
  * → { path, from: { label, path }, to: { label, path, id }, secret, mark } or null
  */
-export async function movedFor(store, u, { pickupKey, signers }) {
+export async function movedFor(store, u, { viewKnotPrivate, signers }) {
   if (!u || !signers) return null;
   for (const p of (await notesFor(store, u)).slice(-20).reverse()) {
     try {
-      const text = dec.decode(await store.read(p)), f = readFile(text), by = f.head.id.q;
+      const text = dec.decode(await store.read(p)), f = readWavelet(text), by = f.head.id.q;
       if (!signers[by] || !(await checkWitness(signers[by], text))) continue;
-      const m = new RegExp(`^\\(\\(${MARK_WORD}\\) \\(${u}\\) \\(sealed ([0-9A-Z]+ [0-9A-Z]+ [0-9A-Z]+)\\)\\)`).exec(f.rows[0]?.text ?? '');
+      const m = new RegExp(`^\\(\\(${MARK_WORD}\\) \\(${u}\\) \\(ambered ([0-9A-Z]+ [0-9A-Z]+ [0-9A-Z]+)\\)\\)`).exec(f.rows[0]?.text ?? '');
       if (!m) continue;
-      const [secret, ...rest] = (await unseal(pickupKey, m[1])).split('\n');
-      const defs = readFile([':chain', ...rest.filter((l) => l.startsWith(':'))].join('\n')).defs;
-      const rel = readRelation(rest.find((l) => l.startsWith('{')) ?? '');
+      const [secret, ...rest] = (await unamber(viewKnotPrivate, m[1])).split('\n');
+      const defs = readWavelet([':chain', ...rest.filter((l) => l.startsWith(':'))].join('\n')).defs;
+      const rel = readSharingLine(rest.find((l) => l.startsWith('{')) ?? '');
       const one = defs.get('sharing-point.1'), two = defs.get('sharing-point.2');
       if (!rel || rel.from !== 1 || rel.to !== 2 || !two?.path) continue;
       return { path: p, from: { label: one?.hint ?? '', path: one?.path ?? '' }, to: { label: two.hint ?? '', path: two.path, id: two.id?.q ?? newSource() }, secret, mark: rel.marks.includes('ask') ? 'ask' : 'always' };
@@ -111,7 +111,7 @@ export async function movedFor(store, u, { pickupKey, signers }) {
 /**
  * Moon: notes for every device of one person whose location is to change. tide: where her hellos lie (within/) ·
  * user: n_… · from: { label, path } · gateway: the new object storage · mark · signer. A device that already has a
- * note for this location gets none again; a device without an access key (older than 21.11.) cannot use a grant.
+ * note for this location gets none again; a device without a line knot (older than 21.11.) cannot use a grant.
  * → how many notes were written
  */
 export async function movesFor({ tide, user, label = '', from, gateway = null, into = null, mark = 'always', signer, whole = null, now = Date.now() }) {
@@ -122,11 +122,11 @@ export async function movesFor({ tide, user, label = '', from, gateway = null, i
   for (const d of await devicesOf(tide, user)) {
     const u = readName(nameOf(d.helloPath))?.u;
     const ask = readHello(dec.decode(await tide.read(d.helloPath)));
-    if (!u || (!into && !ask.access)) continue; // a grant needs the device's access key (since 21.11.)
+    if (!u || (!into && !ask.lineKnot)) continue; // a grant needs the device's line knot (since 21.11.)
     if (await sameTarget(tide, u, path)) continue; // this device has its note for this location already
     const to = { label: label || ask.person.label, path, id: newSource() };
     const secret = into ? await into.secret(ask, to.id)
-      : JSON.stringify({ user: String(user).toLowerCase(), grants: { [to.id]: whole ? await givenGrant({ whole, signer, device: ask.device, access: ask.access, prefix, now }) : await makeGrant({ signer, device: ask.device, access: ask.access, prefix, now }) } }); // through the moon's g (29.11.)
+      : JSON.stringify({ user: String(user).toLowerCase(), grants: { [to.id]: whole ? await givenGrant({ whole, signer, device: ask.device, lineKnot: ask.lineKnot, prefix, now }) : await makeGrant({ signer, device: ask.device, lineKnot: ask.lineKnot, prefix, now }) } }); // through the moon's g (29.11.)
     await moveNote({ store: tide, helloPath: d.helloPath, from, to, secret, mark, signer, now });
     written += 1;
   }
@@ -163,9 +163,9 @@ async function sameTarget(tide, u, path) {
 }
 
 /** Device: everything is over – the old location may go quiet. from: { label, path } · → path in hello/ */
-export async function askQuiet({ store, from, device, person, deviceKey, now = Date.now() }) {
+export async function askQuiet({ store, from, device, person, markKnot, now = Date.now() }) {
   const id = newId({ q: device, n: person.id, now }), at = timeLabel(now);
-  const text = await signed(deviceKey, fileText(headLine('chain', { '!': writeId(id), '@': person.label, "'t": at }),
+  const text = await signed(markKnot, waveletText(headLine('chain', { '!': writeId(id), '@': person.label, "'t": at }),
     [defLine('sharing-point.1', { hint: from.label, path: from.path })], [`{:sharing-point.1} (quiet)'t(${at})`]));
   const path = `hello/${buildName({ words: ['quiet', MARK_WORD], person: person.label, time: at, u: uOf(id), kind: 'chain', ext: 'sign' })}`;
   await store.write(path, enc.encode(text));
@@ -182,11 +182,11 @@ export async function quietAsks(tide) {
     const n = readName(nameOf(f.path));
     if (!n?.words?.includes('quiet') || !n.words.includes(MARK_WORD)) continue;
     try {
-      const text = dec.decode(await tide.read(f.path)), file = readFile(text), user = String(file.head.id.n ?? '').toLowerCase();
-      const one = file.defs.get('sharing-point.1');
-      if (!user || !one?.path || !/^\{:sharing-point\.1\} \(quiet\)/.test(file.rows[0]?.text ?? '')) continue;
-      const keys = (await devicesOf(tide, user)).filter((d) => d.device?.id === file.head.id.q).map((d) => d.device.key);
-      if (!keys.length || !(await checkWitness(keys[0], text))) continue; // not sealed by one of her devices: says nothing
+      const text = dec.decode(await tide.read(f.path)), wavelet = readWavelet(text), user = String(wavelet.head.id.n ?? '').toLowerCase();
+      const one = wavelet.defs.get('sharing-point.1');
+      if (!user || !one?.path || !/^\{:sharing-point\.1\} \(quiet\)/.test(wavelet.rows[0]?.text ?? '')) continue;
+      const keys = (await devicesOf(tide, user)).filter((d) => d.device?.id === wavelet.head.id.q).map((d) => d.device.key);
+      if (!keys.length || !(await checkWitness(keys[0], text))) continue; // not waveletmarked by one of her devices: says nothing
       out.push({ path: f.path, user, from: { label: one.hint ?? '', path: one.path } });
     } catch { /* not readable: says nothing */ }
   }

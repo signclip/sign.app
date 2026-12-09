@@ -1,12 +1,12 @@
 // share-group.js — groups in the sharing menu: a folder with a read link and a drop link (8-join/group.js).
 //
-// Purpose:   signer: ↑ on the tile of my own Nextcloud folder = it becomes a group (read link + drop link);
-//                    ↑ again = new links (the old stop), a new sealed join for everyone who joined.
+// Purpose:   signer: ↑ on the card of my own Nextcloud folder = it becomes a group (read link + drop link);
+//                    ↑ again = new links (the old stop), a new ambered join for everyone who joined.
 //                    The invitation (name, read link, drop link) goes onto the clipboard to send.
-//                    Each hello in the folder shows as a circle; a tap welcomes (sealed join with both links).
-//            member: one paste of the invitation brings the group in as one tile and says hello into the
+//                    Each hello in the folder shows as a circle; a tap welcomes (ambered join with both links).
+//            member: one paste of the invitation brings the group in as one card and says hello into the
 //                    drop (my keys, my name); when the signer's join is there, the app takes it and follows
-//                    renewed links by itself. The circles beside the tile show where it stands:
+//                    renewed links by itself. The circles beside the card show where it stands:
 //                    one = hello sent · two = joined (the sharing icon growing).
 // Depends:   browser; 2-storage (nextcloud, sharing-point, spec), 8-join (group, join), 9-ui (device-keys,
 //            system-share)
@@ -17,7 +17,7 @@
 import { note as debugNote } from './debug.js';
 import { WebDavStore } from '../2-storage/webdav.js';
 import { webdavUrl } from '../2-storage/nextcloud.js';
-import { readFile } from '../1-model/file.js';
+import { readWavelet } from '../1-model/wavelet.js';
 import { Nextcloud } from '../2-storage/nextcloud.js';
 import { readDescription, signerKeys } from '../2-storage/sharing-point.js';
 import { readPaste } from '../2-storage/spec.js';
@@ -33,7 +33,7 @@ import { sayHello, answerFor, join, advance, readHello, quieted } from '../8-joi
 import { honorRemove } from '../8-join/remove-request.js';
 import { welcome as welcomeWithAccount, welcomeDevice, welcomeThere, arrive, nextcloudPlace, deviceAccess } from '../8-join/welcome.js';
 import { welcomeBack, listAccounts, setEnabled } from '../8-join/accounts.js';
-import { wholeGrant, tideGrant } from '../8-join/room.js';
+import { wholeGrant, tideGrant } from '../8-join/fjord.js';
 import { knownFolder, userOf } from '../8-join/known.js';
 import { isAgain, tideView } from '../8-join/tide.js';
 import { moveTarget, moveAim, movedFor, movesFor, movedTo, askQuiet, quietAsks, allMoved } from '../8-join/move.js';
@@ -41,10 +41,10 @@ import { ruleKey } from '../2-storage/upkeep.js';
 import { mirrorTides } from '../8-join/mirror.js';
 import { sayRename } from '../8-join/rename.js';
 import { QUOTA } from '../8-join/provision.js';
-import { readName, timeLabel } from '../1-model/filename.js';
+import { readName, timeLabel } from '../1-model/wavelet-name.js';
 import { moonsOf, nameMoon } from '../8-join/key-for.js';
 import { newSource } from '../1-model/ids.js';
-import { deviceKeys, joins, accessKey } from './device-keys.js';
+import { deviceKeys, joins, lineKnot } from './device-keys.js';
 import { copy } from './system-share.js';
 import { signerLook, touchOnWelcome } from './share-swarm.js';
 import { pocket } from './pocket.js';
@@ -53,19 +53,19 @@ const dec = new TextDecoder();
 
 /** The group of a label in the list: its read and drop entries (both links), or null. */
 export function groupOf(ctx, label) {
-  const tiles = (ctx.every ?? ctx.all)().filter((t) => t.label === label);
-  const read = tiles.find((t) => t.drop);
-  return read ? { read, drop: ctx.tileOf(read.drop) } : null;
+  const cards = (ctx.every ?? ctx.all)().filter((t) => t.label === label);
+  const read = cards.find((t) => t.drop);
+  return read ? { read, drop: ctx.cardOf(read.drop) } : null;
 }
 
 export const signerOf = async (ctx) => {
   const keys = await deviceKeys();
-  return { device: ctx.device, person: ctx.person, deviceKey: keys.device };
+  return { device: ctx.device, person: ctx.person, markKnot: keys.markKnot };
 };
 
-/** My check key as it stands in a sharing-point.sign: "q_… z_…" (public; ↑ on the own tile copies it for project.json). */
+/** My check key as it stands in a sharing-point.sign: "q_… z_…" (public; ↑ on the own card copies it for project.json). */
 export async function checkKey(ctx) {
-  return `${ctx.device} z_${(await deviceKeys()).device.public}`;
+  return `${ctx.device} z_${(await deviceKeys()).markKnot.public}`;
 }
 
 /**
@@ -77,11 +77,11 @@ export async function trustedHere(ctx, store) {
   const pinned = signerOfText(ctx.tideSigner);
   if (!pinned) return true;
   const trusted = await trustedSigners(pinned, await certificatesIn(store).catch(() => []));
-  return trusted[ctx.device] === (await deviceKeys()).device.public;
+  return trusted[ctx.device] === (await deviceKeys()).markKnot.public;
 }
 
 /**
- * project.json signer → { q_…: key, … } as signerKeys gives it, or null. One anchor ("q_… z_…") or several (22.11.: the
+ * project.json signer → { q_…: key, … } as signerKeys gives it, or null. One tidemark ("q_… z_…") or several (22.11.: the
  * moon device and the paper): a list, or one text with a line or comma between them. Only public halves: the paper's
  * private half is the code on the sheet.
  */
@@ -91,9 +91,9 @@ export function signerOfText(text) {
 }
 
 /**
- * The moons of the project's tide (30.11., 8-join/key-for.js moonsOf): whom a device gives its key to when a sealed
+ * The moons of the project's tide (30.11., 8-join/key-for.js moonsOf): whom a device gives its key to when an ambered
  * sharing point of its own is also consented. Read through the tide's link (its description, the copy in join/),
- * believed only when a signer the project trusts sealed it. Asked at most every 5 min. → [{ id, label, pickup }]
+ * believed only when a signer the project trusts ambered it. Asked at most every 5 min. → [{ id, label, viewKnot }]
  */
 let moonsKept = { at: 0, list: [] };
 export async function moonsOfTide(ctx, { now = Date.now(), again = false } = {}) {
@@ -107,20 +107,20 @@ export async function moonsOfTide(ctx, { now = Date.now(), again = false } = {})
   return list;
 }
 
-/** Moon: the view all a known person gave this device (she consented at her sealed folder), for the hello back of her next device; null when there is none or it cannot be read now. */
+/** Moon: the view all a known person gave this device (she consented at her ambered folder), for the hello back of her next device; null when there is none or it cannot be read now. */
 // The moon gives a known person's next device the access to her account, never her keys (05.12., user: „sollte direkt von
-// Gerät zu Gerät sein“): her keys come from a device of hers (share-seal.js giveDevice) or her paper. Her choice to be
+// Gerät zu Gerät sein“): her keys come from a device of hers (share-amber.js giveDevice) or her paper. Her choice to be
 // helped by the moon as well lands here, when it is built (TODO sharing point: restore by the moon).
 const herKey = async () => null;
 
 /**
- * Moon: this device stands in the tide's description with its pickup key (30.11.) – before every welcome, so whoever
+ * Moon: this device stands in the tide's description with its view knot (30.11.) – before every welcome, so whoever
  * comes in can give it her key. store: the tide's folder. → true when the description changed
  */
 export async function nameThisMoon(ctx, store) {
   const keys = await deviceKeys();
-  return nameMoon({ store, signer: { device: ctx.device, deviceKey: keys.device, label: ctx.person.label },
-    moon: { id: ctx.device, key: keys.device.public, pickup: keys.pickup.public, label: ctx.person.label }, time: timeLabel(Date.now()) });
+  return nameMoon({ store, signer: { device: ctx.device, markKnot: keys.markKnot, label: ctx.person.label },
+    moon: { id: ctx.device, key: keys.markKnot.public, viewKnot: keys.viewKnot.public, label: ctx.person.label }, time: timeLabel(Date.now()) });
 }
 
 /** Signer: ↑ on my own Nextcloud folder → make the group, or renew its links. */
@@ -138,7 +138,7 @@ export async function makeOrRenew(ctx, n) {
     const members = paths.filter((p) => p.startsWith('hello/') && p.endsWith('.chain.sign') && answerFor(paths, p));
     const tokens = [before.read.n, before.drop.n].map((x) => /\/public\.php\/dav\/files\/([^/]+)/.exec(s.entries[x - 1]?.path ?? '')?.[1]).filter(Boolean); // the group's own links: a link given out to view stays
     ({ group } = await renewGroup(nc, { folder, label, tokens, store: sp.store, members, signer: await signerOf(ctx) }));
-    await ctx.renewKey?.(n).catch(() => {}); // sealed: a new key for my devices within now (28.11.)
+    await ctx.renewKey?.(n).catch(() => {}); // ambered: a new key for my devices within now (28.11.)
     for (const x of [Math.max(before.read.n, before.drop.n), Math.min(before.read.n, before.drop.n)]) await edit({ remove: x });
   } else {
     group = await makeGroup(nc, { folder, label });
@@ -149,7 +149,7 @@ export async function makeOrRenew(ctx, n) {
 }
 
 /**
- * Signer, object storage (22.11.): ↑ on my own folder behind the gateway → the group's two tiles with tide grants (anyone
+ * Signer, object storage (22.11.): ↑ on my own folder behind the gateway → the group's two cards with tide grants (anyone
  * with the invitation reads and adds), the invitation copied. Again = renew: new tide grants, the old ones revoked at the
  * gateway; members keep their own grants (from their hello back), so nobody needs a new join.
  */
@@ -161,9 +161,9 @@ async function makeOrRenewHere(ctx, n) {
   if (before) {
     for (const x of [before.read, before.drop]) {
       const tide = readGrant(chainOf(await keychain.get(s.entries[x.n - 1].id).catch(() => null)).at(-1));
-      if (tide?.access === '*') await sp.store.revoke(tide.id).catch(() => {}); // the old invitation opens nothing any more
+      if (tide?.lineKnot === '*') await sp.store.revoke(tide.id).catch(() => {}); // the old invitation opens nothing any more
     }
-    await ctx.renewKey?.(n).catch(() => {}); // sealed: a new key for my devices within now (28.11.)
+    await ctx.renewKey?.(n).catch(() => {}); // ambered: a new key for my devices within now (28.11.)
     for (const x of [Math.max(before.read.n, before.drop.n), Math.min(before.read.n, before.drop.n)]) await edit({ remove: x });
   }
   for (const [i, link] of group.sharingPoints.entries()) {
@@ -177,7 +177,7 @@ async function makeOrRenewHere(ctx, n) {
 
 /**
  * Groups in the object storage (22.11., user: "Gruppen als eigenständige Ordner wie bei Nextcloud"): the moon's device,
- * the project's signer, keeps a Groups tile at <gateway>/s3/groups/ with a grant it seals itself (rw groups/). ← on it =
+ * the project's signer, keeps a Groups card at <gateway>/s3/groups/ with a grant it ambers itself (rw groups/). ← on it =
  * a new folder groups/<name>/ (share-accounts newGroup): a group outlives the account of any one person.
  */
 export async function ensureGroupsHere(ctx, project) {
@@ -186,20 +186,20 @@ export async function ensureGroupsHere(ctx, project) {
   const there = ctx.s.entries.find((e) => e.path === path);
   if (there) return there;
   const pinned = signerOfText(ctx.tideSigner), keys = await deviceKeys();
-  if (pinned && pinned[ctx.device] !== keys.device.public) return null; // only the project's signer seals it for itself
+  if (pinned && pinned[ctx.device] !== keys.markKnot.public) return null; // only the project's signer ambers it for itself
   const id = newSource();
-  await ctx.keychain.set(id, await makeGrant({ signer: await signerOf(ctx), device: { label: ctx.person?.label ?? '', id: ctx.device, key: keys.device.public }, access: keys.access.public, prefix: 'groups/' }));
+  await ctx.keychain.set(id, await makeGrant({ signer: await signerOf(ctx), device: { label: ctx.person?.label ?? '', id: ctx.device, key: keys.markKnot.public }, lineKnot: keys.lineKnot.public, prefix: 'groups/' }));
   await ctx.edit({ add: { label: project.groups || 'Groups', path, id } });
   return ctx.s.entries.find((e) => e.path === path) ?? null;
 }
 
 /**
- * Is this device the project's signer (27.11.)? project.json names the anchors: only they seal grants the gateway
+ * Is this device the project's signer (27.11.)? project.json names the tidemarks: only they amber grants the gateway
  * counts. Nothing named yet (a project being set up): a device holding the moon's Nextcloud login may, as before.
  */
 export async function signerHere(ctx) {
   const pinned = signerOfText(ctx.tideSigner), keys = await deviceKeys();
-  return pinned ? pinned[ctx.device] === keys.device.public : Boolean(ctx.moon?.server);
+  return pinned ? pinned[ctx.device] === keys.markKnot.public : Boolean(ctx.moon?.server);
 }
 
 let whole = null, tideHeld = null; // the moon's grant over the whole bucket, made once per session (the gateway remembers a chain it checked)
@@ -209,12 +209,12 @@ export async function wholeHere(ctx) {
   const keys = await deviceKeys();
   whole ??= await wholeGrant(await signerOf(ctx), keys); // g m over the bucket: gives and manages, reads nothing (29.11.)
   tideHeld ??= await tideGrant(await signerOf(ctx), keys); // rw moon/: its tide
-  return { grant: whole, tide: tideHeld, access: async () => keys.access };
+  return { grant: whole, tide: tideHeld, lineKnot: async () => keys.lineKnot };
 }
 
 /**
  * The moon in the object storage (27.11., user: "die tide ist ein Ordner im moon-Konto oder auf dem Objektspeicher"):
- * the signer's device keeps a tile at <gateway>/s3/moon/ with a grant it seals itself (rw moon/). Its hello/ join/
+ * the signer's device keeps a card at <gateway>/s3/moon/ with a grant it ambers itself (rw moon/). Its hello/ join/
  * within/ quiet/ are the project's tide there. → the entry, or null (no gateway, or not the signer's device)
  */
 export async function ensureMoonHere(ctx, project) {
@@ -223,7 +223,7 @@ export async function ensureMoonHere(ctx, project) {
   const there = ctx.s.entries.find((e) => e.path === path);
   if (there) return there;
   const keys = await deviceKeys(), id = newSource();
-  await ctx.keychain.set(id, await makeGrant({ signer: await signerOf(ctx), device: { label: ctx.person?.label ?? '', id: ctx.device, key: keys.device.public }, access: keys.access.public, prefix: TIDE_THERE }));
+  await ctx.keychain.set(id, await makeGrant({ signer: await signerOf(ctx), device: { label: ctx.person?.label ?? '', id: ctx.device, key: keys.markKnot.public }, lineKnot: keys.lineKnot.public, prefix: TIDE_THERE }));
   await ctx.edit({ add: { label: project.moon || 'Moon', path, id } });
   return ctx.s.entries.find((e) => e.path === path) ?? null;
 }
@@ -231,7 +231,7 @@ export async function ensureMoonHere(ctx, project) {
 /** The tide in the object storage as the moon reaches it: one store over moon/ (hello/ join/ within/ quiet/). */
 export async function tideThereOf(ctx, project, gateway = gatewayOf(project)) {
   const w = await wholeHere(ctx);
-  return w && gateway ? Object.assign(new GatewayStore({ path: `${gateway.replace(/\/$/, '')}/s3/${TIDE_THERE}`, access: w.access, grant: w.tide, name: 'tide' }), { gateway }) : null;
+  return w && gateway ? Object.assign(new GatewayStore({ path: `${gateway.replace(/\/$/, '')}/s3/${TIDE_THERE}`, lineKnot: w.lineKnot, grant: w.tide, name: 'tide' }), { gateway }) : null;
 }
 
 /** Several buckets (29.11., user): the tide moon/ of each gateway in project.json, in its order. → [store] (each knows .gateway) */
@@ -245,29 +245,29 @@ export const locateIn = (ctx, project) => async (user) => {
   return (first ? await movedTo(first, user, gatewaysOf(project)).catch(() => null) : null) ?? gatewayOf(project);
 };
 
-/** The lines of the tides there – one per bucket (29.11.) –, as project.json keeps them in "tides" (public: they open only join/ to read and hello/ to add). → text or null */
-export async function tideLinesHere(ctx, project) {
-  if (!gatewayOf(project) || !(await signerHere(ctx))) return null;
+/** The tides there – one per bucket (29.11.), as project.json keeps them in "tides" (public: they open only join/ to read and hello/ to add). → [{ read, drop }] (8-join/group.js tideText makes the text) */
+export async function tidesThereLinks(ctx, project) {
+  if (!gatewayOf(project) || !(await signerHere(ctx))) return [];
   const signer = await signerOf(ctx), all = [];
-  for (const gateway of gatewaysOf(project)) { const d = await gatewayTide({ gateway, signer }); all.push(JSON.stringify({ hello: d.drop, join: d.read })); }
-  return `"tides": [${all.join(', ')}]`;
+  for (const gateway of gatewaysOf(project)) all.push(await gatewayTide({ gateway, signer }));
+  return all;
 }
 
-/** The chain that may give grants for a gateway path: a tile of mine there without a side, whose prefix holds it (own folder or Groups). */
+/** The chain that may give grants for a gateway path: a card of mine there without a side, whose prefix holds it (own folder or Groups). */
 async function ownerChainFor(ctx, path) {
   const q = gatewayParts(path);
   const mine = q && ctx.s.entries.filter((e) => { const p = gatewayParts(e.path); return p && !p.side && p.base === q.base && q.prefix.startsWith(p.prefix); }).sort((a, b) => b.path.length - a.path.length)[0];
   return mine ? ctx.keychain.get(mine.id).catch(() => null) : null;
 }
 
-/** Group folders in groups/ of the object storage (their read tiles) with the Groups chain → [[n, store]]. */
+/** Group folders in groups/ of the object storage (their read cards) with the Groups chain → [[n, store]]. */
 async function groupsHere(ctx) {
   const out = [];
   for (const [n, sp] of ctx.s.open) {
     const p = gatewayParts(sp.entry.path);
     if (p?.side !== 'read' || !p.prefix.startsWith('groups/')) continue;
     const grant = await ownerChainFor(ctx, sp.entry.path);
-    if (readGrant(chainOf(grant).at(-1))?.rights === 'rw') out.push([n, new GatewayStore({ path: `${p.base}/s3/${p.prefix}`, access: accessKey, grant, name: sp.entry.label })]);
+    if (readGrant(chainOf(grant).at(-1))?.rights === 'rw') out.push([n, new GatewayStore({ path: `${p.base}/s3/${p.prefix}`, lineKnot, grant, name: sp.entry.label })]);
   }
   return out;
 }
@@ -286,7 +286,7 @@ export async function hellosToWelcome(ctx) {
   const out = [];
   const tide = ctx.moon ? ctx.moonStore?.() : null; // the moon: the tide's folder (found from its links, 15.11.)
   const groupsAt = (label) => (ctx.groups ? new WebDavStore({ base: webdavUrl(ctx.groups.server, ctx.groups.user, label), user: ctx.groups.user, password: ctx.groups.password, name: label }) : null); // Groups (16.11.): its own folders, with rights to move and to honour remove requests
-  const look = [...[...ctx.s.open].filter(([, sp]) => (sp.spec?.kind === 'nextcloud' || (sp.spec?.kind === 'gateway' && !/#(read|add)$/.test(sp.entry.path)) || (ctx.groups && sp.spec?.kind === 'link' && !sp.store?.dropOnly)) && groupOf(ctx, sp.entry.label)) // gateway: my own folder there, not the group's two tiles.filter(([, sp], i, all) => all.findIndex(([, x]) => x.entry.label === sp.entry.label) === i) // one look per group
+  const look = [...[...ctx.s.open].filter(([, sp]) => (sp.spec?.kind === 'nextcloud' || (sp.spec?.kind === 'gateway' && !/#(read|add)$/.test(sp.entry.path)) || (ctx.groups && sp.spec?.kind === 'link' && !sp.store?.dropOnly)) && groupOf(ctx, sp.entry.label)) // gateway: my own folder there, not the group's two cards.filter(([, sp], i, all) => all.findIndex(([, x]) => x.entry.label === sp.entry.label) === i) // one look per group
       .map(([n, sp]) => [n, sp.spec?.kind === 'link' ? groupsAt(sp.entry.label) : sp.store]),
     ...projectTides(ctx, tide).map((store) => [ctx.s.moonN, store]), // the Nextcloud tide and the one in the object storage (27.11.), the first of project.json first (28.11.)
     ...(await groupsHere(ctx))];
@@ -305,7 +305,7 @@ export async function hellosToWelcome(ctx) {
 
 /**
  * Signer, on every look (14.11.): whoever joined moves to within/ (advance: hello, marker, answer); a remove request
- * from the author (sealed by a device of her hello) is honoured by itself, anything else waits in hello/.
+ * from the author (waveletmarked by a device of her hello) is honoured by itself, anything else waits in hello/.
  * Limits: one list of hello/ + per person one more; requests ≤ 20 per look.
  */
 export async function groupUpkeep(store) {
@@ -313,7 +313,7 @@ export async function groupUpkeep(store) {
   const name = (p) => readName(p.slice(p.lastIndexOf('/') + 1));
   const hellos = paths.filter((p) => /\(hello /.test(p) && p.endsWith('.chain.sign'));
   const done = (await store.list('within/')).map((f) => f.path); // hellos already moved there still name her devices
-  const keysOf = async (label) => { // the device keys this person showed in her hellos
+  const keysOf = async (label) => { // the mark knots this person showed in her hellos
     const out = {};
     for (const p of [...hellos, ...done].filter((x) => name(x)?.person === label && x.endsWith('.chain.sign'))) {
       try { const h = readHello(new TextDecoder().decode(await store.read(p))); out[h.device.id] = h.device.key; } catch { /* not a hello */ }
@@ -325,7 +325,7 @@ export async function groupUpkeep(store) {
   for (const label of new Set(markers.map((q) => name(q)?.person).filter(Boolean))) { // her n_: from her hello, or (hello already in within/, join ↑) from her ((join)) marker
     const h = hellos.find((p) => name(p)?.person === label) ?? markers.find((p) => name(p)?.person === label);
     try {
-      const text = new TextDecoder().decode(await store.read(h)), head = readFile(text).head;
+      const text = new TextDecoder().decode(await store.read(h)), head = readWavelet(text).head;
       const person = markers.includes(h) ? { id: head.id.n, label: head['@'] } : readHello(text).person;
       const chosen = hellos.includes(h) ? choices.get(h) : undefined; // the moon's choice in the single view (16.11.)
       await advance({ store, person, folder: (chosen !== undefined ? chosen : await knownFolder(store, label, person.id)) ?? undefined }); // her account folder: chosen, else by ID
@@ -352,18 +352,18 @@ export const choices = {
   },
 };
 
-/** Signer: tap on a hello circle = welcome: both links sealed for that device. into (moon, 16.11.): the account confirmed in the single view, null = new. */
+/** Signer: tap on a hello circle = welcome: both links ambered for that device. into (moon, 16.11.): the account confirmed in the single view, null = new. */
 export async function welcome(ctx, { n, helloPath, store = null }, { into } = {}) {
   const sp = { ...ctx.s.open.get(n), ...(store ? { store } : {}) }; // the tide's folder when the moon welcomes (15.11.)
   const g = groupOf(ctx, sp.entry.label);
   const sharingPoints = g ? [g.read, g.drop].map((x) => ({ label: x.label, path: ctx.s.entries[x.n - 1].path, id: null })) : [];
-  if (ctx.moon) { // the moon app (14.11.): an own account for the person (QUOTA), its app password sealed into the answer
+  if (ctx.moon) { // the moon app (14.11.): an own account for the person (QUOTA), its app password ambered into the answer
     if (!(await trustedHere(ctx, sp.store))) { // her device would refuse the answer: no account made for nothing (21.11.)
       debugNote({ method: 'join', where: 'welcome', error: `this device ${ctx.device} is not the project's signer`, ms: 0 });
       return ctx.say(ctx.t('tide.notSigner'));
     }
     await describeJoin(sp.store); // the signer's keys readable through the tide
-    await nameThisMoon(ctx, sp.store).catch((err) => debugNote({ method: 'join', where: 'moon pickup', error: String(err?.message ?? err).slice(0, 200), ms: 0 })); // and its pickup key (30.11.): whoever consents with a sealed sharing point gives it her key
+    await nameThisMoon(ctx, sp.store).catch((err) => debugNote({ method: 'join', where: 'moon viewKnot', error: String(err?.message ?? err).slice(0, 200), ms: 0 })); // and its view knot (30.11.): whoever consents with an ambered sharing point gives it her key
     const hello = readHello(new TextDecoder().decode(await sp.store.read(helloPath))), asker = hello.person;
     const known = into !== undefined ? into : await knownFolder(sp.store, asker.label, asker.id); // the moon's choice in the single view (16.11.), else her ID (paper); her account, a new app password
     choices.set(helloPath, into); // join ↑ and the upkeep follow the same choice
@@ -386,19 +386,19 @@ export async function welcome(ctx, { n, helloPath, store = null }, { into } = {}
   } else if (sharingPoints.length) {
     const here = sp.spec?.kind === 'gateway' ? { gateway: { grants: await ownerChainFor(ctx, sp.entry.path) } } : {}; // object storage: her own grant, chained to mine (own folder or Groups)
     const signer = await signerOf(ctx);
-    const asker = readHello(new TextDecoder().decode(await sp.store.read(helloPath))).person; // sealed (28.11.): my key only for a device of mine – others I give singly (share-views.js)
+    const asker = readHello(new TextDecoder().decode(await sp.store.read(helloPath))).person; // ambered (28.11.): my key only for a device of mine – others I give singly (share-views.js)
     const key = asker?.id === ctx.person.id ? await ctx.viewAll?.(n) ?? null : null;
     await welcomeToGroup({ store: sp.store, helloPath, group: { sharingPoints, ...here, ...(key ? { key } : {}) }, signer });
-    await touchOnWelcome({ store: sp.store, helloPath, group: sp.entry.label, by: { person: signer.person, device: { id: signer.device, key: signer.deviceKey.public, label: signer.person.label }, deviceKey: signer.deviceKey } })
+    await touchOnWelcome({ store: sp.store, helloPath, group: sp.entry.label, by: { person: signer.person, device: { id: signer.device, key: signer.markKnot.public, label: signer.person.label }, markKnot: signer.markKnot } })
       .catch(() => {}); // my welcome is my touch: the swarm shows her within, taken in by me (26.11.)
   } else return null;
   return ctx.say(`${ctx.t('share')} → ${/@\(([^)]*)\)/.exec(helloPath)?.[1] ?? ''}`);
 }
 
-/** Member: a pasted invitation (name, read link, drop link) → one group tile, and hello into the drop. */
+/** Member: a pasted invitation (name, read link, drop link) → one group card, and hello into the drop. */
 export async function bringInvitation(ctx, text, secret = null) {
   const lines = String(text).split('\n').map((l) => l.trim()).filter(Boolean);
-  const links = lines.map(readPaste).filter((x) => x?.kind === 'link' || (x?.kind === 'gateway' && x.grant)); // object storage (22.11.): the two tiles with their tide grants
+  const links = lines.map(readPaste).filter((x) => x?.kind === 'link' || (x?.kind === 'gateway' && x.grant)); // object storage (22.11.): the two cards with their tide grants
   if (links.length !== 2) return false;
   const label = lines.find((l) => !/^https?:/.test(l)) ?? new URL(links[0].path).host;
   for (const link of links) {
@@ -441,10 +441,10 @@ export async function joinProject(ctx, project, { reachable = tideAnswers, memor
     ctx.say(ctx.t('menu.secret'));
     return false;
   }
-  return true; // the tide came in: drawn as a hello bubble; the own tile dragged onto it says hello (helloToTide)
+  return true; // the tide came in: drawn as a hello bubble; the own card dragged onto it says hello (helloToTide)
 }
 
-/** Onboarding (14.11.): the own tile dragged onto the tide's hello bubble = hello, with the name sign. */
+/** Onboarding (14.11.): the own card dragged onto the tide's hello bubble = hello, with the name sign. */
 export async function helloToTide(ctx, label) {
   await sayHelloTo(ctx, label, { tide: true });
   return joins.get(label);
@@ -454,7 +454,7 @@ export async function helloToTide(ctx, label) {
 async function tideAnswers(tide) {
   try {
     const p = readPaste(tide.read);
-    const { store } = p?.kind === 'gateway' ? connect(p, { secret: p.grant, access: accessKey }) : connect(p, {}); // object storage: the tide's read grant, asked with this device's access key
+    const { store } = p?.kind === 'gateway' ? connect(p, { secret: p.grant, lineKnot }) : connect(p, {}); // object storage: the tide's read grant, asked with this device's line knot
     await store.list('');
     return true;
   } catch (err) {
@@ -464,7 +464,7 @@ async function tideAnswers(tide) {
   }
 }
 
-/** A group's drop link, opened for writing: it only takes files in and may refuse to be looked at (403), so it is not probed (14.11.). */
+/** A group's drop link, opened for writing: it only takes wavelets in and may refuse to be looked at (403), so it is not probed (14.11.). */
 async function dropStoreOf(ctx, n) {
   const sp = ctx.s.open.get(n), entry = ctx.s.entries[n - 1], spec = sp?.spec ?? readPaste(entry?.path ?? '');
   if (spec?.kind !== 'link') return sp?.store ?? null;
@@ -486,9 +486,9 @@ async function sayHelloOnce(ctx, label, { tide = false } = {}) {
   if (!open) return;
   const drop = tide ? tideLinks(ctx.s.open.get(g.read.n)?.store, open) : open; // a tide's drop link is hello/ itself
   const keys = await deviceKeys();
-  const device = { id: ctx.device, label: ctx.person.label, key: keys.device.public };
-  const helloPath = await sayHello({ store: drop, device, deviceKey: keys.device, person: ctx.person, target: label, pickup: keys.pickup.public, access: keys.access.public, takes: await ctx.helloTakes?.({ tide }).catch(() => []) ?? [],
-    onFile: (n) => { ctx.s.sent = n; ctx.draw?.(); } }); // name sign (and at the tide the password gestures) as takes of their own; a dot per file on the line
+  const device = { id: ctx.device, label: ctx.person.label, key: keys.markKnot.public };
+  const helloPath = await sayHello({ store: drop, device, markKnot: keys.markKnot, person: ctx.person, target: label, viewKnot: keys.viewKnot.public, lineKnot: keys.lineKnot.public, takes: await ctx.helloTakes?.({ tide }).catch(() => []) ?? [],
+    onFile: (n) => { ctx.s.sent = n; ctx.draw?.(); } }); // name sign (and at the tide the password gestures) as takes of their own; a dot per wavelet on the line
   await joins.set(label, { helloPath, state: 'hello', tide });
 }
 
@@ -501,11 +501,11 @@ export async function followJoins(ctx) {
   const states = new Map();
   const tide = ctx.tideLabel && ctx.s.entries.some((e) => e.label === ctx.tideLabel);
   if (tide && !(await joins.get(ctx.tideLabel))) states.set(ctx.tideLabel, 'tide'); // in the list, no hello yet: a bubble to drag onto
-  for (const t of (ctx.every ?? ctx.all)().filter((x) => x.drop)) { // every(): the tide too once it is no tile any more (17.11.: its state was lost and the tile came back)
+  for (const t of (ctx.every ?? ctx.all)().filter((x) => x.drop)) { // every(): the tide too once it is no card any more (17.11.: its state was lost and the card came back)
     const mine = await joins.get(t.label);
     if (!mine) continue;
     states.set(t.label, mine.state);
-    if (mine.state === 'join-own') await joins.set(t.label, { ...mine, state: 'within' }); // complete once more, then tiles
+    if (mine.state === 'join-own') await joins.set(t.label, { ...mine, state: 'within' }); // complete once more, then cards
     if (mine.state !== 'hello' && !(mine.tide && mine.account)) continue; // only a hello still waits for its answer; a joined device looks for a quiet note
     const read = ctx.s.open.get(t.n)?.store;
     const drop = await dropStoreOf(ctx, t.drop);
@@ -513,21 +513,21 @@ export async function followJoins(ctx) {
     if (mine.state !== 'hello') { // the moon quieted this device (15.11.): it logs itself out, keys away, the tide again
       try {
         const u = readName(mine.helloPath.slice(mine.helloPath.lastIndexOf('/') + 1))?.u, tide = tideLinks(read, drop);
-        const pinned = signerOfText(ctx.tideSigner); // project.json names the signer: only a note it (or whoever it certified) sealed logs this device out (27.11.)
+        const pinned = signerOfText(ctx.tideSigner); // project.json names the signer: only a note it (or whoever it certified) ambered logs this device out (27.11.)
         const note = await quieted(tide, u, pinned ? await trustedSigners(pinned, await certificatesIn(tide).catch(() => [])) : null);
         if (note) { await ctx.logout?.(mine.account); await joins.set(t.label, null); states.set(t.label, 'tide'); continue; }
         // her sharing point goes to another location (28.11., move.js): (always) = taken and connected now, the copy runs in the
-        // background; (ask) = a tile that waits until she taps it (takeMove). Once per note.
-        const moved = await movedFor(tide, u, { pickupKey: (await deviceKeys()).pickup.privateKey, signers: pinned ? await trustedSigners(pinned, await certificatesIn(tide).catch(() => [])) : null }).catch(() => null);
+        // background; (ask) = a card that waits until she taps it (takeMove). Once per note.
+        const moved = await movedFor(tide, u, { viewKnotPrivate: (await deviceKeys()).viewKnot.privateKey, signers: pinned ? await trustedSigners(pinned, await certificatesIn(tide).catch(() => [])) : null }).catch(() => null);
         if (mine.moving && (await moveOver(ctx, mine.moving, tide).catch(() => false))) { await joins.set(t.label, { ...mine, moving: null }); continue; } // everything over: the old location asked to go quiet (29.11.)
         if (moved && mine.moved !== moved.path) {
           if (moved.mark === 'ask') (ctx.s.movesWaiting ??= new Map()).set(moved.path, { ...moved, tide: t.label });
           else { await takeMove(ctx, moved); await joins.set(t.label, { ...mine, moved: moved.path, moving: { from: moved.from, to: moved.to.path } }); continue; }
         }
         if (!mine.label) await joins.set(t.label, { ...mine, label: ctx.person.label }); // the name it joined with
-        else if (ctx.person.label && mine.label !== ctx.person.label) { // renamed (15.11.): the moon is told, sealed, with the new name sign; the ID stays
+        else if (ctx.person.label && mine.label !== ctx.person.label) { // renamed (15.11.): the moon is told, ambered, with the new name sign; the ID stays
           const keys = await deviceKeys();
-          await sayRename({ store: tideLinks(read, drop), device: { id: ctx.device, label: ctx.person.label, key: keys.device.public }, deviceKey: keys.device, person: ctx.person, account: mine.account.user, old: mine.label, takes: (await ctx.helloTakes?.({ tide: false }).catch(() => []) ?? []).map((x) => ({ ...x, words: ['rename'] })) }); // the name sign as a take of its own
+          await sayRename({ store: tideLinks(read, drop), device: { id: ctx.device, label: ctx.person.label, key: keys.markKnot.public }, markKnot: keys.markKnot, person: ctx.person, account: mine.account.user, old: mine.label, takes: (await ctx.helloTakes?.({ tide: false }).catch(() => []) ?? []).map((x) => ({ ...x, words: ['rename'] })) }); // the name sign as a take of its own
           await joins.set(t.label, { ...mine, label: ctx.person.label });
         }
       } catch { /* not reachable now */ }
@@ -541,19 +541,19 @@ export async function followJoins(ctx) {
       if (!answer || answer === mine.answer) continue;
       if (mine.tide && !mine.tapped && !isAgain(answer)) { states.set(t.label, 'ready'); continue; } // the answer is there: a tap on join takes it (15.11.)
       if (isAgain(answer)) { await joins.set(t.label, null); if (mine.tide) states.set(t.label, 'tide'); else states.delete(t.label); continue; } // the moon asks anew (15.11.): the hello bubble breathes again
-      const pinned = mine.tide ? signerOfText(ctx.tideSigner) : null; // project.json names the signer: only that seal counts
-      const signers = pinned ? await trustedSigners(pinned, await certificatesIn(both)) // the anchor and whoever it certified (second device, paper)
+      const pinned = mine.tide ? signerOfText(ctx.tideSigner) : null; // project.json names the signer: only that waveletmark counts
+      const signers = pinned ? await trustedSigners(pinned, await certificatesIn(both)) // the tidemark and whoever it certified (second device, paper)
         : signerKeys(readDescription(dec.decode(await both.read(mine.tide ? `join/${SELF}` : SELF))));
       const keys = await deviceKeys();
-      const r = await join({ store: both, joinPath: answer, pickupKey: keys.pickup.privateKey, signers, device: { id: ctx.device }, deviceKey: keys.device, person: ctx.person });
+      const r = await join({ store: both, joinPath: answer, viewKnotPrivate: keys.viewKnot.privateKey, signers, device: { id: ctx.device }, markKnot: keys.markKnot, person: ctx.person });
       const own = await takeOwn(ctx, r); // an account came along: my own Nextcloud appears (welcome.arrive)
       if (!mine.tide) await follow(ctx, t, (r.sharingPoints ?? []).filter((sp) => sp.label === t.label)); // a group's renewed links; the tide stays as it is
       const state = own ? 'join-own' : 'join';
       await joins.set(t.label, { ...mine, answer, state, account: own || undefined });
       states.set(t.label, state);
-    } catch (e) { // not there yet, or not sealed by a signer: wait – and say why on the next tap (21.11.)
+    } catch (e) { // not there yet, or not waveletmarked by a signer: wait – and say why on the next tap (21.11.)
       const why = String(e?.message ?? e);
-      if (mine.tapped) { states.set(t.label, 'ready'); ctx.s.joinWhy = /sealed by a signer/.test(why) ? 'join.notSigner' : 'notReachable'; }
+      if (mine.tapped) { states.set(t.label, 'ready'); ctx.s.joinWhy = /waveletmarked by a signer/.test(why) ? 'join.notSigner' : 'notReachable'; }
       debugNote({ method: 'join', where: t.label, error: why.slice(0, 200), ms: 0 });
     }
   }
@@ -572,7 +572,7 @@ async function takeOwn(ctx, r) {
   let added = false;
   for (const e of entries.filter((x) => ['nextcloud', 'gateway'].includes(x.kind))) { // gateway: own sharing point in the object storage, with its grant (21.11.)
     const there = ctx.s.entries.find((y) => y.path === e.path);
-    if (there) { if (s.grants?.[e.id]) await ctx.keychain.set(there.id, s.grants[e.id]); continue; } // a group tile (22.11.): her own grant replaces the tide's
+    if (there) { if (s.grants?.[e.id]) await ctx.keychain.set(there.id, s.grants[e.id]); continue; } // a group card (22.11.): her own grant replaces the tide's
     await ctx.edit({ add: { label: e.label, path: e.path, id: e.id }, marks: ['show', 'write'] });
     added = true;
   }
@@ -654,18 +654,18 @@ export async function mirrorDue(ctx, project, { now = Date.now(), every = 5 * 60
 
 /**
  * Device (29.11.): is everything over at the new location? The rule old → new has run since it was made and copied
- * nothing more (upkeep: ok, 0). Then the old location is asked to go quiet (move.js askQuiet, sealed by this device,
- * into the tide's hello/), the rule and the old tile go – a removed tile leaves its move note as before. → true when asked
+ * nothing more (upkeep: ok, 0). Then the old location is asked to go quiet (move.js askQuiet, waveletmarked by this device,
+ * into the tide's hello/), the rule and the old card go – a removed card leaves its move note as before. → true when asked
  */
 async function moveOver(ctx, moving, tide) {
   const from = ctx.s.entries.findIndex((x) => samePath(x.path, moving.from.path)) + 1, to = ctx.s.entries.findIndex((x) => samePath(x.path, moving.to)) + 1;
   if (!to) return false;
-  if (!from) return true; // the old tile is gone already: nothing left to ask for
+  if (!from) return true; // the old card is gone already: nothing left to ask for
   const rule = ctx.s.rules?.find((r) => r.from === from && r.to === to && r.mark === 'always');
   const run = ctx.s.runs?.get(to);
   if (!rule || !ctx.s.last?.[ruleKey(rule)] || run?.state !== 'ok' || run.copied) return false; // not run yet, or still copying
   const keys = await deviceKeys();
-  await askQuiet({ store: tide, from: moving.from, device: ctx.device, person: ctx.person, deviceKey: keys.device });
+  await askQuiet({ store: tide, from: moving.from, device: ctx.device, person: ctx.person, markKnot: keys.markKnot });
   await ctx.edit({ rule, on: false }).catch(() => {});
   await ctx.edit({ remove: from }).catch(() => {});
   return true;
@@ -673,7 +673,7 @@ async function moveOver(ctx, moving, tide) {
 
 /**
  * Moon, in the background (29.11.): an old location asked to go quiet by one of her own devices (move.js quietAsks) –
- * her old Nextcloud account rests (nothing in a bucket), or her room in the old bucket rests. The ask moves to quiet/
+ * her old Nextcloud account rests (nothing in a bucket), or her fjord in the old bucket rests. The ask moves to quiet/
  * as the record. Only in the first tide (the spares get it by mirror.js). → how many went quiet
  */
 export async function quietDue(ctx, project) {
@@ -691,20 +691,20 @@ export async function quietDue(ctx, project) {
 }
 
 /** Renewed links in a join: replace the group's two entries when the paths changed. */
-async function follow(ctx, tile, sharingPoints) {
-  const now = [tile.n, tile.drop].map((n) => ctx.s.entries[n - 1].path);
+async function follow(ctx, card, sharingPoints) {
+  const now = [card.n, card.drop].map((n) => ctx.s.entries[n - 1].path);
   const next = sharingPoints.map((x) => x.path);
   if (next.every((p) => now.includes(p))) return;
-  for (const x of [Math.max(tile.n, tile.drop), Math.min(tile.n, tile.drop)]) await ctx.edit({ remove: x });
-  for (const [i, sp] of sharingPoints.entries()) await ctx.edit({ add: { label: tile.label, path: sp.path, id: newSource() }, marks: i === 0 ? ['show'] : [] });
+  for (const x of [Math.max(card.n, card.drop), Math.min(card.n, card.drop)]) await ctx.edit({ remove: x });
+  for (const [i, sp] of sharingPoints.entries()) await ctx.edit({ add: { label: card.label, path: sp.path, id: newSource() }, marks: i === 0 ? ['show'] : [] });
 }
 
 /**
  * A person taken off this device (16.11., ↓ on her small circle): her hello at the project's tide goes back – a remove
- * request for the hello and every file of the takes that went with it, sealed by this device (the signer's app honours
- * it by itself: groupUpkeep → honorRemove). → true if a request went out. The person's files on the device stay.
+ * request for the hello and every wavelet of the takes that went with it, waveletmarked by this device (the signer's app honours
+ * it by itself: groupUpkeep → honorRemove). → true if a request went out. The person's wavelets on the device stay.
  */
-export async function withdrawHello(ctx, who, { own, takeFiles, askRemove }) {
+export async function withdrawHello(ctx, who, { own, takeWavelets, askRemove }) {
   const label = ctx.project?.label || 'Sign';
   const mine = await joins.getFor(label, who.id).catch(() => null);
   if (!mine?.helloPath || mine.state === 'within') return false; // nothing waiting at the tide (in within/ she is an account: the moon decides)
@@ -712,20 +712,20 @@ export async function withdrawHello(ctx, who, { own, takeFiles, askRemove }) {
   let visuals = [];
   try { visuals = [pocket.get(keyOf('sign.nameSign')), ...pocket.json(keyOf('sign.passwords'), [])].filter(Boolean); } catch { /* none */ }
   const us = new Set([readName(mine.helloPath.slice(mine.helloPath.lastIndexOf('/') + 1))?.u]);
-  for (const v of visuals) for (const p of await takeFiles(own, v).catch(() => [v])) us.add(readName(p.slice(p.lastIndexOf('/') + 1))?.u);
+  for (const v of visuals) for (const p of await takeWavelets(own, v).catch(() => [v])) us.add(readName(p.slice(p.lastIndexOf('/') + 1))?.u);
   const strands = [...us].filter(Boolean).map((u, i) => ({ name: `chain.${i + 1}`, id: { q: ctx.device, n: who.id, u } }));
   const d = tidesOf(ctx.project)[0];
   if (!d || !strands.length) return false;
   const drop = connect({ ...readPaste(d.drop), write: true, drop: true }, {}).store;
   const keys = await deviceKeys();
-  await askRemove({ store: tideLinks(drop, drop), strands, device: ctx.device, person: { id: who.id, label: who.label }, deviceKey: keys.device });
+  await askRemove({ store: tideLinks(drop, drop), strands, device: ctx.device, person: { id: who.id, label: who.label }, markKnot: keys.markKnot });
   await joins.setFor(label, who.id, null);
   return true;
 }
 
 /**
  * Keys that wait in her folders (29.11., gateway PIN=on, gateway/pins.mjs): a key the moon gave past her waits for her
- * yes or no, else counts after 14 days. Asked at every own gateway tile without a side in an account folder, at most
+ * yes or no, else counts after 14 days. Asked at every own gateway card without a side in an account folder, at most
  * every 5 min. → how many wait (in ctx.s.pinsWaiting: key → { root, key, by, since, api, grant }), or null when not due.
  * Limits: one ask per own folder per look; a gateway without PIN answers 400, taken as nothing waiting.
  */
@@ -739,7 +739,7 @@ export async function pinsDue(ctx, { now = Date.now(), every = 5 * 60_000, fetch
     const root = `${p.prefix.split('/')[0]}/`, grant = await ctx.keychain.get(e.id).catch(() => null);
     if (!grant) continue;
     try {
-      const r = await askGateway({ api: p.api, access: accessKey, fetch }, 'pins', root, null, null, { grant });
+      const r = await askGateway({ api: p.api, lineKnot, fetch }, 'pins', root, null, null, { grant });
       for (const w of r.waiting ?? []) if (!w.no) out.set(w.key, { ...w, root, api: p.api, grant });
     } catch { /* PIN off there, or not reachable now */ }
   }
@@ -749,6 +749,6 @@ export async function pinsDue(ctx, { now = Date.now(), every = 5 * 60_000, fetch
 
 /** Her yes (the key counts now) or no (it never counts, until yes) to a key waiting in her folder. */
 export async function answerPin(ctx, w, yes, { fetch = globalThis.fetch.bind(globalThis) } = {}) {
-  await askGateway({ api: w.api, access: accessKey, fetch }, 'pin', w.root, w.key, yes ? 'yes' : 'no', { grant: w.grant });
+  await askGateway({ api: w.api, lineKnot, fetch }, 'pin', w.root, w.key, yes ? 'yes' : 'no', { grant: w.grant });
   ctx.s.pinsWaiting?.delete(w.key);
 }
