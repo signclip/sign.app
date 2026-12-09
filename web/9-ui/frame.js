@@ -1,16 +1,16 @@
-// frame.js — a small still picture of a video: the tiles of Similar and the line show it (16.11.).
+// frame.js — a small still picture of a video: the cards of Similar and the line show it (16.11.).
 //
 // Purpose:   Android's WebView loads a <video> that is not on the page and not playing only as far as it likes (often
 //            not at all), so a frame drawn from it stays black. Here the video sits on the page (invisible, 1 px),
-//            plays muted until its first frame is there, is paused, drawn and removed. One at a time, so 40 tiles
+//            plays muted until its first frame is there, is paused, drawn and removed. One at a time, so 40 cards
 //            never open 40 decoders at once. A failure goes into sign-debug.txt ('frame').
 //            26.11. (user: small pictures were black): a frame is taken at any moment of the video (the right half of
 //            a cut shows the picture at the cut), and a frame that came out dark is not believed at once – a camera's
 //            first frames and a video that has not drawn yet are black: the next frame is tried (DARK_TRIES), only
 //            then the dark one is kept; `dark` tells the caller, who does not store it for good.
 // Depends:   browser (document, canvas), debug.js
-// Test:      isDark in tests/ui.test.mjs; the rest needs a browser; the tiles that use it: tests/view.test.mjs
-// Limits:    96 × 96 px JPEG ≈ 3 KB · at most 4 s per video, then null (the tile stays without picture) · dark = mean
+// Test:      isDark in tests/ui.test.mjs; the rest needs a browser; the cards that use it: tests/view.test.mjs
+// Limits:    96 × 96 px JPEG ≈ 3 KB · at most 4 s per video, then null (the card stays without picture) · dark = mean
 //            brightness < DARK of 255 over 256 sampled points; ≤ DARK_TRIES later frames, 150 ms apart.
 
 import { note } from './debug.js';
@@ -49,7 +49,7 @@ export function firstFrame(blob, options = {}) {
   return frameOf(blob, options).then((f) => f?.url ?? null);
 }
 
-/** As firstFrame, but → { url, dark } (dark: every frame tried was dark – a night take, or a file that does not draw). */
+/** As firstFrame, but → { url, dark } (dark: every frame tried was dark – a night take, or a wavelet that does not draw). */
 export function frameOf(blob, { size = 96, path = '', at = 0 } = {}) {
   const run = queue.then(() => grab(blob, size, path, at));
   queue = run.catch(() => null);

@@ -13,7 +13,7 @@
 //            the echo lies beside it; for someone else's, shared to read (atlas), it lies with atlas, the chain on
 //            top pointing at theirs – the index joins both by id (SCHEMA B7).
 //            What may be computed is the caller's word: `may(take)` says no where no consent covers :~l
-//            ({:~l} {:sharing-point.9} (consent), 2-storage/relations.js).
+//            ({:~l} {:sharing-point.9} (consent), 2-storage/sharing-line.js).
 //              strandOf           the part that needs the engine: one visual → the bytes of its strand
 // In / out:  pendingLandmarks(index, { method, may }) → [{ key, name, id, chain: { store, path }, visual: { store, path }, person }]
 //            computeAll({ index, stores, own, engine, frames, device, person, … }) → { done, failed, left }
@@ -96,9 +96,9 @@ export async function strandOf({ blob, of, engine, frames, mask = true, masks = 
   }
   if (!w.frames) throw new Error('compute: no picture in this visual');
   if (w.frames > 1 && last.t > first.t) w.say({ fps: Math.round(((w.frames - 1) * 1000 * 100) / (last.t - first.t)) / 100 });
-  let file = null;
-  if (m && !maskError) { try { file = await m.finish(); } catch (err) { maskError = String(err?.message ?? err); } }
-  return { bytes: await w.finish(), frames: w.frames, seen, mask: file, ...(maskError ? { maskError } : {}) };
+  let wavelet = null;
+  if (m && !maskError) { try { wavelet = await m.finish(); } catch (err) { maskError = String(err?.message ?? err); } }
+  return { bytes: await w.finish(), frames: w.frames, seen, mask: wavelet, ...(maskError ? { maskError } : {}) };
 }
 
 /**
@@ -107,12 +107,12 @@ export async function strandOf({ blob, of, engine, frames, mask = true, masks = 
  * elsewhere (a server hands the visual to its browser, gateway/compute.mjs) · mask: false = landmarks only
  * → { echo, chain, mask (path | null), frames, bytes }
  */
-export async function computeLandmarks({ item, stores, own, engine = null, frames = null, make = null, label = engine?.label, mask = true, device, person, deviceKey = null, now = Date.now(), signal = null, onFrame = null }) {
+export async function computeLandmarks({ item, stores, own, engine = null, frames = null, make = null, label = engine?.label, mask = true, device, person, markKnot = null, now = Date.now(), signal = null, onFrame = null }) {
   const from = stores.get(item.visual.store), chains = stores.get(item.chain.store);
   if (!from || !chains) throw new Error(`compute: store not open: ${item.visual.store}`);
   const blob = new Blob([await from.read(item.visual.path)], { type: typeOf(item.visual.path) }), of = writeId(item.id);
   const made = make ? await make({ blob, of, item }) : await strandOf({ blob, of, engine, frames, mask, signal, onFrame: onFrame ? (f) => onFrame({ item, ...f }) : null });
-  const out = await addEcho({ own, source: chains, chainPath: item.chain.path, from: item.name, kind: 'l', bytes: made.bytes, echo: label, device, person, deviceKey, now, also: made.mask ? [{ kind: 'm', bytes: made.mask }] : [] });
+  const out = await addEcho({ own, source: chains, chainPath: item.chain.path, from: item.name, kind: 'l', bytes: made.bytes, echo: label, device, person, markKnot, now, also: made.mask ? [{ kind: 'm', bytes: made.mask }] : [] });
   return { ...out, mask: out.also[0] ?? null, frames: made.frames, bytes: made.bytes.length, ...(made.maskError ? { maskError: made.maskError } : {}) };
 }
 
@@ -120,12 +120,12 @@ export async function computeLandmarks({ item, stores, own, engine = null, frame
  * Everything due, in turn. max: how many takes this run · signal: an AbortSignal stops between pictures ·
  * onDone({ item, result | error }) after each. → { done: [{ item, … }], failed: [{ item, error }], left }
  */
-export async function computeAll({ index, stores, own, engine = null, frames = null, make = null, label = engine?.label, mask = true, device, person, deviceKey = null, may, max = Infinity, signal = null, now = () => Date.now(), onFrame = null, onDone = null }) {
+export async function computeAll({ index, stores, own, engine = null, frames = null, make = null, label = engine?.label, mask = true, device, person, markKnot = null, may, max = Infinity, signal = null, now = () => Date.now(), onFrame = null, onDone = null }) {
   const due = pendingLandmarks(index, { method: label, may }), done = [], failed = [];
   for (const item of due.slice(0, max)) {
     if (signal?.aborted) break;
     try {
-      const result = await computeLandmarks({ item, stores, own, engine, frames, make, label, mask, device, person, deviceKey, now: now(), signal, onFrame });
+      const result = await computeLandmarks({ item, stores, own, engine, frames, make, label, mask, device, person, markKnot, now: now(), signal, onFrame });
       done.push({ item, ...result }); onDone?.({ item, result });
     } catch (error) {
       if (signal?.aborted) break;

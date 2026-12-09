@@ -1,9 +1,9 @@
 // device-keys.js — this device's key pairs, made once: in the phone's Keystore (APK), else kept in the browser.
 //
-// Purpose:   device key (P-256 since 22.11.): seals what this device writes (y_), its public half z_ names the device.
-//            pickup key (ECDH P-256): a signer seals a join for it; only this device can open it.
-//            access key (P-256, 21.11.): signs the wishes to an object storage's gateway (2-storage/gateway-store.js);
-//            kept apart from the device key, so access can be renewed without a new device (and no wish is a seal).
+// Purpose:   mark knot (P-256 since 22.11.): waveletmarks what this device writes (y_), its public half z_ names the device.
+//            view knot (ECDH P-256): a signer ambers a join for it; only this device can open it.
+//            line knot (P-256, 21.11.): signs the wishes to an object storage's gateway (2-storage/gateway-store.js);
+//            kept apart from the mark knot, so access can be renewed without a new device (and no wish is a waveletmark).
 //            APK (Android ≥ 12; 01.12., user): all three only inside the Android Keystore (native-keys.js), StrongBox or
 //            TEE; only alias and public half are kept here. If the Keystore does not answer (asked twice, 300 ms apart),
 //            the start fails with an error and the next call asks again – never a browser key instead: that would
@@ -13,7 +13,7 @@
 // Limits:    one pair of each per device and browser profile; clearing site data = a new device (it
 //            joins again with a new hello; a gateway pairs it again with a new link).
 
-import { newDeviceKey, newPickupKey, compressP256 } from '../1-model/crypto.js';
+import { newMarkKnot, newViewKnot, compressP256 } from '../1-model/crypto.js';
 import { toBase32 } from '../1-model/ids.js';
 import { nativeKeys } from './native-keys.js';
 import { personal } from './persons.js';
@@ -40,7 +40,7 @@ async function run(mode, fn) {
 }
 
 /**
- * Where a device key comes from. get(name) / put(name, value): the store (IndexedDB here, a Map in the test);
+ * Where a mark knot comes from. get(name) / put(name, value): the store (IndexedDB here, a Map in the test);
  * native: native-keys.js (available, has, create, handle); wait(ms): the pause before asking the Keystore again.
  * → keyOf(name, kind 'sign' | 'agree', make) → { privateKey, public, hardware? }
  */
@@ -60,7 +60,7 @@ export function keySource({ get, put, native, wait = (ms) => new Promise((r) => 
     // none yet, or the Keystore lost it (the app's data cleared): a new one, and so a new device
     const alias = `sign.${name}.${toBase32(crypto.getRandomValues(new Uint8Array(5)))}`;
     const made = await twice(() => native.create(alias, kind));
-    const record = { alias, public: toBase32(kind === 'sign' ? compressP256(made.public) : made.public), hardware: made.hardware }; // pickup: 65 raw bytes
+    const record = { alias, public: toBase32(kind === 'sign' ? compressP256(made.public) : made.public), hardware: made.hardware }; // viewKnot: 65 raw bytes
     await put(`native:${name}`, record);
     return { privateKey: native.handle(alias, kind), public: record.public, hardware: record.hardware };
   }
@@ -70,13 +70,13 @@ export function keySource({ get, put, native, wait = (ms) => new Promise((r) => 
 const keyOf = keySource({ get: (name) => run('readonly', (s) => s.get(name)), put: (name, value) => run('readwrite', (s) => s.put(value, name)), native: nativeKeys });
 
 let once = null; // one promise for everyone: two callers at the start must not make two different keys (14.11.)
-/** → { device: { privateKey, public, hardware? }, pickup: { privateKey, public }, access: { privateKey, public } } */
+/** → { markKnot: { privateKey, public, hardware? }, viewKnot: { privateKey, public }, lineKnot: { privateKey, public } } */
 export function deviceKeys() {
-  once ??= (async () => ({ device: await keyOf('device', 'sign', newDeviceKey), pickup: await keyOf('pickup', 'agree', newPickupKey), access: await keyOf('access', 'sign', newDeviceKey) }))().catch((err) => { once = null; throw err; });
+  once ??= (async () => ({ markKnot: await keyOf('mark', 'sign', newMarkKnot), viewKnot: await keyOf('view', 'agree', newViewKnot), lineKnot: await keyOf('line', 'sign', newMarkKnot) }))().catch((err) => { once = null; throw err; });
   return once;
 }
-/** The access key alone (for gateway-store.js). */
-export const accessKey = async () => (await deviceKeys()).access;
+/** The line knot alone (for gateway-store.js). */
+export const lineKnot = async () => (await deviceKeys()).lineKnot;
 
 /** Remember small things about joins (the path of my hello per group). */
 export const joins = {

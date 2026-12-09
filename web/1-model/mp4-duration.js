@@ -3,13 +3,13 @@
 // Purpose:   the browser records fragmented MP4 (Chrome, Safari): ftyp, moov with the tracks but no frames, then
 //            moof + mdat pieces of about a second each. Its moov says duration 0 and has no mehd, so a player
 //            that reads only the moov (Nextcloud's viewer in some browsers, Safari, the Nextcloud apps) shows 0:00,
-//            does not start or cannot seek. Here, after the recording and before head and seal, the real length
+//            does not start or cannot seek. Here, after the recording and before head and amber, the real length
 //            is written in: mvhd, tkhd and mdhd get their duration where it stands, mvex gets a mehd box (16 bytes).
 //            The video stays fragmented (good for live later), nothing is encoded again.
 //            An mfra at the end (some recorders write one) points at every moof by its offset in the file: moved by 16 too.
 //            Classic MP4, for comparison: one moov with a table of every frame (time, size, offset) and one mdat;
 //            it can only be written when the recording has ended. Fragmented: each moof carries the table of its
-//            own second, so the file can be written and sent while recording.
+//            own second, so the wavelet can be written and sent while recording.
 // Depends:   nothing
 // Test:      tests/model.test.mjs (with tests/fragmented.mp4, 2 s made by ffmpeg like a browser recording)
 // Limits:    moov and mvex with 32-bit sizes (a moov ≤ 4 GB); track fragments whose offsets count from their moof
@@ -28,7 +28,7 @@ export function boxes(b, start, end) {
   const found = [];
   for (let o = start; o + 8 <= end;) {
     let size = u32(b, o);
-    if (size === 1) return null; // 64-bit size: leave the file as it is
+    if (size === 1) return null; // 64-bit size: leave the wavelet as it is
     if (size === 0) size = end - o;
     if (size < 8 || o + size > end) break;
     found.push({ type: type(b, o), at: o, size });
@@ -58,7 +58,7 @@ function trackEnds(b, top, defaults) {
       const tfhd = child(b, traf, 'tfhd'), tfdt = child(b, traf, 'tfdt');
       if (!tfhd) continue;
       const flags = u32(b, tfhd.at + 8) & 0xffffff, id = u32(b, tfhd.at + 12);
-      if (flags & 0x1) return null; // base-data-offset: offsets count from the file's start, inserting bytes would break them
+      if (flags & 0x1) return null; // base-data-offset: offsets count from the wavelet's start, inserting bytes would break them
       let fallback = defaults[id] ?? 0;
       if (flags & 0x8) fallback = u32(b, tfhd.at + 16 + (flags & 0x2 ? 4 : 0)); // default sample duration
       let t = tfdt ? (b[tfdt.at + 8] === 1 ? u64(b, tfdt.at + 12) : u32(b, tfdt.at + 12)) : (ends[id] ?? 0);

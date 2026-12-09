@@ -1,6 +1,6 @@
 // take-flow.js — the take with the devices: camera, recording, pause, photo, keep (←), anew (↓ far), replay.
 //
-// Purpose:   what the button does to the hardware and the files; the state stays in take-state.js (A.dispatch).
+// Purpose:   what the button does to the hardware and the wavelets; the state stays in take-state.js (A.dispatch).
 //            The camera opens after the first paint (15.11.: the start is the background with the window, never a bare
 //            camera picture). Without a camera (a desktop, a page in a frame) a take still works with the strands that
 //            are there: context alone is a take too. Keep = the take onto the line at once (27.11., fix), then saveTake
@@ -15,7 +15,9 @@
 // Depends:   browser; 4-save (save-take, add-line), 5-take (recorder, where), 9-ui (frame, device-keys, chips)
 // Test:      the state it drives is tested in tests/ui.test.mjs; the recorder in tests/take.test.mjs; devices on a phone.
 // Limits:    one take records at a time; a photo is 1080 × 1080 PNG (lossless); wake 96 × 96 JPEG after 150 ms;
-//            a camera that stands still is noticed after STILL_MS = 900 ms, opening it anew takes ≈ 0.3–1 s.
+//            a camera that stands still is noticed after STILL_MS = 900 ms, opening it anew takes ≈ 0.3–1 s; back from
+//            away it is tried 4 times 400 ms apart and looked at once more after 1.2 s; going away is a pause: what came
+//            lies on the line, a tap goes on as the next take of the line.
 
 import { openDevices, startTake, browserTap } from '../5-take/recorder.js';
 import { createWhere } from '../5-take/where.js';
@@ -29,7 +31,7 @@ import { leadOf } from '../1-model/context.js';
 import { count } from './take-state.js';
 import { withContext } from './line.js';
 
-const sealKey = async () => (await deviceKeys().catch(() => null))?.device ?? null;
+const amberKey = async () => (await deviceKeys().catch(() => null))?.markKnot ?? null;
 
 /** One picture from the live video: the middle square, 1080 × 1080, PNG. → bytes */
 async function snapshot(video, side = 1080) {
@@ -41,7 +43,7 @@ async function snapshot(video, side = 1080) {
 }
 
 export function takeFlow(A) {
-  A.sealKey = sealKey; // also for the words from the sound (heard.js)
+  A.amberKey = amberKey; // also for the words from the sound (heard.js)
   const live = document.querySelector('#live');
   const here = createWhere();
   const t = { camera: null, recorder: null, began: 0, wake: null, lineChain: A.st.lines.at(-1)?.chain ?? null }; // the line's chain is kept with the line (20.11.): it survives a restart
@@ -89,26 +91,74 @@ export function takeFlow(A) {
    * Never while a take runs – its stream is not touched. → the stream or null
    */
   let again = null;
+  const pauseMs = (ms) => new Promise((r) => setTimeout(r, ms));
+  /** Opened again after being away (09.12., user: „wenn App in Background und wieder öffnet ist das takefenster
+   *  eingefroren“): right after the app comes back the phone may still hold the camera – tried 4 times, 400 ms apart. */
+  async function openAgain() {
+    for (let i = 0; i < 4; i += 1) {
+      const s = await openCamera();
+      if (s || document.visibilityState !== 'visible') return s;
+      await pauseMs(400);
+    }
+    return null;
+  }
   function liveAgain() {
     if (document.visibilityState !== 'visible' || t.recorder) return Promise.resolve(t.camera);
     again ??= (async () => {
       try {
-        if (!t.camera || !alive(t.camera)) return await openCamera();
+        if (!t.camera || !alive(t.camera)) return await openAgain();
         if (live.srcObject !== t.camera) live.srcObject = t.camera;
         if (live.paused) await live.play().catch(() => {});
-        if (await still()) { if (t.recorder) return t.camera; closeCamera(); return await openCamera(); }
+        if (await still()) { if (t.recorder) return t.camera; closeCamera(); return await openAgain(); }
         return t.camera;
       } finally { again = null; }
     })();
     return again;
   }
-  // away = the camera is let go (the phone would take it anyway, and nobody is filmed unseen); back = it comes again
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') return void liveAgain();
-    if (!t.recorder && A.st.rec === 'idle') closeCamera();
-  });
-  addEventListener('pageshow', () => { liveAgain(); });
-  globalThis.Capacitor?.Plugins?.App?.addListener?.('resume', () => { liveAgain(); }); // the native app comes to the front
+  // away = the camera is let go (the phone would take it anyway, and nobody is filmed unseen); back = it comes again.
+  // A take running while the app goes away is kept as far as it came (09.12.: back, the window was frozen – the phone had
+  // stopped the camera under the recorder); back, the live picture opens anew and the next take starts at once.
+  // 09.12. (user: „Geht die App weg kann das als Pause werten und dann daran ansetzen“ · „als wenn die beiden Teile
+  // vereinigt werden“): away = a pause. Where the recorder records through a relay (5-take/recorder.js relayOf: Chrome,
+  // Android WebView) the take waits, back a new camera goes on in the same wavelet. Elsewhere (Safari) what came goes
+  // onto the line and a tap goes on as the next take of the same line, with the same words.
+  function away() {
+    if (t.goOn || t.swapBack) return void closeCamera();
+    if (t.recorder?.relayed) { // one take across the pause (relayOf): the recorder waits, the camera is let go, back it goes on in the same wavelet
+      if (A.st.rec === 'recording') { t.recorder.pause(); A.dispatch({ type: 'rec', to: 'paused' }); }
+      t.swapBack = true;
+      return void closeCamera();
+    }
+    if (t.recorder || A.st.rec !== 'idle') {
+      const words = A.st.context, kept = keep('inner', { auto: true }); // the state is idle at once, the saving follows
+      A.dispatch({ type: 'context', text: words }); // the same words go on
+      t.goOn = true; A.dispatch({ type: 'rec', to: 'paused' });
+      return void Promise.resolve(kept).finally(() => { if (document.visibilityState !== 'visible' && !t.recorder) closeCamera(); });
+    }
+    closeCamera();
+  }
+  /** Back to the take that waits across the pause: a new camera, passed into the same recorder. */
+  let swapping = null;
+  function swapAgain() {
+    swapping ??= (async () => {
+      try {
+        const rec = t.recorder;
+        if (!rec || !t.swapBack || document.visibilityState !== 'visible') return;
+        const s = await openAgain();
+        if (s && t.recorder === rec && rec.swap(s)) t.swapBack = false;
+      } finally { swapping = null; }
+    })();
+    return swapping;
+  }
+  function back() {
+    if (t.swapBack) { swapAgain(); setTimeout(() => { if (t.swapBack) swapAgain(); }, 1200); return; }
+    liveAgain();
+    setTimeout(() => { if (!t.recorder) liveAgain(); }, 1200); // once more: some phones give the camera back only a moment later
+  }
+  document.addEventListener('visibilitychange', () => (document.visibilityState === 'visible' ? back() : away()));
+  addEventListener('pageshow', () => { back(); });
+  globalThis.Capacitor?.Plugins?.App?.addListener?.('pause', () => { away(); }); // the native app goes to the back
+  globalThis.Capacitor?.Plugins?.App?.addListener?.('resume', () => { back(); }); // the native app comes to the front
 
   // One at a time (27.11., user: start by itself, pause, go on and the stillness end together hung): a start and a drop
   // each take a while (camera, recorder) before the state says so – meanwhile calm.js ticks every 100 ms and a finger
@@ -134,11 +184,18 @@ export function takeFlow(A) {
     A.dispatch({ type: 'rec', to: 'recording' });
   }
   const pause = () => { if (busy || !t.recorder) return; t.recorder.pause(); A.dispatch({ type: 'rec', to: 'paused' }); };
-  const resume = () => { if (busy || !t.recorder) return; t.recorder.resume(); A.dispatch({ type: 'rec', to: 'recording' }); };
+  const resume = () => {
+    if (busy) return;
+    if (!t.recorder && t.goOn) { t.goOn = false; A.dispatch({ type: 'rec', to: 'idle' }); return start(); } // back from away: it goes on as the next take of the line
+    if (!t.recorder) return;
+    if (t.swapBack) return void swapAgain().then(() => { if (!t.swapBack && t.recorder) { t.recorder.resume(); A.dispatch({ type: 'rec', to: 'recording' }); } });
+    t.recorder.resume(); A.dispatch({ type: 'rec', to: 'recording' });
+  };
 
   /** ↓ while recording (26.11.: a little = the video anew, the context stays; far = the context goes too, all = true): the take is dropped, nothing is saved; the button starts fresh. */
   async function anewNow(all = false) {
     if (A.st.rec === 'idle' && !t.recorder) return; // dropped already
+    t.goOn = false; t.swapBack = false; // paused by going away: ↓ ends the pause
     A.heard?.cut(); // what was read of it goes too
     if (t.recorder) await t.recorder.stop().catch(() => null);
     t.recorder = null; A.data.buttonPic = null;
@@ -156,8 +213,9 @@ export function takeFlow(A) {
   function keep(step = 'inner', { auto = false } = {}) { // auto: kept by the end without motion (calm.js), not by a hand
     if (busy) return busy.then(() => (A.st.rec !== 'idle' ? keep(step, { auto }) : null)); // still starting: kept once it runs
     if (A.st.rec === 'idle' && !t.recorder) return Promise.resolve(null); // kept already (a second ← arriving late)
+    if (!t.recorder && t.goOn) { t.goOn = false; A.dispatch({ type: 'rec', to: 'idle' }); return Promise.resolve(null); } // paused by going away: what came is on the line already
     const rec = t.recorder, began = t.began, wake = t.wake, heard = A.heard?.cut() ?? null; // heard: what Whisper read of it so far
-    t.recorder = null;
+    t.recorder = null; t.swapBack = false;
     navigator.vibrate?.([15, 60, 15]);
     A.dispatch({ type: 'rec', to: 'idle' });
     const fixed = fix(step, began, Date.now() - began, auto);
@@ -223,7 +281,7 @@ export function takeFlow(A) {
     if (i >= 0 && A.st.rec === 'idle') A.dispatch({ type: 'at', at: i });
     const back = () => { if (A.st.rec === 'idle' && A.st.lines.at(-1).takes[A.st.at]?.id === take.id) A.dispatch({ type: 'at', at: count(A.st) }); A.paint(); }; // played: ready again for the next
     const onLine = A.st.lines.at(-1).takes[i] ?? take; // as the line holds it (with its parts): what the player knows how to show
-    if (!A.chainAt?.(onLine.id)) await A.reindex?.().catch(() => {}); // just written: the player finds its file through the index
+    if (!A.chainAt?.(onLine.id)) await A.reindex?.().catch(() => {}); // just written: the player finds its wavelet through the index
     return A.player.show(onLine, 0, { play: true, onEnd: back }).then((ok) => { if (!ok) back(); return ok; }, () => back());
   }
 
@@ -236,7 +294,7 @@ export function takeFlow(A) {
     let saved;
     try {
       saved = await saveTake({ device: A.device, person: A.person, store: A.store, cell: here.now?.() ?? null, now: began, lengthMs, context: kept('x') ? '' : context,
-        video: on.v && !kept('v') ? video : null, picture: on.v && !kept('v') ? picture : null, audio: on.a && !kept('a') ? audio : null, deviceKey: await sealKey(), wake: on.v && video && !kept('v') ? wake : null,
+        video: on.v && !kept('v') ? video : null, picture: on.v && !kept('v') ? picture : null, audio: on.a && !kept('a') ? audio : null, markKnot: await amberKey(), wake: on.v && video && !kept('v') ? wake : null,
         ...(from && keep.length ? { onto: from.path, ontoStore: from.store, keep } : {}) });
     } catch (err) { // off the line again; a take that runs meanwhile goes on; its word comes back while nothing else changed – to be signed again
       console.warn('save', err);
@@ -251,7 +309,7 @@ export function takeFlow(A) {
     // the series in the chain: the first take of a line is its own chain; the next ones lay onto the line (add-line.js).
     // Saves run one after another, so the line's chain is known (t.lineChain) when the second one gets here.
     if (fixed.first) remember(fixed.n, saved.chain.path);
-    else remember(fixed.n, (await addLine({ own: A.store, chainPath: t.lineChain, elements: [{ bytes: await A.store.read(saved.chain.path) }], device: A.device, person: A.person, deviceKey: await sealKey() }).catch(() => ({ chain: t.lineChain }))).chain);
+    else remember(fixed.n, (await addLine({ own: A.store, chainPath: t.lineChain, elements: [{ bytes: await A.store.read(saved.chain.path) }], device: A.device, person: A.person, markKnot: await amberKey() }).catch(() => ({ chain: t.lineChain }))).chain);
     A.keepLines();
     if (answering) await answer(answering, saved.chain.path); // taken in the single view: one's own version, with a reference to that one (21.11.)
     await A.onboardTook(saved.paths, take);
@@ -262,7 +320,7 @@ export function takeFlow(A) {
 
   /**
    * The open line after a cut or a join (17.11.): a new line on top of its chain, every take by reference — a cut as two
-   * parts of one take '(from_to), no file is rewritten (add-line.js). Best effort: the line on the screen stays as it is.
+   * parts of one take '(from_to), no wavelet is rewritten (add-line.js). Best effort: the line on the screen stays as it is.
    */
   async function saveLine() {
     const line = A.st.lines.at(-1);
@@ -270,7 +328,7 @@ export function takeFlow(A) {
     try {
       const elements = await elementsOf(line);
       if (elements.length > 64) return null;
-      remember(A.st.lines.length - 1, (await addLine({ own: A.store, chainPath: t.lineChain, elements, device: A.device, person: A.person, deviceKey: await sealKey() })).chain);
+      remember(A.st.lines.length - 1, (await addLine({ own: A.store, chainPath: t.lineChain, elements, device: A.device, person: A.person, markKnot: await amberKey() })).chain);
       A.reindex();
       return t.lineChain;
     } catch (err) { console.warn('line', err); return null; }
@@ -302,7 +360,7 @@ export function takeFlow(A) {
       if (elements.length > 64) return null;
       const context = words.length === 1 ? `(${words[0]})` : `(${words.map((w) => `(${w})`).join(' ')})`; // the whole group in front: multiplied with every take
       const chainPath = line.chain ?? (n === A.st.lines.length - 1 ? t.lineChain : null);
-      const chain = (await addLine({ own: A.store, chainPath, elements, context, without, device: A.device, person: A.person, deviceKey: await sealKey() })).chain;
+      const chain = (await addLine({ own: A.store, chainPath, elements, context, without, device: A.device, person: A.person, markKnot: await amberKey() })).chain;
       remember(n, chain);
       A.reindex();
       return chain;
@@ -322,7 +380,7 @@ export function takeFlow(A) {
     let saved;
     try {
       saved = await saveTake({ device: A.device, person: A.person, store: A.store, now: Date.now(), lengthMs: take.ms ?? 0, context: text,
-        onto: base, ontoStore: guest?.chainStore ?? null, keep, deviceKey: await sealKey() });
+        onto: base, ontoStore: guest?.chainStore ?? null, keep, markKnot: await amberKey() });
     } catch (err) { console.warn('retext', err); return A.shake('context'); }
     const id = saved.chain.path, next = { ...take, id, context: text, ...(take.parts ? { parts: [{ ...take.parts[0], id }] } : {}) };
     if (A.data.thumbs[take.id]) A.data.thumbs[id] = A.data.thumbs[take.id];
@@ -346,14 +404,14 @@ export function takeFlow(A) {
     if (text === had) return null; // it has them all already / has none of them
     try {
       const saved = await saveTake({ device: A.device, person: A.person, store: A.store, now: Date.now(), lengthMs: e.ms ?? 0, context: text,
-        onto: from.path, ontoStore: store, keep: (e.kinds ?? ['v', 'a']).filter((k) => k !== 'x'), deviceKey: await sealKey() });
+        onto: from.path, ontoStore: store, keep: (e.kinds ?? ['v', 'a']).filter((k) => k !== 'x'), markKnot: await amberKey() });
       await Promise.resolve(A.reindex()).catch(() => null); // the new chain is in the index before Similar looks again: the take shows as it is now
       return saved.chain.path;
     } catch (err) { console.warn('element words', err); return null; }
   }
   /**
    * A take taken in the single view (21.11.): a line of one's own with both, the result first – one's own version of
-   * it, by reference; the other person's files stay where they are. → the line's chain (↑ then sends it to her)
+   * it, by reference; the other person's wavelets stay where they are. → the line's chain (↑ then sends it to her)
    */
   /** An older line tapped in the fan (22.11., user): it comes to the button; a change then writes a new line on top of it. */
   function showLine(n) {
@@ -371,7 +429,7 @@ export function takeFlow(A) {
     if (!take) return null;
     const g = A.data.guestAt?.[take.id];
     try {
-      if (g?.chainPath) { const line = await addLine({ own: A.store, elements: [{ bytes: await g.chainStore.read(g.chainPath) }], device: A.device, person: A.person, deviceKey: await sealKey() }); A.data.shareChain = line.chain; }
+      if (g?.chainPath) { const line = await addLine({ own: A.store, elements: [{ bytes: await g.chainStore.read(g.chainPath) }], device: A.device, person: A.person, markKnot: await amberKey() }); A.data.shareChain = line.chain; }
       else A.data.shareChain = take.parts?.[0]?.id ?? take.id;
       A.reindex();
       return A.data.shareChain;
@@ -383,7 +441,7 @@ export function takeFlow(A) {
     const from = e.chain?.from, store = (A.sources ?? []).find((x) => x.name === from?.store)?.store ?? null;
     if (!store || !from?.path) return null;
     try {
-      const line = await addLine({ own: A.store, elements: [{ bytes: await store.read(from.path) }], device: A.device, person: A.person, deviceKey: await sealKey() });
+      const line = await addLine({ own: A.store, elements: [{ bytes: await store.read(from.path) }], device: A.device, person: A.person, markKnot: await amberKey() });
       A.data.shareChain = line.chain; A.data.suggest = e.person || null;
       A.reindex();
       return line.chain;
@@ -394,7 +452,7 @@ export function takeFlow(A) {
     try {
       const store = (A.sources ?? []).find((x) => x.name === from?.store)?.store ?? null, path = from?.path;
       if (!store || !path) return null;
-      const line = await addLine({ own: A.store, elements: [{ bytes: await store.read(path) }, { bytes: await A.store.read(mine) }], device: A.device, person: A.person, deviceKey: await sealKey() });
+      const line = await addLine({ own: A.store, elements: [{ bytes: await store.read(path) }, { bytes: await A.store.read(mine) }], device: A.device, person: A.person, markKnot: await amberKey() });
       A.data.shareChain = line.chain; A.data.suggest = e.person || null;
       A.reindex();
       return line.chain;
@@ -430,7 +488,7 @@ export function takeFlow(A) {
     let saved;
     try {
       saved = await saveTake({ device: A.device, person: A.person, store: A.store, now: Date.now(), lengthMs: take.ms || lengthMs, video: add.kind === 'v' ? video : null, audio: add.kind === 'a' ? audio : null,
-        onto: base, ontoStore: guest?.chainStore ?? null, keep: take.kinds ?? [], deviceKey: await sealKey() });
+        onto: base, ontoStore: guest?.chainStore ?? null, keep: take.kinds ?? [], markKnot: await amberKey() });
     } catch (err) { console.warn('add strand', err); return A.shake('button'); }
     const id = saved.chain.path, next = { ...take, id, kinds: [...new Set([...(take.kinds ?? []), add.kind])], ...(take.parts ? { parts: [{ ...take.parts[0], id }] } : {}) };
     if (A.data.thumbs[take.id]) A.data.thumbs[id] = A.data.thumbs[take.id];
@@ -447,7 +505,7 @@ export function takeFlow(A) {
    */
   async function saveTemplate(context) {
     if (!context) return null;
-    const saved = await saveTake({ device: A.device, person: A.person, store: A.store, now: Date.now(), lengthMs: 0, context, deviceKey: await sealKey(), waiting: true });
+    const saved = await saveTake({ device: A.device, person: A.person, store: A.store, now: Date.now(), lengthMs: 0, context, markKnot: await amberKey(), waiting: true });
     A.data.shareChain = saved.chain.path;
     A.reindex();
     return saved.chain.path;
@@ -460,7 +518,7 @@ export function takeFlow(A) {
     if (have) return have;
     try {
       const elements = await elementsOf(line);
-      const chain = (await addLine({ own: A.store, elements, device: A.device, person: A.person, deviceKey: await sealKey() })).chain;
+      const chain = (await addLine({ own: A.store, elements, device: A.device, person: A.person, markKnot: await amberKey() })).chain;
       remember(n, chain);
       return chain;
     } catch { return null; }

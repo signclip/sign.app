@@ -9,7 +9,7 @@
 //                                   follows into this one), detect(picture, t) picture by picture, close()
 //            The library and the model lie beside the app (lib/mediapipe/, put there at build and checked there,
 //            sign.app native/libs.sh; IMPORTS.md). The label names what ran: "holistic 1.2.3 3F9A2C1D" – version of
-//            the library, first 8 of the model file's SHA-256; it stands in the `~( )` of every strand made.
+//            the library, first 8 of the model wavelet's SHA-256; it stands in the `~( )` of every strand made.
 // In / out:  loadHolistic({ library, model, worker }) → { label, begin(), detect(image, tMs) → frame, close() }
 // Depends:   landmarks.js (the frame's parts); in the browser: Worker, ImageBitmap
 // Test:      tests/compute.test.mjs (frameOf, and the whole way with an engine that answers like this one);

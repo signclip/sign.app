@@ -9,7 +9,7 @@
 //              the device's     one value for this device alone (9-ui keeps it under sign.limits)
 //            the last one given counts, in this order (ORDER). Each value has a least and a most: outside them it
 //            is refused and said so in numbers, nothing is cut to fit in silence.
-//            Fixed entries are in the same table, with the reason: a number that is part of a file's form or of a
+//            Fixed entries are in the same table, with the reason: a number that is part of a wavelet's form or of a
 //            foreign rule (S3) cannot differ on one device. How deep a swarm or a group in a group goes is
 //            no limit at all (27.11., user: depth is free): a swarm reaches as far as its touches.
 //              limit(name)                   → the value that counts now
@@ -21,7 +21,7 @@
 // Limits:    a value counts for what starts after it was given: an upload under way keeps the piece it began with
 //            (2-storage/gateway-store.js, webdav.js) · a worker has its own table and reads the preselection ·
 //            24 adjustable and 6 fixed entries (04.12.: index.memory, user: „gerne überall SQL“) (29.11., user: "alle nacheinander" – what only cut off a count is gone:
-//            hellos, drop notes and files, touches, key notes and tries, takes in a line, grants in a chain, takes per word, atlas,
+//            hellos, drop notes and wavelets, touches, key notes and tries, takes in a line, grants in a chain, takes per word, atlas,
 //            mirroring) · limit() ≈ two Map reads.
 
 const KiB = 2 ** 10, MiB = 2 ** 20, GiB = 2 ** 30;
@@ -35,7 +35,7 @@ const fixed = (value, unit, where, why) => Object.freeze({ value, least: value, 
 
 /** name → { value (the preselection), least, most, unit, where, what [, fixed] } */
 export const LIMITS = Object.freeze({
-  // how a file travels
+  // how a wavelet travels
   'piece': one(8 * MiB, 5 * MiB, 16 * MiB, B, '2-storage/pieces.js', 'a file goes to a store in pieces of this size (the object storage takes none below 5 MiB; no piece above the bridge)'),
   'whole': one(256 * MiB, 16 * MiB, GiB, B, '2-storage/pieces.js', 'the most a store without pieces gives or takes at once'),
   'in-pieces': one(16 * MiB, 5 * MiB, 16 * MiB, B, '2-storage/gateway-store.js', 'above this a file goes to the object storage in pieces (below: one body, it must pass the bridge)'),
@@ -51,11 +51,11 @@ export const LIMITS = Object.freeze({
   'ahead.line': one(2, 0, 10, N, '9-ui/ahead.js', 'takes of a line read ahead'),
   // what comes in from outside
   'intake': one(500 * MiB, 50 * MiB, 2 * GiB, B, '5-take/intake.js', 'a file from outside that is read at once (memory: about twice its size)'),
-  'drop.hold': one(64 * MiB, 16 * MiB, 256 * MiB, B, '8-join/sealed-drop.js', 'sealed bytes held between checking a drop and taking it'),
+  'drop.hold': one(64 * MiB, 16 * MiB, 256 * MiB, B, '8-join/amber-drop.js', 'ambered bytes held between checking a drop and taking it'),
   // the index on the device
   'index.parts': one(32 * MiB, 8 * MiB, 256 * MiB, B, '3-index/parts.js', 'parts of the index kept per store before all are read once more'),
   'index.memory': one(0, 0, 256 * MiB, B, '9-ui/app.js', 'parts of a sharing point read whole into memory; a larger one lands in the SQLite tables (0 = every one but the LocalStorage of this device, 04.12.)'),
-  'index.proven': one(64e6, 8e6, 512e6, CHARS, '3-index/index.js', 'texts whose seal was checked and is remembered'),
+  'index.proven': one(64e6, 8e6, 512e6, CHARS, '3-index/index.js', 'texts whose waveletmark was checked and is remembered'),
   // a large sharing point asked from far (29.11.)
   'index.atoll': one(512 * KiB, 64 * KiB, 8 * MiB, B, '3-index/atolls.js', 'a atoll of words larger than this is cut by one more letter'),
   // how a take is recorded (28.11., user: „gerne maximale Bitrate, die auf dem Gerät verfügbar ist“)
@@ -73,7 +73,7 @@ export const LIMITS = Object.freeze({
   'gateway.asks': one(3000, 300, 60000, 'per minute', 'gateway/gateway.mjs', 'asks one key may make, and all who hold one tide together'),
   'gateway.nonces': one(1e6, 1e5, 1e7, N, 'gateway/gateway.mjs', 'asks remembered so that none counts twice (≈ 100 B each)'),
   // fixed, and why
-  'sealed.piece': fixed(8 * MiB, B, '1-model/sealed.js', 'part of the sealed form: every reader cuts a sealed file by it'),
+  'ambered.piece': fixed(8 * MiB, B, '1-model/amber.js', 'part of the ambered form: every reader cuts an ambered file by it'),
   'shares': fixed(255, N, '1-model/shares.js', 'a key in parts has at most 255 of them (one byte counts them)'),
   's3.piece.least': fixed(5 * MiB, B, 'gateway/multipart.mjs', 'the object storage takes no smaller piece but the last'),
   's3.piece.most': fixed(512 * MiB, B, 'gateway/multipart.mjs', 'the gateway signs no larger piece'),

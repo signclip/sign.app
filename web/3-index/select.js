@@ -1,16 +1,16 @@
 // select.js — choose from a similar: the n-th, a range, or at random.
 //
 // Purpose:   :?.1.3 (third) · :?.1.1_3 (first to third) · :?.1~(random 3) (decision 07.11.).
-//            A random draw is kept: the chosen files become definitions of the next chain,
+//            A random draw is kept: the chosen wavelets become definitions of the next chain,
 //            so the same draw comes back when the chain is opened again.
-// Depends:   1-model (crypto, ids, file)
+// Depends:   1-model (crypto, ids, wavelet)
 // Test:      tests/share.test.mjs
 // Limits:    results are ordered by the similar (similarity, else time) · random uses the
 //            platform's secure randomness, never Math.random.
 
 import { draw } from '../1-model/crypto.js';
 import { writeId } from '../1-model/ids.js';
-import { defLine } from '../1-model/file.js';
+import { defLine } from '../1-model/wavelet.js';
 import { artOf } from '../1-model/symbols.js';
 
 /** results: ordered list · part: "3" or "1_3" (counted from 1). */

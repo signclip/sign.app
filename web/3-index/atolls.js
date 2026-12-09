@@ -5,39 +5,39 @@
 //            For a group of 500 people over years that is GBs. Such a sharing point now also holds its words cut into
 //            atolls, beside its parts in index/ (a cache like a part, replaced when built anew):
 //              index/words/atolls.json   { v: 1, built, parts: bytes of all its parts, takes, words, files: { key: bytes } }
-//              index/words/<key>.json    { key, paths: [p, …], words: { word: { n, hits: [[x, chain, other files …], …] } } }
+//              index/words/<key>.json    { key, paths: [p, …], words: { word: { n, hits: [[x, chain, other wavelets …], …] } } }
 //              index/words/keys.json     { texts: [ … ] }   every .sign that announces keys (sharing-point.sign, lists)
 //              index/words/time/<when>.json   the takes of a month (a day, when the month is larger than a atoll),
 //                                        oldest first – for Similar without words: every take, bundled by date
 //                                        (29.11., user: „alle verfügbaren Takes, geclustert oder scrollbar, zoombar“)
-//              index/words/spot/<o_…>.json   the takes of one spot (the H3 cell o_ in a take's id), oldest first
+//              index/words/dune/<o_…>.json   the takes of one dune (the H3 cell o_ in a take's id), oldest first
 //              index/words/who/<n_…>.json    the takes of one person (30.11., user: „der Index eines großen sharing
 //                                        points, aufgeteilt nach verschiedenen Metadatenauswahlen“ – letters, date,
-//                                        spot, who: each selection of Similar has its atolls). One larger than a
+//                                        dune, who: each selection of Similar has its atolls). One larger than a
 //                                        atoll is cut by month: <key>~<2026.11>.json. atolls.json counts them:
-//                                        spots { o_: n } · who { n_: n } · letters { a: takes with a word in a… }
+//                                        dunes { o_: n } · who { n_: n } · letters { a: takes with a word in a… }
 //              index/words/now/…         the same over the open months only (self.js: built often, every 5 min)
 //            key = the word's first two letters, folded (Ä → a, ß → ss, anything not a–z 0–9 → _); a atoll larger than
 //            limit('index.atoll') is cut by one more letter (ha → haa hab … ha_), up to 8. A word keeps every take
 //            (29.11., user: no count): the newest that fit a quarter of a atoll in it, the rest in pages more/<key>~<i>.json,
-//            read one after another when more are asked (lantern skip). A hit is every file of one take: its :x, the
-//            chains that define it, the files of their strands (video, sound, landmarks, the chain below) – what the
+//            read one after another when more are asked (lantern skip). A hit is every wavelet of one take: its :x, the
+//            chains that define it, the wavelets of their strands (video, sound, landmarks, the chain below) – what the
 //            device needs to show and play it.
 //            Who builds: whoever builds the parts there (self.js; first the builder beside the gateway), for a
 //            sharing point whose parts reach LIMITS['index.parts'].least (8 MiB ≈ 32 person-months).
 //            Who reads: a device, for a sharing point whose atolls say its parts are more than limit('index.parts')
 //            (32 MiB ≈ 128 person-months ≈ 19,000 takes): buildIndex leaves it out (9-ui/lantern.js), and every similar
 //            asks its atolls for the words written – one read per word and layer, then the .sign of the newest hits
-//            (≈ 2–3 per take, `most` takes). What came is added to the index (addFiles: seals checked against the
+//            (≈ 2–3 per take, `most` takes). What came is added to the index (addFiles: waveletmarks checked against the
 //            keys it trusts, keys.json first) and stays until the app closes.
 //            Who may read the atolls is who may read the sharing point: nothing goes beyond it (an index over all
 //            accounts stays with atlas).
-// In / out:  atollsFrom(files, { now }) → { manifest, files: Map(key → text), keys, times } · writeAtolls(store, built, { into })
-//            · buildAtolls(store, { files, under, into }) · keyOf(word, length) · leafOf(word, files)
+// In / out:  atollsFrom(wavelets, { now }) → { manifest, files: Map(key → text), keys, times } · writeAtolls(store, built, { into })
+//            · buildAtolls(store, { wavelets, under, into }) · keyOf(word, length) · leafOf(word, wavelets)
 //            · manifestOf(store, { into }) · isFar(store) · lantern(store, words, { typing, most, lang })
 //            · timesOf(store) → how many takes per month or day · askTime(store, within, { skip, most }) → those of a time
-//            · bysOf(store, 'spot' | 'who' | 'letters') → Map(key → takes) · askBy(store, 'spot' | 'who', key, { skip, most })
-// Depends:   parts.js, index.js (announcedKeys), 1-model (file, ids, filename), 7-similar/words.js (stem), limits.js
+//            · bysOf(store, 'dune' | 'who' | 'letters') → Map(key → takes) · askBy(store, 'dune' | 'who', key, { skip, most })
+// Depends:   parts.js, index.js (announcedKeys), 1-model (wavelet, ids, wavelet-name), 7-similar/words.js (stem), limits.js
 // Test:      tests/index.test.mjs ("atolls")
 // Limits:    building: ≈ 200 B in memory per take (one sharing point at a time: 10⁶ takes ≈ 200 MB) and one pass over its
 //            parts · a path ≈ 100 B (the name carries the words), a hit 3–7 paths: atolls together ≤ 10⁶ takes × 8 words
@@ -45,20 +45,20 @@
 //            ≈ 250 takes; the rest in more/) – about as much as the parts again · asking: one
 //            atolls.json per sharing point and 5 min, one atoll per word and layer (kept while the app runs, ≤ 64),
 //            24 takes ≈ 60 small reads, 6 at once · a similar without words counts by time/ (manifest), a date bundle opened reads its takes (askTime) ·
-//            spot/ and who/ hold every take once more each (≈ the size of time/ twice); atolls.json grows by ≈ 30 B per spot,
-//            person and month of a cut one (10,000 spots ≈ 0.3 MB – read once per 5 min by every device that asks).
+//            dune/ and who/ hold every take once more each (≈ the size of time/ twice); atolls.json grows by ≈ 30 B per dune,
+//            person and month of a cut one (10,000 dunes ≈ 0.3 MB – read once per 5 min by every device that asks).
 
 import { readThroughParts, PARTS } from './parts.js';
 import { announcedKeys } from './index.js';
-import { readFile } from '../1-model/file.js';
+import { readWavelet } from '../1-model/wavelet.js';
 import { idKey, uOf } from '../1-model/ids.js';
-import { readName, flatWords } from '../1-model/filename.js';
+import { readName, flatWords } from '../1-model/wavelet-name.js';
 import { stem } from '../7-similar/words.js';
 import { limit, LIMITS } from '../1-model/limits.js';
 
 export const ATOLLS = `${PARTS}words/`, NOW = 'now/', TIME = 'time/', MORE = 'more/', MANIFEST = 'atolls.json', KEYS = 'keys.json';
 /** The selections of Similar that have atolls of their own beside words and time (30.11.): folder → the part of a take's id. */
-export const BY = { spot: 'o', who: 'n' };
+export const BY = { dune: 'o', who: 'n' };
 export const LONGEST = 8, FRESH_MS = 5 * 60 * 1000, AT_ONCE = 6, KEPT = 64;
 /** A sharing point whose parts reach this gets atolls (the least a device may set for index.parts): 8 MiB. */
 export const ATOLLS_FROM = LIMITS['index.parts'].least;
@@ -76,41 +76,41 @@ const push = (map, k, v) => (map.get(k) ?? map.set(k, []).get(k)).push(v);
 export const keyOf = (word, length = 2) => fold(word).padEnd(length, '_').slice(0, length);
 
 /** The atoll that holds a word: the longest key of it that is a atoll. files: { key: bytes } → key | null */
-export function leafOf(word, files) {
-  for (let n = LONGEST; n >= 1; n--) { const k = keyOf(word, n); if (Object.hasOwn(files ?? {}, k)) return k; }
+export function leafOf(word, wavelets) {
+  for (let n = LONGEST; n >= 1; n--) { const k = keyOf(word, n); if (Object.hasOwn(wavelets ?? {}, k)) return k; }
   return null;
 }
 
 /** The atolls that may hold words beginning with a prefix (typing), the largest first. */
-export function leavesUnder(prefix, files) {
+export function leavesUnder(prefix, wavelets) {
   const p = fold(prefix).replace(/_+$/, '');
   if (p.length < 2) return [];
-  return Object.entries(files ?? {}).filter(([k]) => k.startsWith(p) || p.startsWith(k.replace(/_+$/, ''))).sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  return Object.entries(wavelets ?? {}).filter(([k]) => k.startsWith(p) || p.startsWith(k.replace(/_+$/, ''))).sort((a, b) => b[1] - a[1]).map(([k]) => k);
 }
 
 /**
- * The atolls of one sharing point from its files (readThroughParts: [{ path, size, text? }]).
+ * The atolls of one sharing point from its wavelets (readThroughParts: [{ path, size, text? }]).
  * → { manifest, files: Map(key → JSON text), keys: [texts], times: Map(when → JSON text) }
  */
-export function atollsFrom(files, { now = Date.now(), parts = 0, size = limit('index.atoll') } = {}) {
-  const byU = new Map(); // u_ → paths: where the files of a strand lie
-  for (const f of files) { const u = readName(nameOf(f.path))?.u; if (u) push(byU, u, f.path); }
-  const xs = new Map(), chainsOf = new Map(), keys = []; // x key → { path, words } · x key → [{ path, files }]
-  for (const f of files) {
+export function atollsFrom(wavelets, { now = Date.now(), parts = 0, size = limit('index.atoll') } = {}) {
+  const byU = new Map(); // u_ → paths: where the wavelets of a strand lie
+  for (const f of wavelets) { const u = readName(nameOf(f.path))?.u; if (u) push(byU, u, f.path); }
+  const xs = new Map(), chainsOf = new Map(), keys = []; // x key → { path, words } · x key → [{ path, wavelets }]
+  for (const f of wavelets) {
     if (f.text == null) continue;
     if (announcedKeys(f.text).length) keys.push(f.text);
     if (f.path.endsWith('sharing-point.sign')) continue;
-    let file;
-    try { file = readFile(f.text); } catch { continue; } // a file this version cannot read: as in index.js, it is skipped
-    if (!file.head?.id) continue;
-    if (file.kind === 'x') {
+    let wavelet;
+    try { wavelet = readWavelet(f.text); } catch { continue; } // a wavelet this version cannot read: as in index.js, it is skipped
+    if (!wavelet.head?.id) continue;
+    if (wavelet.kind === 'x') {
       const words = new Set();
-      for (const row of file.rows) for (const w of flatWords(row.text)) if (w) words.add(norm(w));
-      xs.set(idKey(file.head.id), { path: f.path, words, o: file.head.id.o ?? null, n: file.head.id.n ?? null });
-    } else if (file.kind === 'chain') {
+      for (const row of wavelet.rows) for (const w of flatWords(row.text)) if (w) words.add(norm(w));
+      xs.set(idKey(wavelet.head.id), { path: f.path, words, o: wavelet.head.id.o ?? null, n: wavelet.head.id.n ?? null });
+    } else if (wavelet.kind === 'chain') {
       const own = [];
-      for (const d of file.defs.values()) if (d.id) for (const p of byU.get(uOf(d.id)) ?? []) if (p !== f.path) own.push(p);
-      for (const d of file.defs.values()) if (d.id && d.kind === 'x') push(chainsOf, idKey(d.id), { path: f.path, files: own });
+      for (const d of wavelet.defs.values()) if (d.id) for (const p of byU.get(uOf(d.id)) ?? []) if (p !== f.path) own.push(p);
+      for (const d of wavelet.defs.values()) if (d.id && d.kind === 'x') push(chainsOf, idKey(d.id), { path: f.path, files: own });
     }
   }
   const byWord = new Map(); // word → x keys
@@ -174,7 +174,7 @@ export function atollsFrom(files, { now = Date.now(), parts = 0, size = limit('i
     for (const k of ks) push(byDay, whenOf(xs.get(k).path).slice(0, 10), k);
     for (const [d, dks] of byDay) times.set(d, { text: timeText(d, dks), n: dks.length });
   }
-  // the takes by spot and by who (30.11.): one atoll per spot and per person, cut by month when it is larger than a atoll
+  // the takes by dune and by who (30.11.): one atoll per dune and per person, cut by month when it is larger than a atoll
   const by = {}, counts = {};
   for (const [what, part] of Object.entries(BY)) {
     const groups = new Map(), made = new Map();
@@ -193,7 +193,7 @@ export function atollsFrom(files, { now = Date.now(), parts = 0, size = limit('i
   const letters = new Map(); // first letter (folded) → takes that have a word beginning with it
   for (const x of xs.values()) for (const l of new Set([...x.words].map((w) => fold(w).charAt(0)).filter(Boolean))) letters.set(l, (letters.get(l) ?? 0) + 1);
   const manifest = { v: 1, built: now, parts, takes: xs.size, words: rows.size, files: Object.fromEntries([...byKey].map(([k, t]) => [k, enc.encode(t).length])), times: Object.fromEntries([...times].map(([k, t]) => [k, t.n])), more: pages.size,
-    spots: counts.spot, who: counts.who, letters: Object.fromEntries([...letters].sort()) };
+    dunes: counts.dune, who: counts.who, letters: Object.fromEntries([...letters].sort()) };
   return { manifest, files: byKey, keys, times: new Map([...times].map(([k, t]) => [k, t.text])), pages, by };
 }
 
@@ -224,8 +224,8 @@ export async function partsBytes(store) {
  * Build and write the atolls of one sharing point. files: what readThroughParts gave (else it reads them) · under:
  * only these folders (the now/ layer) · into: ATOLLS or ATOLLS + NOW. → the manifest
  */
-export async function buildAtolls(store, { files = null, under = null, into = under ? ATOLLS + NOW : ATOLLS, now = Date.now(), parts = null, size } = {}) {
-  const all = files ?? (await readThroughParts(store, { under })).files;
+export async function buildAtolls(store, { files: wavelets = null, under = null, into = under ? ATOLLS + NOW : ATOLLS, now = Date.now(), parts = null, size } = {}) {
+  const all = wavelets ?? (await readThroughParts(store, { under })).files;
   return writeAtolls(store, atollsFrom(all, { now, parts: parts ?? await partsBytes(store), size }), { into });
 }
 
@@ -305,11 +305,11 @@ export async function lantern(store, words, { typing = false, most = 24, skip = 
       for (const h of r.hits) { if (takes.size >= need || (round === 0 && took >= each)) break; if (!takes.has(h[0])) { takes.set(h[0], h); took += 1; } }
     }
   }
-  const { files, keys } = await filesOf(store, layers, [...takes.values()].slice(skip));
-  return { files, keys, words: order.map(([w]) => w), n: order.reduce((sum, [, r]) => sum + r.n, 0) };
+  const { files: wavelets, keys } = await filesOf(store, layers, [...takes.values()].slice(skip));
+  return { files: wavelets, keys, words: order.map(([w]) => w), n: order.reduce((sum, [, r]) => sum + r.n, 0) };
 }
 
-/** The files of these takes ([[paths]]): .sign with its text (6 reads at once, kept), the rest by name; and keys.json. */
+/** The wavelets of these takes ([[paths]]): .sign with its text (6 reads at once, kept), the rest by name; and keys.json. */
 async function filesOf(store, layers, takes) {
   const m = mine(store), paths = [...new Set(takes.flat())];
   const todo = paths.filter((p) => p.endsWith('.sign') && !m.texts.has(p));
@@ -318,8 +318,8 @@ async function filesOf(store, layers, takes) {
   const base = layers.find((l) => l.into === ATOLLS) ?? layers[0];
   let keys = [];
   if (base) { if (!m.keys.has(base.man.built)) m.keys.set(base.man.built, (await readJson(store, `${base.into}${KEYS}`))?.texts ?? []); keys = m.keys.get(base.man.built); }
-  const files = paths.map((p) => (p.endsWith('.sign') ? (m.texts.get(p) != null ? { path: p, text: m.texts.get(p) } : null) : { path: p })).filter(Boolean);
-  return { files, keys };
+  const wavelets = paths.map((p) => (p.endsWith('.sign') ? (m.texts.get(p) != null ? { path: p, text: m.texts.get(p) } : null) : { path: p })).filter(Boolean);
+  return { files: wavelets, keys };
 }
 
 /** The takes of a far sharing point by time, both layers: [{ into, built, when: '2026.11' | '2026.11.03', n }]. */
@@ -330,12 +330,12 @@ export async function timesOf(store, { now = Date.now() } = {}) {
 }
 
 /**
- * How many takes a far sharing point holds per spot, per person or per first letter (30.11.) – from its atolls.json,
- * nothing else read; both layers, the larger count of a key. what: 'spot' | 'who' | 'letters'. A spot or person cut by
+ * How many takes a far sharing point holds per dune, per person or per first letter (30.11.) – from its atolls.json,
+ * nothing else read; both layers, the larger count of a key. what: 'dune' | 'who' | 'letters'. A dune or person cut by
  * month counts as one. → Map(key → takes)
  */
 export async function bysOf(store, what, { now = Date.now() } = {}) {
-  const out = new Map(), field = what === 'spot' ? 'spots' : what;
+  const out = new Map(), field = what === 'dune' ? 'dunes' : what;
   for (const into of [ATOLLS + NOW, ATOLLS]) {
     const man = await manifestOf(store, { into, now }), layer = new Map();
     for (const [k, n] of Object.entries(man?.[field] ?? {})) { const key = k.split('~')[0]; layer.set(key, (layer.get(key) ?? 0) + n); }
@@ -345,13 +345,13 @@ export async function bysOf(store, what, { now = Date.now() } = {}) {
 }
 
 /**
- * The takes of one spot (o_…) or one person (n_…) in a far sharing point, newest first, `most` of them from `skip` –
+ * The takes of one dune (o_…) or one person (n_…) in a far sharing point, newest first, `most` of them from `skip` –
  * as askTime gives those of a time: the atolls of that key are read (no texts for counting), then the .sign of those
- * `most`. what: 'spot' | 'who'. → { files, keys, n: takes of that key }
+ * `most`. what: 'dune' | 'who'. → { wavelets, keys, n: takes of that key }
  */
 export async function askBy(store, what, key, { skip = 0, most = 39, now = Date.now() } = {}) {
   if (!BY[what]) throw new Error(`no atolls by ${what}`);
-  const field = what === 'spot' ? 'spots' : what, hits = new Map(), layers = [];
+  const field = what === 'dune' ? 'dunes' : what, hits = new Map(), layers = [];
   for (const into of [ATOLLS + NOW, ATOLLS]) {
     const man = await manifestOf(store, { into, now });
     if (!man) continue;
@@ -363,15 +363,15 @@ export async function askBy(store, what, key, { skip = 0, most = 39, now = Date.
     }
   }
   const all = [...hits.values()].sort((a, b) => (whenOf(a[0]) < whenOf(b[0]) ? 1 : -1));
-  const { files, keys } = await filesOf(store, layers, all.slice(skip, skip + most));
-  return { files, keys, n: all.length };
+  const { files: wavelets, keys } = await filesOf(store, layers, all.slice(skip, skip + most));
+  return { files: wavelets, keys, n: all.length };
 }
 
 /**
  * All takes (29.11., user: „alle verfügbaren Takes, gegebenenfalls geclustert oder scrollbar, zoombar“): the takes of a
  * far sharing point within a time – a year, a month or a day as Similar's date bundles name it ('2026', '2026.11',
  * '2026.11.03') – newest first, `most` of them from `skip`. Reads the time atolls that cover it (no texts for counting),
- * then the .sign of those `most`. → { files, keys, n: takes within, days: Map('2026.11.03' → n) }
+ * then the .sign of those `most`. → { wavelets, keys, n: takes within, days: Map('2026.11.03' → n) }
  */
 export async function askTime(store, within, { skip = 0, most = 39, now = Date.now() } = {}) {
   const key = String(within ?? '');
@@ -385,6 +385,6 @@ export async function askTime(store, within, { skip = 0, most = 39, now = Date.n
   const days = new Map();
   for (const h of all) { const d = whenOf(h[0]).slice(0, 10); days.set(d, (days.get(d) ?? 0) + 1); }
   const layers = [...new Map(times.map((t) => [t.into, { into: t.into, man: { built: t.built } }])).values()];
-  const { files, keys } = await filesOf(store, layers, all.slice(skip, skip + most));
-  return { files, keys, n: all.length, days };
+  const { files: wavelets, keys } = await filesOf(store, layers, all.slice(skip, skip + most));
+  return { files: wavelets, keys, n: all.length, days };
 }

@@ -2,7 +2,7 @@
 //
 // Purpose:   the screen never waits for the model (whisper-engine.js talks to this worker).
 //            { load: { model, dtype, library, models? } } → { hash } (the model's commit on Hugging Face, for ~( )),
-//                                                  meanwhile { progress: { file, loaded, total } } without id
+//                                                  meanwhile { progress: { wavelet, loaded, total } } without id
 //            { samples, language }               → { words: [{ text, start, end }] } (s, as whisper.js expects)
 // Depends:   browser (module worker), the library at LIBRARY (transformers.js, IMPORTS.md), whisper-engine.js
 // Test:      the words are tested through makeEngine in tests/take.test.mjs; this needs a browser.

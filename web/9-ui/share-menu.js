@@ -1,38 +1,38 @@
 // share-menu.js — the sharing menu after ↑ on the point: what each gesture on a sharing point means. No chips.
 //
-// Purpose:   one gesture, one meaning, on every tile (16.11., with the user). The target decides what a line means.
+// Purpose:   one gesture, one meaning, on every card (16.11., with the user). The target decides what a line means.
 //            The same view is who in Similar (28.11., user: one metadata selection, not doubled): opened from the
 //            button it shares (a take lies in it), opened from ◯ in Similar it chooses – only the tap differs.
-//              EINBINDEN     + (upper right): link, cloud id or server from the clipboard → a tile; nothing fitting = a new person
+//              EINBINDEN     + (upper right): link, cloud id or server from the clipboard → a card; nothing fitting = a new person
 //                            on this device (16.11.) · hold + = only the clipboard ·
 //                            tap this device = a folder or disk on it · a waiting share (dashed blue): tap = in
 //              tap           share the last take there, now (the first time: the first circle asks what and how much)
-//                            · opened from Similar: chosen ↔ not (filled blue = Similar looks there; a tile Similar
+//                            · opened from Similar: chosen ↔ not (filled blue = Similar looks there; a card Similar
 //                            did not read yet is read from then on)
 //              spread        what is inside: a group = its swarm (share-swarm.js)
 //              hold          from now on every new take goes there (the strands on in the ring); hold again = off
-//              drag → tile   a line = a connection, by the target:
+//              drag → card   a line = a connection, by the target:
 //                              onto a folder of mine          COPY (from now on; held on first = everything so far too)
-//                              onto a folder only I read      encrypted BACKUP (the target tile gets a dark inner edge)
-//                              onto another account's tile    READ for that account (thin blue line, a share, no copy);
-//                                                             its tile tapped = its server's page, to accept there
+//                              onto a folder only I read      encrypted BACKUP (the target card gets a dark inner edge)
+//                              onto another account's card    READ for that account (thin blue line, a share, no copy);
+//                                                             its card tapped = its server's page, to accept there
 //                              onto +                         a GROUP: a read link and a drop link
 //              double-tap    a folder only I read: encrypted ↔ readable, for what goes there from now on · any
-//                            other storage (28.11., share-seal.js): end to end ON – a view all for this device,
+//                            other storage (28.11., share-amber.js): end to end ON – a view all for this device,
 //                            the paper and every device within; never off (a readable copy = drawn onto another
-//                            tile) · a storage I do not sign: my key is taken if one lies there, else it shakes
+//                            card) · a storage I do not sign: my key is taken if one lies there, else it shakes
 //              ←             consents, how many (28.11.): every strand that goes there ↔ none; the edge bars show
-//                            them (a dot), the line under the tiles says how many of how many · nothing goes there =
-//                            the tile shakes
-//              →             look again (reachable? what is new? how many files still wait to go there)
+//                            them (a dot), the line under the cards says how many of how many · nothing goes there =
+//                            the card shakes
+//              →             look again (reachable? what is new? how many wavelets still wait to go there)
 //              ↑             its link to the clipboard · on this device: the overview sheet (PDF) out
-//              ↓             quiet first (28.11.): Similar no longer looks there, the tile stays, pale · ↓ on a quiet
-//                            tile, or ↓ far = out of the list (a group with both its links) · ↓ on a line = that
+//              ↓             quiet first (28.11.): Similar no longer looks there, the card stays, pale · ↓ on a quiet
+//                            card, or ↓ far = out of the list (a group with both its links) · ↓ on a line = that
 //                            connection ends
 //              edge bar tap  this strand goes there → also consented (bar with a dot) → off
 //              account ○     upper left: tap = what its role does · ← = what its role opens · ↓ = log out
 //            Colours: blue = shows in Similar (view) · coral edge = I write there (view + write) · inner dashed = read
-//            only · dark inner edge = encrypted there (sealed end to end, or a backup) · dashed dark edge = sealed and
+//            only · dark inner edge = encrypted there (ambered end to end, or a backup) · dashed dark edge = ambered and
 //            no key for this device · coral line solid = everything over there (full copy, backup),
 //            dashed = a part, new takes go in from now on · blue dotted line = read for another account.
 // Depends:   nothing (rules come from 2-storage/list.js)
@@ -48,11 +48,11 @@ const ordered = (kinds) => KINDS.filter((k) => kinds.includes(k));
 const allOrSome = (kinds) => (kinds.length === KINDS.length ? [] : ordered(kinds)); // [] = everything
 
 /**
- * Tiles of the list. entries: readList · rules: rulesOf · open: openAll (or an empty Map).
+ * Cards of the list. entries: readList · rules: rulesOf · open: openAll (or an empty Map).
  * runs: n → how its last copy or backup went (upkeep.summary).
- * → [{ n, label, always, ask, kinds, shown, write, copyTo: [n], backupTo: [n], giveTo: [n], backupOwn, state, run, seal, readOnly, canGive }]
+ * → [{ n, label, always, ask, kinds, shown, write, copyTo: [n], backupTo: [n], giveTo: [n], backupOwn, state, run, amber, readOnly, canGive }]
  */
-export function tiles(entries, rules, open = new Map(), runs = new Map()) {
+export function cards(entries, rules, open = new Map(), runs = new Map()) {
   const list = entries.slice(0, 40).map((entry, i) => {
     const n = i + 1;
     const sp = open.get(n);
@@ -76,14 +76,14 @@ export function tiles(entries, rules, open = new Map(), runs = new Map()) {
       copyTo: rules.filter((r) => r.from === n && r.mark === 'always').map((r) => r.to),
       copyAll: rules.filter((r) => r.from === n && (r.mark === 'backup' || (r.mark === 'always' && r.all))).map((r) => r.to), // 16.11.: these hold everything (a full copy, a backup)
       alwaysAll: Boolean(ruleOf(rules, n, 'always')?.all),
-      encrypted: sp?.spec?.kind === 'folder' || rules.some((r) => r.to === n && r.mark === 'backup'), // what lies there is encrypted: shown on the tile itself
+      encrypted: sp?.spec?.kind === 'folder' || rules.some((r) => r.to === n && r.mark === 'backup'), // what lies there is encrypted: shown on the card itself
       backupTo: rules.filter((r) => r.from === n && r.mark === 'backup').map((r) => r.to),
       giveTo: rules.filter((r) => r.from === n && r.mark === 'show').map((r) => r.to), // shared to it, read-only
       backupOwn: Boolean(ruleOf(rules, n, 'backup')), // this device backs up there
       state,
       run: runs.get(n)?.state ?? null, // 'ok' | 'waiting' | 'error' after a copy or backup to it
       private: sp?.spec?.kind === 'folder', // only I read it: whatever goes there goes encrypted
-      seal: sp?.description ? ({ true: 'ok', false: 'wrong' }[sp.description.trusted] ?? 'none') : null, // its sharing-point.sign
+      waveletmark: sp?.description ? ({ true: 'ok', false: 'wrong' }[sp.description.trusted] ?? 'none') : null, // its sharing-point.sign
       readOnly,
       dropOnly: Boolean(sp?.store?.dropOnly),
       canGive: sp?.spec?.kind === 'nextcloud' && !readOnly,
@@ -93,9 +93,9 @@ export function tiles(entries, rules, open = new Map(), runs = new Map()) {
 }
 
 /**
- * A group = a folder with two links of the same name: one to read, one to drop into ("File drop").
- * They show as ONE tile: the read tile carries `drop` (n of the drop link) and the strands that go into
- * the drop; the drop tile carries `under` and is not drawn. (decided 13.11.: groups live outside our
+ * A group = a folder with two links of the same name: one to read, one to drop into ("Wavelet drop").
+ * They show as ONE card: the read card carries `drop` (n of the drop link) and the strands that go into
+ * the drop; the drop card carries `under` and is not drawn. (decided 13.11.: groups live outside our
  * Nextcloud, two links each, no accounts)
  */
 function groups(list, rules) {
@@ -110,14 +110,14 @@ function groups(list, rules) {
   return list;
 }
 
-/** Which of the two links a gesture on a group tile means: sending goes into the drop, seeing and giving to the read link. */
-export function targetFor(tile, gesture) {
-  if (!tile?.drop) return tile?.n;
-  return ['tap', 'hold', 'double-tap', 'tap-kind', 'drop-kind'].includes(gesture) ? tile.drop : tile.n;
+/** Which of the two links a gesture on a group card means: sending goes into the drop, seeing and giving to the read link. */
+export function targetFor(card, gesture) {
+  if (!card?.drop) return card?.n;
+  return ['tap', 'hold', 'double-tap', 'tap-kind', 'drop-kind'].includes(gesture) ? card.drop : card.n;
 }
 
-/** Tiles that can take a take now. */
-export const pickable = (all) => all.filter((tile) => tile.state === 'ok' && (!tile.readOnly || tile.drop) && !tile.under);
+/** Cards that can take a take now. */
+export const pickable = (all) => all.filter((card) => card.state === 'ok' && (!card.readOnly || card.drop) && !card.under);
 
 /**
  * A gesture on sharing point n → { action } (something to do now), { edit } or { edits } (changes of
@@ -130,7 +130,7 @@ export function gestureOn(n, gesture, rules, extra = {}) {
   switch (gesture) {
     case 'tap': return { action: 'share', n };
     case 'up': return { action: 'give', n };
-    case 'down': { // quiet first: Similar no longer looks there (the tile stays); a quiet tile goes out of the list (28.11.)
+    case 'down': { // quiet first: Similar no longer looks there (the card stays); a quiet card goes out of the list (28.11.)
       const shown = ruleOf(rules, n, 'show');
       return shown ? { edit: { rule: { to: n, mark: 'show' }, on: false }, quiet: n } : { edit: { remove: n } };
     }
@@ -172,8 +172,8 @@ export function gestureOn(n, gesture, rules, extra = {}) {
     case 'double': { // 14.11.: encrypted ↔ readable, for what goes from this device there from now on
       const enc = ruleOf(rules, n, 'backup'), plain = ruleOf(rules, n, 'always');
       const swap = (off, on) => ({ edits: [{ rule: { to: n, mark: off }, on: false }, { rule: { to: n, mark: on, kinds: [] }, on: true }] });
-      if (enc) return swap('backup', 'always'); // readable again: others with the link can read new files
-      if (!extra.private) return { deny: n }; // others read it: end to end with a view all – the engine asks share-seal.js before it comes here
+      if (enc) return swap('backup', 'always'); // readable again: others with the link can read new wavelets
+      if (!extra.private) return { deny: n }; // others read it: end to end with a view all – the engine asks share-amber.js before it comes here
       return plain ? swap('always', 'backup') : { edit: { rule: { to: n, mark: 'backup', kinds: [] }, on: true } };
     }
 

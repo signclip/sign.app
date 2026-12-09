@@ -3,7 +3,7 @@
 // Purpose:   top left the accounts on this device as small bubbles (Moon, Atlas, Groups square: they come straight from
 //            our Nextcloud; every other account round), the current one ringed; top right the + (takes the clipboard:
 //            a folder, a federated id, a local folder; empty clipboard = a new account on this device = onboarding).
-//            Below the tiles: first this device as one circle with the current account's name (05.12., user: „die
+//            Below the cards: first this device as one circle with the current account's name (05.12., user: „die
 //            Kachel von meiner eigenen Person soll nur wie ein Kreis aussehen“). Then every sharing point. At the
 //            bottom what the system offers: save, print (only if possible), the preferred messenger, mail, more.
 //            The way into Sign shows as bubbles beside the device, never as text (JOIN_LOOKS):
@@ -12,12 +12,12 @@
 //              sent      hello dashed, the line solid                accepted  hello thick, a join bubble under it
 //              loading   the line from join runs dashed towards me    joined    join solid, its word becomes sign;
 //                                                                              hello goes, my own Nextcloud folder comes
-//            Connections: a line from my circle to a tile. Dashed = from now on; solid, thick = all stored is copied
+//            Connections: a line from my circle to a card. Dashed = from now on; solid, thick = all stored is copied
 //            too, and from now on (carried after a hold on the circle). Which strands flow: the small arcs
-//            around a tile, tapped one by one. A dark inner edge = encrypted (double tap on a local bubble).
+//            around a card, tapped one by one. A dark inner edge = encrypted (double tap on a local bubble).
 // Depends:   nothing
 // Test:      tests/ui.test.mjs
-// Limits:    ≤ 8 account bubbles (more scroll) · tiles 3 per row on a phone, 5 on a tablet · ≤ 5 system targets.
+// Limits:    ≤ 8 account bubbles (more scroll) · cards 3 per row on a phone, 5 on a tablet · ≤ 5 system targets.
 
 export const ROLES = ['moon', 'atlas', 'groups'];
 export const JOIN_LOOKS = ['none', 'offer', 'sending', 'sent', 'accepted', 'loading', 'joined'];
@@ -44,13 +44,13 @@ export const isRole = (account) => ROLES.includes(account?.role);
 export const plusDoes = (clip) => (String(clip ?? '').trim() ? 'paste' : 'new-account');
 
 /**
- * Positions. menu: { accounts, tiles, piles (moon: { hello: n, … } or null), join (JOIN_LOOKS), native } · size { w, h }
- * → { k, accounts: [{ x, y, s, square, current }], plus, device: { x, y, s, front, back }, hello, join, tiles: [{ n, x, y, s }],
+ * Positions. menu: { accounts, cards, piles (moon: { hello: n, … } or null), join (JOIN_LOOKS), native } · size { w, h }
+ * → { k, accounts: [{ x, y, s, square, current }], plus, device: { x, y, s, front, back }, hello, join, cards: [{ n, x, y, s }],
  *     piles: [{ pile, x, y, s, n }], native: [{ id, x, y, s }] }
  */
-export function menuLayout(menu, { w, h }) {
+export function menuLayout(menu, { w, h }, { under = 0 } = {}) { // under (08.12.): where the row of the senses ends – the menu begins below it
   const k = Math.min(w / 390, h / 760);
-  const pad = 18 * k, top = 34 * k;
+  const pad = 18 * k, top = Math.max(34 * k, under + 21 * k);
   const accounts = (menu.accounts ?? []).slice(0, 8).map((a, i) => ({ ...a, x: pad + 14 * k + i * 34 * k, y: top, s: 26 * k, square: isRole(a) }));
   const plus = { x: w - pad - 14 * k, y: top, s: 30 * k };
   const cols = w >= 700 ? 5 : 3, gap = 14 * k;
@@ -64,14 +64,14 @@ export function menuLayout(menu, { w, h }) {
   let y = device.y + device.s + 36 * k;
   const piles = menu.piles ? PILES.map((pile, i) => ({ pile, n: menu.piles[pile] ?? 0, x: pad + i * ((w - 2 * pad) / 4), y, s: (w - 2 * pad) / 4 - gap })) : [];
   if (piles.length) y += piles[0].s + 26 * k;
-  const tiles = (menu.tiles ?? []).map((t, i) => ({ ...t, x: pad + (i % cols) * (ts + gap), y: y + Math.floor(i / cols) * (ts + 26 * k), s: ts }));
+  const cards = (menu.cards ?? []).map((t, i) => ({ ...t, x: pad + (i % cols) * (ts + gap), y: y + Math.floor(i / cols) * (ts + 26 * k), s: ts }));
   const natives = (menu.native ?? []).slice(0, 5);
   const ns = 46 * k, nGap = (w - 2 * pad - natives.length * ns) / Math.max(1, natives.length - 1);
   const native = natives.map((n, i) => ({ ...n, x: pad + i * (ns + nGap), y: h - pad - ns - 8 * k, s: ns }));
-  return { k, accounts, plus, device, hello, join, tiles, piles, native };
+  return { k, accounts, plus, device, hello, join, cards, piles, native };
 }
 
-/** A tile's small arcs (consent: which strands flow there), as degrees like the take: v left · x bottom · a right. */
+/** A card's small arcs (consent: which strands flow there), as degrees like the take: v left · x bottom · a right. */
 export const TILE_ARCS = Object.freeze({ v: [220, 300], x: [140, 220], a: [60, 140] });
 
 /** The line between two points, bent a little upwards (a bridge). */

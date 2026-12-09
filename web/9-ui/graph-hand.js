@@ -46,7 +46,7 @@ export function handTurn(before, now, turn) {
   return { ...turn, roll: (turn.roll ?? 0) - (Math.abs(dRoll) >= DEAD ? dRoll : 0), yaw: (turn.yaw ?? 0) + (Math.abs(dYaw) >= DEAD ? dYaw : 0) };
 }
 
-const SAY = { date: ['zeit', 'datum', 'time', 'date'], spot: ['ort', 'karte', 'where'], who: ['wer', 'who', 'leute'], initial: ['buchstaben', 'buchstabe', 'anfang', 'letters'], template: ['reihenfolge', 'folge', 'order'] };
+const SAY = { date: ['zeit', 'datum', 'time', 'date'], dune: ['ort', 'karte', 'where'], who: ['wer', 'who', 'leute'], initial: ['buchstaben', 'buchstabe', 'anfang', 'letters'], template: ['reihenfolge', 'folge', 'order'] };
 const TURNS = { links: [-90, 0], left: [-90, 0], rechts: [90, 0], right: [90, 0], oben: [0, 90], up: [0, 90], unten: [0, -90], down: [0, -90] };
 /** What was said, as a turn: an axis to the front, a quarter turn, or back. axes: the graph's axes in their order. */
 export function commandOf(words, axes = [], turn = { yaw: 0, pitch: 0, roll: 0 }) {

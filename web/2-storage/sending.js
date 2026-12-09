@@ -1,32 +1,32 @@
 // sending.js — what a take still owes its sharing points: sent in the background, kept until it is there (26.11.).
 //
-// Purpose:   until 26.11. a take was sent right after it was kept, all at once: every file of it read into memory,
+// Purpose:   until 26.11. a take was sent right after it was kept, all at once: every wavelet of it read into memory,
 //            written to every (always) sharing point one after another, each take beside the ones before it. Closed
-//            in between, or one write failed, the rest waited for the daily copy (up to 24 h). Now every file a
+//            in between, or one write failed, the rest waited for the daily copy (up to 24 h). Now every wavelet a
 //            sharing point shall get is a job in a list on this device:
 //              kept       the list survives closing the app (the caller keeps it: load / save); a job leaves it when
-//                         the file is there (or was there already), when its sharing point left the list, or when
-//                         the file is no longer on this device
-//              order      take by take, the oldest first; inside a take the small files first (context, wake, other
+//                         the wavelet is there (or was there already), when its sharing point left the list, or when
+//                         the wavelet is no longer on this device
+//              order      take by take, the oldest first; inside a take the small wavelets first (context, wake, other
 //                         echoes), then sound, then picture, the chain last – so nothing ever points into nothing
 //                         at the sharing point (SCHEMA B5: originals first, chain last)
-//              lanes      one file at a time per sharing point, at most LANES sharing points at once; a file is read
+//              lanes      one wavelet at a time per sharing point, at most LANES sharing points at once; a wavelet is read
 //                         from the device when its turn comes, not before
-//              pieces     27.11.: a file goes piece by piece (pieces.js): read from the device's disk as far as the
+//              pieces     27.11.: a wavelet goes piece by piece (pieces.js): read from the device's disk as far as the
 //                         sharing point asks, never whole in memory where the sharing point takes pieces (Nextcloud,
 //                         object storage); after a break such a sharing point goes on where it stopped
 //              not there  a sharing point that does not answer rests (30 s, doubling to 15 min) and nothing more of
-//                         it is tried meanwhile; a file the sharing point will not take (too large, refused) rests
+//                         it is tried meanwhile; a wavelet the sharing point will not take (too large, refused) rests
 //                         with the rest of its take for PARK_MS, the takes after it go on
-//              saving     while the phone saves data only small files go (context, wake, chain of takes without
+//              saving     while the phone saves data only small wavelets go (context, wake, chain of takes without
 //                         picture and sound); pictures and sound wait
 // Depends:   pieces.js (writePieces); memory.js (ExistsError, MissingError); the device's read is passed in
 // Test:      tests/sending.test.mjs
-// Limits:    LANES = 2: at most two files on their way at once; in memory of each one piece (8 MiB) where the
-//            sharing point takes pieces, the whole file where it does not (any other WebDAV server, a sealed
+// Limits:    LANES = 2: at most two wavelets on their way at once; in memory of each one piece (8 MiB) where the
+//            sharing point takes pieces, the whole wavelet where it does not (any other WebDAV server, an ambered
 //            sharing point: up to 256 MiB, in the native app 48 MiB – beyond that the take rests, said in numbers;
 //            in the native app with its Base64 ≈ 3.5 × what is in memory, dav-fetch.js) · no hash is summed on
-//            the way (≈ 0.2 s per piece on a phone, and nobody asks for it here) · a large file holds its sharing
+//            the way (≈ 0.2 s per piece on a phone, and nobody asks for it here) · a large wavelet holds its sharing
 //            point's lane until it is through: 1 GiB at 8 Mbit/s ≈ 18 min, the takes after it wait that long ·
 //            the list: ≈ 200 B per job, at most MAX_JOBS =
 //            5,000 (≈ 1,000 takes to one sharing point; beyond that the oldest leave the list and the daily copy
@@ -41,7 +41,7 @@ import { piecesOf, writePieces, TooLargeError } from './pieces.js';
 
 export const LANES = 2, MAX_JOBS = 5000, REST_MS = 30_000, REST_MAX_MS = 15 * 60_000, PARK_MS = 60 * 60_000;
 
-/** Where a file stands inside its take: the higher, the later it goes. The chain always last. */
+/** Where a wavelet stands inside its take: the higher, the later it goes. The chain always last. */
 export function weightOf(path) {
   if (/\.chain\.sign$/.test(path)) return 9;
   if (/\.v\.[a-z0-9]+$/.test(path)) return 4;
@@ -58,17 +58,17 @@ export function orderOf(jobs) {
   return [...jobs].sort((a, b) => takes.indexOf(a.take) - takes.indexOf(b.take) || weightOf(a.path) - weightOf(b.path));
 }
 
-/** Is this failure about the file (the sharing point answered and will not take it), not about reaching the sharing point? */
-export function aboutFile(err) {
+/** Is this failure about the wavelet (the sharing point answered and will not take it), not about reaching the sharing point? */
+export function aboutWavelet(err) {
   const text = String(err?.message ?? err), code = Number(/: (\d{3})$/.exec(text)?.[1] ?? 0);
   return err instanceof TooLargeError || /too large|only whole/.test(text) || (code >= 400 && code < 500 && ![401, 403, 407, 408, 423, 429].includes(code));
 }
 
 /**
- * read(path) → a file of this device: its bytes, the file on the disk (Blob) or its pieces (pieces.js piecesOf) · target(to) → { store, accepts(path) } of a sharing point that is open
+ * read(path) → a wavelet of this device: its bytes, the wavelet on the disk (Blob) or its pieces (pieces.js piecesOf) · target(to) → { store, accepts(path) } of a sharing point that is open
  * now, null when it is not open now, undefined when it is no longer in the list · load() → the kept list ·
  * save(list) · allowed() → false while the phone saves data · now() ms · onSent({ to, path, bytes, ms }) ·
- * onFailed({ to, path, error, file }).
+ * onFailed({ to, path, error, wavelet }).
  * → { add(jobs), run(), forget(to), waiting }
  */
 export function sendingOf({ read, target, load = () => [], save = () => {}, allowed = () => true, now = () => Date.now(), onSent = () => {}, onFailed = () => {}, lanes = LANES }) {
@@ -79,7 +79,7 @@ export function sendingOf({ read, target, load = () => [], save = () => {}, allo
   const keepList = () => { try { save(jobs.map(({ to, path, take, parked }) => ({ to, path, take, ...(parked ? { parked } : {}) }))); } catch { /* not kept: the list lives as long as the app */ } };
   const drop = (job) => { jobs = jobs.filter((j) => j !== job); };
 
-  /** New jobs: [{ to, path, take }] (take: what belongs together, the chain's path). The same file to the same sharing point is one job. */
+  /** New jobs: [{ to, path, take }] (take: what belongs together, the chain's path). The same wavelet to the same sharing point is one job. */
   function add(list) {
     const have = new Set(jobs.map((j) => `${j.to}\n${j.path}`));
     for (const j of list) if (j?.to && j.path && !have.has(`${j.to}\n${j.path}`)) { jobs.push({ to: j.to, path: j.path, take: j.take ?? j.path }); have.add(`${j.to}\n${j.path}`); }
@@ -87,7 +87,7 @@ export function sendingOf({ read, target, load = () => [], save = () => {}, allo
     keepList();
   }
 
-  /** Everything of one sharing point that can go now, one file after another. */
+  /** Everything of one sharing point that can go now, one wavelet after another. */
   async function lane(to) {
     for (;;) {
       const t = target(to);
@@ -95,7 +95,7 @@ export function sendingOf({ read, target, load = () => [], save = () => {}, allo
       if (!t?.store) return; // not open now: tried with the next run
       if ((rest.get(to)?.until ?? 0) > now()) return;
       const mine = orderOf(jobs.filter((j) => j.to === to));
-      const waits = new Set(); // takes of which a file stays behind in this pass: nothing later of them goes (the chain least of all)
+      const waits = new Set(); // takes of which a wavelet stays behind in this pass: nothing later of them goes (the chain least of all)
       let job = null;
       for (const j of mine) {
         if (waits.has(j.take)) continue;
@@ -109,7 +109,7 @@ export function sendingOf({ read, target, load = () => [], save = () => {}, allo
       try {
         let from;
         try { from = piecesOf(await read(job.path)); } catch (err) { here = err; throw err; }
-        const pieces = { size: from.size, async slice(a, b) { // as far as the sharing point asks: one piece, or the whole file where it takes no pieces
+        const pieces = { size: from.size, async slice(a, b) { // as far as the sharing point asks: one piece, or the whole wavelet where it takes no pieces
           try { const bytes = await from.slice(a, b); if (bytes.length !== Math.min(b, from.size) - a) throw new Error(`${job.path}: ${bytes.length} bytes read instead of ${Math.min(b, from.size) - a}`); return bytes; } catch (err) { here = err; throw err; }
         } };
         try { await writePieces(t.store, job.path, pieces, { hash: false }); } catch (err) { if (!(err instanceof ExistsError)) throw err; } // there already = there
@@ -118,9 +118,9 @@ export function sendingOf({ read, target, load = () => [], save = () => {}, allo
         onSent({ to, path: job.path, bytes: from.size, ms: now() - t0 });
       } catch (err) {
         if (here instanceof MissingError || here?.name === 'NotFoundError') { drop(job); keepList(); continue; } // no longer on this device
-        const file = Boolean(here) || aboutFile(err);
-        onFailed({ to, path: job.path, error: String(err?.message ?? err), file });
-        if (file) { for (const j of jobs) if (j.to === to && j.take === job.take) j.parked = now() + PARK_MS; keepList(); continue; } // this take rests, the next ones go on
+        const wavelet = Boolean(here) || aboutWavelet(err);
+        onFailed({ to, path: job.path, error: String(err?.message ?? err), file: wavelet });
+        if (wavelet) { for (const j of jobs) if (j.to === to && j.take === job.take) j.parked = now() + PARK_MS; keepList(); continue; } // this take rests, the next ones go on
         const tries = (rest.get(to)?.tries ?? 0) + 1;
         rest.set(to, { tries, until: now() + Math.min(REST_MAX_MS, REST_MS * 2 ** (tries - 1)) });
         return;

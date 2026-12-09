@@ -39,7 +39,7 @@ export function createWhere({ geo = globalThis.navigator?.geolocation, load = nu
   return { refresh, now: () => (cell && clock() - at < FRESH ? cell : null), point: () => (point && clock() - at < FRESH ? point : null) };
 }
 
-/** The area a written spot lies in (29.11., 1-model/dune-text.js): lat, lon → 'o_…' at a resolution (5 = the cell of a take, ≈ 250 km²; 4 = its surroundings, ≈ 1,770 km²; 3 = the region). */
+/** The area a written dune lies in (29.11., 1-model/dune-text.js): lat, lon → 'o_…' at a resolution (5 = the cell of a take, ≈ 250 km²; 4 = its surroundings, ≈ 1,770 km²; 3 = the region). */
 export async function cellAt(lat, lon, res = RES, { load = null } = {}) {
   return `o_${(await h3(load)).latLngToCell(lat, lon, res)}`;
 }
@@ -71,7 +71,7 @@ export function shiftedNow(cells, from, to, h = lib) {
   return [...new Set(out)];
 }
 
-/** The outline of a cell, for the map of Similar's spots (22.11.): 'o_…' → [[lat, lon], …]. */
+/** The outline of a cell, for the map of Similar's dunes (22.11.): 'o_…' → [[lat, lon], …]. */
 export async function outlineOf(o, { load = null } = {}) {
   return (await h3(load)).cellToBoundary(String(o).replace(/^o_/, ''));
 }

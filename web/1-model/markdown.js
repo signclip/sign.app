@@ -8,17 +8,17 @@
 //              readMarkdown(text, name) → { title, links, tags, lines }
 //              noteContext(note)        → '(Title words Linked page words tag)'   one row, all on one level
 //            05.12. (user: „Import von Logseq … mit eigenständigen Videodateien eingebettet … vollständig anzeigen
-//            können, md und wie in Logseq“): the note's own file is kept beside its context (4-save/save-take.js
+//            können, md und wie in Logseq“): the note's own wavelet is kept beside its context (4-save/save-take.js
 //            note: :x.2(Name.md), bytes as they came), and it is read block by block to be shown as Logseq shows it:
 //              readOutline(text, name)  → { title, properties: [{ key, value, parts }], blocks, embeds, lines }
 //                block  { depth, kind: 'block' | 'heading' | 'quote' | 'rule', level, task, ordered, bare, parts, props }
 //                part   { t: 'text', text, b, i, s, h } · { t: 'code', text } · { t: 'pre', text, lang } ·
 //                       { t: 'page', page, text } · { t: 'tag', tag } · { t: 'link', text, url } ·
-//                       { t: 'embed', file, text, as: 'video' | 'picture' | 'sound' | 'file' } ·
+//                       { t: 'embed', wavelet, text, as: 'video' | 'picture' | 'sound' | 'wavelet' } ·
 //                       { t: 'ref', id } · { t: 'macro', name, text }
-//                embeds [{ file, as }] every file the note embeds from beside it, each once, in its order
+//                embeds [{ wavelet, as }] every wavelet the note embeds from beside it, each once, in its order
 //              whenOf(outline, name)    → ms: the day a journal page is named after, or its date property · null
-//              besideWords(outline, file) → the title and the words of the block that embeds this file (≤ 24)
+//              besideWords(outline, wavelet) → the title and the words of the block that embeds this wavelet (≤ 24)
 //            What Logseq writes and is read here: a block per "- " line, nested by its indent (a tab or spaces);
 //            more lines of a block under it; key:: value (the page's own at the top, a block's under it); TODO DONE …;
 //            # headings; > quotes; ``` code; [[Page]] · [text]([[Page]]) · #tag · #[[two words]] · ((block)) ·
@@ -28,17 +28,17 @@
 // Depends:   —
 // Test:      tests/e2e-on.test.mjs (words), tests/outline.test.mjs (outline)
 // Limits:    a note of 100 KB ≈ 1 ms for its words, ≈ 15 ms for its outline · at most 60 words go into the context (a
-//            name of a file holds ≤ 255 bytes; the row in the .x.sign keeps all 60) · code is never searched for links ·
+//            name of a wavelet holds ≤ 255 bytes; the row in the .x.sign keeps all 60) · code is never searched for links ·
 //            a link is read, never followed · marks inside marks (**a *b* c**) are read one level deep · tables,
-//            footnotes and org-mode files stay text · a block reference ((…)) is shown as it is, its block is not
-//            looked up · HTML in a note stays text, except video, audio and img with a file from beside it.
+//            footnotes and org-mode wavelets stay text · a block reference ((…)) is shown as it is, its block is not
+//            looked up · HTML in a note stays text, except video, audio and img with a wavelet from beside it.
 
 const WORD = /[\p{L}\p{N}][\p{L}\p{N}\-_.]*/gu;
 const wordsIn = (s) => String(s).normalize('NFC').match(WORD) ?? [];
 export const MOST_WORDS = 60;
 export const BESIDE_WORDS = 24;
 
-/** A page's name from its file's name: 'pages/Projekt___Sign.md' → 'Projekt/Sign' (Logseq writes "/" as "___" or %2F). */
+/** A page's name from its wavelet's name: 'pages/Projekt___Sign.md' → 'Projekt/Sign' (Logseq writes "/" as "___" or %2F). */
 export function pageName(name) {
   let n = String(name).split('/').pop().replace(/\.(md|markdown|org|txt)$/i, '').replace(/___/g, '/');
   try { n = decodeURIComponent(n); } catch { /* as it is */ }
@@ -46,10 +46,10 @@ export function pageName(name) {
 }
 
 const withoutCode = (text) => String(text).replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
-/** The title: the first # heading at the margin, else title::, else the file's name (journals: 2026_05_14 → 2026 05 14). */
+/** The title: the first # heading at the margin, else title::, else the wavelet's name (journals: 2026_05_14 → 2026 05 14). */
 const titleOf = (body, name) => (/^#\s+(.+)$/m.exec(body)?.[1] ?? /^title::\s*(.+)$/m.exec(body)?.[1] ?? pageName(name).replace(/_/g, ' ')).trim();
 
-/** text: the file · name: its file name ('Projekt Sign.md', journals '2026_05_14.md'). */
+/** text: the wavelet · name: its wavelet name ('Projekt Sign.md', journals '2026_05_14.md'). */
 export function readMarkdown(text, name = '') {
   const body = withoutCode(text);
   const links = [...new Set([...body.matchAll(/\[\[([^\[\]]+)\]\]/g)].map((m) => m[1].split('|')[0].trim()))];
@@ -72,14 +72,14 @@ export function linksAmong(notes) {
 // ---------- the outline (05.12.): the note as it is written, block by block ----------
 
 const VIDEO = ['mp4', 'm4v', 'mov', 'webm'], PICTURE = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'heic', 'svg'], SOUND = ['mp3', 'm4a', 'wav', 'ogg', 'opus', 'flac', 'aac'];
-/** What a file is, by its ending: 'video' | 'picture' | 'sound' | 'file'. */
+/** What a wavelet is, by its ending: 'video' | 'picture' | 'sound' | 'wavelet'. */
 export function embedKind(name) {
   const end = /\.([A-Za-z0-9]{1,8})$/.exec(String(name))?.[1]?.toLowerCase();
   return VIDEO.includes(end) ? 'video' : PICTURE.includes(end) ? 'picture' : SOUND.includes(end) ? 'sound' : 'file';
 }
 /** Does a link's target lie beside the note (a path, file:, Logseq's assets:) and not on the web? */
 const beside = (target) => !/^[a-z][a-z0-9+.-]*:/i.test(target) || /^(file|assets):/i.test(target);
-/** A file's own name out of a link's target: '../assets/zweites%20video.mp4' → 'zweites video.mp4'. */
+/** A wavelet's own name out of a link's target: '../assets/zweites%20video.mp4' → 'zweites video.mp4'. */
 export function fileName(target) {
   let t = String(target).trim().replace(/^<|>$/g, '');
   if (!beside(t)) t = t.replace(/[?#].*$/, '');
@@ -89,7 +89,7 @@ export function fileName(target) {
 }
 
 // one pattern per thing a line may hold, each tried where its first sign stands (sticky: no looking behind)
-const TARGET = '\\s*(<[^>\\n]+>|[^()\\s"][^()\\n"]*?\\.[A-Za-z0-9]{1,8}(?=\\s*(?:"[^"\\n]*")?\\s*\\))|[^()\\s]+(?:\\([^()\\s]*\\)[^()\\s]*)*)(?:\\s+"[^"\\n]*")?\\s*'; // a file's name with spaces in it, as my exports write them (06.12.: ../assets/bella ciao.m4a)
+const TARGET = '\\s*(<[^>\\n]+>|[^()\\s"][^()\\n"]*?\\.[A-Za-z0-9]{1,8}(?=\\s*(?:"[^"\\n]*")?\\s*\\))|[^()\\s]+(?:\\([^()\\s]*\\)[^()\\s]*)*)(?:\\s+"[^"\\n]*")?\\s*'; // a wavelet's name with spaces in it, as my exports write them (06.12.: ../assets/bella ciao.m4a)
 const P = {
   code: /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/y,
   embed: new RegExp(`!\\[([^\\]\\n]*)\\]\\(${TARGET}\\)(?:\\{[^}\\n]*\\})?`, 'y'),
@@ -111,7 +111,7 @@ const MARK = { '**': 'b', __: 'b', '~~': 's', '^^': 'h', '==': 'h', '*': 'i', _:
 const WORDLIKE = /[\p{L}\p{N}]/u;
 const tryAt = (re, s, i) => { re.lastIndex = i; return re.exec(s); };
 
-/** A link's target as a part: a file from beside the note = embedded, an address on the web = a link, anything else = its text. */
+/** A link's target as a part: a wavelet from beside the note = embedded, an address on the web = a link, anything else = its text. */
 function targetPart(target, text) {
   const t = target.replace(/^<|>$/g, '');
   if (/^https?:\/\//i.test(t) || /^mailto:/i.test(t)) return { t: 'link', text: text || t.replace(/^mailto:/i, ''), url: t };
@@ -183,7 +183,7 @@ const colsOf = (ws) => { let n = 0; for (const c of ws) n += c === '\t' ? 4 : 1;
 /** A line with up to n columns of its indent taken off: code keeps the rest of it. */
 const less = (line, n) => { let i = 0, c = 0; while (i < line.length && c < n && (line[i] === ' ' || line[i] === '\t')) { c += line[i] === '\t' ? 4 : 1; i++; } return line.slice(i); };
 
-/** A property's value as parts: links and tags as in a block; a bare path to a file beside the note = embedded. */
+/** A property's value as parts: links and tags as in a block; a bare path to a wavelet beside the note = embedded. */
 function propOf(key, value) {
   const v = String(value ?? '').trim(), bare = /^(?:\.{1,2}\/|assets\/)\S+\.[A-Za-z0-9]{1,8}$/.test(v);
   return { key, value: v, parts: bare ? [{ t: 'embed', file: fileName(v), text: '', as: embedKind(fileName(v)) }] : inlineParts(v) };
@@ -218,7 +218,7 @@ function blockOf(b) {
   return out;
 }
 
-/** text: the file · name: its file name → the note as its outline (see the head of this file). */
+/** text: the wavelet · name: its wavelet name → the note as its outline (see the head of this wavelet). */
 export function readOutline(text, name = '') {
   const src = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, ''), lines = src.split('\n'); // an HTML comment is for the program that wrote the note (06.12.: `<!-- LUXI:AUTO-GENERATED -->`), never shown
   const props = [];
@@ -300,7 +300,7 @@ export function readWhen(value) {
   if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/.test(v)) return ok(Date.parse(v.replace(' ', 'T').replace(/([+-]\d{2})(\d{2})$/, '$1:$2') + (/(Z|[+-]\d{2}:?\d{2})$/.test(v) ? '' : 'Z')));
   return null;
 }
-/** When a note is from: its date property, else the day its file is named after (a journal: 2026_05_14.md) → ms or null. */
+/** When a note is from: its date property, else the day its wavelet is named after (a journal: 2026_05_14.md) → ms or null. */
 export function whenOf(outline, name = '') {
   for (const key of WHEN_KEYS) {
     const p = outline?.properties?.find((x) => x.key.toLowerCase() === key), ms = p ? readWhen(p.value) : null;
@@ -310,7 +310,7 @@ export function whenOf(outline, name = '') {
 }
 
 /**
- * The days a note names in its head (06.12., user: „Der Tag … als Metadaten auswählbar“): `[[2026-07-19]]` in its file's
+ * The days a note names in its head (06.12., user: „Der Tag … als Metadaten auswählbar“): `[[2026-07-19]]` in its wavelet's
  * name and in its first block with what hangs under it – how my exports of Instagram, YouTube and YouTube Music say when
  * (the day found, the day made). → ms, earliest first: the earliest is the day it was made.
  */
@@ -338,8 +338,8 @@ export function signedPage(page) {
 
 const partWords = (parts) => parts.flatMap((p) => (p.t === 'text' ? wordsIn(p.text) : p.t === 'page' ? wordsIn(signedPage(p.page)?.name ?? p.page) : p.t === 'tag' ? wordsIn(p.tag) : p.t === 'link' && p.text !== p.url?.replace(/^https?:\/\/(www\.)?/i, '') ? wordsIn(p.text) : []));
 /**
- * The words a note says about a file it embeds: its title, then the block that embeds the file, what hangs under
- * that block and the blocks it hangs under — each word once, at most BESIDE_WORDS. They become the context of that file's own Take.
+ * The words a note says about a wavelet it embeds: its title, then the block that embeds the wavelet, what hangs under
+ * that block and the blocks it hangs under — each word once, at most BESIDE_WORDS. They become the context of that wavelet's own Take.
  */
 export function besideWords(outline, file) {
   const want = String(file).toLowerCase(), holds = (parts) => parts.some((p) => p.t === 'embed' && p.file.toLowerCase() === want);

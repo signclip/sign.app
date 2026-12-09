@@ -1,8 +1,8 @@
 // keychain.js — where app passwords and device secrets live on this device, found by sharing point id
-// (q_). Never in a file, never in a sharing point, never on screen.
+// (q_). Never in a wavelet, never in a sharing point, never on screen.
 //
-// Purpose:   browser: values are sealed with an AES-256-GCM key that cannot be exported (it stays
-//            inside the browser's crypto); key and sealed values live in IndexedDB.
+// Purpose:   browser: values are ambered with an AES-256-GCM key that cannot be exported (it stays
+//            inside the browser's crypto); key and ambered values live in IndexedDB.
 //            APK (22.11.; Android ≥ 12): the AES key lies only in the Android Keystore (native-keys.js, alias
 //            sign.keychain); if it does not answer, an error (asked again at the next use), never the browser's key
 //            instead (01.12.). iOS: to come.

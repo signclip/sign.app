@@ -1,7 +1,7 @@
 // merged.js — every sharing point this person may read, in one SQLite database on the device (21.11., user).
 //
 // Purpose:   step 1 of "the index has one form everywhere, SQLite": the parts of all sharing points (parts.js: one
-//            per folder, names, sizes and .sign texts with their seals) are kept on the device in one database
+//            per folder, names, sizes and .sign texts with their ambers) are kept on the device in one database
 //            instead of as many small files. buildIndex reads them through store() exactly as before — it is the
 //            storage contract (list, read, write never over, remove), so index.js and parts.js do not change.
 //            The app starts from here at once and offline; only folders that changed are read again.

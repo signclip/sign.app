@@ -3,7 +3,7 @@
 //
 // Purpose:   three senses have two sizes. Small: the rail at their edge of the lagoon (paint-similar.js), the take
 //            stays in sight. Large (filters.full): over the take and the lagoon, as much room as the screen has:
-//              spot     the map – the base map (basemap.js) with the hexagons where takes were, how many in each
+//              dune     the map – the base map (basemap.js) with the hexagons where takes were, how many in each
 //              date     the calendar: each month with takes as a block of weeks, a dot per day as big as its takes
 //            who is not here (28.11., user: one metadata selection, not doubled – who is the view of the button): its
 //            sign ◯ in the row opens the sharing menu, where a tap chooses (sharing-engine.js, meaning 'choose').
@@ -17,7 +17,7 @@
 // Limits:    the calendar shows ≤ 24 months (older ones by turning its order) · the map: ≤ 60 areas, towns ≤ one per
 //            9,000 px².
 
-import { mapView, NO_SPOT, countedIn } from './dune-map.js';
+import { mapView, NO_DUNE, countedIn } from './dune-map.js';
 import { baseSvg } from './basemap.js';
 import { railValues, periodLabel, inSpan, railsOpen, periodRange } from './similar-zoom.js';
 import { parentCell } from './similar-range.js';
@@ -27,32 +27,32 @@ import { passes } from './similar-view.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const px = (n) => `${Number(n).toFixed(1)}px`;
 const f1 = (n) => Number(n).toFixed(1);
-export const SIGN = { initial: 'A', date: '▮', spot: '◎', who: '◯' }; // 30.11. (user): A, the line for the date; the map ◎ – once the phone gives the own position, its sign is the arrowhead (duneSign, 02.12.)
+export const SIGN = { initial: 'A', date: '▮', dune: '◎', who: '◯' }; // 30.11. (user): A, the line for the date; the map ◎ – once the phone gives the own position, its sign is the arrowhead (duneSign, 02.12.)
 /** The map's sign (30.11., user: „bei Ort den Kreis und wenn aktiviert dann GPS-Pfeilspitze“): ◎, the own position on = an arrowhead. */
-export const duneSign = (here) => (here?.point ? '<svg class="arrowhead" viewBox="0 0 24 24"><path d="M12 2 4.5 20.3l.7.7L12 18l6.8 3 .7-.7z"/></svg>' : SIGN.spot);
-export const EDGE = { initial: 'left', date: 'right', spot: 'top', who: 'bottom' }; // where each lies, small and large
+export const duneSign = (here) => (here?.point ? '<svg class="arrowhead" viewBox="0 0 24 24"><path d="M12 2 4.5 20.3l.7.7L12 18l6.8 3 .7-.7z"/></svg>' : SIGN.dune);
+export const EDGE = { initial: 'left', date: 'right', dune: 'top', who: 'bottom' }; // where each lies, small and large
 
 /**
  * The row of the four senses (27.11., user: "Metadaten-Auswahl als Kurzeinstellung, schön oben … und in
  * Gesamtansicht"): at the top of the lagoon and, the same, at the top of a sense over everything. Only its sign
  * (28.11., user: no summary of what is chosen there – that shows only in the rail or over everything): filled = some-
  * thing of it is chosen (or the lagoon is bundled by it), dark = open.
- * Letters at the left end, the date at the right end (their rails unfold under them), spot and who in the middle;
- * box: where it lies · open: the sense whose rail or full view is open · spots: [{ id, label }]
+ * Letters at the left end, the date at the right end (their rails unfold under them), dune and who in the middle;
+ * box: where it lies · open: the sense whose rail or full view is open · dunes: [{ id, label }]
  */
-export const QUICK = ['initial', 'spot', 'date']; // in the order of their edges: left · top · right. who is not here (28.11., user): the button is who – sharing point, groups, swarm
+export const QUICK = ['initial', 'dune', 'date']; // in the order of their edges: left · top · right. who is not here (28.11., user): the button is who – sharing point, groups, swarm
 export const QUICK_H = 34; // px at k = 1 the row takes: 28 high, 3 above and below
 export function quickHtml(f, box, { open = null, opened = null, here = null } = {}) {
-  const v = f.value, chosen = { initial: (v.initial ?? []).length > 0, date: Boolean(f.on.date && v.date), spot: (v.spot ?? []).length > 0, who: (v.sharing ?? []).length + (v.name ?? []).length > 0 };
+  const v = f.value, chosen = { initial: (v.initial ?? []).length > 0, date: Boolean(f.on.date && v.date), dune: (v.dune ?? []).length > 0, who: (v.sharing ?? []).length + (v.name ?? []).length > 0 };
   const rails = opened ?? (open ? [open] : []); // several rails at once (28.11.): each of them dark
   const cls = (z) => `q${chosen[z] || f.group?.by === z || f.cross?.by === z || f.more?.some((m) => m.by === z) ? ' on' : ''}${rails.includes(z) ? ' open' : ''}`;
-  const sign = (z) => `<span class="${cls(z)}${z === 'spot' && here?.point ? ' here-on' : ''}" data-key="grip:${z}" data-role="grip:${z}"><i>${z === 'spot' ? duneSign(here) : SIGN[z]}</i></span>`; // the map's sign = the own position: ◎, an arrowhead while it is on, the own position switches with hereSign on the map (01.12.)
+  const sign = (z) => `<span class="${cls(z)}${z === 'dune' && here?.point ? ' here-on' : ''}" data-key="grip:${z}" data-role="grip:${z}"><i>${z === 'dune' ? duneSign(here) : SIGN[z]}</i></span>`; // the map's sign = the own position: ◎, an arrowhead while it is on, the own position switches with hereSign on the map (01.12.)
   // 30.11. (user: „Pfeil und Symbol direkt zusammen mit einem Hintergrund · bei Ort genauso ein Pfeil für nah/fern · das
   // GPS-Symbol … es ist dasselbe“): an open upright rail holds its own sign at its top, the arrow under it (paint-similar.js
   // railHtml); the map the same – its sign ⌖ is the own position (ringed while on, held = on/off), the arrow under it
   const one = (z) => ((z === 'initial' || z === 'date') && rails.includes(z) ? '<span class="q gone"></span>'
     : sign(z)); // the map: its sign alone (06.12., user: „die Pfeile in den Leisten bedeuten die Reihenfolge … der Pfeil in der Karte … möglichst weit weg … lassen wir den Pfeil erstmal weg“) – the map reaches up to the top, under the row
-  return `<div class="quick" data-key="quick" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${one('initial')}<span class="q-mid">${one('spot')}</span>${one('date')}</div>`;
+  return `<div class="quick" data-key="quick" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${one('initial')}<span class="q-mid">${one('dune')}</span>${one('date')}</div>`;
 }
 
 /** The box a sense fills over everything: the screen less 10 px round (k = 1). */
@@ -64,25 +64,28 @@ const memo = new Map(); // id → { key, svg, v }: the rail's map and the full o
  * base: basemap.js baseOf · chosen: ids · → SVG text (coordinates inside the box, its own clip)
  */
 export function duneMapSvg(shapes, base, box, { k = 1, chosen = [], id = 'map', lang = 'de', pad = 12 * k, keep = [], min = 17 * k, room = 0, numbers = true, me = null, marks = [], opened = null, beside = 17 * k, look = null, clear = [] } = {}) { // marks (29.11.): groups and their swarms where they took someone in (dune-map.js swarmMarks, each with at: [lat, lon]) · opened: { i, j, kinds } the bubble whose someones show, and of one of them the ring of her connections · beside: how far a bubble stands from the middle of a hexagon of takes // me (29.11.): { lat, lon } of this device = a dot // min, numbers (28.11.): the lagoon's own map keeps room for a bubble on every area, the bubble carries the number
-  const key = [shapes, base, box.w, box.h, k, chosen.join(), id, lang, pad, min, room, numbers, me ? `${me.lat.toFixed(4)},${me.lon.toFixed(4)}` : '', (marks ?? []).map((m) => `${m.label}@${m.cell}:${m.n}${m.on ? '+' : ''}${m.point ? `p${m.takes}/${m.dunes}/${m.text}` : ''}`).join(), opened ? `${opened.i}/${opened.j ?? ''}/${(opened.kinds ?? []).join('')}` : '', beside, look ? `${look.zoom}/${look.dx}/${look.dy}` : '', clear.map((o) => `${o.x},${o.y},${o.r}`).join()].map((x) => (typeof x === 'object' ? identity(x) : x)).join('|');
+  const key = [shapes, base, box.w, box.h, k, chosen.join(), id, lang, pad, min, room, numbers, me ? `${me.lat.toFixed(4)},${me.lon.toFixed(4)}` : '', (marks ?? []).map((m) => `${m.label}@${m.cell}:${m.n}${m.on ? '+' : ''}${m.person ? `f${m.fade}` : ''}${m.point ? `p${m.takes}/${m.dunes}/${m.text}` : ''}`).join(), opened ? `${opened.i}/${opened.j ?? ''}/${(opened.kinds ?? []).join('')}` : '', beside, look ? `${look.zoom}/${look.dx}/${look.dy}/${look.globe ? `${look.globe.lon.toFixed(2)},${look.globe.lat.toFixed(2)}` : ''}` : '', clear.map((o) => `${o.x},${o.y},${o.r}`).join()].map((x) => (typeof x === 'object' ? identity(x) : x)).join('|');
   if (memo.get(id)?.key === key) return memo.get(id).svg;
   const inner = { x: 0, y: 0, w: box.w, h: box.h }, v = mapView(shapes, inner, pad, min, room, look, clear);
   const who = whoMarks(marks, v, box, k, beside);
   const avoid = [...v.hexes.map((h) => [h.x - 20 * k, h.y - 20 * k, h.x + 20 * k, h.y + 20 * k]), ...who.map((m) => [m.x - 13 * k, m.y - 13 * k, m.x + 13 * k, m.y + 13 * k]), ...keep]; // no town name on a hexagon, on a group's bubble or on what lies on the map (keep)
   const dot = me && v.at ? v.at([me.lat, me.lon]) : null, seen = dot && dot[0] >= 0 && dot[0] <= box.w && dot[1] >= 0 && dot[1] <= box.h; // this device's own position (29.11., user: „eigene GPS sichtbar“): only on its own screen
-  const onNumber = seen && numbers && v.hexes.some((h) => h.n && h.id !== NO_SPOT && Math.hypot(h.x - dot[0], h.y - dot[1]) < 13 * k); // the dot would lie on an area's number: a ring round it instead, the number stays readable
-  const hexes = v.hexes.filter((h) => h.id !== NO_SPOT).map((h) => `<g data-role="value:spot:${esc(h.id)}"><path class="dune-hex${chosen.includes(h.id) ? ' on' : ''}${h.n ? '' : ' none'}" d="${h.d}"/>${numbers && h.n ? `<text x="${f1(h.x)}" y="${f1(h.y + 4 * k)}">${h.n}</text>` : ''}</g>`).join('')
+  const onNumber = seen && numbers && v.hexes.some((h) => h.n && h.id !== NO_DUNE && Math.hypot(h.x - dot[0], h.y - dot[1]) < 13 * k); // the dot would lie on an area's number: a ring round it instead, the number stays readable
+  const hexes = v.hexes.filter((h) => h.id !== NO_DUNE).map((h) => `<g data-role="value:dune:${esc(h.id)}"><path class="dune-hex${chosen.includes(h.id) ? ' on' : ''}${h.n ? '' : ' none'}" d="${h.d}"/>${numbers && h.n ? `<text x="${f1(h.x)}" y="${f1(h.y + 4 * k)}">${h.n}</text>` : ''}</g>`).join('')
     + (seen ? (onNumber ? `<circle class="dune-me-ring" cx="${f1(dot[0])}" cy="${f1(dot[1])}" r="${f1(11 * k)}"/>` : `<circle class="dune-me-halo" cx="${f1(dot[0])}" cy="${f1(dot[1])}" r="${f1(9 * k)}"/><circle class="dune-me" cx="${f1(dot[0])}" cy="${f1(dot[1])}" r="${f1(4.5 * k)}"/>`) : '')
-    + who.map((m) => (m.point // a sharing point where its takes were made (05.12., dune-map.js pointMarks): a card, the number = its takes there
+    + who.map((m) => (m.person // her dune in the moment (08.12.): a card with her name, paler the longer she stood still, dashed at the edge
+      ? `<g class="dune-who person${m.edge ? ' edge' : ''}" style="opacity:${m.fade}"><rect x="${f1(m.x - 11 * k)}" y="${f1(m.y - 11 * k)}" width="${f1(22 * k)}" height="${f1(22 * k)}" rx="${f1(6 * k)}"/><text x="${f1(m.x)}" y="${f1(m.y + 3 * k)}">${esc(String(m.label).slice(0, 2))}</text><text class="name" x="${f1(m.x)}" y="${f1(m.y + 22 * k)}">${esc(String(m.label).slice(0, 10))}</text></g>`
+      : m.point // a sharing point where its takes were made (05.12., dune-map.js pointMarks): a card, the number = its takes there
       ? `<g class="dune-who point${m.on ? ' on' : ''}" data-role="swarm:${m.i}"><rect x="${f1(m.x - 10 * k)}" y="${f1(m.y - 10 * k)}" width="${f1(20 * k)}" height="${f1(20 * k)}" rx="${f1(6 * k)}"/><text x="${f1(m.x)}" y="${f1(m.y + 3 * k)}">${esc(String(m.text ?? m.label).slice(0, 2))}</text>${m.n ? `<text class="n" x="${f1(m.x + 10 * k)}" y="${f1(m.y - 7 * k)}">${m.n}</text>` : ''}</g>`
       : `<g class="dune-who${m.on ? ' on' : ''}${m.n ? '' : ' rule'}${m.api && !Object.keys(m.ways ?? {}).some((h) => h !== 'api') ? ' api' : ''}" data-role="swarm:${m.i}">${m.api && !Object.keys(m.ways ?? {}).some((h) => h !== 'api') ? `<rect x="${f1(m.x - 11 * k)}" y="${f1(m.y - 11 * k)}" width="${f1(22 * k)}" height="${f1(22 * k)}" rx="${f1(5 * k)}"/>` : `<circle cx="${f1(m.x)}" cy="${f1(m.y)}" r="${f1(11 * k)}"/>`}<text x="${f1(m.x)}" y="${f1(m.y + 3 * k)}">${esc(m.label.slice(0, 2))}</text>${m.n ? `<text class="n" x="${f1(m.x + 10 * k)}" y="${f1(m.y - 7 * k)}">${m.n}</text>` : ''}</g>`)).join('')
     + someonesSvg(who.find((m) => opened && m.i === opened.i), opened, box, k, lang);
-  const svg = `<svg class="dune-map" data-map="${esc(id)}" viewBox="0 0 ${f1(box.w)} ${f1(box.h)}" style="width:${px(box.w)};height:${px(box.h)}"><clipPath id="${id}-clip"><rect width="${f1(box.w)}" height="${f1(box.h)}" rx="${f1(10 * k)}"/></clipPath><g clip-path="url(#${id}-clip)">${baseSvg(base, v.at, { scale: v.scale, box: inner, k, lang, avoid })}${hexes}</g></svg>`;
+  const sea = v.globe ? `<circle class="globe-sea" cx="${f1(v.globe.cx)}" cy="${f1(v.globe.cy)}" r="${f1(v.globe.R)}"/>` : ''; // the globe (06.12.): the sea as a ball, the land on it
+  const svg = `<svg class="dune-map${v.globe ? ' globe' : ''}" data-map="${esc(id)}" viewBox="0 0 ${f1(box.w)} ${f1(box.h)}" style="width:${px(box.w)};height:${px(box.h)}"><clipPath id="${id}-clip"><rect width="${f1(box.w)}" height="${f1(box.h)}" rx="${f1(10 * k)}"/></clipPath><g clip-path="url(#${id}-clip)">${sea}${baseSvg(base, v.at, { scale: v.scale, box: inner, k, lang, avoid })}${hexes}</g></svg>`;
   memo.set(id, { key, svg, v });
   return svg;
 }
 /**
- * Where the groups' bubbles lie on the map (29.11.): each at its cell – at the upper right of the hexagon drawn there, several at one spot stand side by side (21 px apart, at the map's edge to the left).
+ * Where the groups' bubbles lie on the map (29.11.): each at its cell – at the upper right of the hexagon drawn there, several at one dune stand side by side (21 px apart, at the map's edge to the left).
  * A cell outside what the map shows: not drawn.
  * marks: [{ label, cell, at: [lat, lon], n, on }] · v: the map's view · → [{ ...mark, i, x, y }], all in sight
  */
@@ -90,9 +93,11 @@ function whoMarks(marks, v, box, k, beside = 17 * k) {
   if (!marks?.length || !v.at) return [];
   const out = [], taken = [];
   for (const [i, m] of marks.entries()) {
+    if (m.person && m.at) { out.push({ ...m, i, ...personAt(v.at(m.at), box, k) }); continue; } // her dune in the moment (08.12.): where she is – beyond what the map shows: at its edge, in her direction
     if (!m.at) continue; // every one drawn (30.11., user: „keine Limitierungen“)
-    let [x, y] = v.at(m.at);
-    const hex = v.hexes.find((h) => h.id !== NO_SPOT && Math.hypot(h.x - x, h.y - y) < 22 * k); // with or without takes in this time: the bubble stays where it stands while the time moves
+    let [x, y, behind] = v.at(m.at);
+    if (behind) continue; // on the far side of the globe (06.12.)
+    const hex = v.hexes.find((h) => h.id !== NO_DUNE && Math.hypot(h.x - x, h.y - y) < 22 * k); // with or without takes in this time: the bubble stays where it stands while the time moves
     const away = hex ? Math.atan2(-beside * 0.88, beside) : null; // from the hexagon to the bubble: its someones spread on that side
     if (hex) { x = hex.x + beside; y = hex.y - beside * 0.88; }
     y = Math.max(12 * k, Math.min(box.h - 12 * k, y));
@@ -104,6 +109,18 @@ function whoMarks(marks, v, box, k, beside = 17 * k) {
     out.push({ ...m, i, x, y, away }); // i: which of the marks given it is (the role names it)
   }
   return out;
+}
+/**
+ * The dunes given to me in the moment (08.12., direct.js dunes; user: „Ich sehe wer mit mir teilen möchte“): each her
+ * card on the large map, her name on it; the longer ago she last moved, the paler (half pale after ≈ 20 min, never gone
+ * while she is connected). → marks
+ */
+export const personMarks = (dunes, now = Date.now()) => (dunes ?? []).map((d) => ({ label: d.label, id: d.id, cell: `p:${d.id}:${d.lat.toFixed(5)},${d.lon.toFixed(5)}`, at: [d.lat, d.lon], n: 0, person: true, fade: Number((0.35 + 0.65 * Math.exp(-Math.max(0, now - d.at) / 1_800_000)).toFixed(2)) }));
+/** Where her card stands: at her dune; outside the box or behind the globe → at the edge, on the line from the middle to her. → { x, y, edge } */
+export function personAt([x, y, behind], box, k = 1) {
+  const e = 16 * k, cx = box.w / 2, cy = box.h / 2, out = x < e || x > box.w - e || y < e || y > box.h - e;
+  if (out) { const dx = x - cx, dy = y - cy, t = Math.min((cx - e) / Math.max(Math.abs(dx), 1e-9), (cy - e) / Math.max(Math.abs(dy), 1e-9)); x = cx + dx * t; y = cy + dy * t; }
+  return { x, y, edge: Boolean(out || behind) };
 }
 /**
  * The someones of the bubble that is open (29.11., user: „someones sichtbar … und direkt connection möglich“ · „Round
@@ -122,13 +139,13 @@ const WAY_WORD = { de: { startpoint: 'Startpoint', site: 'vor Ort', direct: 'üb
 const mark = (how, x, y, r, k) => (how === 'api' ? `<rect x="${f1(x - r)}" y="${f1(y - r)}" width="${f1(2 * r)}" height="${f1(2 * r)}" rx="${f1(r * 0.45)}"/>` : `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/>${how === 'startpoint' ? `<circle class="inner" cx="${f1(x)}" cy="${f1(y)}" r="${f1(r - 2.6 * k)}"/>` : ''}`);
 function someonesSvg(m, opened, box, k, lang = 'de') {
   if (!m) return '';
-  if (m.point && !m.who?.length) return `<g class="spot-ways"><text x="${f1(10 * k)}" y="${f1(box.h - 10 * k)}">${esc(`${m.text ?? m.label} · ${m.takes} Takes · ${m.dunes} ${m.dunes === 1 ? 'dune' : 'dunes'}`)}</text></g>`; // a sharing point open (05.12.): how many takes it holds, made in how many dunes
+  if (m.point && !m.who?.length) return `<g class="dune-ways"><text x="${f1(10 * k)}" y="${f1(box.h - 10 * k)}">${esc(`${m.text ?? m.label} · ${m.takes} Takes · ${m.dunes} ${m.dunes === 1 ? 'dune' : 'dunes'}`)}</text></g>`; // a sharing point open (05.12.): how many takes it holds, made in how many dunes
   const words = WAY_WORD[lang] ?? WAY_WORD.en, ways = Object.entries(m.ways ?? {}).filter(([, n]) => n);
   const legend = () => { // how many came which way: a line under the map, the same marks
     const parts = [...ways, ...(m.extra ? [['api', m.extra]] : [])].reduce((acc, [h, n]) => { const was = acc.find((x) => x[0] === h); if (was) was[1] += n; else acc.push([h, n]); return acc; }, []);
     if (!parts.length) return '';
     let x = 10 * k; const y = box.h - 10 * k;
-    return `<g class="spot-ways">${parts.map(([h, n]) => { const label = `${n} ${words[h]}${h === 'api' && m.api ? ` · ${m.api}` : ''}`, g = `<g class="dune-one ${h}">${mark(h, x + 5 * k, y - 3 * k, 4.5 * k, k)}</g><text x="${f1(x + 13 * k)}" y="${f1(y)}">${esc(label)}</text>`; x += (16 + label.length * 5.2) * k; return g; }).join('')}</g>`;
+    return `<g class="dune-ways">${parts.map(([h, n]) => { const label = `${n} ${words[h]}${h === 'api' && m.api ? ` · ${m.api}` : ''}`, g = `<g class="dune-one ${h}">${mark(h, x + 5 * k, y - 3 * k, 4.5 * k, k)}</g><text x="${f1(x + 13 * k)}" y="${f1(y)}">${esc(label)}</text>`; x += (16 + label.length * 5.2) * k; return g; }).join('')}</g>`;
   };
   if (!m.who?.length) return legend();
   const n = Math.min(m.who.length, SOMEONES), side = m.away != null && n > 1, R = (n <= 4 ? 27 : side ? 40 : 34) * k, more = m.who.length - n; // beside a hexagon: over 200° on the side away from it (its number and the area's bubble stay free), 40 px out so that 8 fit
@@ -144,7 +161,7 @@ function someonesSvg(m, opened, box, k, lang = 'de') {
   const j = opened?.j;
   if (j != null && at[j] && opened.kinds?.length) {
     const [x, y] = at[j];
-    out += ring(opened.kinds, 9 * k, 11 * k).map((w) => `<g class="spot-way" data-role="way:${w.kind}" transform="translate(${f1(x + w.x)} ${f1(y + w.y)})"><circle r="${f1(8.5 * k)}"/><path transform="translate(${f1(-5.5 * k)} ${f1(-5.5 * k)}) scale(${(0.46 * k).toFixed(3)})" d="${w.path}"/></g>`).join('');
+    out += ring(opened.kinds, 9 * k, 11 * k).map((w) => `<g class="dune-way" data-role="way:${w.kind}" transform="translate(${f1(x + w.x)} ${f1(y + w.y)})"><circle r="${f1(8.5 * k)}"/><path transform="translate(${f1(-5.5 * k)} ${f1(-5.5 * k)}) scale(${(0.46 * k).toFixed(3)})" d="${w.path}"/></g>`).join('');
   }
   return out + legend();
 }
@@ -177,14 +194,14 @@ function stepsOf(entries) {
 }
 export function spaceHtml(map, v, all, f, box, space, { k = 1, lang = 'de' } = {}) {
   const tilt = space.tilt ?? SPACE.tilt, turn = space.turn ?? 0, wrap = (inner) => `<div class="map-space" style="width:${px(box.w)};height:${px(box.h)}"><div class="map-plane" data-key="map-plane" style="transform:rotateX(${tilt}deg) rotateZ(${turn}deg)">${inner}</div></div>`;
-  const S = stepsOf(all ?? []), hexes = (v?.hexes ?? []).filter((h) => h.id !== NO_SPOT);
+  const S = stepsOf(all ?? []), hexes = (v?.hexes ?? []).filter((h) => h.id !== NO_DUNE);
   if (!S || !hexes.length) return wrap(map);
   const span = f.on.date ? f.value.date : null, idx = new Map(S.keys.map((key, i) => [key, i])), high = SPACE.high * k;
   const resOf = (id) => { const hex = String(id).replace(/^o_/, ''); return /^[0-9a-f]{15,16}$/i.test(hex) ? Number((BigInt(`0x${hex}`) >> 52n) & 15n) : -1; };
   const res = resOf(hexes[0].id), at = new Map(hexes.map((h) => [String(h.id).replace(/^o_/, '').toLowerCase(), h])), count = new Map();
   for (const e of all ?? []) {
-    if (!e.spot || !(e.t > 0)) continue;
-    const cell = parentCell(e.spot, res), h = cell && at.get(cell), i = idx.get(S.keyOf(e.t));
+    if (!e.dune || !(e.t > 0)) continue;
+    const cell = parentCell(e.dune, res), h = cell && at.get(cell), i = idx.get(S.keyOf(e.t));
     if (!h || i == null) continue;
     const key = `${h.id}|${i}`; count.set(key, (count.get(key) ?? 0) + 1);
   }
@@ -200,11 +217,13 @@ export function spaceHtml(map, v, all, f, box, space, { k = 1, lang = 'de' } = {
   return wrap(`${map}<div class="map-time" style="left:${px(14 * k)};top:${px(14 * k)}"><i class="axis" style="height:${px(high)}"></i>${ticks}</div>${stems}${discs}`);
 }
 /** What a map shows now, in degrees (30.11., for its land after the fingers moved it): { lon0, lon1, lat0, lat1 } or null. */
-export const shownView = (id) => memo.get(id)?.v?.view ?? null;
-/** Where the areas of a map lie as drawn last (06.12., for the rings of nearness: ripple.js): [{ id, x, y, d, n }] */
+export const shownView = (id) => (memo.get(id)?.v?.globe ? null : memo.get(id)?.v?.view ?? null); // on the globe: no flat view – a finger marks only the areas under it
+/** The globe a map shows now (06.12.): { lon, lat, R, cx, cy }, or null when it is flat. */
+export const mapGlobe = (id) => memo.get(id)?.v?.globe ?? null;
+/** Where the areas of a map lie as drawn last (06.12., for the rings of nearness: map-wave.js): [{ id, x, y, d, n }] */
 export const mapHexes = (id) => memo.get(id)?.v?.hexes ?? [];
 /**
- * A spot written at the map's lower edge (30.11., user: „Möglichkeit zu schreiben unten: Städte oder ///“): a town of the
+ * A dune written at the map's lower edge (30.11., user: „Möglichkeit zu schreiben unten: Städte oder ///“): a town of the
  * base map, coordinates, a map link or geo: – Enter = its surroundings are chosen (gestures-take.js, similar-flow.js
  * chooseWritten); ///what3words needs its key at the gateway (not built: said so). A real input: the phone's keyboard,
  * kept while the map is drawn anew (morph.js keeps an element of the same data-key).
@@ -234,7 +253,7 @@ export function overSides(f, box, k = 1, top = (QUICK_H + 6) * k) {
   out.land = { x: x0, w: Math.max(80 * k, x1 - x0) };
   return out;
 }
-export function overHtml(st, size, { all = [], reach = [], duneMap = null, duneBase = null, spots = [], me = '', lang = 'de', k = 1, here = null, marks = [], opened = null, looks = {}, space = null, rail = null } = {}) { // rail (06.12.): (z, box) → the rail's HTML (paint-similar.js railHtml), for the rails beside the large map
+export function overHtml(st, size, { all = [], reach = [], duneMap = null, duneBase = null, dunes = [], me = '', lang = 'de', k = 1, here = null, marks = [], opened = null, looks = {}, space = null, rail = null } = {}) { // rail (06.12.): (z, box) → the rail's HTML (paint-similar.js railHtml), for the rails beside the large map
   const f = st.filters, z = f.full;
   if (!z || z === 'who' || !railsOpen(f).includes(z) || (st.similar !== 'many' && st.similar !== 'full')) return ''; // who: never here (28.11.) – its sign opens the view of the button
   // the row stays at the top (27.11.): another sense tapped = that one over everything, its own = back to its rail.
@@ -242,21 +261,21 @@ export function overHtml(st, size, { all = [], reach = [], duneMap = null, duneB
   const box = overBox(size, k), top = (QUICK_H + 6) * k, below = { x: box.x, y: box.y + top, w: box.w, h: box.h - top };
   const row = quickHtml(f, { x: 8 * k, y: 6 * k, w: box.w - 16 * k, h: (QUICK_H - 6) * k }, { open: z, here });
   const under = (html) => `<div class="over-body" style="top:${px(top)};height:${px(below.h)}">${html}</div>`;
-  const sides = z === 'spot' && rail ? overSides(f, box, k, top) : null; // 06.12. (user: „in der Vollbild … links und rechts … die Leisten für Datum und Anfangsbuchstaben öffnen und schließen“)
+  const sides = z === 'dune' && rail ? overSides(f, box, k, top) : null; // 06.12. (user: „in der Vollbild … links und rechts … die Leisten für Datum und Anfangsbuchstaben öffnen und schließen“)
   const land = sides?.land ?? { x: 0, w: box.w };
-  const spotted = () => `<div class="over-land" style="left:${px(land.x)};width:${px(land.w)}">${spotOver(f, { ...box, w: land.w }, { duneMap, duneBase, k, lang, top, here, all, marks, opened, look: looks['over-map'] ?? null, space })}</div>${['initial', 'date'].filter((s) => sides?.[s]).map((s) => rail(s, sides[s])).join('')}`;
-  const body = z === 'spot' ? spotted() : under(z === 'date' ? dateOver(f, below, { all, lang, k }) : lettersOver(f, below, { all, k }));
+  const spotted = () => `<div class="over-land" style="left:${px(land.x)};width:${px(land.w)}">${duneOver(f, { ...box, w: land.w }, { duneMap, duneBase, k, lang, top, here, all, marks, opened, look: looks['over-map'] ?? null, space })}</div>${['initial', 'date'].filter((s) => sides?.[s]).map((s) => rail(s, sides[s])).join('')}`;
+  const body = z === 'dune' ? spotted() : under(z === 'date' ? dateOver(f, below, { all, lang, k }) : lettersOver(f, below, { all, k }));
   return `<div class="over-panel ${z}" data-key="over:${z}" data-role="over" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${body}${row}</div>`;
 }
 
-function spotOver(f, box, { duneMap, duneBase, k, lang, top = 40 * k, here = null, all = [], marks = [], opened = null, look = null, space = null }) {
+function duneOver(f, box, { duneMap, duneBase, k, lang, top = 40 * k, here = null, all = [], marks = [], opened = null, look = null, space = null }) {
   if (!duneMap?.length) return '<div class="over-empty">◎</div>';
   // the row at the top: no name under it; 12 % margin round the takes' areas, for what lies around them
-  const shapes = shapesNow(duneMap, all, f), map = duneMapSvg(shapes, duneBase, box, { k, chosen: f.value.spot ?? [], id: 'over-map', lang, pad: Math.max(12 * k, 0.12 * Math.min(box.w, box.h)), keep: [[0, 0, box.w, top]], me: here?.point ?? null, marks, opened, look, clear: [{ x: 32 * k, y: top + 38 * k, r: 26 * k }, { x: box.w / 2, y: 52 * k, r: 24 * k }] }); // the corner of the takes without a spot and the room under ◎ stay free
-  return (space?.on ? spaceHtml(map, memo.get('over-map')?.v, all, f, box, space, { k, lang }) : map) + writeField('over-map', lang) + noDuneHex(all, f.value.spot ?? [], k, nowIn(all, f));
+  const shapes = shapesNow(duneMap, all, f), map = duneMapSvg(shapes, duneBase, box, { k, chosen: f.value.dune ?? [], id: 'over-map', lang, pad: Math.max(12 * k, 0.12 * Math.min(box.w, box.h)), keep: [[0, 0, box.w, top]], me: here?.point ?? null, marks, opened, look, clear: [{ x: 32 * k, y: top + 38 * k, r: 26 * k }, { x: box.w / 2, y: 52 * k, r: 24 * k }] }); // the corner of the takes without a dune and the room under ◎ stay free
+  return (space?.on ? spaceHtml(map, memo.get('over-map')?.v, all, f, box, space, { k, lang }) : map) + writeField('over-map', lang) + noDuneHex(all, f.value.dune ?? [], k, nowIn(all, f));
 }
 
-/** What the lagoon holds now of all results: the period, the letters and who chosen (a spot cuts nothing off). */
+/** What the lagoon holds now of all results: the period, the letters and who chosen (a dune cuts nothing off). */
 export function nowIn(all, f) {
   const any = (f.on.date && f.value.date) || (f.on.initial && f.value.initial?.length) || ((f.on.sharing || f.on.name) && ((f.value.sharing?.length ?? 0) + (f.value.name?.length ?? 0)));
   return any ? (all ?? []).filter((e) => passes(e, f)) : all ?? [];
@@ -279,16 +298,16 @@ export function shapesNow(shapes, all, f) {
 
 
 /**
- * The takes that carry no spot (29.11., user: „ohne dieses Symbol, verwende freien Bereich links oder oben“): a hexagon
+ * The takes that carry no dune (29.11., user: „ohne dieses Symbol, verwende freien Bereich links oder oben“): a hexagon
  * like the others, dashed, with their number – not on the land but in a strip kept free beside it (the rail: left ·
- * over everything: top left, under the row). Chosen and drawn over like any hexagon. all: every result · chosen: f.value.spot
+ * over everything: top left, under the row). Chosen and drawn over like any hexagon. all: every result · chosen: f.value.dune
  */
-export const noDuneCount = (all) => (all ?? []).filter((e) => !e.spot).length;
-export const NO_SPOT_STRIP = 46; // px at k = 1: the strip the rail keeps free for it
+export const noDuneCount = (all) => (all ?? []).filter((e) => !e.dune).length;
+export const NO_DUNE_STRIP = 46; // px at k = 1: the strip the rail keeps free for it
 export function noDuneHex(all, chosen = [], k = 1, now = all) { // now (29.11.): what the lagoon holds of them at this time – the hexagon stays where it is, its number follows
   const n = noDuneCount(now); // 30.11. (user: „freier Bereich für Takes ohne Ort“): the corner always shows it, empty while there are none
   const r = 17, c = 20, pts = [-90, -30, 30, 90, 150, 210].map((a) => `${(c + r * Math.cos((a * Math.PI) / 180)).toFixed(1)},${(c + r * Math.sin((a * Math.PI) / 180)).toFixed(1)}`).join(' ');
-  return `<span class="map-nodune${chosen.includes(NO_SPOT) ? ' on' : ''}${noDuneCount(all) ? '' : ' empty'}" data-role="value:spot:${NO_SPOT}" style="width:${px(40 * k)};height:${px(40 * k)}"><svg viewBox="0 0 40 40"><polygon points="${pts}"/>${n ? `<text x="20" y="24.5">${n}</text>` : ''}</svg></span>`;
+  return `<span class="map-nodune${chosen.includes(NO_DUNE) ? ' on' : ''}${noDuneCount(all) ? '' : ' empty'}" data-role="value:dune:${NO_DUNE}" style="width:${px(40 * k)};height:${px(40 * k)}"><svg viewBox="0 0 40 40"><polygon points="${pts}"/>${n ? `<text x="20" y="24.5">${n}</text>` : ''}</svg></span>`;
 }
 
 /** The calendar: months with takes, newest first (or turned), a week a row, a dot per day as big as its takes. */

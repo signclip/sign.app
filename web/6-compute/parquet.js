@@ -7,7 +7,7 @@
 //              pages     one data page per column and row group, values PLAIN, levels RLE, the page gzipped
 //              footer    Thrift compact: schema, row groups, key → value texts (where it came from)
 //            parquetWriter takes row groups one after the other and keeps only their packed bytes, so a long take
-//            never lies unpacked in memory. readParquet reads what parquetWriter wrote (and any file of these
+//            never lies unpacked in memory. readParquet reads what parquetWriter wrote (and any wavelet of these
 //            column kinds with PLAIN values and gzip or no compression).
 // In / out:  parquetWriter(columns, meta) → { add({ rows, data }), finish(more) → Uint8Array }
 //            readParquet(bytes) → { meta, rows, columns, data: { name: Int32Array | Float32Array | [Float32Array] } }
@@ -121,7 +121,7 @@ function pageOf(type, data, rows) {
 
 /**
  * columns: [{ name, type: 'int32' | 'float' | 'floats' }] · meta: { key: text } kept in the footer.
- * add({ rows, data: { name: Int32Array | Float32Array | [Float32Array | null] } }) one row group · finish() → the file
+ * add({ rows, data: { name: Int32Array | Float32Array | [Float32Array | null] } }) one row group · finish() → the wavelet
  */
 export function parquetWriter(columns, meta = {}) {
   for (const c of columns) if (!(c.type in TYPE)) throw new Error(`parquet: column kind not written here: ${c.type}`);
@@ -182,7 +182,7 @@ function readLevels(buf, n) {
   return out;
 }
 
-/** bytes: a file as parquetWriter makes it → { meta, rows, columns, data } with every row group put together. */
+/** bytes: a wavelet as parquetWriter makes it → { meta, rows, columns, data } with every row group put together. */
 export async function readParquet(bytes) {
   const end = bytes.length, same = (at) => MAGIC.every((b, i) => bytes[at + i] === b);
   if (end < 12 || !same(0) || !same(end - 4)) throw new Error('parquet: not a Parquet file');

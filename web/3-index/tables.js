@@ -4,7 +4,7 @@
 //            (100–150 MB). Here the same tables lie in the database of the reader — the device, a server beside a
 //            large sharing point, atlas — and a question reads only the rows it needs.
 //              folder   store · folder · stamp                what was read, and in which state (names and sizes)
-//              copy     store · path · u                      every file by its name: where copies lie
+//              copy     store · path · u                      every wavelet by its name: where copies lie
 //              entry    key · kind · n · label · t · o · store · path · below · top · lead · flags · text
 //                       :x strands and chains with their head and text; strands a chain only names, with their kind
 //              context  word · key                            which :x strands hold a word
@@ -20,7 +20,7 @@
 //            The rows come from the same reading as the tables in memory (Index.addText), so both say the same.
 //            Finding: words by an ordered table (a whole word, or everything that starts with some letters),
 //            then narrowed in the same statement by who, where it lies, when and what.
-// Depends:   a db from sqlite.js (browser or node), index.js (the reading), 1-model/filename.js
+// Depends:   a db from sqlite.js (browser or node), index.js (the reading), 1-model/wavelet-name.js
 // Test:      tests/tables.test.mjs
 // Limits:    measured 26.11. with 20,000 Takes of one person (Node 22, one core; a phone ≈ 3–5 ×):
 //            on disk ≈ 5 KB per Take (texts, names, the long keys in every table): 20,000 ≈ 100 MB, 10⁶ ≈ 5 GB — so a
@@ -29,15 +29,15 @@
 //            a question for a word 0.2 ms, by first letters 6 ms, a month without words 22 ms; one person's rows
 //            (entry_who, 01.12.) 0.05 ms instead of 4 ms (100,000 rows, 50 persons, measured); a word that stands
 //            in every Take (the language) with another word 80 ms: it reads all its rows ·
-//            seals are not checked here yet: `trust()` of index.js still needs every sealed text; until that step
+//            ambers are not checked here yet: `trust()` of index.js still needs every ambered text; until that step
 //            a reader that must check keeps using buildIndex · months in facets() are UTC months.
-// EXTEND(S14, index): the same tables as files that never change inside a sharing point (step 3), read from outside
+// EXTEND(S14, index): the same tables as wavelets that never change inside a sharing point (step 3), read from outside
 //            page by page (step 4).
 
 import { Index } from './index.js';
 import { folderOf, readThroughParts, cachePrefix, PARTS, BESIDE } from './parts.js';
-import { readName } from '../1-model/filename.js';
-import { readFile } from '../1-model/file.js';
+import { readName } from '../1-model/wavelet-name.js';
+import { readWavelet } from '../1-model/wavelet.js';
 import { uOf } from '../1-model/ids.js';
 import { keepForm } from './sqlite.js';
 
@@ -72,20 +72,20 @@ const after = (prefix) => prefix.slice(0, -1) + String.fromCharCode(prefix.charC
 const marks = (list) => list.map(() => '?').join(',');
 const nameOf = (path) => path.slice(path.lastIndexOf('/') + 1);
 
-/** The state of a folder as listed: how many files, their sizes, their names. The same listing, the same stamp. */
-export function stampOf(files) {
+/** The state of a folder as listed: how many wavelets, their sizes, their names. The same listing, the same stamp. */
+export function stampOf(wavelets) {
   let h = 2166136261, bytes = 0;
-  for (const f of [...files].sort((a, b) => (a.path < b.path ? -1 : 1))) {
+  for (const f of [...wavelets].sort((a, b) => (a.path < b.path ? -1 : 1))) {
     bytes += f.size ?? 0;
     for (const c of `${nameOf(f.path)}:${f.size ?? 0};`) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
   }
-  return `${files.length}:${bytes}:${h.toString(36)}`;
+  return `${wavelets.length}:${bytes}:${h.toString(36)}`;
 }
 
 /** The rows of one folder, read exactly as index.js reads (one Index, taken apart). files: [{ path, size, text? }] */
-export function rowsOf(store, folder, files) {
+export function rowsOf(store, folder, wavelets) {
   const ix = new Index(), rows = { copy: [], entry: [], context: [], weave: [] }, skipped = [];
-  for (const f of files) {
+  for (const f of wavelets) {
     rows.copy.push([store, f.path, folder, readName(nameOf(f.path))?.u ?? null, f.size ?? 0]);
     if (f.text == null || f.path.endsWith('sharing-point.sign')) continue;
     try { ix.addText(f.text, { store, path: f.path, text: f.text }); } catch (err) { skipped.push({ path: f.path, error: String(err.message ?? err) }); }
@@ -146,13 +146,13 @@ export async function tablesOf(db) {
     anew,
 
     /**
-     * The files of one sharing point as readThroughParts gives them → the tables. Only folders whose stamp changed
-     * are written again. whole: these files are all of the sharing point, so folders no longer listed leave
+     * The wavelets of one sharing point as readThroughParts gives them → the tables. Only folders whose stamp changed
+     * are written again. whole: these wavelets are all of the sharing point, so folders no longer listed leave
      * (false when only some folders were read, e.g. this month's). → { folders, changed, skipped }
      */
-    async fill(store, files, { whole = true } = {}) {
+    async fill(store, wavelets, { whole = true } = {}) {
       const byFolder = new Map();
-      for (const f of files) (byFolder.get(folderOf(f.path)) ?? byFolder.set(folderOf(f.path), []).get(folderOf(f.path))).push(f);
+      for (const f of wavelets) (byFolder.get(folderOf(f.path)) ?? byFolder.set(folderOf(f.path), []).get(folderOf(f.path))).push(f);
       const known = new Map((await db.all('SELECT folder, stamp FROM folder WHERE store = ?', [store])).map((r) => [r.folder, r.stamp]));
       const skipped = [];
       let changed = 0;
@@ -192,34 +192,34 @@ export async function tablesOf(db) {
      */
     asks(store, { keys = async () => [] } = {}) {
       const X = "e.store = ? AND e.kind = 'x' AND e.text IS NOT NULL";
-      /** Every file of these takes: its :x, the chains that define it, the files of their strands (as a hit of a atoll). */
+      /** Every wavelet of these takes: its :x, the chains that define it, the wavelets of their strands (as a hit of a atoll). */
       const filesOf = async (xKeys) => {
-        const files = new Map();
+        const wavelets = new Map();
         const text = async (path) => (await db.all('SELECT text FROM entry WHERE store = ? AND folder = ? AND path = ? AND text IS NOT NULL LIMIT 1', [store, folderOf(path), path]))[0]?.text ?? null;
         for (const key of xKeys) {
           const [x] = await db.all(`SELECT e.path, e.text FROM entry e WHERE e.key = ? AND ${X} LIMIT 1`, [key, store]);
           if (!x) continue;
-          files.set(x.path, { path: x.path, text: x.text });
+          wavelets.set(x.path, { path: x.path, text: x.text });
           const chains = await db.all("SELECT DISTINCT e.path, e.text FROM weave w CROSS JOIN entry e ON e.key = w.by WHERE w.key = ? AND +w.store = ? AND +e.store = w.store AND e.kind = 'chain' AND e.text IS NOT NULL", [key, store]); // from the take to its chains by their keys (CROSS JOIN and + keep that order: 0.1 ms instead of every entry of the sharing point)
           for (const c of chains) {
-            files.set(c.path, { path: c.path, text: c.text });
+            wavelets.set(c.path, { path: c.path, text: c.text });
             let us = [];
-            try { us = [...new Set([...readFile(c.text).defs.values()].filter((d) => d.id).map((d) => uOf(d.id)))]; } catch { /* a chain this build cannot read names no file */ }
+            try { us = [...new Set([...readWavelet(c.text).defs.values()].filter((d) => d.id).map((d) => uOf(d.id)))]; } catch { /* a chain this build cannot read names no file */ }
             if (!us.length) continue;
             for (const r of await db.all(`SELECT path FROM copy WHERE store = ? AND u IN (${marks(us)})`, [store, ...us])) {
-              if (files.has(r.path)) continue;
-              if (!r.path.endsWith('.sign')) { files.set(r.path, { path: r.path }); continue; }
+              if (wavelets.has(r.path)) continue;
+              if (!r.path.endsWith('.sign')) { wavelets.set(r.path, { path: r.path }); continue; }
               const t = await text(r.path);
-              if (t != null) files.set(r.path, { path: r.path, text: t });
+              if (t != null) wavelets.set(r.path, { path: r.path, text: t });
             }
           }
         }
-        return [...files.values()];
+        return [...wavelets.values()];
       };
       const answer = async (xKeys, n, more = {}) => ({ files: await filesOf(xKeys), keys: await keys().catch(() => []), n: Number(n), ...more });
-      const by = { spot: 'o', who: 'n' };
+      const by = { dune: 'o', who: 'n' };
       return {
-        /** The takes that hold the words, the most words first, then the newest: `most` of them from `skip`. → { files, keys, n, words } */
+        /** The takes that hold the words, the most words first, then the newest: `most` of them from `skip`. → { wavelets, keys, n, words } */
         async ask(words = [], { typing = false, most = 24, skip = 0 } = {}) {
           const asked = [...new Set(words.map(norm).filter(Boolean))];
           if (!asked.length) return { files: [], keys: [], n: 0, words: [] };
@@ -236,21 +236,21 @@ export async function tablesOf(db) {
         async times() {
           return (await db.all(`SELECT substr(e.t, 1, 7) AS w, count(DISTINCT e.key) AS n FROM entry e WHERE ${X} AND e.t IS NOT NULL GROUP BY w ORDER BY w`, [store])).map((r) => ({ when: r.w, n: Number(r.n) }));
         },
-        /** The takes of a year, month or day ('2026' · '2026.11' · '2026.11.03'), newest first. → { files, keys, n, days: Map(day → n) } */
+        /** The takes of a year, month or day ('2026' · '2026.11' · '2026.11.03'), newest first. → { wavelets, keys, n, days: Map(day → n) } */
         async time(within, { skip = 0, most = 39 } = {}) {
           const w = String(within), span = [store, w, after(w)], T = `${X} AND e.t >= ? AND e.t < ?`;
           const days = new Map((await db.all(`SELECT substr(e.t, 1, 10) AS d, count(DISTINCT e.key) AS n FROM entry e WHERE ${T} GROUP BY d ORDER BY d DESC`, span)).map((r) => [r.d, Number(r.n)]));
           const rows = most > 0 ? await db.all(`SELECT e.key FROM entry e WHERE ${T} GROUP BY e.key ORDER BY e.t DESC, e.key LIMIT ? OFFSET ?`, [...span, most, skip]) : [];
           return answer(rows.map((r) => r.key), [...days.values()].reduce((a, b) => a + b, 0), { days });
         },
-        /** How many takes per spot (o_…), per person (n_…) or per first letter. what: 'spot' | 'who' | 'letters' → Map(key → takes) */
+        /** How many takes per dune (o_…), per person (n_…) or per first letter. what: 'dune' | 'who' | 'letters' → Map(key → takes) */
         async bys(what) {
           const rows = what === 'letters'
             ? await db.all('SELECT substr(c.word, 1, 1) AS k, count(DISTINCT c.key) AS n FROM context c WHERE c.store = ? GROUP BY k ORDER BY k', [store])
             : by[what] ? await db.all(`SELECT e.${by[what]} AS k, count(DISTINCT e.key) AS n FROM entry e WHERE ${X} AND e.${by[what]} IS NOT NULL GROUP BY k ORDER BY n DESC, k`, [store]) : [];
           return new Map(rows.map((r) => [r.k, Number(r.n)]));
         },
-        /** The takes of one spot or one person, newest first. what: 'spot' | 'who' → { files, keys, n } */
+        /** The takes of one dune or one person, newest first. what: 'dune' | 'who' → { wavelets, keys, n } */
         async by(what, key, { skip = 0, most = 39 } = {}) {
           if (!by[what]) throw new Error(`no takes by ${what}`);
           const W = `${X} AND e.${by[what]} = ?`;
@@ -305,7 +305,7 @@ export async function tablesOf(db) {
       return r ? shaped(r) : null;
     },
 
-    /** Where the copies of a file lie, by the u_ in its name. → ['store:path'] */
+    /** Where the copies of a wavelet lie, by the u_ in its name. → ['store:path'] */
     async copies(u) { return (await db.all('SELECT store, path FROM copy WHERE u = ? ORDER BY store, path', [u])).map((r) => `${r.store}:${r.path}`); },
 
     /** Keys that point to this one (define it, came from it, build on it). */
@@ -324,7 +324,7 @@ export async function tablesOf(db) {
       };
     },
 
-    /** How much is kept. → { folders, files, entries, words } */
+    /** How much is kept. → { folders, wavelets, entries, words } */
     async count() {
       const [r] = await db.all('SELECT (SELECT count(*) FROM folder) AS folders, (SELECT count(*) FROM copy) AS files, (SELECT count(DISTINCT key) FROM entry WHERE text IS NOT NULL) AS entries, (SELECT count(DISTINCT word) FROM context) AS words');
       return { folders: Number(r.folders), files: Number(r.files), entries: Number(r.entries), words: Number(r.words) };

@@ -12,7 +12,7 @@
 //                       (9-ui/motion.js wordsOf: my takes that move alike, weighed as my phone learned from my takes
 //                       with a word); its surest word goes to everyone in the connection (direct.js signed) – on
 //                       their phone a dashed chip in the upper field of Double. Each sign once.
-//            Nothing is kept: no take, no file, no picture leaves the phone this way (the picture of the connection
+//            Nothing is kept: no take, no wavelet, no picture leaves the phone this way (the picture of the connection
 //            itself goes as video, as before).
 //              cutter(opts)     the cutting alone: push(frame) → a finished sign (its pictures) or null
 //              swellWords(A, …)  the loop; it starts when a connection opens and stops when none is left
@@ -20,7 +20,7 @@
 //            swellWords(A, { video, load, every, clock }) → { stop, state }
 // Depends:   6-compute/holistic.js, 6-compute/motion.js, 9-ui/motion.js (wordsOf), 9-ui/direct.js (signed),
 //            1-model/limits.js (swell.every, swell.rest)
-// Test:      tests/ui.test.mjs ("live words")
+// Test:      tests/ui.test.mjs ("swell words")
 // Limits:    START 1.2 and REST 0.5 shoulder widths a second (chosen, not measured on real signing) · signs that flow
 //            into each other without a rest are read as one, however long (hands that never rest: ≈ 1 KB a picture,
 //            6 a second ≈ 22 MB an hour, held until they rest) · a
@@ -79,7 +79,7 @@ export function swellWords(A, { video = () => globalThis.document?.querySelector
   const on = () => !s.stopped && (A.direct?.open().length ?? 0) > 0 && A.st.strands?.v !== false;
   (async () => {
     let engine = null;
-    try { engine = await load(); await engine.begin(); } catch (err) { console.warn('live words', err?.message ?? err); return; }
+    try { engine = await load(); await engine.begin(); } catch (err) { console.warn('swell words', err?.message ?? err); return; }
     const t0 = clock();
     while (on()) {
       const began = clock(), v = video();
@@ -93,7 +93,7 @@ export function swellWords(A, { video = () => globalThis.document?.querySelector
             if (ws[0]) { s.words += 1; s.sent = ws[0].word; A.direct?.signed(ws.slice(0, 3)); }
           }
         }
-      } catch (err) { console.warn('live words', err?.message ?? err); }
+      } catch (err) { console.warn('swell words', err?.message ?? err); }
       await sleep(Math.max(0, every() - (clock() - began)));
     }
     engine?.close?.();

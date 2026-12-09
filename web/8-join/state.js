@@ -1,13 +1,13 @@
-// state.js — where a person stands in hello → join → within → quiet, read from file names only.
+// state.js — where a person stands in hello → join → within → quiet, read from wavelet names only.
 //
-// Purpose:   the first word of a file name is its state; the folder is the same word. The growing
+// Purpose:   the first word of a wavelet name is its state; the folder is the same word. The growing
 //            icon in the share menu (9-ui) draws from stateOf().
-// Depends:   1-model/filename
+// Depends:   1-model/wavelet-name
 // Test:      tests/join.test.mjs
 // Limits:    hello/ matches by the name label (two persons with one label look alike there);
 //            within/ and quiet/ match exactly by n_.
 
-import { buildName, readName } from '../1-model/filename.js';
+import { buildName, readName } from '../1-model/wavelet-name.js';
 
 export const STATES = ['hello', 'join', 'within', 'quiet'];
 export const nameOf = (path) => path.slice(path.lastIndexOf('/') + 1);
@@ -20,8 +20,8 @@ export function withState(name, state) {
 }
 
 /**
- * Folder of an account inside within/ or quiet/. WHY the cleaning (26.11.): name and id come from a file anyone may
- * have left in a drop (a hello, the note of a sealed drop); "/" or ".." in them must never lead out of the folder.
+ * Folder of an account inside within/ or quiet/. WHY the cleaning (26.11.): name and id come from a wavelet anyone may
+ * have left in a drop (a hello, the note of an ambered drop); "/" or ".." in them must never lead out of the folder.
  */
 const oneFolder = (s) => String(s ?? '').replace(/[\\/]/g, ' ').replace(/\.{2,}/g, '.').replace(/\s+/g, ' ').trim();
 export const accountFolder = (person) => `@(${oneFolder(person.label)})!(${oneFolder(person.id)})`;

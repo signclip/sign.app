@@ -3,7 +3,7 @@
 //
 // Purpose:   my contacts (9-ui/connections.js) take vCards: each card a someone, its CATEGORIES her groups, its numbers,
 //            addresses and links her connections. So whatever names people becomes such cards – then the groups show at
-//            the contacts tile, each someone with her ring, everything exported again as .vcf, nothing new to learn:
+//            the contacts card, each someone with her ring, everything exported again as .vcf, nothing new to learn:
 //              Logseq   a page is a someone when its properties say so – type:: person (also people, Person, Kontakt,
 //                       contact, someone; in type, tags or category) – or when it lies in a people namespace
 //                       (people/…, personen/…, kontakte/…), or when it carries a way to reach her (email, phone,
@@ -13,7 +13,7 @@
 //                         instagram, ig, youtube, tiktok, twitter, x, threads, mastodon, linkedin, facebook, telegram,
 //                         github, soundcloud, spotify (a name becomes that network's address) · address, adresse ·
 //                         birthday, geburtstag, born · org, company, firma · followers, following, posts (into her note)
-//                       The page name: title::, else the file name (Logseq writes "/" as "___" or %2F).
+//                       The page name: title::, else the wavelet name (Logseq writes "/" as "___" or %2F).
 //              Instagram  the export of one's own account (Settings → Your activity → Download your information, JSON):
 //                       followers_N.json, following.json, close_friends.json – every account a someone with its
 //                       profile address, in the groups "Instagram followers" / "Instagram following" / "Instagram close
@@ -34,7 +34,7 @@
 //            numbers – an account is only its name and when) · no network is asked (a name is not checked to exist).
 
 import { writeCards } from './vcard.js';
-import { pageName, signedPage } from './markdown.js'; // a page's name from its file's name: one reading for cards and for notes (05.12.)
+import { pageName, signedPage } from './markdown.js'; // a page's name from its wavelet's name: one reading for cards and for notes (05.12.)
 import { contextTree } from './context.js';
 
 const PERSON = /^(person|people|personen|kontakt|kontakte|contact|contacts|someone|mensch)$/i;
@@ -70,7 +70,7 @@ export function propertiesOf(text) {
   return props;
 }
 
-/** A file that names people? → 'instagram' (an export's list) · 'logseq' (a page, read to know) · null */
+/** A wavelet that names people? → 'instagram' (an export's list) · 'logseq' (a page, read to know) · null */
 export function isPeopleFile(name) {
   const n = String(name).split('/').pop().toLowerCase();
   if (/^(followers(_\d+)?|following|close_friends)\.json$/.test(n)) return 'instagram';
@@ -107,7 +107,7 @@ function cardOfPage(page, props, groups) {
   return { props: p };
 }
 
-/** Logseq pages → cards. files: [{ name (file name or path), text }] */
+/** Logseq pages → cards. files: [{ name (wavelet name or path), text }] */
 export function logseqPeople(files) {
   const pages = files.map((f) => { const props = propertiesOf(f.text); const page = props.title ? clean(props.title) : pageName(f.name); return { page, props, text: f.text, kind: pageKind(f.name, props) }; });
   const persons = new Map(pages.filter((x) => x.kind === 'person').map((x) => [x.page.toLowerCase(), { ...x, groups: new Set(many(x.props.groups ?? x.props.group ?? x.props.gruppe ?? x.props.gruppen)) }]));

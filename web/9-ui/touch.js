@@ -1,6 +1,6 @@
 // touch.js — fingers on an element → swipe.js events, each with the role under the finger where it came down.
 //
-// Purpose:   the only file that listens to pointer events. The role is data-role of the element (or its nearest parent
+// Purpose:   the only wavelet that listens to pointer events. The role is data-role of the element (or its nearest parent
 //            with one) at the first contact; a second finger reports its own role (pinch: roles of both). Android's
 //            back gesture starts at the very edge: touches within EDGE px of the left/right edge are left alone.
 // Depends:   browser; swipe.js

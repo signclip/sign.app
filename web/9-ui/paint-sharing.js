@@ -4,16 +4,16 @@
 // Purpose:   accounts top left (roles square, persons round, the current one ringed) · + top right · this device as
 //            my own as one circle with my name (05.12.; ↑ from it away from hello = the paper rises)
 //            · beside it the way in: hello → join → sign (sharing-view.js JOIN_LOOKS) · the moon's piles hello · join
-//            · within · quiet with their counts · every sharing point as a tile with its small strand arcs (a group:
+//            · within · quiet with their counts · every sharing point as a card with its small strand arcs (a group:
 //            below its name how many are within, the number as on the piles) · lines from
 //            the device bubbles to where things flow (dashed = from now on, solid thick = everything) · the system row.
-//            A group's tile spread open: its swarm where the tiles were (swarm-view.js). A card zoomed together:
+//            A group's card spread open: its swarm where the cards were (swarm-view.js). A card zoomed together:
 //            cove where similar lies (cove-app.js, 05.12.).
 //            Opened from ◯ in Similar (snap.meaning 'choose', 28.11.): the same view without the system row; what is
-//            chosen as who is filled blue (tiles, this device, persons in an open group).
+//            chosen as who is filled blue (cards, this device, persons in an open group).
 // Depends:   browser; sharing-view.js
 // Test:      positions and looks in tests/ui.test.mjs; this needs a browser.
-// Limits:    tiles as the engine gives them (≤ 40); names cut at 12 letters inside a tile.
+// Limits:    cards as the engine gives them (≤ 40); names cut at 12 letters inside a card.
 
 import { menuLayout, joinLook, bridge, TILE_ARCS } from './sharing-view.js';
 import { arcPath, polar } from './layout.js';
@@ -26,24 +26,24 @@ const f1 = (n) => Number(n).toFixed(1);
 const cut = (s, n = 12) => (String(s ?? '').length > n ? `${String(s).slice(0, n - 1)}…` : String(s ?? ''));
 const GLYPH = { save: '⤓', print: '⎙', mail: '✉', more: '⋯', messenger: '◍', bluetooth: 'ᛒ', nearby: '⌁' };
 
-/** The tide tile (the project's hello) and its look. */
+/** The tide card (the project's hello) and its look. */
 export function tideOf(snap) {
-  const tile = snap.tiles.find((t) => snap.joinStates.has(t.label) && !t.under);
-  if (!tile) return { tile: null, look: 'none' };
-  const state = snap.joinStates.get(tile.label);
-  const busy = snap.sending === `sp:${tile.n}` ? (state === 'ready' ? 'join' : 'hello') : null;
-  return { tile, look: joinLook({ tide: state === 'tide' ? null : state, busy, ready: state === 'tide' || state === 'hello' || state === 'ready' || busy != null }) };
+  const card = snap.cards.find((t) => snap.joinStates.has(t.label) && !t.under);
+  if (!card) return { card: null, look: 'none' };
+  const state = snap.joinStates.get(card.label);
+  const busy = snap.sending === `sp:${card.n}` ? (state === 'ready' ? 'join' : 'hello') : null;
+  return { card, look: joinLook({ tide: state === 'tide' ? null : state, busy, ready: state === 'tide' || state === 'hello' || state === 'ready' || busy != null }) };
 }
 
 /** Everything of the menu: { html, svg, layout }. snap: engine snapshot · size { w, h } · drag: { from, x, y } while carrying */
-export function sharingView(snap, size, { drag = null, rise = false } = {}) {
+export function sharingView(snap, size, { drag = null, rise = false, quick = null } = {}) { // quick (08.12., user: „Das Icon für die map und insgesamt alle Metadatenauswahlen soll immer gleich positioniert sein“): { box, html } – the row of the senses where it stands in Similar
   const tide = tideOf(snap);
-  const hiddenTide = tide.tile && ['offer', 'sending', 'sent', 'accepted', 'loading'].includes(tide.look);
+  const hiddenTide = tide.card && ['offer', 'sending', 'sent', 'accepted', 'loading'].includes(tide.look);
   const mark = (role) => `${snap.pulse === role ? ' breathe' : ''}${snap.flash === role ? ' flash' : ''}${snap.shake === role ? ' shake' : ''}${snap.fresh?.has?.(role) ? ' appear' : ''}`;
   const picks = snap.meaning === 'choose', chosen = (name) => (picks && (snap.chosen ?? []).includes(name) ? ' chosen' : ''); // opened from ◯ in Similar (28.11.): what is chosen as who is filled
   // what stands in the grid: after a login or in a role's lists the choices (browse), else the sharing points, then what waits for me
-  const real = snap.tiles.filter((t) => !t.under && !(hiddenTide && t.label === tide.tile.label));
-  const tiles = snap.swarm ? [] // a group's swarm lies where the tiles were (26.11., swarm-view.js)
+  const real = snap.cards.filter((t) => !t.under && !(hiddenTide && t.label === tide.card.label));
+  const cards = snap.swarm ? [] // a group's swarm lies where the cards were (26.11., swarm-view.js)
     : snap.browse ? snap.browse.map((b, i) => ({ ...b, role: `browse:${i}`, choice: true }))
     : [...real.map((t) => ({ ...t, role: `sp:${t.n}` })), ...(snap.incoming ?? []).map((x, i) => ({ ...x, role: `incoming:${i}`, waitsForMe: true })),
       ...(snap.acceptThere ? [{ label: snap.acceptThere.label, role: 'accept-there', waitsForMe: true }] : []),
@@ -57,42 +57,43 @@ export function sharingView(snap, size, { drag = null, rise = false } = {}) {
   const native = picks ? [] // choosing who: nothing goes out, no row
     : snap.apps?.length ? snap.apps.slice(0, 5).map((a, i) => ({ id: a.glyph ?? (/mail|gm/i.test(a.pkg ?? '') ? 'mail' : /bluetooth/.test(a.pkg ?? '') ? 'bluetooth' : 'messenger'), label: a.label ?? a.glyph, i, role: `app:${i}` }))
     : [{ id: 'save', role: 'web:save' }, { id: 'more', role: 'out:system' }]; // the web: save as download, the system's share sheet
-  const L = menuLayout({ accounts, tiles, piles, native: snap.apps?.length ? [] : native, join: tide.look }, size);
+  const L = menuLayout({ accounts, cards, piles, native: snap.apps?.length ? [] : native, join: tide.look }, size, { under: quick ? quick.box.y + quick.box.h : 0 });
   const html = [], svg = [];
+  if (quick) html.push(quick.html);
   for (const a of L.accounts) html.push(`<span class="acc${a.square ? ' square' : ''}${a.current ? ' current' : ''}${a.joined === 'waiting' ? ' waiting' : ''}${mark(a.roleKey)}" data-role="${a.roleKey}" style="left:${f1(a.x - a.s / 2)}px;top:${f1(a.y - a.s / 2)}px;width:${f1(a.s)}px;height:${f1(a.s)}px">${esc(String(a.label ?? '?').charAt(0).toUpperCase())}${a.count ? `<sup>${Number(a.count)}</sup>` : ''}</span>`);
   html.push(`<span class="plus${snap.clip === 'ready' ? ' ready' : ''}${mark('add:new')}" data-role="add:new" style="left:${f1(L.plus.x - L.plus.s / 2)}px;top:${f1(L.plus.y - L.plus.s / 2)}px;width:${f1(L.plus.s)}px;height:${f1(L.plus.s)}px">+</span>`);
   const d = L.device;
   // my own (05.12., user): one circle with my name – carried = from now on, held and carried = all stored too; ↑ away from hello = the paper rises
   html.push(`<span class="bubble-acc self${chosen('own')}${mark('sp:0')}${rise ? ' rise' : ''}" data-role="sp:0" style="left:${f1(d.front.x - d.front.r)}px;top:${f1(d.front.y - d.front.r)}px;width:${f1(2 * d.front.r)}px;height:${f1(2 * d.front.r)}px">${esc(cut(self.label, 9))}</span>`);
-  if (tide.tile && tide.look !== 'none' && tide.look !== 'joined') {
+  if (tide.card && tide.look !== 'none' && tide.look !== 'joined') {
     const h = L.hello, j = L.join, look = tide.look;
     svg.push(`<path class="way ${look}" d="${bridge(d.front, h, 0.1)}"/>`);
     if (look === 'sending') for (let i = 0; i < Math.max(1, snap.sent ?? 0); i++) svg.push(`<circle class="dot-run" r="3"><animateMotion dur="1.1s" begin="${(i * 0.25).toFixed(2)}s" repeatCount="indefinite" path="${bridge(d.front, h, 0.1)}"/></circle>`);
-    html.push(`<span class="way-bubble hello ${look}" data-role="sp:${tide.tile.n}" style="left:${f1(h.x - h.r)}px;top:${f1(h.y - h.r)}px;width:${f1(2 * h.r)}px;height:${f1(2 * h.r)}px">hello</span>`);
+    html.push(`<span class="way-bubble hello ${look}" data-role="sp:${tide.card.n}" style="left:${f1(h.x - h.r)}px;top:${f1(h.y - h.r)}px;width:${f1(2 * h.r)}px;height:${f1(2 * h.r)}px">hello</span>`);
     if (['accepted', 'loading'].includes(look)) {
       svg.push(`<path class="way join-way ${look}" d="${bridge(j, d.front, -0.08)}"/>`);
-      html.push(`<span class="way-bubble join ${look}" data-role="sp:${tide.tile.n}" style="left:${f1(j.x - j.r)}px;top:${f1(j.y - j.r)}px;width:${f1(2 * j.r)}px;height:${f1(2 * j.r)}px">join</span>`);
+      html.push(`<span class="way-bubble join ${look}" data-role="sp:${tide.card.n}" style="left:${f1(j.x - j.r)}px;top:${f1(j.y - j.r)}px;width:${f1(2 * j.r)}px;height:${f1(2 * j.r)}px">join</span>`);
     }
   }
   for (const p of L.piles) html.push(`<div class="pile${p.n ? '' : ' faint'}${mark(`hello:${(snap.hellos ?? []).findIndex((x) => x.pile === p.pile)}`)}" data-role="hello:${(snap.hellos ?? []).findIndex((x) => x.pile === p.pile)}" style="left:${f1(p.x)}px;top:${f1(p.y)}px;width:${f1(p.s)}px;height:${f1(p.s)}px"><b>${p.pile}</b><em>${p.n}</em></div>`);
-  for (const t of L.tiles) {
+  for (const t of L.cards) {
     const c = { x: t.x + t.s / 2, y: t.y + t.s / 2 }, r = t.s / 2 + 5;
     const box = `style="left:${f1(t.x)}px;top:${f1(t.y)}px;width:${f1(t.s)}px;height:${f1(t.s)}px"`;
-    if (t.near != null) { html.push(`<div class="tile contacts near${t.near ? '' : ' faint'}${mark(t.role)}" data-role="near" ${box}><svg viewBox="0 0 24 24"><path d="${NEAR_SIGN}"/></svg>${t.near ? `<em>${Number(t.near)}</em>` : ''}</div>`); continue; }
-    if (t.contacts != null) { html.push(`<div class="tile contacts${t.contacts ? '' : ' faint'}${mark(t.role)}" data-role="contacts" ${box}><svg viewBox="0 0 24 24"><path d="${PEOPLE}"/></svg>${t.contacts ? `<em>${Number(t.contacts)}</em>` : ''}</div>`); continue; }
-    if (t.choice) { html.push(`<div class="tile choice${t.found ? ' breathe found' : ''}${t.faint ? ' faint' : ''}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label, 22))}</span>${t.sub ? `<small>${esc(cut(t.sub, 16))}</small>` : ''}</div>`); continue; }
-    if (t.waitsForMe) { html.push(`<div class="tile waits breathe${t.given ? ` given ${t.given}` : ''}${snap.sending === t.role ? ' sending' : ''}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label))}</span>${t.given === 'take' ? '<i class="comes"></i>' : ''}</div>`); continue; } // given (28.11.): left for this device at a group's tide – a grant (her folder, always) or a take (a dot: one take, now)
+    if (t.near != null) { html.push(`<div class="card contacts near${t.near ? '' : ' faint'}${mark(t.role)}" data-role="near" ${box}><svg viewBox="0 0 24 24"><path d="${NEAR_SIGN}"/></svg>${t.near ? `<em>${Number(t.near)}</em>` : ''}</div>`); continue; }
+    if (t.contacts != null) { html.push(`<div class="card contacts${t.contacts ? '' : ' faint'}${mark(t.role)}" data-role="contacts" ${box}><svg viewBox="0 0 24 24"><path d="${PEOPLE}"/></svg>${t.contacts ? `<em>${Number(t.contacts)}</em>` : ''}</div>`); continue; }
+    if (t.choice) { html.push(`<div class="card choice${t.found ? ' breathe found' : ''}${t.faint ? ' faint' : ''}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label, 22))}</span>${t.sub ? `<small>${esc(cut(t.sub, 16))}</small>` : ''}</div>`); continue; }
+    if (t.waitsForMe) { html.push(`<div class="card waits breathe${t.given ? ` given ${t.given}` : ''}${snap.sending === t.role ? ' sending' : ''}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label))}</span>${t.given === 'take' ? '<i class="comes"></i>' : ''}</div>`); continue; } // given (28.11.): left for this device at a group's tide – a grant (her folder, always) or a take (a dot: one take, now)
     const mine = tide.look === 'joined' && /\/Sign\/?$/.test(t.path ?? '') ? ' mine' : '';
-    html.push(`<div class="tile ${t.state ?? ''}${t.encrypted ? ' sealed' : ''}${t.locked || t.closed ? ' locked' : ''}${t.shown ? ' shown' : ''}${mine}${snap.focus === t.n ? ' focus' : ''}${chosen(t.label)}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label))}</span>${t.count != null ? `<em>${Number(t.count)}</em>` : ''}</div>`);
+    html.push(`<div class="card ${t.state ?? ''}${t.encrypted ? ' ambered' : ''}${t.locked || t.closed ? ' locked' : ''}${t.shown ? ' shown' : ''}${mine}${snap.focus === t.n ? ' focus' : ''}${chosen(t.label)}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label))}</span>${t.count != null ? `<em>${Number(t.count)}</em>` : ''}</div>`);
     for (const [k, [a, b]] of Object.entries(TILE_ARCS)) {
       const on = (t.consent ?? []).includes(k) || (t.kinds ?? []).includes(k) || ((t.always || t.alwaysAll) && !(t.kinds ?? []).length);
-      svg.push(`<path class="tile-arc ${on ? 'on' : 'off'}" d="${arcPath(c.x, c.y, r, a + 4, b - 4)}"/><path class="hit" data-role="sp-kind:${t.n}:${k}" d="${arcPath(c.x, c.y, r, a + 4, b - 4)}"/>`);
+      svg.push(`<path class="card-arc ${on ? 'on' : 'off'}" d="${arcPath(c.x, c.y, r, a + 4, b - 4)}"/><path class="hit" data-role="sp-kind:${t.n}:${k}" d="${arcPath(c.x, c.y, r, a + 4, b - 4)}"/>`);
     }
     if (t.always || t.alwaysAll || t.backupOwn) {
       const all = t.alwaysAll || t.backupOwn, from = all ? d.back : d.front, [tx, ty] = polar(c.x, c.y, r, -35);
       svg.push(`<path class="flow ${all ? 'all' : 'new'}" data-role="bridge:0:${t.n}" d="${bridge(from, { x: tx, y: ty })}"/>`);
     }
-    for (const to of t.copyTo ?? []) { const o = L.tiles.find((x) => x.n === to); if (o) svg.push(`<path class="flow new" d="${bridge(c, { x: o.x + o.s / 2, y: o.y + o.s / 2 })}"/>`); }
+    for (const to of t.copyTo ?? []) { const o = L.cards.find((x) => x.n === to); if (o) svg.push(`<path class="flow new" d="${bridge(c, { x: o.x + o.s / 2, y: o.y + o.s / 2 })}"/>`); }
   }
   if (snap.swarm) { const v = swarmView(snap.swarm, size); html.push(v.html); svg.push(v.svg); }
   for (const n of L.native) html.push(`<span class="native" data-role="${n.role}" style="left:${f1(n.x)}px;top:${f1(n.y)}px;width:${f1(n.s)}px;height:${f1(n.s)}px">${GLYPH[n.id] ?? esc(String(n.label ?? '').charAt(0))}</span>`);

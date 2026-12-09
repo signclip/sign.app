@@ -1,7 +1,7 @@
 // context.js — what a context text means: gestures and chips.
 //
 // Purpose:   turn the tree from notation.js into gestures with their chips (LOOM.md §4).
-//            Only the original text is stored (row of an :x file); this is computed.
+//            Only the original text is stored (row of an :x wavelet); this is computed.
 // Depends:   notation.js
 // Origin:    context model v1 (28.10.), v2 without commas, 07.11. without outer bracket.
 // Test:      tests/model.test.mjs
@@ -79,7 +79,7 @@ function chip(text, metaNodes = []) {
 
 function metaOf(m) { return { sym: m.sym, value: m.value ?? null }; }
 
-/** Plain chip texts per gesture, e.g. for Similar and file names. */
+/** Plain chip texts per gesture, e.g. for Similar and wavelet names. */
 export function chipTexts(text) {
   return readContext(text).gestures.map((g) => g.chips.map((c) => c.text));
 }
@@ -262,11 +262,11 @@ export function leadOf(text) {
 }
 
 /**
- * Write a gesture at a spot in the series (15.11.): tapped in the row = there, below the row = at the end.
+ * Write a gesture at a point in the series (15.11.): tapped in the row = there, below the row = at the end.
  * at: the path of a gesture in contextTree(text) ([i] top level, [i, j] inside prefix i …) or null = at the end ·
  * how: 'after' = behind that gesture · 'in' = into that prefix, as its last element · 'first' = in front: at [] or
- * null = the very first of the series, at a prefix = the first element inside it (17.11.: any spot can be written at).
- * → { text, at } with at = the spot of what was written (the next one goes behind it).
+ * null = the very first of the series, at a prefix = the first element inside it (17.11.: any point can be written at).
+ * → { text, at } with at = the point of what was written (the next one goes behind it).
  */
 export function insertGesture(text, at, how, add) {
   const nodes = parse(text), more = parse(add).filter((n) => n.t !== 'sym');

@@ -19,7 +19,7 @@
 //                         the iPhone shows Apple's sheet and a PIN, the Android asks for it; from then on the
 //                         Android finds her by 'aware' and connects with no shared network.
 //            Found = her name as a faint bubble at the left edge (direct.js nearby). Tap = the socket; the pipe
-//            (1-model/near-wire.js) seals it end to end, then she is asked (her bubble rings) – yes = connected as
+//            (1-model/near-wire.js) ambers it end to end, then she is asked (her bubble rings) – yes = connected as
 //            over WebRTC: words, takes, lines, grants.
 //              iPhone     an iPhone cannot be a nearcard, but it reads one (01.12., user: „aneinanderhalten von iPhone und
 //                         Android – Android erstellt automatisch die Verbindung, iPhone wählt sich ein“): when an Android
@@ -37,7 +37,7 @@
 //            A device that is connected by WebRTC already is not connected twice.
 // In / out:  nearPart(A, { plugin, keys, base, direct }) → { start, stop, pause, connect, fromLink, found, running, reaches }
 // Depends:   Capacitor plugin Nearby (sign.app native/android/NearbyPlugin.java, native/ios/nearby); 1-model/near-wire.js;
-//            direct.js (nearby, attach); device-keys.js (the device key signs the hi)
+//            direct.js (nearby, attach); device-keys.js (the mark knot signs the hi)
 // Test:      the pipe and the nearcard: tests/near.test.mjs · this file: two pages in Chromium with a plugin made up
 //            (see the PR) · on phones: not yet
 // Limits:    Wi-Fi Aware: Android 8+ with the hardware (most since 2019), the socket needs Android 10 · reach
@@ -69,7 +69,7 @@ export function nearPart(A, { plugin = () => globalThis.Capacitor?.Plugins?.Near
   async function nearcard() {
     const k = await keys();
     myTag = await tagOf(A.device); once = word();
-    me = { tag: myTag, device: A.device, key: k.device.public, pickup: k.pickup.public, label: A.person?.label ?? '', person: { id: A.person?.id ?? null, label: A.person?.label ?? '' } };
+    me = { tag: myTag, device: A.device, key: k.markKnot.public, viewKnot: k.viewKnot.public, label: A.person?.label ?? '', person: { id: A.person?.id ?? null, label: A.person?.label ?? '' } };
     return nearcardLink(base || location.href, { ...me, once }); // once only on the nearcard to touch: who read it can prove it
   }
   const keep = async (c) => { const { once: _, ...plain } = c; try { return (await A.engine?.importContacts?.(vcard(c, await nearcardLink(base || location.href, plain)), { name: GROUP })) ?? 0; } catch { return 0; } };
@@ -78,7 +78,7 @@ export function nearPart(A, { plugin = () => globalThis.Capacitor?.Plugins?.Near
   function opened({ id, tag, asked, via }) {
     const N = plugin();
     if (!N || pipes.has(id)) return;
-    const pipe = new Pipe({ me, myTag, herTag: tag, asked, once, touch: read(tag)?.nearcard.once ?? '', sign: async (t) => sign((await keys()).device.privateKey, t), send: (bytes) => N.send({ id, b64: b64(bytes) }) });
+    const pipe = new Pipe({ me, myTag, herTag: tag, asked, once, touch: read(tag)?.nearcard.once ?? '', sign: async (t) => sign((await keys()).markKnot.privateKey, t), send: (bytes) => N.send({ id, b64: b64(bytes) }) });
     pipes.set(id, pipe);
     pipe.onhi = () => {
       const mine = read(tag), readHer = Boolean(mine && mine.nearcard.key === pipe.nearcard.key); // the nearcard I read names this key

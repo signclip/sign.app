@@ -1,6 +1,6 @@
 // onboarding-steps.js — the first start teaches the app by using it (16.11.): no text, the next thing pulses.
 //
-// Purpose:   the way is 8-join/flow.js personStep (name → name sign → 3 password gestures → hello); this file says,
+// Purpose:   the way is 8-join/flow.js personStep (name → name sign → 3 password gestures → hello); this wavelet says,
 //            for the screen, which element pulses and which gesture a pale point shows on it:
 //              drop-name   the chip "Name" lies under the arc: a pale point pulls it down (it flies out)
 //              type-name   the row under the arc pulses: tap, type the name, it becomes a chip
@@ -84,7 +84,7 @@ export function onboardingRow(o, live = '', slot = null) {
 }
 const FREE = '＿'; // stands for one's own word while it is not typed (only inside onboardingRow)
 
-/** The green spot typed into while onboarding: the name (while there is no name sign) or one's own password word. */
+/** The green point typed into while onboarding: the name (while there is no name sign) or one's own password word. */
 export function typingSlot(o) {
   if (!o?.on) return null;
   if (!o.nameSign) return 'name';

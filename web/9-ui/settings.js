@@ -72,7 +72,7 @@ export const CHOICES = {
 
 /**
  * The button's two times (calm.js): → 'start' | 'keep' | 'drop' | null.
- * now: { idle (the button is free on the newest spot, nothing else open, a sense on), freeMs (free for so long;
+ * now: { idle (the button is free on the newest point, nothing else open, a sense on), freeMs (free for so long;
  * typing and touches begin it anew), armed (motion or a touch since the last drop), recording, stillMs (no motion for
  * so long in the running take, counted only with the take window), moved (motion in it at all), auto (it started by
  * itself) }. The end without motion keeps the take (28.11., user: "dann wird automatisch gespeichert, take nach links

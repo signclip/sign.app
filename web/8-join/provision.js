@@ -1,6 +1,6 @@
 // provision.js — the signer app creates what a new person needs on the Nextcloud, without anyone
 // seeing a password: account (with a random password nobody knows) → an app password for this one
-// device → sealed into hello back (join.js). Only in the signer app (native), never in the browser.
+// device → ambered into hello back (join.js). Only in the signer app (native), never in the browser.
 //
 // Depends:   fetch (CapacitorHttp in the native app), 1-model/crypto (newPassword)
 // Test:      tests/connect.test.mjs (fake server)
@@ -48,7 +48,7 @@ export async function createAccount(moon, person, { groups = [GROUP], quota = QU
   return { user, password };
 }
 
-/** An app password for one device, asked as the new user. → app password (into the sealed answer). */
+/** An app password for one device, asked as the new user. → app password (into the ambered answer). */
 export async function appPasswordFor({ server, user, password }, { fetch = globalThis.fetch } = {}) {
   const res = await fetch(`${server.replace(/\/$/, '')}/ocs/v2.php/core/getapppassword?format=json`, { headers: ocsHeaders(basic(user, password)) });
   if (!res.ok) throw new Error(`app password: ${res.status}`);
@@ -104,7 +104,7 @@ export function matchAccounts(accounts, words = []) {
   return accounts.filter((a) => ws.every((w) => [a.label, a.user, ...(a.groups ?? [])].some((x) => norm(x).split(/\s+/).some((part) => part.startsWith(w)) || norm(x).startsWith(w))));
 }
 
-/** Let an account rest (no login, no sync; its files stay) or wake it again (OCS disable / enable). */
+/** Let an account rest (no login, no sync; its wavelets stay) or wake it again (OCS disable / enable). */
 /** Log out (15.11.): an app password deletes itself on its Nextcloud (asked with that very password); then it opens nothing. */
 export async function revokeAppPassword({ server, user, password }, { fetch = globalThis.fetch } = {}) {
   const res = await fetch(`${base(server)}/ocs/v2.php/core/apppassword?format=json`, { method: 'DELETE', headers: ocsHeaders(basic(user, password)) });
@@ -122,7 +122,7 @@ export async function setPassword(moon, user, password, { fetch = globalThis.fet
   await ocs(moon, `users/${encodeURIComponent(user)}`, { method: 'PUT', body: new URLSearchParams({ key: 'password', value: password }).toString(), fetch });
 }
 
-/** Take an account back (15.11.: join ↓ before the device took it): the Nextcloud user goes, its files with it. */
+/** Take an account back (15.11.: join ↓ before the device took it): the Nextcloud user goes, its wavelets with it. */
 export async function deleteAccount(moon, user, { fetch = globalThis.fetch } = {}) {
   await ocs(moon, `users/${encodeURIComponent(user)}`, { method: 'DELETE', fetch });
 }
@@ -187,6 +187,36 @@ export async function tideFolder({ server, user, password }, tides = [], { fetch
 }
 
 /**
+ * A new moon device lays the tide itself (08.12., user: „ein neues Gerät als moon in die App, den Speicher Nextcloud dann
+ * Bucket aufnehmen können“): in the moon account's own wavelets the folder <folder>/ with hello/ join/ within/ quiet/, and
+ * its two links – hello = a wavelet drop (permissions 4: lay in only, nobody reads), join = a read link (permissions 1).
+ * Links already there on these two folders are kept (one tide, however often it is called); the folders stay as they are.
+ * Then project.json "tides" takes { hello: drop, join: read } – the moon's own card ↑ copies the line (8-join/group.js tideText).
+ * → { folder, drop, read } · throws when the Nextcloud refuses (a policy that wants a password on links: say so, it stops)
+ */
+export const TIDE_FOLDER = 'tide';
+export async function makeTide({ server, user, password }, { folder = TIDE_FOLDER, fetch = globalThis.fetch } = {}) {
+  const at = String(folder).replace(/^\/+|\/+$/g, '');
+  for (const f of [at, ...['hello', 'join', 'within', 'quiet'].map((x) => `${at}/${x}`)]) {
+    const res = await fetch(`${base(server)}/remote.php/dav/files/${encodeURIComponent(user)}/${f.split('/').map(encodeURIComponent).join('/')}/`, { method: 'MKCOL', headers: { Authorization: basic(user, password) } });
+    if (![201, 405].includes(res.status)) throw new Error(`tide folder ${f}: ${res.status}`);
+  }
+  const url = `${base(server)}/ocs/v2.php/apps/files_sharing/api/v1/shares?format=json`;
+  const listed = await fetch(`${url}&path=${encodeURIComponent(`/${at}`)}&subfiles=true`, { headers: ocsHeaders(basic(user, password)) });
+  const there = listed.ok ? (await listed.json().catch(() => ({})))?.ocs?.data ?? [] : [];
+  const linkOf = async (part, permissions) => {
+    const path = `/${at}/${part}`, had = there.find((s) => Number(s.share_type) === 3 && String(s.path ?? '').replace(/\/+$/, '') === path && Number(s.permissions) === permissions);
+    if (had?.url) return had.url;
+    const body = new URLSearchParams({ path, shareType: '3', permissions: String(permissions), ...(permissions === 4 ? { publicUpload: 'true', hideDownload: 'true' } : {}) });
+    const res = await fetch(url, { method: 'POST', headers: { ...ocsHeaders(basic(user, password)), 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok || !okCode(d.ocs?.meta?.statuscode) || !d.ocs?.data?.url) throw new Error(`tide link ${part}: ${d.ocs?.meta?.message || res.status}`);
+    return d.ocs.data.url;
+  };
+  return { folder: at, drop: await linkOf('hello', 4), read: await linkOf('join', 1) };
+}
+
+/**
  * The account's real user id (16.11.): a login may be typed as an e-mail or in another case, but the WebDAV path
  * needs the id. → id, or the given user when it cannot be asked (offline, the browser blocks it).
  */
@@ -197,7 +227,7 @@ export async function userId({ server, user, password }, { fetch = globalThis.fe
   } catch { return user; }
 }
 
-/** A folder in someone's own files (WebDAV MKCOL; there already = fine). */
+/** A folder in someone's own wavelets (WebDAV MKCOL; there already = fine). */
 export async function makeFolder({ server, user, password }, folder, { fetch = globalThis.fetch } = {}) {
   const res = await fetch(`${base(server)}/remote.php/dav/files/${encodeURIComponent(user)}/${encodeURIComponent(folder)}/`, { method: 'MKCOL', headers: { Authorization: basic(user, password) } });
   if (![201, 405].includes(res.status)) throw new Error(`folder: ${res.status}`);
@@ -235,7 +265,7 @@ export async function unshare({ server, user, password }, id, { fetch = globalTh
   if (!res.ok) throw new Error(`unshare: ${res.status}`);
 }
 
-/** What others shared with me: [{ owner, label, folder (where it sits in my files) }]. */
+/** What others shared with me: [{ owner, label, folder (where it sits in my wavelets) }]. */
 export async function sharedWithMe({ server, user, password }, { fetch = globalThis.fetch } = {}) {
   const res = await fetch(`${base(server)}/ocs/v2.php/apps/files_sharing/api/v1/shares?shared_with_me=true&format=json`, { headers: ocsHeaders(basic(user, password)) });
   if (!res.ok) throw new Error(`shares: ${res.status}`);
@@ -244,10 +274,10 @@ export async function sharedWithMe({ server, user, password }, { fetch = globalT
 
 /**
  * What the Nextcloud holds in all (05.12., user: „die Daten direkt von Nextcloud“): its app serverinfo answers its own
- * administrators – the free room of its disk, how many files and accounts. A moon that is only the Sign group's
- * administrator (subadmin) gets null: then the frame is the sum of what is given. → { free, files, users } | null
+ * administrators – the free room of its disk, how many wavelets and accounts. A moon that is only the Sign group's
+ * administrator (subadmin) gets null: then the frame is the sum of what is given. → { free, wavelets, users } | null
  */
-export async function serverRoom(moon, { fetch = globalThis.fetch } = {}) {
+export async function serverFjord(moon, { fetch = globalThis.fetch } = {}) {
   try {
     const res = await fetch(`${base(moon.server)}/ocs/v2.php/apps/serverinfo/api/v1/info?format=json&skipApps=true&skipUpdate=true`, { headers: ocsHeaders(basic(moon.user, moon.password)) });
     if (!res.ok) return null;

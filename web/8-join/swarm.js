@@ -4,31 +4,31 @@
 //            in take the next one in, so the group grows from device to device:
 //              Startpoint   a signer of the group's sharing point (sharing-point.sign). Passing it on = a signer
 //                           certificate (signers.js), nothing new.
-//              touch        "I take this device in": a small chain, sealed with the giver's device key
-//                             :chain!(q_<giver> n_ [o_<spot>] t_ u_ y_…)@(<giver>)'t(…)
-//                             :sharing-point.1^(<taken in>)!(q_<device> z_<device key>)
+//              touch        "I take this device in": a small chain, ambered with the giver's mark knot
+//                             :chain!(q_<giver> n_ [o_<dune>] t_ u_ y_…)@(<giver>)'t(…)
+//                             :sharing-point.1^(<taken in>)!(q_<device> z_<mark knot>)
 //                             :sharing-point.2^(<giver's device>)!(q_<giver> z_<giver's key>)
 //                             ((touch) (<group>) {:sharing-point.1} {:sharing-point.2})'t(…)
 //              swarm        every touch of a group read together: within = a Startpoint, or taken in by as many
-//                           devices within as the join rule asks: `((join) (within n))°(spot)'t(from_to)`.
+//                           devices within as the join rule asks: `((join) (within n))°(dune)'t(from_to)`.
 //            The two settings of a group (user 22.11.) are that one rule:
 //              with (within n)     everyone within takes in. A touch counts as soon as its giver is within, whenever it
 //                                  was given: nets that formed apart come in together once one line reaches a Startpoint.
 //              without             only Startpoints take in (and whoever they made a Startpoint).
 //            Who said hello before (her hello lies in the group) stands there waiting and only needs the touch.
-//            Files: a member drops her touch into hello/ (all a drop takes); whoever may write there moves sealed ones
+//            Files: a member drops her touch into hello/ (all a drop takes); whoever may write there moves ambered ones
 //            to join/touch/, where everyone with the read side sees them (publishTouches).
-// Depends:   1-model (file, ids, crypto, filename, time)
+// Depends:   1-model (wavelet, ids, crypto, wavelet-name, time)
 // Test:      tests/swarm.test.mjs
 // Limits:    a touch ≈ 0.5 KB · every touch read, each once (once.js; 29.11.: no count; 500 ≈ 250 KB) · as many steps from a Startpoint as the touches reach (27.11.: depth is free; a line of 500 devices = 500 rings) · with
 //            (within 1) and 2 touches a minute each, 3^5 = 243 devices are in after 5 minutes (one Startpoint alone:
-//            ≈ 2 hours) · the spot is what the giver's device says (o_, H3 resolution 5 ≈ 250 km²): it keeps mistakes
-//            out, not someone who lies about where she is – what counts is the line of seals back to a Startpoint.
+//            ≈ 2 hours) · the dune is what the giver's device says (o_, H3 resolution 5 ≈ 250 km²): it keeps mistakes
+//            out, not someone who lies about where she is – what counts is the line of ambers back to a Startpoint.
 
-import { readFile, headLine, defLine, fileText } from '../1-model/file.js';
+import { readWavelet, headLine, defLine, waveletText } from '../1-model/wavelet.js';
 import { newId, writeId, uOf, idTime } from '../1-model/ids.js';
 import { signed, checkWitness } from '../1-model/crypto.js';
-import { buildName, timeLabel } from '../1-model/filename.js';
+import { buildName, timeLabel } from '../1-model/wavelet-name.js';
 import { timeRange, inTime, msOf } from '../1-model/time.js';
 import { once } from '../2-storage/once.js';
 
@@ -39,16 +39,16 @@ const named = (path) => path.endsWith('.chain.sign') && path.slice(path.lastInde
 const cardOf = (d) => (d?.id?.q && d.id.z ? { label: d.hint ?? '', id: d.id.q, key: d.id.z.slice(2) } : null);
 
 /**
- * A touch: by takes taken into group. by: { person: { id, label }, device: { id, key, label }, deviceKey } ·
+ * A touch: by takes taken into group. by: { person: { id, label }, device: { id, key, label }, markKnot } ·
  * taken: { label, id, key } (from her hello, or handed over) · where: o_ cell of the giver now, or null.
- * → { name, text } (sealed)
+ * → { name, text } (ambered)
  */
 export async function makeTouch({ by, taken, group, where = null, now = Date.now() }) {
   if (!taken?.id?.startsWith('q_') || !taken.key) throw new Error('a touch needs the device and its key');
   if (taken.id === by.device.id) throw new Error('nobody takes herself in');
   if (/[()]/.test(group ?? '') || !group) throw new Error(`group name not allowed: ${group}`);
   const id = newId({ q: by.device.id, n: by.person.id, o: where, now }), time = timeLabel(now);
-  const text = await signed(by.deviceKey, fileText(headLine('chain', { '!': writeId(id), '@': by.person.label, "'t": time }), [
+  const text = await signed(by.markKnot, waveletText(headLine('chain', { '!': writeId(id), '@': by.person.label, "'t": time }), [
     defLine('sharing-point.1', { hint: taken.label, id: `${taken.id} z_${taken.key}` }),
     defLine('sharing-point.2', { hint: by.device.label ?? by.person.label, id: `${by.device.id} z_${by.device.key}` }),
   ], [`((touch) (${group}) {:sharing-point.1} {:sharing-point.2})'t(${time})`]));
@@ -58,14 +58,14 @@ export async function makeTouch({ by, taken, group, where = null, now = Date.now
 /** What a touch says (not checked). → { u, group, at (ms), where, giver: { person, label, id, key }, taken: { label, id, key } } or null */
 export function readTouch(text) {
   try {
-    const f = readFile(String(text));
+    const f = readWavelet(String(text));
     const m = LINE.exec(f.rows[0]?.text ?? ''), taken = cardOf(f.defs.get('sharing-point.1')), giver = cardOf(f.defs.get('sharing-point.2'));
     if (!m || !taken || !giver || giver.id !== f.head.id.q || giver.id === taken.id) return null; // the giver named is the device that wrote it
     return { u: f.head.id.u, group: m[1], at: idTime(f.head.id), where: f.head.id.o ?? null, giver: { ...giver, person: f.head['@'] ?? giver.label }, taken };
   } catch { return null; }
 }
 
-/** A touch sealed by the giver it names → what it says, else null. (Whether that giver counts, the swarm decides.) */
+/** A touch waveletmarked by the giver it names → what it says, else null. (Whether that giver counts, the swarm decides.) */
 export async function checkTouch(text) {
   const t = readTouch(text);
   return t && await checkWitness(t.giver.key, String(text)).catch(() => false) ? t : null;
@@ -74,7 +74,7 @@ export async function checkTouch(text) {
 /** How many devices within must take someone in (0 = only Startpoints do). */
 export const needOf = (rule) => Number(rule?.within || 0);
 
-/** Does a touch lie inside the rule's window and spot? A spot written as a name cannot be checked by a device: it passes. */
+/** Does a touch lie inside the rule's window and dune? A dune written as a name cannot be checked by a device: it passes. */
 export function inRule(touch, rule) {
   if (!rule) return true;
   if (rule.time && !inTime(timeLabel(touch.at), timeRange(rule.time))) return false;
@@ -159,7 +159,7 @@ export function swarmOf({ startpoints = [], touches = [], hellos = [], rule = nu
 }
 
 /**
- * How many take part (27.11., user: the number of a group that forms at a spot and a time): devices within, and
+ * How many take part (27.11., user: the number of a group that forms at a dune and a time): devices within, and
  * devices waiting (said hello or were touched, not yet within). A number only – no names, nothing about who.
  * → { within, waiting }
  */
@@ -178,7 +178,7 @@ export async function dropTouch(store, { name, text }) {
   return path;
 }
 
-/** Whoever may write the group's folder: sealed touches move from hello/ to join/touch/ (junk stays where it is). → how many */
+/** Whoever may write the group's folder: ambered touches move from hello/ to join/touch/ (junk stays where it is). → how many */
 export async function publishTouches(store) {
   let moved = 0;
   for (const f of (await store.list(DROP).catch(() => [])).filter((x) => named(x.path))) { // every touch (29.11., no count)
@@ -188,12 +188,12 @@ export async function publishTouches(store) {
   return moved;
 }
 
-/** Every sealed touch a store shows: join/touch/ and, where hello/ can be listed, what waits there. → [touch], the newest first */
+/** Every ambered touch a store shows: join/touch/ and, where hello/ can be listed, what waits there. → [touch], the newest first */
 export async function touchesIn(store) {
   const list = async (folder) => (await store.list(folder).catch(() => [])).filter((f) => named(f.path));
-  const files = [...await list(FOLDER), ...await list(DROP)].sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || (a.path < b.path ? 1 : -1)); // every touch, each read once (once.js, 29.11.)
+  const wavelets = [...await list(FOLDER), ...await list(DROP)].sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || (a.path < b.path ? 1 : -1)); // every touch, each read once (once.js, 29.11.)
   const out = new Map();
-  for (const f of files) {
+  for (const f of wavelets) {
     const t = await once(store, f, async () => checkTouch(dec.decode(await store.read(f.path))).catch(() => null)).catch(() => null);
     if (t && !out.has(t.u)) out.set(t.u, t);
   }

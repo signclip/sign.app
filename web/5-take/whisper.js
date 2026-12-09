@@ -3,7 +3,7 @@
 // Purpose:   the same model everywhere (decision 07.11.: Whisper small, quantized) · live in
 //            pieces of ~8 s with 1 s overlap, else right after the Take · each word's time is its
 //            position in the sound, counted in samples from the start of the Take – never the moment
-//            the result arrived · the model file's hash goes into ~( ), so "same model" is checkable.
+//            the result arrived · the model wavelet's hash goes into ~( ), so "same model" is checkable.
 // Depends:   an engine with transcribe(samples16k) → [{ text, start, end }] in seconds
 //            (transformers.js in the PWA, whisper.cpp in the native app; loaded as a module).
 // Test:      tests/take.test.mjs (with a fake engine)
@@ -44,7 +44,7 @@ export function contextOf(words) {
   return words.map((w) => `(${w.text.replace(/[()[\]{}]/g, '')})'t(${w.from}_${w.to})`).join(' ');
 }
 
-/** "whisper small q8" + first 8 characters of the model file hash, for ~( ). */
+/** "whisper small q8" + first 8 characters of the model wavelet hash, for ~( ). */
 export function modelLabel({ name, variant, hash }) {
   return `whisper ${name}${variant ? ` ${variant}` : ''} ${hash.slice(0, 8)}`;
 }

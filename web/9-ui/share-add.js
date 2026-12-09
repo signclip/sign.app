@@ -22,20 +22,20 @@ import { connect, takeIn, acceptPage, pendingPage, myCloudId, cloudIdParts } fro
 import { newSource } from '../1-model/ids.js';
 import { userId, appPasswordFor } from '../8-join/provision.js';
 import { roleOf } from '../8-join/flow.js';
-import { timeLabel } from '../1-model/filename.js';
+import { timeLabel } from '../1-model/wavelet-name.js';
 import { describeNew } from '../2-storage/sharing-points.js';
 import { deviceKeys } from './device-keys.js';
 
 /**
  * A folder brought in that is not a sharing point yet becomes one: its sharing-point.sign, this device as signer,
- * sealed (the tile then shows the filled seal). Folders others described stay as they are (their seal is checked).
+ * ambered (the card then shows the filled amber). Folders others described stay as they are (their waveletmark is checked).
  */
 export async function makeSharingPoint(ctx, id) {
   const sp = [...ctx.s.open.values()].find((x) => x.entry.id === id);
   if (!sp?.store || sp.description) return false;
-  const { device: deviceKey } = await deviceKeys();
+  const { markKnot } = await deviceKeys();
   const made = await describeNew(sp.store, { id, label: sp.entry.label, path: sp.entry.path, time: timeLabel(Date.now()),
-    signer: { device: ctx.device, label: ctx.person.label, deviceKey } }).catch(() => null);
+    signer: { device: ctx.device, label: ctx.person.label, markKnot } }).catch(() => null);
   if (made) { sp.description = made; ctx.draw(); }
   return Boolean(made);
 }
@@ -51,14 +51,14 @@ export async function clipboard() { // at most 1 s: a clipboard that asks and ne
 }
 
 /**
- * The one + tile: whatever brings a sharing point in. A link, an address, a server, a cloud id, a group text or an
+ * The one + card: whatever brings a sharing point in. A link, an address, a server, a cloud id, a group text or an
  * awaited password on the clipboard → bringIn; nothing usable there: the copy sign shakes. Folders and disks come
- * from a tap on this device's own tile (pickFolder, 14.11.): the + is only for links.
+ * from a tap on this device's own card (pickFolder, 14.11.): the + is only for links.
  */
-const SIGNER_KEY = /^q_[0-9A-Z]{16}\s+z_[0-9A-Z]{40,60}$/i, SIGNER_CODE = /^sign-signer\s+([0-9A-Za-z\s-]{26,40})$/i, PERSON_CODE = /^sign-person\s+(n_[0-9A-Z]{16})$/i;
+const SIGNER_KEY = /^q_[0-9A-Z]{16}\s+z_[0-9A-Z]{40,60}$/i, PERSON_CODE = /^sign-person\s+(n_[0-9A-Z]{16})$/i;
 const PAPER = /^(?:[0-9A-HJKMNP-TV-Z]{4}[\s-]*){6}[0-9A-HJKMNP-TV-Z]{2}$/i; // the paper password as printed: 26 Crockford Base32 characters in groups of 4 (01.12.)
-const MOON_LINE = /^q_[0-9A-Z]{16}\s+z_[0-9A-Z]{40,60}\s+[0-9A-Z]{100,108}$/i; // a device that reads for the moon: its check key and its pickup key (gateway/compute.mjs prints it)
-const usable = (s, text) => Boolean(s.waitSecret || s.giveTo || text.includes('\n') || readPaste(text) || MOON_LINE.test(text.trim()) || PAPER.test(text.trim()) || SIGNER_KEY.test(text.trim()) || SIGNER_CODE.test(text.trim()) || PERSON_CODE.test(text.trim()));
+const MOON_LINE = /^q_[0-9A-Z]{16}\s+z_[0-9A-Z]{40,60}\s+[0-9A-Z]{100,108}$/i; // a device that reads for the moon: its check key and its view knot (gateway/compute.mjs prints it)
+const usable = (s, text) => Boolean(s.waitSecret || s.giveTo || text.includes('\n') || readPaste(text) || MOON_LINE.test(text.trim()) || PAPER.test(text.trim()) || SIGNER_KEY.test(text.trim()) || PERSON_CODE.test(text.trim()));
 
 /**
  * Without a tap (14.11.): is there something the + could take? → 'ready' | 'ghost'. The native app reads the clipboard;
@@ -124,11 +124,15 @@ export async function bringIn(ctx, given = null) { // given: a text instead of t
   }
   if (s.giveTo) return giveOut(ctx, s.giveTo, text.trim());
   if (MOON_LINE.test(text.trim())) return addMoon(ctx, text.trim()); // moon: a device without a person that reads for the project (30.11.)
-  if (PAPER.test(text.trim()) && ctx.withPaper) { // the paper password (01.12.): every sealed sharing point with a paper line opens
-    const r = await ctx.withPaper(text.trim());
-    return say(r.opened.length ? t('seal.paperIn', { n: r.opened.length }) : t(r.tried ? 'seal.paperNone' : 'seal.paperNothing'));
+  if (PAPER.test(text.trim()) && ctx.withPaper) { // the paper password (01.12.): every ambered sharing point with a paper line opens
+    const { askKnowledge } = await import('./knowledge-ask.js'); // paper = view knot, it opens; with my knowledge its mark knot writes this phone in (09.12.); closed = open only
+    const knowledge = await askKnowledge({ say: { ask: t('knowledge.ask') } });
+    const r = await ctx.withPaper(text.trim(), knowledge);
+    const atTide = knowledge && ctx.moonStore?.() ? await addSigner(ctx, text.trim(), { quiet: true, knowledge }).catch(() => false) : false; // the moon's paper (08.12.): its mark knot certifies this device at the tide – it counts after 48 h, the moon phone can say no
+    if (r.added?.length || atTide) return say(t('amber.paperSigns', { n: r.opened.length }));
+    return say(r.opened.length ? t('amber.paperIn', { n: r.opened.length }) : t(r.tried ? 'amber.paperNone' : 'amber.paperNothing'));
   }
-  if (SIGNER_KEY.test(text.trim()) || SIGNER_CODE.test(text.trim())) return addSigner(ctx, text.trim()); // moon: a second device, or the paper
+  if (SIGNER_KEY.test(text.trim())) return addSigner(ctx, text.trim()); // moon: a second device
   const back = PERSON_CODE.exec(text.trim())?.[1]?.toUpperCase().replace(/^N_/, 'n_'); // a person comes back from her paper (15.11.): her ID here, the hello carries it, the moon finds her account by it
   if (back) return globalThis.signPersons?.adopt(back) ? location.reload() : say(t('notReachable'));
   const what = readPaste(text);
@@ -150,13 +154,13 @@ export async function bringIn(ctx, given = null) { // given: a text instead of t
   await edit({ add: { path: what.path, id }, marks: ['show'] });
   const sp = [...s.open.values()].find((x) => x.entry.id === id);
   try { await sp.store.list('chain/'); } catch { s.waitSecret = id; return say(t('menu.secret')); }
-  await makeSharingPoint(ctx, id); // a new, writable folder becomes a sharing point (sealed by this device)
+  await makeSharingPoint(ctx, id); // a new, writable folder becomes a sharing point (waveletmarked by this device)
 }
 
 /**
  * Atlas or Groups (20.11., user: made by hand in the browser, brought in with the password they already have): the
  * account link and its password copied together, then +. The password only asks Nextcloud for an app password for this
- * device; that one opens and writes the files, the password itself is not kept. The account shows as its circle upper
+ * device; that one opens and writes the wavelets, the password itself is not kept. The account shows as its circle upper
  * left, as after the one-click login. Nothing about the account changes.
  */
 async function bringRole(ctx, what, password) {
@@ -240,38 +244,40 @@ async function finishLogin(ctx, got, id) {
 /**
  * Moon (14.11.): another signer for the tide, so a changed moon device needs no new app.
  *   "q_… z_…" on the clipboard (the check key of a second device) → this device certifies it.
- *   "sign-signer CODE" (from the emergency sheet) → the paper certifies THIS device (the moon phone was lost).
+ *   the paper password with my knowledge (its mark knot, 09.12.) → the paper certifies THIS device (the moon phone was
+ *   lost); it counts after 48 h, the moon phone may object meanwhile (8-join/signers.js).
  * Needs the moon's own folder (hold + = log in). The certificate goes to join/signer/ of the tide.
  */
-export async function addSigner(ctx, text) {
+export async function addSigner(ctx, text, { quiet = false, knowledge = null } = {}) {
   const store = ctx.moonStore?.();
-  if (!store) return ctx.say(ctx.t('notReachable'));
+  if (!store) return quiet ? false : ctx.say(ctx.t('notReachable'));
   const { deviceKeys } = await import('./device-keys.js');
-  const { certify, paperSigner } = await import('../8-join/signers.js');
+  const { certify, markKnot } = await import('../8-join/signers.js');
   const me = await deviceKeys();
-  const self = { id: ctx.device, key: me.device.public, label: ctx.person.label, privateKey: me.device.privateKey };
-  const code = SIGNER_CODE.exec(text)?.[1];
+  const self = { id: ctx.device, key: me.markKnot.public, label: ctx.person.label, privateKey: me.markKnot.privateKey };
+  const word = PAPER.test(text) && knowledge ? text : null;
+  if (PAPER.test(text) && !knowledge) return false; // the paper alone decides nothing (09.12.)
   const [q, z] = text.split(/\s+/);
-  const cert = code ? await certify({ by: await paperSigner(code), signer: self, person: ctx.person })
+  const cert = word ? await certify({ by: await markKnot(word, knowledge), signer: self, person: ctx.person })
     : await certify({ by: self, signer: { id: q, key: z.slice(2), label: 'Gerät' }, person: ctx.person });
   await store.write(cert.path, new TextEncoder().encode(cert.text));
-  return ctx.say(ctx.t('copied')); // done: the tile flashes
+  return quiet ? true : ctx.say(ctx.t('copied')); // done: the card flashes
 }
 
 /**
  * Moon (30.11.): a device that reads for the project without being a person – the service that computes for atlas
- * prints "q_… z_… <pickup key>" at its start (gateway/compute.mjs, index.mjs). This device names it in the tide's
- * description (8-join/key-for.js nameMoon): from then on a sealed sharing point whose person consents gives it her key.
- * It gets no certificate: it answers no hello and seals nothing the join believes.
+ * prints "q_… z_… <view knot>" at its start (gateway/compute.mjs, index.mjs). This device names it in the tide's
+ * description (8-join/key-for.js nameMoon): from then on an ambered sharing point whose person consents gives it her key.
+ * It gets no certificate: it answers no hello and ambers nothing the join believes.
  */
 export async function addMoon(ctx, text) {
   const store = ctx.moonStore?.();
   if (!store) return ctx.say(ctx.t('notReachable'));
   const { deviceKeys } = await import('./device-keys.js');
   const { nameMoon } = await import('../8-join/key-for.js');
-  const [q, z, pickup] = text.split(/\s+/), me = await deviceKeys();
-  await nameMoon({ store, signer: { device: ctx.device, deviceKey: me.device, label: ctx.person.label }, moon: { id: q, key: z.slice(2), pickup: pickup.toUpperCase(), label: 'Atlas' }, time: timeLabel(Date.now()) });
-  return ctx.say(ctx.t('copied')); // done: the tile flashes
+  const [q, z, viewKnot] = text.split(/\s+/), me = await deviceKeys();
+  await nameMoon({ store, signer: { device: ctx.device, markKnot: me.markKnot, label: ctx.person.label }, moon: { id: q, key: z.slice(2), viewKnot: viewKnot.toUpperCase(), label: 'Atlas' }, time: timeLabel(Date.now()) });
+  return ctx.say(ctx.t('copied')); // done: the card flashes
 }
 
 /** Ordner wählen: a folder or disk, read and write, brought into Similar. volume (05.12.): a drive plugged into the phone – the picker opens there. */
@@ -286,8 +292,8 @@ export async function pickFolder(ctx, { volume = null } = {}) {
 }
 
 /**
- * Give tile n out read-only: how = 'link' → links on the clipboard · 'address' → wait for a paste ·
- * a cloud id (from bringIn) → shared to it. Only the kinds of the tile (all when none chosen).
+ * Give card n out read-only: how = 'link' → links on the clipboard · 'address' → wait for a paste ·
+ * a cloud id (from bringIn) → shared to it. Only the kinds of the card (all when none chosen).
  */
 export async function giveOut(ctx, n, how) {
   const { s, keychain, say, t } = ctx;
@@ -300,8 +306,8 @@ export async function giveOut(ctx, n, how) {
   }
   try {
     const nc = new Nextcloud({ server: sp.spec.server, user: sp.spec.user, password: await keychain.get(sp.entry.id) });
-    const tileKinds = ctx.tileOf(n)?.kinds ?? [];
-    const kinds = tileKinds.length && tileKinds.length < 4 ? tileKinds : []; // the strands that go there, else the whole folder
+    const cardKinds = ctx.cardOf(n)?.kinds ?? [];
+    const kinds = cardKinds.length && cardKinds.length < 4 ? cardKinds : []; // the strands that go there, else the whole folder
     const to = how === 'link' ? 'link' : readPaste(how)?.cloudId;
     if (!to) return say(t('menu.paste'));
     const root = sp.spec.folder;
@@ -340,7 +346,7 @@ export async function openPage(url) {
 
 /**
  * Shares waiting for me in my own Nextcloud (sent from another Nextcloud or Sciebo).
- * → [{ n (my Nextcloud tile), share }] · empty when nothing waits or the browser is blocked (CORS).
+ * → [{ n (my Nextcloud card), share }] · empty when nothing waits or the browser is blocked (CORS).
  */
 export async function waitingShares(ctx) {
   const { s, keychain } = ctx;
@@ -386,8 +392,8 @@ export function cloudIdOf(pasted) {
 }
 
 /**
- * My Nextcloud tile n given out read-only to an account (cloud id): it comes in as a tile (if new), a line from
- * my tile shows the share, a tap on it opens that account's page to accept (askAccount).
+ * My Nextcloud card n given out read-only to an account (cloud id): it comes in as a card (if new), a line from
+ * my card shows the share, a tap on it opens that account's page to accept (askAccount).
  */
 export async function giveToAccount(ctx, n, cloudId) {
   let m = ctx.s.entries.findIndex((e) => e.path === `cloud:${cloudId}`) + 1;
@@ -397,7 +403,7 @@ export async function giveToAccount(ctx, n, cloudId) {
   }
   if (m) await ctx.edit({ rule: { from: n, to: m, mark: 'show', kinds: [] }, on: true });
   await giveOut(ctx, n, cloudId);
-  ctx.s.acceptThere = null; // the account's own tile leads to its page now
+  ctx.s.acceptThere = null; // the account's own card leads to its page now
 }
 
 export async function askAccount(ctx, n) {

@@ -1,4 +1,4 @@
-// body.js — how a person moves through the room as a vector: across the picture, into the distance, up and down,
+// jump.js — jump (06.12., user: „jump“ for body): how a person moves through the room as a vector: across the picture, into the distance, up and down,
 //           how arms and legs bend (04.12., user: „wie sich jemand bewegt, so als Person durch den Raum, in die Weite
 //           hinein, in der Landschaft hüpfen“).
 //
@@ -12,15 +12,15 @@
 //            and over the whole take eight more: how much it bounces up and down and how often (jumping, hopping),
 //            how far it went, how fast, how much nearer or farther it got – a jump repeated ten times is seen even
 //            when the 16 moments are too few to hold every jump.
-// In / out:  bodyVector(frames) → Float32Array(136), length 1, or null (no body in ≥ 4 pictures) · METHOD = 'body 1'
+// In / out:  jumpVector(frames) → Float32Array(136), length 1, or null (no body in ≥ 4 pictures) · METHOD = 'jump 1'
 //            · frames: [{ t, pose: Float32Array(132) }] (as landmarks.js reads them, as holistic.js gives them)
 // Test:      tests/compute.test.mjs ("body")
 // Limits:    a body = shoulders and hips seen (visibility ≥ 0.3); fewer than 4 such pictures: null · one person (the
 //            pose of the one MediaPipe sees) · the camera's own movement counts as the person's (a camera that
 //            follows a runner sees her stand still) · measured on made-up bodies only (tests): walking across vs
-//            walking away 0.44, walking vs hopping on the spot 0.32, the same walk elsewhere and larger 0.99.
+//            walking away 0.44, walking vs hopping on the point 0.32, the same walk elsewhere and larger 0.99.
 
-export const METHOD = 'body 1', MOMENTS = 16, PER = 8, SUMMARY = 8, SIZE = MOMENTS * PER + SUMMARY;
+export const METHOD = 'jump 1', MOMENTS = 16, PER = 8, SUMMARY = 8, SIZE = MOMENTS * PER + SUMMARY;
 const at = (p, i) => ({ x: p[i * 4], y: p[i * 4 + 1], v: p[i * 4] === 0 && p[i * 4 + 1] === 0 ? 0 : p[i * 4 + 3] || 1 }); // a point at 0,0 was not given; visibility 0 otherwise = not reported
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const cosAt = (a, b, c) => { const u = { x: a.x - b.x, y: a.y - b.y }, w = { x: c.x - b.x, y: c.y - b.y }, d = Math.hypot(u.x, u.y) * Math.hypot(w.x, w.y); return d > 1e-9 ? (u.x * w.x + u.y * w.y) / d : 0; };
@@ -42,7 +42,7 @@ function bodyOf(pose) {
 /** The value of a series at a fraction of its length (linear between its samples). */
 const sample = (xs, f) => { const i = f * (xs.length - 1), a = Math.floor(i), b = Math.min(xs.length - 1, a + 1); return xs[a] + (xs[b] - xs[a]) * (i - a); };
 
-export function bodyVector(frames) {
+export function jumpVector(frames) {
   const seen = [];
   for (const f of frames ?? []) { const b = bodyOf(f.pose); if (b) seen.push({ t: f.t ?? 0, ...b }); }
   if (seen.length < 4) return null;

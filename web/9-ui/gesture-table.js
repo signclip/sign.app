@@ -21,7 +21,7 @@
 
 /**
  * The seven facts a meaning depends on. s: the state of take-state.js · live: is the button on the take being made
- * (take-state.js live(s); given in, so this file needs nothing of take-state).
+ * (take-state.js live(s); given in, so this wavelet needs nothing of take-state).
  */
 export function situationOf(s, live) {
   const rec = s.rec;
@@ -39,7 +39,7 @@ export const BUTTON = Object.freeze([
   { g: 'tap', if: { rec: 'idle' }, do: 'start' },
   { g: 'tap', if: { rec: 'recording' }, do: 'pause' },
   { g: 'tap', do: 'resume' },
-  // ↑ shares what is chosen – the element, the cloud, the line – else one picture straight to sharing, else the menu
+  // ↑ shares what is chosen – the element, the lagoon, the line – else one picture straight to sharing, else the menu
   { g: 'up', if: { chosen: 'element' }, do: 'share-element' },
   { g: 'up', if: { chosen: 'lagoon' }, do: 'share-lagoon' },
   { g: 'up', if: { chosen: 'line' }, do: 'share-line' },
@@ -50,9 +50,10 @@ export const BUTTON = Object.freeze([
   { g: 'down', if: { chosen: 'line', running: false }, do: null, far: 'line-without' },
   { g: 'left', if: { chosen: ['element', 'lagoon'], running: false }, do: null, far: 'with', what: true },
   { g: 'down', if: { chosen: ['element', 'lagoon'], running: false }, do: null, far: 'without', what: true },
-  // ↓ recording: the video anew (far: the context too) · not recording: far = the context goes
+  // ↓ recording: the video anew (far: the context too) · not recording (09.12., user: „Button nach unten ziehen Context
+  //   und weiter visuell neu“): fresh – the context goes, the button comes back to the live picture, with a short drop
   { g: 'down', if: { running: true }, do: 'anew', far: 'anew-all' },
-  { g: 'down', do: null, far: 'clear-context' },
+  { g: 'down', do: 'fresh' },
   // ← recording: kept (a little: the innermost goes next, far: the whole gesture) · ready: words out without saving,
   //   or with nothing written one picture · otherwise the next take on the line (far: the next nesting)
   { g: 'left', if: { running: true }, do: 'keep', step: true },

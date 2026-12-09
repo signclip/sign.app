@@ -5,7 +5,7 @@
 //              write(path, bytes) → never overwrites (ExistsError)   remove(path)
 //              move(from, to) → rename only (content and hash stay; nothing points to paths)
 //            Tests and the index run against it; WebDAV must behave the same.
-//            Two more calls a store may bring (pieces.js: a file of any size, piece by piece):
+//            Two more calls a store may bring (pieces.js: a wavelet of any size, piece by piece):
 //              readPiece(path, from, to) → Uint8Array   writeFrom(path, pieces) → never over, pieces asked in order
 // Depends:   nothing.
 // Test:      tests/storage.test.mjs
@@ -34,7 +34,7 @@ export class MemoryStore {
   }
 
   async write(path, bytes) {
-    if (this.files.has(path)) throw new ExistsError(path); // files are written once
+    if (this.files.has(path)) throw new ExistsError(path); // wavelets are written once
     this.files.set(path, bytes instanceof Uint8Array ? bytes : new TextEncoder().encode(bytes));
   }
 
@@ -44,7 +44,7 @@ export class MemoryStore {
 
   async writeFrom(path, pieces, { piece = 8 * 2 ** 20 } = {}) {
     if (this.files.has(path)) throw new ExistsError(path);
-    const bytes = new Uint8Array(pieces.size); // this store is memory: here the file does lie whole
+    const bytes = new Uint8Array(pieces.size); // this store is memory: here the wavelet does lie whole
     for (let at = 0; at < pieces.size; at += piece) bytes.set(await pieces.slice(at, Math.min(at + piece, pieces.size)), at);
     if (this.files.has(path)) throw new ExistsError(path); // someone else wrote it meanwhile
     this.files.set(path, bytes);

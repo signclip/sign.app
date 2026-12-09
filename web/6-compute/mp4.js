@@ -7,9 +7,9 @@
 // In / out:  mp4Writer({ width, height, config }) → { frames, add({ bytes, t (ms), key }), finish({ last }) → Uint8Array }
 //            config: the encoder's description of its stream (the avcC record, VideoEncoder's decoderConfig.description)
 // Depends:   nothing
-// Test:      tests/compute.test.mjs (read back with 1-model/mp4-duration.js boxes); a file made in Chrome was
+// Test:      tests/compute.test.mjs (read back with 1-model/mp4-duration.js boxes); a wavelet made in Chrome was
 //            checked with ffprobe: codec, size, number and times of the pictures
-// Limits:    one video strand, no sound · times in ms, a file ≤ 4 GB and ≤ 49 days · every picture in memory until
+// Limits:    one video strand, no sound · times in ms, a wavelet ≤ 4 GB and ≤ 49 days · every picture in memory until
 //            finish (a mask of 4 s ≈ 0.1–0.4 MB, of 10 min ≈ 15–60 MB).
 
 const enc = new TextEncoder();

@@ -1,6 +1,6 @@
 // gateway-ask.js — one wish to the gateway, with gateway-2 and gateway-3 to fall back on (21.11., user).
 //
-// Purpose:   askGateway(): the wish "access:<op> <a> <b> <c> <time ms> <nonce>", signed with this device's access key,
+// Purpose:   askGateway(): the wish "line:<op> <a> <b> <c> <time ms> <nonce>", signed with this device's line knot,
 //            goes to the gateway of the entry. If that one does not answer (no connection, no such name, 8 s silence,
 //            502–504), the same wish goes to the same name with "-2", then "-3" after its first part:
 //              https://gateway.sign.day/api → https://gateway-2.sign.day/api → https://gateway-3.sign.day/api
@@ -10,8 +10,8 @@
 // Test:      tests/gateway.test.mjs
 // Limits:    ≤ 3 gateways per entry · ≤ 8 s per gateway before the next · hyphen, not "_" (no "_" in host names) ·
 //            no fall back for IP addresses and names without a dot (localhost) · every gateway checks the same way:
-//            the same SIGNERS in its gateway.env, the same revocations, rooms and pins in the bucket (.gateway/) – no
-//            list and no file of its own (22.11.; see done/infrastructure-until-2026-12-04.md).
+//            the same SIGNERS in its gateway.env, the same revocations, fjords and pins in the bucket (.gateway/) – no
+//            list and no wavelet of its own (22.11.; see done/infrastructure-until-2026-12-04.md).
 
 import { sign } from '../1-model/crypto.js';
 
@@ -34,9 +34,9 @@ async function within(fetch, url, init, ms) {
 }
 
 /** Ask the gateway: op and up to three fields (null = "-"), extra goes into the body (label for pair) → its answer. */
-export async function askGateway({ api, access, fetch, wait = WAIT_MS }, op, a = null, b = null, c = null, extra = {}) {
-  const k = await access();
-  const ask = `access:${op} ${field(a)} ${field(b)} ${field(c)} ${Date.now()} ${nonce()}`;
+export async function askGateway({ api, lineKnot, fetch, wait = WAIT_MS }, op, a = null, b = null, c = null, extra = {}) {
+  const k = await lineKnot();
+  const ask = `line:${op} ${field(a)} ${field(b)} ${field(c)} ${Date.now()} ${nonce()}`;
   const init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ask, sig: await sign(k.privateKey, ask), key: k.public, ...extra }) };
   const all = gatewaysOf(api), last = answered.get(api);
   const order = last && Date.now() < last.until ? [all[last.at], ...all.filter((_, i) => i !== last.at)] : all;

@@ -6,10 +6,10 @@
 //            old keys (nothing moves), every further one gets `key@n_…`. Takes carry @(person) anyway; the list of
 //            sharing points is found by the person's name (list.js findList), passwords by their sharing point (q_).
 //            start: 'direct' (straight to the take, as it was left: always ready, Similar … restored) · 'choose' (the
-//            persons as tiles at start, tap = in). Checking a name sign or password gestures needs recognition (S5/S6).
+//            persons as cards at start, tap = in). Checking a name sign or password gestures needs recognition (S5/S6).
 // Depends:   the browser's key store (pocket.js browserStore); 1-model/ids (newPerson)
 // Test:      tests/ui.test.mjs (with a fake storage)
-// Limits:    ≤ 12 persons per device · switching reloads the app (≈ 1 s) · a removed person's files stay where they
+// Limits:    ≤ 12 persons per device · switching reloads the app (≈ 1 s) · a removed person's wavelets stay where they
 //            are (device, sharing points); only its keys on this device go.
 
 import { newPerson } from '../1-model/ids.js';
@@ -38,7 +38,7 @@ export function personStorage(raw) {
       raw.setItem(CUR, id);
       raw.setItem(BASE, id);
     },
-    /** A new person (hold the own tile): current from now on, its first steps follow. → id */
+    /** A new person (hold the own card): current from now on, its first steps follow. → id */
     add() {
       const list = reg();
       if (list.length >= MAX) return null;
@@ -61,7 +61,7 @@ export function personStorage(raw) {
       raw.setItem(`sign.onboard@${id}`, '0');
       return id;
     },
-    /** ↓ on a person: off this device (its keys here); its files stay. The current one cannot remove itself (switch first). */
+    /** ↓ on a person: off this device (its keys here); its wavelets stay. The current one cannot remove itself (switch first). */
     remove(id) {
       if (id === cur() || !reg().some((p) => p.id === id)) return false;
       if (!raw.getItem(BASE)) raw.setItem(BASE, first()); // fixed before the registry changes

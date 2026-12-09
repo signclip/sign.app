@@ -1,9 +1,9 @@
 // paint.js — draws the take from the state (take-state.js) and the positions (layout.js): window, arcs, line, button,
 // the chips inside the window and the series row under it.
 //
-// Purpose:   the only file that writes the take into the DOM. SVG for arcs, line and button (every touchable shape has
+// Purpose:   the only wavelet that writes the take into the DOM. SVG for arcs, line and button (every touchable shape has
 //            data-role, with a wide invisible twin to hit), HTML for the picture and the chips. Colour is never alone:
-//            off = thin and grey, chosen = thick, waiting = dashed. Strands differ only by their spot around the window.
+//            off = thin and grey, chosen = thick, waiting = dashed. Strands differ only by their point around the window.
 // Depends:   browser; layout.js, chips.js
 // Test:      the positions are tested in tests/ui.test.mjs; this needs a browser (screenshots in md/design-screen.svg).
 // Limits:    one SVG of ≈ 40 shapes per paint (< 1 ms); the SVG is only replaced when its text changed, so running
@@ -181,7 +181,7 @@ export function takeSvg(st, L, data = {}) {
   if (L.scale && !L.full && st.rec === 'idle' && st.at < (line?.takes.length ?? 0) && st.chosenLine == null && !st.sel) out.push(`<path class="chosen-rim" fill-rule="evenodd" d="${outline(L, 18 * L.k)} ${outline(L, 0)}"/>`);
   if (L.scale && !L.full) out.push(`<path class="focus-edge" d="${outline(L)}"/>`);
   if (st.similar !== 'closed' && st.similar !== 'full' && !L.full && data.range) out.push(haloSvg(data.range, L)); // how far Similar looks, in each sense (21.11.)
-  if (data.series && st.similar !== 'full' && !L.full) { // the series' bubble at the end of the line (21.11.): spread or tap = their cloud
+  if (data.series && st.similar !== 'full' && !L.full) { // the series' bubble at the end of the line (21.11.): spread or tap = their lagoon
     const [x, y] = edge(L, 25, L.lineOff), rr = 15 * L.k; // on the line, right of the button (where no take lies yet)
     out.push(`<g class="kind-dot" data-role="kinds:series"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(rr)}"/><text x="${f1(x)}" y="${f1(y - 3 * L.k)}">—</text><text class="n" x="${f1(x)}" y="${f1(y + 7 * L.k)}">${data.series}</text></g>`);
   } // only the inside is seen (20.11., user): the picture itself is clipped to the window (app.js)
@@ -299,7 +299,7 @@ export function nowHtml(words, L, offers = [], { len = 0, atMs = null, owned = [
 }
 
 /**
- * The series row: bubbles, takes, chips, and a gap at every spot something can be written at (17.11.): in front of the
+ * The series row: bubbles, takes, chips, and a gap at every point something can be written at (17.11.): in front of the
  * first element (of the row and of every bubble), behind every element, at the end. A tap on a gap, a take or a bubble
  * puts the caret there; what is typed shows at the caret. caret: { at: path | null, how: 'after' | 'in' | 'first' } | null
  * (null = at the end). open: where a "(" was typed (21.11.), shown until its ")". → HTML

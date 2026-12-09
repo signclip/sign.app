@@ -12,7 +12,7 @@
 
 
 
-import { INK, arcs, tile, step, next, short } from './sheet-charts.js';
+import { INK, arcs, card, step, next, short } from './sheet-charts.js';
 
 export const WAVES = [
   { no: '1', name: 'Lernen und Ablegen', who: '1–20 Personen · DGS 1. Semester', app: 'Browser und APK, eigene Nextcloud' },
@@ -63,7 +63,7 @@ export function cover(p, sheet) {
     ['Take', (cx, cy) => { p.circle(cx, cy, 13, { stroke: INK.take, width: 1 }); p.circle(cx, cy, 9, { fill: INK.takeSoft, stroke: INK.take, width: 0.8 }); }],
     ['strands', (cx, cy) => arcs(p, cx, cy, 12, { width: 2.4, window: INK.picture, line: false })],
     ['chain', (cx, cy) => { for (let i = 0; i < 4; i++) p.rect(cx - 16, cy - 13 + i * 7, 32, 4.5, { r: 2, fill: i ? INK.rest : INK.takeSoft }); }],
-    ['sharing', (cx, cy) => tile(p, cx, cy, 24, { bars: { v: 'always', x: 'always' } })],
+    ['sharing', (cx, cy) => card(p, cx, cy, 24, { bars: { v: 'always', x: 'always' } })],
     ['Similar', (cx, cy) => { for (let i = 0; i < 3; i++) p.rect(cx - 20 + i * 14, cy - 6, 12, 12, { r: 3, fill: INK.takeSoft, stroke: INK.take, width: 0.6 }); }],
   ];
   pics.forEach(([word, pic], i) => { step(p, xs[i], y, i + 1, word, pic); if (i < 4) next(p, xs[i] + 28, xs[i + 1] - 28, y); });

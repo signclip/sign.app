@@ -1,7 +1,7 @@
-// notation.js — read and write the one bracket grammar of context, line, similar and file heads.
+// notation.js — read and write the one bracket grammar of context, line, similar and wavelet heads.
 //
 // Purpose:   text ⇄ tree, losslessly (LOOM.md §3–4). Meaning is added by context.js and
-//            file.js; this file only knows the shape of the text.
+//            wavelet.js; this wavelet only knows the shape of the text.
 // Depends:   symbols.js
 // Origin:    recursive descent parser; idea of "brace expansion" from the Unix shell.
 // Test:      tests/model.test.mjs

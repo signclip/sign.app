@@ -34,7 +34,7 @@ const plain = (w) => String(w ?? '').toLowerCase().replace(/ß/g, 'ss').normaliz
 const WORDS = {
   de: {
     many: ['ahnlich', 'auf', 'offnen', 'wolke'], full: ['voll', 'vollbild'], closed: ['zu', 'schliessen', 'weg'],
-    zones: { initial: ['buchstaben', 'alphabet', 'abc'], date: ['datum', 'kalender', 'zeit'], spot: ['ort', 'orte', 'karte'], who: ['wer', 'personen'] },
+    zones: { initial: ['buchstaben', 'alphabet', 'abc'], date: ['datum', 'kalender', 'zeit'], dune: ['ort', 'orte', 'karte'], who: ['wer', 'personen'] },
     turn: ['drehen', 'dreh', 'drehung', 'weiterdrehen'], back: ['zuruckdrehen', 'zuruck drehen'],
     by: ['nach', 'ordnen'], finer: ['feiner', 'genauer'], coarser: ['grober'], big: ['gross', 'uber allem'], letter: ['buchstabe'], all: ['alles', 'zurucksetzen'],
     today: ['heute'], yesterday: ['gestern'], thisWeek: ['diese woche'], lastWeek: ['letzte woche'], thisMonth: ['dieser monat', 'diesen monat'], lastMonth: ['letzter monat', 'letzten monat'],
@@ -43,7 +43,7 @@ const WORDS = {
   },
   en: {
     many: ['similar', 'open', 'lagoon'], full: ['full'], closed: ['close', 'away'],
-    zones: { initial: ['letters', 'alphabet', 'abc'], date: ['date', 'calendar', 'time'], spot: ['location', 'map', 'where'], who: ['who', 'people'] },
+    zones: { initial: ['letters', 'alphabet', 'abc'], date: ['date', 'calendar', 'time'], dune: ['location', 'map', 'where'], who: ['who', 'people'] },
     turn: ['turn', 'rotate'], back: ['turn back', 'rotate back'],
     by: ['by', 'sort'], finer: ['finer'], coarser: ['coarser'], big: ['big', 'over all'], letter: ['letter'], all: ['all', 'reset'],
     today: ['today'], yesterday: ['yesterday'], thisWeek: ['this week'], lastWeek: ['last week'], thisMonth: ['this month'], lastMonth: ['last month'],

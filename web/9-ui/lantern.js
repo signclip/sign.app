@@ -2,11 +2,11 @@
 //
 // Purpose:   a build reads every sharing point whole (buildIndex through its parts). One whose atolls say its parts
 //            are more than limit('index.parts') (32 MiB ≈ 19,000 takes) is left out of the build: Similar asks it for
-//            the words written instead, 0.25 s after the last letter, and what comes is added to the index (seals
+//            the words written instead, 0.25 s after the last letter, and what comes is added to the index (ambers
 //            checked, keys.json first); Similar is drawn again only when something new came. A new build (every few
 //            minutes) starts from an empty index: what came from far is put into it again (again()).
 //            Without words every take counts (29.11., user: „alle verfügbaren Takes, gegebenenfalls geclustert oder
-//            scrollbar, zoombar“): the cloud is bundled by date (similar-zoom.js autoGroup) and a far sharing point's
+//            scrollbar, zoombar“): the lagoon is bundled by date (similar-zoom.js autoGroup) and a far sharing point's
 //            takes are in its bundles as numbers (counts, from its atolls.json – nothing else read); a date bundle
 //            opened reads that time's takes, PAGE at a time (open); the plane moved to its far edge reads the next.
 //              split(sources)        → { near, far }   near = read whole: the own store always, every small one
@@ -21,13 +21,13 @@
 //            take, on storage) instead of the index in memory (≈ 8.6 KB per take, measured) – since 04.12. every one,
 //            the small ones too (user: „gerne überall SQL“; limit('index.memory') = 0, app.js keptOf). kept(source)
 //            fills it and gives the tables' answers: the same surface, nothing read from the sharing point for an answer.
-//              by(what)              → Map(key → takes) how many takes the far sharing points hold per spot (o_…), per
+//              by(what)              → Map(key → takes) how many takes the far sharing points hold per dune (o_…), per
 //                                                      person (n_…) or per first letter – from their atolls.json (30.11.)
-//              chosen(f)             → takes added     a spot or a person chosen in Similar: the next PAGE of the takes
+//              chosen(f)             → takes added     a dune or a person chosen in Similar: the next PAGE of the takes
 //                                                      of the far sharing points that lie there or are hers (30.11.,
 //                                                      user: the index split by the selections of Similar)
 //            Every search shows takes, all of them (04.12., user: „similar dauerhaft, sobald ich etwas suche, … die
-//            entsprechenden Takes … anzeigt“): with all, a search does not stop at its first page – words, a spot or a
+//            entsprechenden Takes … anzeigt“): with all, a search does not stop at its first page – words, a dune or a
 //            person, a time span, letters each bring their takes page after page in the background, `pause` ms apart,
 //            until every one came or the search changed (a new search stops the one before).
 //              span(f)               → takes added     a time span chosen without words: its months, page by page
@@ -38,11 +38,11 @@
 // Limits:    split: one small read per sharing point and 5 min (its atolls.json; none there = read whole as before) ·
 //            ask: `most` = 24 takes per similar, further() the next 24 when the plane reaches its far edge (every take of a
 //            word comes, in turn) · open: PAGE = 39 takes ≈ 100 small
-//            reads, 6 at once · counts honour a chosen time span and who; with letters or a spot chosen a far
-//            sharing point counts nothing by date (its takes are not here to look at) – its own counts per spot,
-//            person and letter: by() · chosen: PAGE takes per chosen spot or person and call, at most the cells of
+//            reads, 6 at once · counts honour a chosen time span and who; with letters or a dune chosen a far
+//            sharing point counts nothing by date (its takes are not here to look at) – its own counts per dune,
+//            person and letter: by() · chosen: PAGE takes per chosen dune or person and call, at most the cells of
 //            its atolls.json that lie in the chosen areas · not yet drawn (TODO): the map and the rails do not show
-//            by() – a spot only a far sharing point holds cannot be chosen there yet · what came is kept while the app runs
+//            by() – a dune only a far sharing point holds cannot be chosen there yet · what came is kept while the app runs
 //            (≈ 2 KB per take: 10,000 takes ≈ 20 MB).
 
 import { isFar, lantern, askTime, timesOf, whenOf, bysOf, askBy } from '../3-index/atolls.js';
@@ -56,9 +56,9 @@ export function lanternOf(A, { every = 250, most = 24, all = false, pause = 150,
   // who answers for a sharing point (30.11.): its atolls, read from far – or, for one that has none and is too large
   // for this device's memory, the tables in SQLite on this device (3-index/tables.js asks; kept(source) gives them)
   const q = (s) => s.asks ?? { ask: (...a) => askOf(s.store, ...a), time: (...a) => timeOf(s.store, ...a), times: () => timesOfStore(s.store), bys: (what) => bysOfStore(s.store, what), by: (...a) => byOf(s.store, ...a) };
-  const kinds = new Map(); // name → { spot: Map(o_ → n), who: Map(n_ → n), letters: Map(letter → n) } from its atolls.json
+  const kinds = new Map(); // name → { dune: Map(o_ → n), who: Map(n_ → n), letters: Map(letter → n) } from its atolls.json
   const far = new Map(); // name → source asked from far
-  const came = new Map(); // name → { files: Map(path → file), keys: [texts] }
+  const came = new Map(); // name → { files: Map(path → wavelet), keys: [texts] }
   const times = new Map(); // name → [{ when, n }] its takes by time (both layers, the larger count of a time)
   const got = new Map(); // name → Map(day → takes of that day that came)
   const opened = new Map(); // name + key → { n, skip } how far a time was read
@@ -76,10 +76,10 @@ export function lanternOf(A, { every = 250, most = 24, all = false, pause = 150,
     }
   };
 
-  const into = async (index, name, files, keys) => {
-    if (!index || !files.length) return 0;
+  const into = async (index, name, wavelets, keys) => {
+    if (!index || !wavelets.length) return 0;
     await learnKeys(index, keys);
-    return (await addFiles(index, name, files)).length;
+    return (await addFiles(index, name, wavelets)).length;
   };
   const take = async (name, answer) => {
     const c = came.get(name) ?? came.set(name, { files: new Map(), keys: [] }).get(name);
@@ -114,7 +114,7 @@ export function lanternOf(A, { every = 250, most = 24, all = false, pause = 150,
           const read = (times.get(s.name) ?? []).filter((t) => t.when.length === 10 && !byWhen.has(t.when)); // days learnt by opening a month stay
           times.set(s.name, [...[...byWhen].map(([when, n]) => ({ when, n })), ...read].filter((t) => !(t.when.length === 7 && read.some((d) => d.when.startsWith(t.when)))));
         } catch { if (!times.has(s.name)) times.set(s.name, []); }
-        try { kinds.set(s.name, { spot: await q(s).bys('spot'), who: await q(s).bys('who'), letters: await q(s).bys('letters') }); } catch { if (!kinds.has(s.name)) kinds.set(s.name, { spot: new Map(), who: new Map(), letters: new Map() }); }
+        try { kinds.set(s.name, { dune: await q(s).bys('dune'), who: await q(s).bys('who'), letters: await q(s).bys('letters') }); } catch { if (!kinds.has(s.name)) kinds.set(s.name, { dune: new Map(), who: new Map(), letters: new Map() }); }
       }
       if ([...far.keys()].join() !== before) last = ''; // another set of far sharing points: the words are asked again
       return { near, far: [...far.values()] };
@@ -139,7 +139,7 @@ export function lanternOf(A, { every = 250, most = 24, all = false, pause = 150,
     /** Similar was closed (app.js, 29.11.: the call was there, the method was not – every closing threw before the screen was painted): what waits to be asked is dropped, the same words are asked anew when it opens again. */
     closed() { clearTimeout(timer); timer = null; last = ''; for (const k of Object.keys(rounds)) rounds[k] += 1; for (const k of Object.keys(begun)) begun[k] = ''; },
 
-    /** Ask now (ask() waits `every` ms first). → files added to the index */
+    /** Ask now (ask() waits `every` ms first). → wavelets added to the index */
     async now(words, { typing = false, skip = 0 } = {}) {
       let added = 0, n = 0;
       for (const [name, s] of far) {
@@ -150,7 +150,7 @@ export function lanternOf(A, { every = 250, most = 24, all = false, pause = 150,
       return added;
     },
 
-    /** The next takes for the words asked last (29.11., user: every take, one after another): the plane at its far edge. → files added */
+    /** The next takes for the words asked last (29.11., user: every take, one after another): the plane at its far edge. → wavelets added */
     further() {
       if (!asked || asked.skip + most >= asked.n) return Promise.resolve(0);
       return api.now(asked.words, { typing: asked.typing, skip: asked.skip + most });
@@ -159,12 +159,12 @@ export function lanternOf(A, { every = 250, most = 24, all = false, pause = 150,
     moreWords() { return Boolean(asked && asked.skip + most < asked.n); },
 
     /**
-     * The far takes not here yet, per date key at a step (the cloud's bundles add them). f: the filters – a time span
-     * narrows, who narrows to the far sharing points chosen, letters or a spot = null (cannot be told without the takes).
+     * The far takes not here yet, per date key at a step (the lagoon's bundles add them). f: the filters – a time span
+     * narrows, who narrows to the far sharing points chosen, letters or a dune = null (cannot be told without the takes).
      */
     counts(step, f = null) {
       const len = STEPS[step], v = f?.value ?? {};
-      if (!len || !far.size || v.initial?.length || v.spot?.length) return null;
+      if (!len || !far.size || v.initial?.length || v.dune?.length) return null;
       const who = [...(v.sharing ?? []), ...(v.name ?? [])], span = f?.on?.date && v.date ? v.date : null;
       const out = new Map();
       for (const [name, list] of times) {
@@ -205,15 +205,17 @@ export function lanternOf(A, { every = 250, most = 24, all = false, pause = 150,
       return added;
     },
 
-    /** How many takes the far sharing points hold per spot, person or first letter ('spot' | 'who' | 'letters'). → Map(key → takes) */
+    /** How many takes the far sharing points hold per dune, person or first letter ('dune' | 'who' | 'letters'). → Map(key → takes) */
     by(what) {
       const out = new Map();
       for (const [name, k] of kinds) if (far.has(name)) for (const [key, n] of k[what] ?? []) out.set(key, (out.get(key) ?? 0) + n);
       return out;
     },
+    /** The same for one far sharing point (cove, 06.12.: its dunes and its takes as clusters). → Map(key → takes) | null */
+    byOf(name, what) { return far.has(name) ? kinds.get(name)?.[what] ?? null : null; },
 
     /**
-     * A spot or a person chosen (f: the filters of Similar): from every far sharing point the next PAGE of the takes
+     * A dune or a person chosen (f: the filters of Similar): from every far sharing point the next PAGE of the takes
      * that lie in a chosen area (its cells from atolls.json, dune-map.js inArea) or are a chosen person's. Asked once
      * per choice and key; called again with the same choice it brings the next page. → takes added
      */
@@ -248,14 +250,14 @@ export function lanternOf(A, { every = 250, most = 24, all = false, pause = 150,
     more(key) { return [...far.keys()].some((name) => { const o = opened.get(`${name}\u001f${key}`); return !o || o.skip < o.n; }); },
   };
 
-  /** What a choice of spots and persons asks at each far sharing point: [name, s, what, key]. */
+  /** What a choice of dunes and persons asks at each far sharing point: [name, s, what, key]. */
   const chosenTodo = (f) => {
-    const v = f?.value ?? {}, areas = f?.on?.spot ? v.spot ?? [] : [], who = [...(f?.on?.sharing ? v.sharing ?? [] : []), ...(f?.on?.name ? v.name ?? [] : [])];
+    const v = f?.value ?? {}, areas = f?.on?.dune ? v.dune ?? [] : [], who = [...(f?.on?.sharing ? v.sharing ?? [] : []), ...(f?.on?.name ? v.name ?? [] : [])];
     if (!far.size || (!areas.length && !who.length)) return [];
     const out = [];
     for (const [name, s] of far) {
       const k = kinds.get(name);
-      for (const cell of k?.spot.keys() ?? []) if (areas.some((a) => inArea(cell, a))) out.push([name, s, 'spot', cell]);
+      for (const cell of k?.dune.keys() ?? []) if (areas.some((a) => inArea(cell, a))) out.push([name, s, 'dune', cell]);
       for (const n of k?.who.keys() ?? []) if (who.includes(n)) out.push([name, s, 'who', n]);
     }
     return out;

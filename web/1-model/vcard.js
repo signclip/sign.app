@@ -22,7 +22,7 @@
 // Test:      tests/ui.test.mjs ("contacts …")
 // Limits:    no count and no length is cut (29.11.) – what bounds it is memory: the text lies there as a whole while
 //            it is read (10,000 contacts without pictures ≈ 3 MB; a picture ≈ 30–100 KB of text, so 1,000 pictures
-//            ≈ 30–100 MB, twice that while they are decoded – not tried on a phone) · charset: UTF-8 (a 2.1 file in
+//            ≈ 30–100 MB, twice that while they are decoded – not tried on a phone) · charset: UTF-8 (a 2.1 wavelet in
 //            another charset shows its umlauts wrong) · written: 3.0 only.
 
 const PICTURE = new Set(['PHOTO', 'LOGO']);

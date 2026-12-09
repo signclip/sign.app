@@ -4,7 +4,7 @@
 // Purpose:   LocalStorage (local-storage.js) works on anything that offers a directory handle. In the native app a
 //            folder on a stick, a drive on USB-C or a card comes through the plugin Folders (sign.app
 //            native/android/FoldersPlugin.java: Android's folder access, one consent per folder, kept by the system).
-//            This file gives that folder the form of a handle, so LocalStorage and with it every sharing line
+//            This wavelet gives that folder the form of a handle, so LocalStorage and with it every sharing line
 //            (copy, backup, similar) run on it unchanged:
 //              pluggedFolder(plugin, tree, name) → { kind: 'directory', getDirectoryHandle, getFileHandle,
 //                                                    removeEntry, entries, keys }
@@ -12,15 +12,15 @@
 //              stat({ tree, path })                 → { there, dir, size }
 //              list({ tree, path })                 → { entries: [{ name, dir, size }] }      one folder, not below
 //              read({ tree, path, from, to })       → { data }  Base64 of these bytes
-//              write({ tree, path, data, append })  first call: never over a file that is there · append: on
+//              write({ tree, path, data, append })  first call: never over a wavelet that is there · append: on
 //              folder({ tree, path })               makes the folder and those above it
 //              remove({ tree, path })
 // Depends:   nothing (the plugin is given)
 // Test:      tests/plugged.test.mjs (LocalStorage over a plugin in memory)
 // Limits:    bytes cross to the web view as Base64, STEP = 4 MiB per call (≈ 5.6 MB of text, one at a time): a take
-//            of 9 MB = 3 calls, a file of 1 GB = 256 · a file's size comes with the listing, so a listing asks once per
+//            of 9 MB = 3 calls, a wavelet of 1 GB = 256 · a wavelet's size comes with the listing, so a listing asks once per
 //            folder · folders seen once are remembered (a path of three folders = one question instead of four) ·
-//            the handle offers no file "as it lies on the disk" (no blob): a video plays through readPiece.
+//            the handle offers no wavelet "as it lies on the disk" (no blob): a video plays through readPiece.
 
 export const STEP = 4 * 2 ** 20;
 
@@ -42,7 +42,7 @@ export function fromBase64(text) {
 const bytesOf = async (data) => (typeof data === 'string' ? new TextEncoder().encode(data)
   : data instanceof Uint8Array ? data
   : data instanceof ArrayBuffer ? new Uint8Array(data)
-  : new Uint8Array(await data.arrayBuffer())); // a Blob, a File, a part of one
+  : new Uint8Array(await data.arrayBuffer())); // a Blob, a Wavelet, a part of one
 
 /**
  * plugin: the Folders plugin (or anything with its six calls) · tree: what its pick() gave · name: the folder's name.
@@ -52,7 +52,7 @@ export function pluggedFolder(plugin, tree, name = '') {
   const dirs = new Set(['']); // folders known to be there
   const ask = (call, more) => plugin[call]({ tree, ...more });
 
-  /** from … to of a file, read in steps. */
+  /** from … to of a wavelet, read in steps. */
   async function read(path, from, to) {
     const out = new Uint8Array(Math.max(0, to - from));
     for (let at = from; at < to; at += STEP) {
@@ -63,7 +63,7 @@ export function pluggedFolder(plugin, tree, name = '') {
     return out;
   }
 
-  /** A part of a file that reads itself only when asked: size, arrayBuffer(), slice() as a File has them. */
+  /** A part of a wavelet that reads itself only when asked: size, arrayBuffer(), slice() as a Wavelet has them. */
   const part = (path, from, to, more = {}) => ({
     ...more, size: to - from, type: '',
     async arrayBuffer() { return (await read(path, from, to)).buffer; },
@@ -73,14 +73,14 @@ export function pluggedFolder(plugin, tree, name = '') {
     },
   });
 
-  const file = (path, itsName, size = null) => ({
+  const wavelet = (path, itsName, size = null) => ({
     kind: 'file', name: itsName,
     async getFile() {
       const n = size ?? (await ask('stat', { path })).size;
       if (n == null) throw missing(path);
       return part(path, 0, n, { name: itsName });
     },
-    /** Written in steps: the first never over a file that is there, the next ones on. abort = nothing kept. */
+    /** Written in steps: the first never over a wavelet that is there, the next ones on. abort = nothing kept. */
     async createWritable() {
       let begun = false;
       const put = async (bytes) => { await ask('write', { path, data: toBase64(bytes), append: begun }); begun = true; };
@@ -110,13 +110,13 @@ export function pluggedFolder(plugin, tree, name = '') {
       const p = join(path, n), s = await ask('stat', { path: p });
       if (s.there && s.dir) throw Object.assign(new Error(`a folder, no file: ${p}`), { name: 'TypeMismatchError' });
       if (!s.there && !create) throw missing(p);
-      return file(p, n, s.there ? s.size : null);
+      return wavelet(p, n, s.there ? s.size : null);
     },
     async removeEntry(n) { const p = join(path, n); dirs.delete(p); await ask('remove', { path: p }); },
     async* entries() {
       for (const e of (await ask('list', { path })).entries ?? []) {
         const p = join(path, e.name);
-        if (e.dir) { dirs.add(p); yield [e.name, dir(p, e.name)]; } else yield [e.name, file(p, e.name, e.size ?? null)];
+        if (e.dir) { dirs.add(p); yield [e.name, dir(p, e.name)]; } else yield [e.name, wavelet(p, e.name, e.size ?? null)];
       }
     },
     async* keys() { for await (const [n] of this.entries()) yield n; },

@@ -1,8 +1,8 @@
 // debug.js — what the app asked the network, to find a failure on a phone (15.11.).
 //
 // Purpose:   every request (method, address without query and token, answer or error, time) goes into a short log;
-//            hold the line under the circles in the sharing menu = the log as a file into the share row.
-//            Passwords, tokens, accounts, file names and contents never go in: only method, host, the kind of path
+//            hold the line under the circles in the sharing menu = the log as a wavelet into the share row.
+//            Passwords, tokens, accounts, wavelet names and contents never go in: only method, host, the kind of path
 //            (redact), status, the error's text.
 // Depends:   browser fetch, pocket.js (kept on this device)
 // Test:      tests/ui.test.mjs (redact)
@@ -15,11 +15,11 @@ const KEY = 'sign.debug', MAX = 120;
 // Path parts that say what was asked and nothing about whom or what: the servers' own words, Sign's folders.
 const PLAIN = new Set(('remote.php public.php index.php status.php dav webdav files uploads ocs v1.php v2.php v1 v2 apps cloud core login flow poll '
   + 'files_sharing provisioning_api api shares users groups capabilities user s s3 '
-  + 'take echo chain hello join within quiet signer e2e run key index backup').split(' '));
+  + 'take echo chain hello join within quiet signer amber tideline knot index backup').split(' '));
 
 /**
  * An address as it may be logged: no query, no user info, and of the path only what names no one (27.11., audit N1) –
- * a link's token, an account, a file's name (its context words, its person) become "…"; the last part keeps its ending.
+ * a link's token, an account, a wavelet's name (its context words, its person) become "…"; the last part keeps its ending.
  *   https://cloud/public.php/dav/files/AbCdEf123/take/2026.11/(Essen)@(Lena)….v.webm
  *   → https://cloud/public.php/dav/files/…/take/2026.11/….v.webm
  */
@@ -33,7 +33,7 @@ export function redact(url) {
       return `…${i === all.length - 1 ? (/(\.[a-z0-9]{1,8}){1,2}$/i.exec(d)?.[0] ?? '') : ''}`;
     });
     return `${u.protocol}//${u.host}${parts.join('/')}`;
-  } catch { return String(url).split(/[?#]/)[0].slice(0, 200); } // the app's own files (relative): nothing of anyone in them
+  } catch { return String(url).split(/[?#]/)[0].slice(0, 200); } // the app's own wavelets (relative): nothing of anyone in them
 }
 
 const read = () => pocket.json(KEY, []);
@@ -59,8 +59,8 @@ export function installDebug(g = globalThis) {
   f.logged = true; f.dav = base.dav;
   g.fetch = f;
   // what failed in the app itself (30.11., user: „die Karte wird in der APK noch nicht geladen · audio zu Text funktioniert
-  // noch nicht“): an error nobody caught, with the file it came from and its line – never the values it held
-  const at = (file, line) => `${String(file ?? '').split('/').pop() || '?'}:${line ?? '?'}`;
+  // noch nicht“): an error nobody caught, with the wavelet it came from and its line – never the values it held
+  const at = (wavelet, line) => `${String(wavelet ?? '').split('/').pop() || '?'}:${line ?? '?'}`;
   g.addEventListener?.('error', (e) => note({ method: 'error', where: at(e.filename, e.lineno), error: String(e.message ?? e.error ?? '?').slice(0, 300), ms: 0 }));
   g.addEventListener?.('unhandledrejection', (e) => { const r = e.reason; note({ method: 'error', where: at(String(r?.stack ?? '').match(/\/([\w.-]+\.m?js):(\d+)/)?.[1], String(r?.stack ?? '').match(/\.m?js:(\d+)/)?.[1]), error: String(r?.message ?? r ?? '?').slice(0, 300), ms: 0 }); });
 }
@@ -68,7 +68,7 @@ export function installDebug(g = globalThis) {
 /** A step of the app worth knowing on a phone (30.11.): what – 'map', 'whisper' –, how far, and an error if one came. */
 export function step(what, how, error = null, ms = 0) { note({ method: what, where: String(how).slice(0, 120), ...(error ? { error: String(error?.message ?? error).slice(0, 300) } : { status: 'ok' }), ms }); }
 
-/** The log as a text file (one line per request), with the app version and the device's view of the network. */
+/** The log as a text wavelet (one line per request), with the app version and the device's view of the network. */
 export function logFile(version = '') {
   const lines = read().map((e) => `${e.t} ${e.method} ${e.where} ${e.status ?? `ERROR ${e.error}`} ${e.ms}ms${e.hidden ? ' (in background)' : ''}${e.online === false ? ' (offline)' : ''}`);
   const native = globalThis.Capacitor?.isNativePlatform?.() ? 'APK' : 'web';

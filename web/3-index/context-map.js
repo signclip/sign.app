@@ -7,7 +7,7 @@
 //              pulls little and does not drag everything into the middle. Rarer words sit at the mean of the anchor
 //              words they appear with.
 //            2 takes: at the mean of their words (rare words weigh more: 1 / √f), takes with the same words spread in a
-//              sunflower around that spot. Takes without context: a ring at the edge.
+//              sunflower around that point. Takes without context: a ring at the edge.
 //            3 above `most` takes, points that fall into one small square merge into one point (size = how many).
 //            4 series: as long as one prefix goes on from take to take — (hallo)((apfel) (birne) (du)) gives (hallo apfel)
 //              – (hallo birne) – (hallo du) — the takes are linked in their order; a take of the same person without that

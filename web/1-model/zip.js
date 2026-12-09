@@ -1,8 +1,8 @@
-// zip.js — the files inside a .zip, read without unpacking all of it (30.11., user: „Logseq, Social Media dazuholen“:
+// zip.js — the wavelets inside a .zip, read without unpacking all of it (30.11., user: „Logseq, Social Media dazuholen“:
 //            an Instagram export comes as one zip, a Logseq graph is often sent zipped).
 //
 // Purpose:   reads the central directory at the end of the zip and gives each entry's name and size; an entry's bytes
-//            only when asked (stored or deflate, through DecompressionStream). Works on a File or Blob by slices, so a
+//            only when asked (stored or deflate, through DecompressionStream). Works on a Wavelet or Blob by slices, so a
 //            zip of several GB with its photos is never read whole – only its directory and the entries one wants.
 // In / out:  entriesOf(blob) → [{ name, size, packed, method, at }] · bytesOf(blob, entry) → Uint8Array
 // Depends:   Blob.slice, DecompressionStream('deflate-raw') (browsers, Node ≥ 18)

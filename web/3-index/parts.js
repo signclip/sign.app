@@ -1,11 +1,11 @@
 // parts.js — the index in every sharing point, on the device and at atlas: one form, three readers (14.11.).
 //
-// Purpose:   reading every .sign one by one costs one request per file (20,000 Takes ≈ 40,000 .sign ≈ 40,000
-//            GETs over WebDAV). A part bundles one folder: the names and sizes of all its files and the texts
+// Purpose:   reading every .sign one by one costs one request per wavelet (20,000 Takes ≈ 40,000 .sign ≈ 40,000
+//            GETs over WebDAV). A part bundles one folder: the names and sizes of all its wavelets and the texts
 //            of its .sign files. Fresh = the folder lists exactly these names and sizes; then nothing in the
 //            folder is opened. Only the folder of this month changes, older months stay fresh.
 //              index/<folder>.json    e.g. index/take/x/2026.11.json, index/chain/2026.11.json, index/root.json
-//              { "folder": "take/x/2026.11", "files": [[name, size], …], "texts": { name: text } }
+//              { "folder": "take/x/2026.11", "wavelets": [[name, size], …], "texts": { name: text } }
 //            Three readers, the same file:
 //              in the sharing point   written by whoever may write there (own Nextcloud, the device, the signer of
 //                                     a group); everyone who reads the sharing point reads it with it
@@ -13,14 +13,14 @@
 //                                     shared with me): index/<q_ or name>/<folder>.json in the device's own store
 //              at atlas               the same cache in the atlas account, one prefix per account (Sign/ is
 //                                     shared with atlas read only); from it atlas builds the index over all
-//            A part is a cache, never the truth: rebuilt from the files whenever it is missing or stale, and the
-//            only file Sign ever replaces (remove + write). Its texts keep their seals y_: a part that lies cannot
-//            make a sealed file say something else (buildIndex checks the seal of every text, also from a part).
+//            A part is a cache, never the truth: rebuilt from the wavelets whenever it is missing or stale, and the
+//            only wavelet Sign ever replaces (remove + write). Its texts keep their waveletmarks y_: a part that lies cannot
+//            make an ambered wavelet say something else (buildIndex checks the waveletmark of every text, also from a part).
 // Depends:   nothing (any store with list, read, write, remove)
 // Test:      tests/index.test.mjs
 // Limits:    a part ≈ 1.1 × the .sign texts of its folder + ~60 B per file: a month of one person (150 Takes,
-//            ~600 files, ~300 .sign) ≈ 0.25 MB · fresh = same names and sizes (a change that keeps the size is
-//            only seen by the seal, or when the folder gets a new file) · cost: one listing per folder
+//            ~600 wavelets, ~300 .sign) ≈ 0.25 MB · fresh = same names and sizes (a change that keeps the size is
+//            only seen by the waveletmark, or when the folder gets a new wavelet) · cost: one listing per folder
 //            (as before) + one read per folder instead of one per .sign.
 // Read once (26.11.): a part of a sharing point is asked for again only when the listing shows it changed (its size,
 //            and its time where the server tells one) – before, every build read every part again (one request
@@ -31,7 +31,7 @@
 //            A build that changes what a part holds raises PART_FORM by one. A part of another form is not fresh:
 //            it is built anew from the files. A part of a HIGHER form than this build knows is left where it lies
 //            (a newer build wrote it; two builds that both may write would otherwise replace each other's part at
-//            every reading): this build keeps its own form in its cache, or reads the folder file by file.
+//            every reading): this build keeps its own form in its cache, or reads the folder wavelet by file.
 // EXTEND(S3, index): ETag of the folder instead of names and sizes, where the server gives it (Nextcloud does).
 
 import { limit, LIMITS } from '../1-model/limits.js';
@@ -46,13 +46,13 @@ export const folderOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf('/'
 export const partOf = (folder) => `${PARTS}${folder || 'root'}.json`;
 
 /** A part for one folder. files: [{ path, size }] · texts: Map(path → text). */
-export function makePart(folder, files, texts) {
+export function makePart(folder, wavelets, texts) {
   const name = (p) => p.slice(p.lastIndexOf('/') + 1);
   return JSON.stringify({
     form: PART_FORM,
     folder,
-    files: files.map((f) => [name(f.path), f.size ?? 0]),
-    texts: Object.fromEntries(files.filter((f) => texts.has(f.path)).map((f) => [name(f.path), texts.get(f.path)])),
+    files: wavelets.map((f) => [name(f.path), f.size ?? 0]),
+    texts: Object.fromEntries(wavelets.filter((f) => texts.has(f.path)).map((f) => [name(f.path), texts.get(f.path)])),
   });
 }
 
@@ -60,9 +60,9 @@ export function makePart(folder, files, texts) {
 export const formOf = (part) => Number(part?.form ?? 0);
 
 /** Is this part (parsed) the folder as listed now, in the form this build writes? */
-export function fresh(part, folder, files) {
-  if (!part || formOf(part) !== PART_FORM || part.folder !== folder || !Array.isArray(part.files) || part.files.length !== files.length) return false;
-  const now = new Map(files.map((f) => [f.path.slice(f.path.lastIndexOf('/') + 1), f.size ?? 0]));
+export function fresh(part, folder, wavelets) {
+  if (!part || formOf(part) !== PART_FORM || part.folder !== folder || !Array.isArray(part.files) || part.files.length !== wavelets.length) return false;
+  const now = new Map(wavelets.map((f) => [f.path.slice(f.path.lastIndexOf('/') + 1), f.size ?? 0]));
   return part.files.every(([n, s]) => now.get(n) === s);
 }
 
@@ -89,7 +89,7 @@ const replace = async (store, path, text) => { await store.remove(path).catch(()
 const isSign = (p) => p.endsWith('.sign');
 
 /**
- * Every file of a sharing point, .sign with its text, read through the parts.
+ * Every wavelet of a sharing point, .sign with its text, read through the parts.
  * store: the sharing point · write: true = may write its own index/ (refresh stale parts there) ·
  * cache: { store, prefix, all? } = where this reader keeps parts it may not write into the sharing point (device, atlas);
  * all: true = keep every part there, also the fresh ones the sharing point holds itself (an atlas, whose index/ is
@@ -109,15 +109,15 @@ export async function readThroughParts(store, { write = false, cache = null, und
   for (const f of listed) (byFolder.get(folderOf(f.path)) ?? byFolder.set(folderOf(f.path), []).get(folderOf(f.path))).push(f);
   const out = [], skipped = [];
   let read = 0;
-  for (const [folder, files] of byFolder) {
+  for (const [folder, wavelets] of byFolder) {
     const at = partOf(folder), cached = cache ? `${cache.prefix}${at.slice(PARTS.length)}` : null;
     let part = own.has(at) ? await readPartOnce(store, at, own.get(at)) : null;
     const newer = formOf(part) > PART_FORM; // written by a newer build: it stays, this build does not write over it
-    if (!fresh(part, folder, files) && cached) part = await readPart(cache.store, cached);
+    if (!fresh(part, folder, wavelets) && cached) part = await readPart(cache.store, cached);
     if (part && (formOf(part) !== PART_FORM || !Array.isArray(part.files))) part = null; // another form: nothing of it is used
-    const ok = fresh(part, folder, files);
+    const ok = fresh(part, folder, wavelets);
     const texts = new Map();
-    for (const f of files) {
+    for (const f of wavelets) {
       if (!isSign(f.path)) continue;
       const name = f.path.slice(f.path.lastIndexOf('/') + 1);
       const known = part?.texts?.[name];
@@ -126,14 +126,14 @@ export async function readThroughParts(store, { write = false, cache = null, und
       try { texts.set(f.path, dec.decode(await store.read(f.path))); read += 1; } catch (err) { skipped.push({ path: f.path, error: String(err.message ?? err) }); }
     }
     if (!ok) {
-      const text = makePart(folder, files, texts);
+      const text = makePart(folder, wavelets, texts);
       if (write && !newer) { forgetPart(store, at); await replace(store, at, text).catch(() => {}); } // the sharing point's own index/, for every reader
       if (cached) await replace(cache.store, cached, text).catch(() => {});
     } else if (keptHere && part) {
-      const text = makePart(folder, files, texts);
+      const text = makePart(folder, wavelets, texts);
       if (keptHere.get(cached) !== enc.encode(text).length) await replace(cache.store, cached, text).catch(() => {});
     }
-    for (const f of files) out.push(texts.has(f.path) ? { ...f, text: texts.get(f.path) } : f);
+    for (const f of wavelets) out.push(texts.has(f.path) ? { ...f, text: texts.get(f.path) } : f);
   }
   return { files: out, skipped, read };
 }

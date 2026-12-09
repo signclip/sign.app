@@ -7,7 +7,7 @@
 // Purpose:   a take plays at once when its wake comes from a fast store: the slow one (an HDD bucket, a NAS at home
 //            behind its upload) needs 50–300 ms for a first byte and gives ≈ 17 Mbit/s per viewer only if its line has
 //            it. The wake (SCHEMA §2) is what of a take is there directly: its first picture (:~w), the first sequence
-//            of picture and sound (the first `first` bytes of each file, the same as is read ahead, limit
+//            of picture and sound (the first `first` bytes of each wavelet, the same as is read ahead, limit
 //            'stream.first' = 4 MiB ≈ 2 s at 15 Mbit/s), its context (the .sign, small: whole). It lies a second time
 //            on a fast store; the rest is read from the slow one while the wake plays. Which store is which is free –
 //            every variant:
@@ -16,16 +16,16 @@
 //              home NAS                          a server's SSD fast, the NAS slow (its upload is the limit)
 //              no server at all                  LocalStorage fast (this device's, wake/), anything slow
 //            The slow store is the truth: list, remove and move go there; the fast one only holds copies (wake/<path>),
-//            made when a file is written and on the first read of a beginning that is not there; a broken fast store
-//            never loses a file, the slow one answers. Sealed sharing points: what lies on the fast store is the same
-//            sealed bytes – it reads nothing (sharing-points.js wraps the seal outside).
+//            made when a wavelet is written and on the first read of a beginning that is not there; a broken fast store
+//            never loses a wavelet, the slow one answers. Ambered sharing points: what lies on the fast store is the same
+//            ambered bytes – it reads nothing (sharing-points.js wraps the waveletmark outside).
 // In / out:  tieredStore({ slow, fast, first }) → a store (memory.js contract: list read write remove move readPiece
 //            writeFrom) · wakeFor(entry, wake) → the fast store's where for a sharing point, from project.json "wake"
 // Depends:   memory.js (ExistsError), 1-model/limits.js (stream.first)
 // Test:      tests/storage.test.mjs ("tiered")
-// Limits:    the fast store holds the wake: ≤ `first` bytes per file, 20,000 takes × 4 MiB ≈ 80 GB, 10⁶ ≈ 4 TB (15 Mbit/s; at 2.5
+// Limits:    the fast store holds the wake: ≤ `first` bytes per wavelet, 20,000 takes × 4 MiB ≈ 80 GB, 10⁶ ≈ 4 TB (15 Mbit/s; at 2.5
 //            Mbit/s the first 2 s are ≈ 0.6 MB) · a beginning is copied once per device and session at most (then known)
-//            · files ≤ first lie whole on the fast store too (descriptions, chains, wakes: small).
+//            · wavelets ≤ first lie whole on the fast store too (descriptions, chains, wakes: small).
 
 import { limit } from '../1-model/limits.js';
 
@@ -96,7 +96,7 @@ export function tieredStore({ slow, fast, first = limit('stream.first'), name = 
         if (b?.length === to - from) return b;
         const ok = known.get(path) == null && await keep(path);
         if (ok) { const again = await fromFast(path, from, to); if (again?.length === to - from) return again; }
-        return slow.readPiece(path, from, to); // a short file, or the fast store away: the slow one answers
+        return slow.readPiece(path, from, to); // a short wavelet, or the fast store away: the slow one answers
       }
       if (from < first) { // across the edge: the beginning fast, the rest slow
         const [a, z] = await Promise.all([this.readPiece(path, from, first), slow.readPiece(path, first, to)]);
@@ -112,7 +112,7 @@ export function tieredStore({ slow, fast, first = limit('stream.first'), name = 
     ...(slow.writeFrom ? { // only where the slow store takes pieces (pieces.js asks for the call itself)
       async writeFrom(path, pieces, opts) {
         await slow.writeFrom(path, pieces, opts);
-        const head = await pieces.slice(0, Math.min(first, pieces.size)); // 30.11.: was named `first` like the size it is cut by – the call threw after every file it had written
+        const head = await pieces.slice(0, Math.min(first, pieces.size)); // 30.11.: was named `first` like the size it is cut by – the call threw after every wavelet it had written
         await keep(path, head instanceof Uint8Array || typeof head === 'string' ? head : new Uint8Array(await head.arrayBuffer()));
       },
     } : {}),

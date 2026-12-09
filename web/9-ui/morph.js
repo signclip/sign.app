@@ -1,17 +1,17 @@
 // morph.js — bring what is on the page to a new HTML text by changing only what differs (26.11.).
 //
 // Purpose:   Similar was written anew as a whole whenever anything in it changed (a picture arrived, the window's form
-//            moved under two fingers): every tile was a new element, so its "appear" motion began again each time –
-//            the cloud trembled (user, 26.11.: "zittert"). Here an element that is still there stays the same element:
-//            only its attributes and texts are set. So a motion plays once, when a thing really is new, and a tile
+//            moved under two fingers): every card was a new element, so its "appear" motion began again each time –
+//            the lagoon trembled (user, 26.11.: "zittert"). Here an element that is still there stays the same element:
+//            only its attributes and texts are set. So a motion plays once, when a thing really is new, and a card
 //            follows the window's form frame by frame without blinking.
 //            What is "the same element": the same data-key, else the same data-role, else the same tag at the same
 //            position among the unnamed ones. Elements keep the order of the new text (what comes later lies on top).
 //            An element marked data-ghost (28.11., turn.js) is left alone: not matched, not removed.
 // In / out:  morph(element, html) – the element's children afterwards are as html says
 // Depends:   browser (template element)
-// Test:      needs a page; checked in Chrome as a phone (tiles stay the same nodes while the form changes)
-// Limits:    walks every node once (40 tiles ≈ 400 nodes, < 1 ms); a keyed element that moved is taken out and put in
+// Test:      needs a page; checked in Chrome as a phone (cards stay the same nodes while the form changes)
+// Limits:    walks every node once (40 cards ≈ 400 nodes, < 1 ms); a keyed element that moved is taken out and put in
 //            again by the browser (its motion then begins anew) – only when the order really changed.
 
 const keyOf = (n) => (n.nodeType === 1 ? n.dataset?.key ?? n.dataset?.role ?? null : null);

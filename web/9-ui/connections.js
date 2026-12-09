@@ -25,8 +25,8 @@
 //            here. Read out of it: numbers, addresses, accounts, links as connections · nickname, organisation, title,
 //            birthday, note as her description · the contacts app's groups as groups: CATEGORIES (Android, Google –
 //            "myContacts" is everyone, no group) or a group card naming its members (Apple, iCloud, Nextcloud); a card
-//            in no group belongs to the group called like its file (a WhatsApp group's members exported as "Chor.vcf"
-//            = the group Chor) · its pictures as bytes (the caller keeps them as files).
+//            in no group belongs to the group called like its wavelet (a WhatsApp group's members exported as "Chor.vcf"
+//            = the group Chor) · its pictures as bytes (the caller keeps them as wavelets).
 //            Several people may have one name: a contact is never found by its name alone. A card is a contact kept
 //            when the contacts app's own id (UID) is the same, else when the name is the same and one number, address
 //            or account is shared; anything else is a new contact. A someone in a group gets a contact's ring when
@@ -173,7 +173,7 @@ const isContact = (key) => String(key).startsWith('c:');
 const valueKey = (c) => `${c.kind === 'text' ? 'call' : c.kind}:${c.value}`; // one number is one number, whether it rings or takes a message
 /** A new contact's key: 16 hex characters by chance – never her name (several may have one). */
 export const newKey = () => `c:${[...globalThis.crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
-const ABOUT_FILE = new Set(['VERSION', 'PRODID', 'REV']); // said about the file, not about her
+const ABOUT_FILE = new Set(['VERSION', 'PRODID', 'REV']); // said about the wavelet, not about her
 const EVERYONE = /^(mycontacts|my contacts|meine kontakte)$/i; // Google writes it on every card: no group, it is all of them
 const bare = (uid) => String(uid ?? '').trim().replace(/^urn:uuid:/i, '').toLowerCase();
 const packed = (p) => [p.name, p.parts?.length ? p.parts : [p.value ?? ''], p.types ?? [], p.params ?? {}];
@@ -202,7 +202,7 @@ function connectionsOf(props) {
 
 /**
  * A whole card → what Sign keeps of it. Nothing is dropped: props is the card itself (every property but the pictures
- * written into it, which come back as bytes, and VERSION, PRODID, REV, which speak of the file).
+ * written into it, which come back as bytes, and VERSION, PRODID, REV, which speak of the wavelet).
  * → { uid, label, names (other names she goes by), groups (the contacts app's groups), about: { org, title, born,
  *     note }, list: [connection], pictures: [{ bytes, mime }], props: [[name, parts, types, params]] }
  */
@@ -259,7 +259,7 @@ function keptAs(look, next, c) {
 }
 
 /**
- * Many cards kept. group: what a card belongs to that names no group itself (the name of its file). A file or group
+ * Many cards kept. group: what a card belongs to that names no group itself (the name of its wavelet). A wavelet or group
  * called like the messenger whose numbers it lists gives every number written with its country (+49 …) a chat as well.
  * → { all, came, fresh (new contacts), without (cards with nothing to call them by), pictures: [{ key, bytes, mime }] }
  */
@@ -279,7 +279,7 @@ export function putContacts(all, cards, now = Date.now(), { group = null, key = 
     if (chats) for (const x of [...c.list]) if ((x.kind === 'call' || x.kind === 'text') && x.value.startsWith('+') && !c.list.some((y) => y.kind === 'chat' && y.value.endsWith(x.value.slice(1)))) c.list.push({ kind: 'chat', value: `https://wa.me/${x.value.slice(1)}`, via: 'wa.me' });
     const at = keptAs(look, next, c) ?? key(), had = next[at];
     if (!had) fresh++;
-    const groups = c.groups.length ? c.groups : [...new Set([...(had?.groups ?? []), ...(group ? [group] : [])])]; // the contacts app says how it is now; a card without groups stays where it was and joins its file's
+    const groups = c.groups.length ? c.groups : [...new Set([...(had?.groups ?? []), ...(group ? [group] : [])])]; // the contacts app says how it is now; a card without groups stays where it was and joins its wavelet's
     next[at] = { ...had, uid: c.uid ?? had?.uid ?? null, label: c.label, names: c.names, groups, about: { ...(had?.about ?? {}), ...c.about }, list: merged(had?.list ?? [], c.list), props: sameCard(had, c) ? c.props : joined(had?.props ?? [], c.props), pictures: had?.pictures ?? [], at: now };
     if (next[at].uid) look.uids.set(bare(next[at].uid), at);
     named(at, c.label);

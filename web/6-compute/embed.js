@@ -1,6 +1,6 @@
 // embed.js — vectors by EmbeddingGemma 2: what a take says and shows, as numbers in one space, so that similar is near.
 //
-// Purpose:   3-index/vectors.js keeps vectors and finds the nearest; this file makes them (27.11., user:
+// Purpose:   3-index/vectors.js keeps vectors and finds the nearest; this wavelet makes them (27.11., user:
 //            "Embeddinggemma2 wie nutzen bauen"). One model for text, pictures and sound, so a typed word finds a
 //            visual and a picture finds a text – in over 100 languages, without anyone naming the take first:
 //              the text of a take (:x, typed or by Whisper)   text(words)                  one vector
@@ -18,7 +18,7 @@
 // In / out:  loadEmbed({ hash, gpu }) → { label, text(words, { query }), picture(blob), close() } – vectors as Float32Array
 //            embedTake({ engine, text, stills }) → { text, visual: [whole, picture 1, …] } · rowsOf(…) → rows for put()
 // Depends:   the library in lib/litert-lm/ (@litert-lm/core 0.20.0; its helper @litertjs/wasm-utils through the
-//            page's import map, page.html) and the model file beside it – loaded only when loadEmbed is called
+//            page's import map, page.html) and the model wavelet beside it – loaded only when loadEmbed is called
 // Test:      tests/compute.test.mjs (a library of the test's own, the vectors table of 3-index) · the real library:
 //            `node gateway/compute.mjs try` in a browser on the server
 // Limits:    on the page itself, not in a worker (the library names its helper by a bare name; only a page's import
@@ -26,8 +26,8 @@
 //            runtime is 23–36 MB (four of them, 116 MB, the browser picks one), the model several hundred MB: beside
 //            the app on a server, never inside the APK · memory: Google names ≈ 0.57 GB for the whole model on a
 //            Pixel 11 Pro; in a browser not measured · the library takes no video in a browser yet (hence
-//            pictures) · sound (:a) is not given in yet · without `hash` the model file is read whole once more
-//            for its label · not run with the real model here: its file could not be fetched where this was written.
+//            pictures) · sound (:a) is not given in yet · without `hash` the model wavelet is read whole once more
+//            for its label · not run with the real model here: its wavelet could not be fetched where this was written.
 
 export const VERSION = '0.20.0', SIZE = 256, STILLS = 8;
 export const LIBRARY = new URL('../lib/litert-lm/dist/index.js', import.meta.url).href;
@@ -37,7 +37,7 @@ export const MODEL = new URL('../lib/litert-lm/embeddinggemma-2.litertlm', impor
 /** A text that is kept (found later) and a text that asks, each with the words the model was trained to expect. */
 export const asDocument = (words) => `task: search result | text: ${String(words).trim()}`;
 export const asQuery = (words) => `task: search query | text: ${String(words).trim()}`;
-/** model, size, the first 8 hex of the model file's SHA-256 – as it stands in a vector's echo. */
+/** model, size, the first 8 hex of the model wavelet's SHA-256 – as it stands in a vector's echo. */
 export const labelOf = (hash, size = SIZE) => `embeddinggemma 2 ${size} ${String(hash).slice(0, 8).toUpperCase()}`;
 
 const unit = (v) => { let s = 0; for (const x of v) s += x * x; s = Math.sqrt(s) || 1; return Float32Array.from(v, (x) => x / s); };
@@ -49,7 +49,7 @@ export function middle(vectors) {
 }
 
 /**
- * The engine. hash: SHA-256 of the model file as hex, when the caller knows it (a server reads it from its disk) ·
+ * The engine. hash: SHA-256 of the model wavelet as hex, when the caller knows it (a server reads it from its disk) ·
  * gpu: a graphics card computes (WebGPU) · core: the library, given in by a test.
  */
 export async function loadEmbed({ library = LIBRARY, wasm = WASM, model = MODEL, hash = null, size = SIZE, gpu = false, core = null } = {}) {

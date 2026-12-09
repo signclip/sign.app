@@ -1,5 +1,5 @@
 // gestures-take.js — what a gesture means where it starts (16.11.): button, arcs, line, context row, Similar, picture,
-// and in the sharing menu the engine's roles (squeezed below 75 % = it closes, 01.12.). One finger = start spot + direction; two fingers = spread or squeeze.
+// and in the sharing menu the engine's roles (squeezed below 75 % = it closes, 01.12.). One finger = start dune + direction; two fingers = spread or squeeze.
 //
 //   button   tap: start · pause · go on (on an earlier take: play / pause) · ready (nothing runs): ← = one picture, kept ·
 //            ↑ = one picture, straight to sharing (21.11., instead of the photo dot) · ← keep / the next · → the one
@@ -16,7 +16,7 @@
 //            squeeze two takes together = joined
 //   row      tap = write (where: between two elements, into a bubble, at the end) · the preset "Name" pulled down = away
 //   above    spread above the take, or a tap there (26.11.) = Similar comes (spread again: full), squeeze = it goes;
-//            a tile tapped = single view
+//            a card tapped = single view
 //   Similar  the four senses in one row at the top (27.11.): tap = its rail opens at its edge, again = closed, held =
 //            over everything; spread two fingers at an edge = its rail opens too (26.11.) ·
 //            a value tapped = chosen (calendar: a second one = from … to) · the arrow at its head = the order turns ·
@@ -38,8 +38,9 @@ import { lineSlots, slotPx, onTake, similarSide, onArc, timeline, wideButton, ST
 import { zoomed, tapFilter, turnOrder, setFilter, panWithin } from './similar-view.js';
 import { underStroke, twisted, ZOOM_MAX, TWIST, BRUSH } from './similar-lagoon.js';
 import { towards } from './connections.js';
-import { SPACE, shownView, mapHexes } from './paint-over.js';
-import { showRipple, stopRipple } from './ripple.js';
+import { SPACE, shownView, mapHexes, mapGlobe } from './paint-over.js';
+import { globeTurn } from './dune-map.js';
+import { showWave, stopWave } from './map-wave.js';
 import { MAP_RES, resSeen } from './dune-map.js';
 import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, edgeOf, railsOpen, openRail, closeZone, openCell, LADDERS, LIGHT, movedLetters } from './similar-zoom.js';
 import { arrange, layoutOf, arrangementOf, TURN, LINES_FIRST, withLantern } from './similar-arrange.js';
@@ -75,7 +76,7 @@ export function gesturesOf(A) {
   let zooming = null; // the zoom in time at the start of a pinch on one side of the mark (20.11.)
 
   let rowAt = null; // where the finger is that came from the context row
-  // a spot written under the map (30.11., user: „Möglichkeit zu schreiben unten: Städte oder ///“): Enter = chosen
+  // a dune written under the map (30.11., user: „Möglichkeit zu schreiben unten: Städte oder ///“): Enter = chosen
   document.addEventListener?.('keydown', (e) => {
     const el = e.target;
     if (e.key !== 'Enter' || !el?.classList?.contains('map-write')) return;
@@ -90,7 +91,7 @@ export function gesturesOf(A) {
   function onEvent(ev, e) {
     if (/^(direct|dword|dsign):/.test(ev.role ?? '')) return A.direct?.gesture(ev) ?? null; // a bubble of a direct connection at the top, or one of her words (30.11.)
     if (shutByPinch) { if (ev.type === 'pinch') { if (ev.phase === 'end') shutByPinch = false; return null; } shutByPinch = false; } // the rest of the squeeze that closed the menu zooms nothing behind it
-    if (A.st.share) return sharing(ev, e);
+    if (A.st.share && !(A.data.overShare && A.st.filters.full)) return sharing(ev, e); // the map opened from the row in the menu (08.12.): its own gestures
     if (A.cove?.owns(ev) && !(ev.type === 'pinch' && edgeOf(ev.at, innerWidth, A.L?.k ?? 1))) return A.cove.gesture(ev); // cove (05.12.): scroll, zoom across, the overview, a card = its takes; two fingers upright at the screen's edge = the letters' or the date's rail (06.12.)
     if (ev.type === 'drag' && inRow(ev.role ?? '')) rowAt = { x: ev.x, y: ev.y }; else if (ev.type === 'tap' || ev.type === 'drag-end') rowAt = null;
     if (inGraph(ev)) { const done = graphTurn(ev); if (done !== undefined) return done; } // the graph in space turned (28.11.)
@@ -99,24 +100,25 @@ export function gesturesOf(A) {
     if (ev.type === 'pinch') { const done = mapPinch(ev); if (done !== undefined) return done; } // two fingers on a map: it moves and grows (30.11.)
     // held on ◎ = the map large, as on A and ◷ (01.12., user: „konsistente UI“); the own position shows by itself, no switch on the map (02.12.)
     if (ev.role === 'map:write') { if (ev.type === 'tap') { const el = document.elementFromPoint(ev.x, ev.y)?.closest?.('.map-write'); el?.focus(); } return null; } // the line under the map: the phone's keyboard (30.11.)
-    if (ev.type === 'hold' && onMapRole(ev.role) && (A.st.filters.full === 'spot' || ev.role !== 'over')) { areaStroke = strokeOn(ev); if (areaStroke) { navigator.vibrate?.(8); areaStroke.ripple = rippleHere(ev, areaStroke.el, 'out'); return null; } } // held on the map: a finger drawn from here marks areas (02.12.); held on a chosen area: the rings of nearness run out (06.12.)
-    if (areaStroke && ev.type === 'drag') { if (!areaStroke.moved) { areaStroke.moved = true; if (areaStroke.ripple) stopRipple(); markArea(areaStroke.at); } return markArea(ev); }
+    if (ev.type === 'hold' && onMapRole(ev.role) && (A.st.filters.full === 'dune' || ev.role !== 'over')) { areaStroke = strokeOn(ev); if (areaStroke) { navigator.vibrate?.(8); areaStroke.wave = waveHere(ev, areaStroke.el, 'out'); return null; } } // held on the map: a finger drawn from here marks areas (02.12.); held on a chosen area: the rings of nearness run out (06.12.)
+    if (areaStroke && ev.type === 'drag') { if (!areaStroke.moved) { areaStroke.moved = true; if (areaStroke.wave) stopWave(); markArea(areaStroke.at); } return markArea(ev); }
     if (areaStroke && ev.type === 'release') { // held and let go without moving: the map fitted again (30.11.); after the rings: they run back in (06.12.)
       const s = areaStroke, id = s.el.dataset.map, was = A.data.looks?.[id];
       strokeOff();
-      if (s.ripple && !s.moved) { rippleHere(s.at, s.el, 'in'); return null; }
+      if (s.wave && !s.moved) { waveHere(s.at, s.el, 'in'); return null; }
       if (s.moved || !was || (was.zoom === 1 && !was.dx && !was.dy)) return null;
       A.data.looks = { ...A.data.looks, [id]: { zoom: 1, dx: 0, dy: 0 } }; navigator.vibrate?.(8); return A.paint();
     }
-    if (A.st.space?.on && A.st.filters.full === 'spot' && /^(over$|rail:spot$)/.test(ev.role ?? '') && ['drag', 'drag-end', 'swipe'].includes(ev.type)) return spaceTurn(ev); // in space: one finger on the empty map turns and tilts it
+    if (/^(over$|rail:dune$)/.test(ev.role ?? '') && ['drag', 'drag-end', 'swipe'].includes(ev.type)) { const turned = turnGlobe(ev); if (turned !== undefined) return turned; } // one finger on the empty globe turns it (06.12.)
+    if (A.st.space?.on && A.st.filters.full === 'dune' && /^(over$|rail:dune$)/.test(ev.role ?? '') && ['drag', 'drag-end', 'swipe'].includes(ev.type)) return spaceTurn(ev); // in space: one finger on the empty map turns and tilts it
     if (A.st.filters.full && railsOpen(A.st.filters).includes(A.st.filters.full) && (A.st.similar === 'many' || A.st.similar === 'full')) return over(ev); // a sense over everything (26.11.)
     if (A.data.ranging) return ranging(ev);
-    if (/^(value:spot:|rail:spot$|over$)/.test(ev.role ?? '') && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) { const drawn = drawSpots(ev); if (drawn !== undefined) return drawn; } // a finger drawn over the map's hexagons marks them (29.11.); none met = the swipe means what it meant
+    if (/^(value:dune:|rail:dune$|over$)/.test(ev.role ?? '') && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) { const drawn = drawDunes(ev); if (drawn !== undefined) return drawn; } // a finger drawn over the map's hexagons marks them (29.11.); none met = the swipe means what it meant
     if ((ev.role ?? '').startsWith('initial:') && railsOpen(A.st.filters).includes('initial') && (ev.type === 'drag' || ev.type === 'drag-end' || (ev.type === 'swipe' && ev.dir !== 'left'))) return drawLetters(ev); // drawn along the letters' rail (28.11.); to the left = pushed out
     if ((ev.role ?? '').startsWith('period:') && railsOpen(A.st.filters).includes('date') && (ev.type === 'drag' || ev.type === 'drag-end' || (ev.type === 'swipe' && ev.dir !== 'right'))) return drawSpan(ev); // a finger drawn along the date's rail (27.11.); to the right = pushed out, closed as before
     if (ev.type === 'hold' && ev.role === 'window' && (A.st.similar === 'many' || A.st.similar === 'single')) { A.data.ranging = true; navigator.vibrate?.(10); return A.paint(); } // how far Similar looks: the rings with sectors (21.11.)
     const inStack = (e) => A.L.stackRows > 0 && e.y > A.L.button.y && e.y < A.L.cy - A.L.ry; // the band between the button and the window
-    if (A.data.fan && ev.type !== 'pinch' && (A.st.similar === 'closed' || (ev.role ?? '').startsWith('fan:') || inStack(ev))) return fan(ev); // the stacked lines: a take = that line, elsewhere = closed; with the lagoon open its rails and tiles stay its own (27.11.)
+    if (A.data.fan && ev.type !== 'pinch' && (A.st.similar === 'closed' || (ev.role ?? '').startsWith('fan:') || inStack(ev))) return fan(ev); // the stacked lines: a take = that line, elsewhere = closed; with the lagoon open its rails and cards stay its own (27.11.)
     if (lasso && ['drag', 'drag-end', 'swipe', 'tap'].includes(ev.type)) return drawLasso(ev); // drawn round in the lagoon (04.12.)
     if (ev.type === 'hold' && lagoonHere(ev) && ['screen', 'plane', ''].includes(ev.role ?? '')) { stopGlide(); lasso = [{ x: ev.x, y: ev.y }]; lassoTo = null; A.data.lasso = lasso; brushOver(lasso[0], lasso[0]); navigator.vibrate?.(8); return A.paint(); } // held on the lagoon's ground: what the finger then swipes over is marked (04.12., user: „Bei Lasso halten und drüber wischen ist markieren“ – as on the map)
     if (planeGlide && ['tap', 'hold', 'drag', 'pinch'].includes(ev.type)) { const wasTap = ev.type === 'tap'; stopGlide(); if (wasTap) return null; } // a touch stops the gliding plane; a tap only stops it
@@ -140,7 +142,7 @@ export function gesturesOf(A) {
       if (r === 'line') return A.dispatch({ type: 'select-line', n: A.st.lines.length - 1 });
       if (r.startsWith('old:')) return chooseLine(Number(r.slice(4))); // an older line: it comes to the button, then it is chosen (28.11.)
       if (r.startsWith('take:')) return A.dispatch({ type: 'at', at: Number(r.slice(5)) });
-      if (r.startsWith('tile:')) { // what lies on top of a chain decides where it opens (21.11., user): ?( ) Similar · a line or _() the take window
+      if (r.startsWith('card:')) { // what lies on top of a chain decides where it opens (21.11., user): ?( ) Similar · a line or _() the take window
         const e = A.data.entries[Number(r.slice(5))];
         if (e?.kind === 'search') return A.similar.openSearch(e); // a similar is a view: it opens
         return A.similar.pick(e?.key); // a take, a series, a template: seen in the single view first; dragged into the take = taken over (similar-flow toLine)
@@ -168,19 +170,19 @@ export function gesturesOf(A) {
       if (r === 'screen' && A.L && A.st.strands.x && ev.y > A.L.cy + A.L.R + 10 * A.L.k && Math.abs(ev.x - A.L.cx) < A.L.rx + 60 * A.L.k) return openTyping('context', ev); // anywhere under the bottom arc = write (17.11.)
       if (r.startsWith('xt:') && !A.st.typing && live(A.st) && !A.st.onboard.on && pathOf(r).some((x) => x > 0)) return frontTake(pathOf(r)); // a take further on: it comes first (26.11.)
       if (r.startsWith('sword:') && A.st.similar === 'single') return isOwn(picked()) ? changeOwn(picked()) : wordsOver(); // the words shown single: one's own = written straight (27.11.), someone else's = into the take window (26.11.)
-      if (r.startsWith('tword:')) return wordsOver(A.data.entries?.[Number(r.slice(6))]); // a tile's words in the lagoon: the same (26.11.)
+      if (r.startsWith('tword:')) return wordsOver(A.data.entries?.[Number(r.slice(6))]); // a card's words in the lagoon: the same (26.11.)
       if (inRow(r)) return openTyping(r, ev);
     }
-    if (r.startsWith('tile:') || r === 'single' || (r.startsWith('tword:') && ev.type !== 'tap')) { // a result carried into the take window = it lies there as a line (17.11.; also by its words, 26.11.)
+    if (r.startsWith('card:') || r === 'single' || (r.startsWith('tword:') && ev.type !== 'tap')) { // a result carried into the take window = it lies there as a line (17.11.; also by its words, 26.11.)
       const key = r === 'single' ? A.st.pick : A.data.entries[Number(r.slice(r.indexOf(':') + 1))]?.key;
       // 30.11. (user: „wenn in double view ich wische um nächsten oder vorderen Take, erscheint manchmal das als ausgewählt,
       // als wollte ich auf line ziehen“): what the finger means is decided once, at 14 px – mostly down = carried towards
       // the take window, mostly across = in the single view the next or the one before, in the lagoon a finger drawn over
       // the results marks them (grey; „mehrere in Similar durch drüber wischen auswählen … und dann in line ziehen“)
-      if (ev.type === 'drag' && !A.data.carry && !tileStroke && Math.hypot(ev.dx, ev.dy) > 14) tileStroke = ev.dy > 0 && ev.dy > 1.4 * Math.abs(ev.dx) ? 'carry' : Math.abs(ev.dx) > Math.abs(ev.dy) && r.startsWith('tile:') ? 'mark' : 'none';
-      if (tileStroke === 'mark' && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) { markTiles(ev); if (ev.type !== 'drag') tileStroke = null; return null; }
-      if (ev.type === 'drag' && tileStroke === 'carry') { const many = A.data.marked?.has(key) && A.data.marked.size > 1; A.data.carry = { x: ev.x, y: ev.y, n: many ? A.data.marked.size : 1, pic: (A.data.entries ?? []).find((x) => x.key === key)?.thumb ?? null }; return A.paint(); }
-      if (ev.type !== 'drag') tileStroke = null;
+      if (ev.type === 'drag' && !A.data.carry && !cardStroke && Math.hypot(ev.dx, ev.dy) > 14) cardStroke = ev.dy > 0 && ev.dy > 1.4 * Math.abs(ev.dx) ? 'carry' : Math.abs(ev.dx) > Math.abs(ev.dy) && r.startsWith('card:') ? 'mark' : 'none';
+      if (cardStroke === 'mark' && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) { markCards(ev); if (ev.type !== 'drag') cardStroke = null; return null; }
+      if (ev.type === 'drag' && cardStroke === 'carry') { const many = A.data.marked?.has(key) && A.data.marked.size > 1; A.data.carry = { x: ev.x, y: ev.y, n: many ? A.data.marked.size : 1, pic: (A.data.entries ?? []).find((x) => x.key === key)?.thumb ?? null }; return A.paint(); }
+      if (ev.type !== 'drag') cardStroke = null;
       if ((ev.type === 'swipe' || ev.type === 'drag-end') && A.data.carry) {
         const c = A.data.carry, L = A.L; A.data.carry = null; A.paint();
         const inWindow = inside(L, c.x, c.y, L.ring * 2) || Math.hypot(c.x - L.button.x, c.y - L.button.y) < L.ring * 2;
@@ -209,7 +211,7 @@ export function gesturesOf(A) {
       if (ev.dir === 'down' && r === 'search-off') return A.similar.closeSearch(); // pulled down = away (21.11., user: no ✕)
       if (ev.dir === 'down' && r === 'kinds-off') return A.similar.closeKind();
       if (r.startsWith('xt:') && ev.dir === 'down' && !A.st.onboard.on) return dropTake(pathOf(r)); // a take pushed down: it goes (26.11.)
-      if (inRow(r) && ev.dir === 'up' && !A.st.onboard.on && rowAt) { const onto = takeUnder(rowAt); rowAt = null; if (onto) return wordsOnto(onto); } // let go on a tile of the lagoon or on the element shown single: the written words onto that take (29.11., user)
+      if (inRow(r) && ev.dir === 'up' && !A.st.onboard.on && rowAt) { const onto = takeUnder(rowAt); rowAt = null; if (onto) return wordsOnto(onto); } // let go on a card of the lagoon or on the element shown single: the written words onto that take (29.11., user)
       if (inRow(r) && ev.dir === 'up' && !ev.far && !A.st.onboard.on) return similarByDate(); // ↑ a little: Similar, the chains with these words by date (26.11.)
       if (inRow(r) && ev.dir === 'up' && live(A.st) && !A.st.onboard.on && A.st.context) { // the written series pushed up over the edge (far) = shared as a template (21.11.)
         navigator.vibrate?.(12);
@@ -272,6 +274,11 @@ export function gesturesOf(A) {
       case 'anew': return A.take.anew(); // ↓ a little: the video anew, the context stays (26.11.)
       case 'anew-all': return A.take.anew(true); // ↓ far: the context goes too
       case 'clear-context': navigator.vibrate?.(10); return A.dispatch({ type: 'clear-context' });
+      case 'fresh': { // ↓ not recording (09.12.): a short drop of the window and the row, then everything new
+        navigator.vibrate?.(10);
+        for (const id of ['take', 'row']) { const el = document.getElementById(id); el?.classList.remove('fresh'); void el?.offsetWidth; el?.classList.add('fresh'); setTimeout(() => el?.classList.remove('fresh'), 340); }
+        return A.dispatch({ type: 'fresh' });
+      }
       case 'next': return A.dispatch({ type: 'step', dir: 'left' });
       case 'before': return A.dispatch({ type: 'step', dir: 'right' });
       case 'next-nest': case 'before-nest': navigator.vibrate?.(8); return A.dispatch({ type: 'step', to: nestStep(A.st.lines.at(-1).takes, A.st.at, m.do === 'next-nest' ? 'next' : 'before', leadOf) }); // far: a whole nesting (26.11.)
@@ -334,13 +341,13 @@ export function gesturesOf(A) {
   }
   /**
    * The written words pulled up out of the row and let go on a take (29.11., user: „eigene Takes: darauf ziehen, oder
-   * wenn in double view geöffnet, kann ich hochziehen“): a tile of the lagoon, or the element shown single. They are
+   * wenn in double view geöffnet, kann ich hochziehen“): a card of the lagoon, or the element shown single. They are
    * added to that take's context – no further take: a new chain on top of it with the same picture and sound by
    * reference (take-flow wordsOnElement; someone else's take: my own chain with a reference, hers stays as it is).
    */
   function takeUnder(pt) {
     const role = roleAt(document.elementFromPoint(pt.x, pt.y)) ?? '';
-    if (role.startsWith('tile:') || role.startsWith('tword:')) { const e = (A.data.entries ?? [])[Number(role.split(':')[1])]; return e && !e.kind ? e : null; }
+    if (role.startsWith('card:') || role.startsWith('tword:')) { const e = (A.data.entries ?? [])[Number(role.split(':')[1])]; return e && !e.kind ? e : null; }
     if (role === 'single' || role.startsWith('sword:')) return A.data.picked ?? (A.data.entries ?? []).find((x) => x.key === A.st.pick) ?? null;
     return null;
   }
@@ -377,7 +384,7 @@ export function gesturesOf(A) {
     if (A.player.playing) { A.player.pause(); return A.paint(); }
     const go = (i) => {
       if (A.st.chosenLine !== n || A.st.lines.length - 1 !== n || i >= count(A.st)) { A.data.afterTake = null; return A.dispatch({ type: 'at', at: count(A.st) }); } // through, or the line no longer chosen: the button free again
-      if (A.st.lines[n].takes[i]?.saving) return go(i + 1); // still being written: it has no file to play yet
+      if (A.st.lines[n].takes[i]?.saving) return go(i + 1); // still being written: it has no wavelet to play yet
       A.data.afterTake = Object.assign(() => go(i + 1), { at: i });
       return A.st.at === i ? A.showAt() : A.dispatch({ type: 'at', at: i }); // a new st.at plays by itself (app.js)
     };
@@ -583,7 +590,7 @@ export function gesturesOf(A) {
       if (ev.phase !== 'end') return null;
       if (A.st.similar === 'many' || A.st.similar === 'full') { // where it was zoomed: which metadata, how far: how fine (21.11., similar-zoom.js)
         const bundle = [a, b].find((x) => x?.startsWith('bundle:'));
-        const tile = [a, b].find((x) => x?.startsWith('tile:')), te = tile ? A.data.entries?.[Number(tile.slice(5))] : null;
+        const card = [a, b].find((x) => x?.startsWith('card:')), te = card ? A.data.entries?.[Number(card.slice(5))] : null;
         if (te?.kind === 'template' && ev.scale > 1.12) return A.similar.bundleBy(te); // a template spread open: the lagoon bundled by it
         if (bundle && ev.scale > 1.12) return openBundleAt(Number(bundle.slice(7)));
         const held = [a, b].find((x) => /^(cell|area|part):/.test(x ?? ''));
@@ -750,7 +757,7 @@ export function gesturesOf(A) {
   /**
    * One's own result shown single (27.11., user): its words tapped = its context written straight away; a missing arc
    * tapped = only that strand recorded, onto it. It comes to the line (as when carried into the take window) and is
-   * changed there: the new context or strand = a new line on top of its chain, its files stay (take-flow.js retext,
+   * changed there: the new context or strand = a new line on top of its chain, its wavelets stay (take-flow.js retext,
    * addStrand). kind: 'x' (or none) = its context, 'v' | 'a' = that strand.
    */
   async function changeOwn(e, kind = 'x') {
@@ -758,9 +765,9 @@ export function gesturesOf(A) {
     if (kind === 'v' || kind === 'a') return A.take.addStrand(kind) ? null : A.shake('button');
     return openTyping('context'); // the take in the button is the result now: its own context is written (21.11.)
   }
-  /** The words of the result shown single, or of a tile, tapped (26.11., user): its context, as written, comes into the take window as the take now. */
-  async function wordsOver(tile = null) {
-    const e = tile ?? A.data.picked ?? (A.data.entries ?? []).find((x) => x.key === A.st.pick);
+  /** The words of the result shown single, or of a card, tapped (26.11., user): its context, as written, comes into the take window as the take now. */
+  async function wordsOver(card = null) {
+    const e = card ?? A.data.picked ?? (A.data.entries ?? []).find((x) => x.key === A.st.pick);
     const text = (await Promise.resolve(A.media.contextTextOf?.(e?.chain)).catch(() => null)) ?? (e?.words ?? []).map((w) => `(${w})`).join(' ');
     if (!text) return A.shake('context');
     navigator.vibrate?.(8);
@@ -771,7 +778,7 @@ export function gesturesOf(A) {
    * picture, the sound): the row or the context arc = the earlier contexts, the picture arc = the earlier takes with a
    * picture, the sound arc = with sound – one's own takes with that strand, newest first, in Similar's lagoon: the date
    * rail open, the other rails at its edges, bundled by zooming (similar-flow.js earlier). What is typed narrows it;
-   * a tile's words tapped = into the take; squeezed shut = the earlier ones end. kind: 'x' | 'v' | 'a'
+   * a card's words tapped = into the take; squeezed shut = the earlier ones end. kind: 'x' | 'v' | 'a'
    * Which rail opens (02.12., user: „je nach Metadaten-Auswahl nach Datum oder Anfangsbuchstaben“): the letters when they
    * were chosen last (their rail open, or a letter chosen and no date), else the date, newest first.
    */
@@ -899,7 +906,7 @@ export function gesturesOf(A) {
     for (const i of path) nodes = nodes[i]?.items ?? [];
     return nodes.length ? [...path, nodes.length - 1] : null;
   }
-  /** A caret as a spot behind something (or first in its level): what is typed later then stays behind it. */
+  /** A caret as a dune behind something (or first in its level): what is typed later then stays behind it. */
   function duneOf(c) {
     if (c && c.how !== 'in') return c;
     const path = c?.at ?? [], last = lastAt(path);
@@ -968,8 +975,8 @@ export function gesturesOf(A) {
       navigator.vibrate?.(6);
       return A.dispatch({ type: 'filters', filters: { ...f, range: { ...range, [k]: Number(i) } } });
     }
-    if (ev.type === 'hold' && r.startsWith('range:')) { // held: its own choice instead of a range – which sharing points and persons, a period, spots, letters
-      const zone = { w: 'who', t: 'date', o: 'spot', x: 'initial' }[r.split(':')[1]];
+    if (ev.type === 'hold' && r.startsWith('range:')) { // held: its own choice instead of a range – which sharing points and persons, a period, dunes, letters
+      const zone = { w: 'who', t: 'date', o: 'dune', x: 'initial' }[r.split(':')[1]];
       if (!zone) return null;
       A.data.ranging = false;
       if (zone === 'who') return null; // who only at the button (28.11.)
@@ -1007,7 +1014,7 @@ export function gesturesOf(A) {
   }
   /**
    * The plane of all takes moves (29.11., user: „statt +n weiter scrollen oder mich bewegen wie in einer größeren Ebene“):
-   * one finger on the lagoon's ground or across a tile (a tile drawn up or down still goes into the take), two fingers
+   * one finger on the lagoon's ground or across a card (a card drawn up or down still goes into the take), two fingers
    * moved together without spreading (spreading still zooms), while a plane is there (similar-flow.js plane).
    */
   let panFrom = null, panTrack = [], planeGlide = 0;
@@ -1019,7 +1026,7 @@ export function gesturesOf(A) {
     if (ev.type === 'pinch') { const c0 = { x: (ev.at[0].x + ev.at[1].x) / 2, y: (ev.at[0].y + ev.at[1].y) / 2 }; return ev.phase === 'move' && Math.abs(Math.log(ev.scale)) < 0.06 && Math.hypot(ev.centre.x - c0.x, ev.centre.y - c0.y) > 12; } // moved together before they spread: a move, not a zoom
     if (ev.type !== 'drag') return false;
     const r = ev.role ?? '';
-    return r === 'screen' || r === '' || r === 'plane' || (r.startsWith('tile:') && Math.abs(ev.dx) > 1.5 * Math.abs(ev.dy) && Math.abs(ev.dx) > 10);
+    return r === 'screen' || r === '' || r === 'plane' || (r.startsWith('card:') && Math.abs(ev.dx) > 1.5 * Math.abs(ev.dy) && Math.abs(ev.dx) > 10);
   }
   function panBy(ev, how) {
     stopGlide();
@@ -1064,7 +1071,7 @@ export function gesturesOf(A) {
    * = closed, as by pushing the rail out or squeezing it. What was chosen stays chosen and stays written in the row.
    */
   function grip(z) { // tapped (02.12., user: „nur durch Zoomen öffnen … kein Antippen“): opens and closes nothing; ◎ = the own position on/off (searched, shown on the map; tapped again = off)
-    return z === 'spot' ? toggleHere() : null;
+    return z === 'dune' ? toggleHere() : null;
   }
 
   /** The arranged lagoon as it is drawn (similar-arrange.js), to know what a cell, a row or an area holds. */
@@ -1161,7 +1168,7 @@ export function gesturesOf(A) {
     return A.dispatch({ type: 'share', open: true });
   }
   A.chooseWho = (name) => toggleValue('sharing', name); // the engine's tap in that view (sharing-engine.js onChoose)
-  /** A tile of that view spread open = what is inside (28.11.): Similar with this sharing point as who, and only it. */
+  /** A card of that view spread open = what is inside (28.11.): Similar with this sharing point as who, and only it. */
   A.lookInside = (name) => {
     const f = A.st.filters, of = (A.data.similarLists?.reach ?? []).find((x) => x.name === name)?.persons ?? [];
     A.dispatch({ type: 'filters', filters: { ...f, value: { ...f.value, sharing: [name], members: { [name]: of } }, on: { ...f.on, sharing: true }, open: null, full: null } });
@@ -1169,12 +1176,12 @@ export function gesturesOf(A) {
     return null;
   };
   /** Which sense a role on a rail belongs to (the rail itself, its arrow, one of its values). */
-  const OUT = { initial: 'left', date: 'right', spot: 'up', who: 'down' };
+  const OUT = { initial: 'left', date: 'right', dune: 'up', who: 'down' };
   function railOf(r) {
     if (r.startsWith('rail:') || r.startsWith('order:')) return r.slice(r.indexOf(':') + 1);
     if (r.startsWith('initial:')) return 'initial';
     if (r.startsWith('period:')) return 'date';
-    if (r.startsWith('value:spot:')) return 'spot';
+    if (r.startsWith('value:dune:')) return 'dune';
     return null;
   }
   /** The rail goes; what was chosen on it stays chosen (its grip stays filled), the lagoon is no longer bundled by it. */
@@ -1190,15 +1197,15 @@ export function gesturesOf(A) {
     const r = ev.role ?? '', f = A.st.filters, z = f.full, back = () => { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: { ...f, full: null } }); };
     if (ev.type === 'pinch') {
       if (ev.phase !== 'end' || Math.abs(Math.log(ev.scale)) < 0.12) return null;
-      if (z === 'spot') { const g = f.group?.by === 'spot' ? f.group.level : 2; if (ev.scale < 1 && g <= 0) return back(); navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: { ...zoomZone(f, 'spot', ev.scale), full: 'spot' } }); }
+      if (z === 'dune') { const g = f.group?.by === 'dune' ? f.group.level : 2; if (ev.scale < 1 && g <= 0) return back(); navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: { ...zoomZone(f, 'dune', ev.scale), full: 'dune' } }); }
       return ev.scale < 1 ? back() : null;
     }
     if (r.startsWith('initial:') && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) return drawLetters(ev); // the rails beside the large map (06.12.): drawn along, as on their rail
     if (r.startsWith('period:') && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) return drawSpan(ev);
-    if (z === 'spot' && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) { drawSpots(ev); return null; } // a finger drawn over the hexagons marks them (29.11.), as on the rail
+    if (z === 'dune' && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) { drawDunes(ev); return null; } // a finger drawn over the hexagons marks them (29.11.), as on the rail
     if (ev.type !== 'tap') return null;
     if (r === 'full-off') return back();
-    if (r.startsWith('grip:')) return r === 'grip:spot' && z === 'spot' ? toggleHere() : null; // the row at the top: tapped opens nothing (02.12.); ◎ on the large map = the own position on/off
+    if (r.startsWith('grip:')) return r === 'grip:dune' && z === 'dune' ? toggleHere() : null; // the row at the top: tapped opens nothing (02.12.); ◎ on the large map = the own position on/off
     if (r.startsWith('period:')) return period(r.slice(7));
     if (r.startsWith('initial:')) return toggleValue('initial', r.slice(8));
     if (r.startsWith('value:')) { const [, name, id] = r.split(':'); return toggleValue(name, id); }
@@ -1259,8 +1266,8 @@ export function gesturesOf(A) {
   /**
    * Held, then drawn over the map (02.12., user: „Halten und drüber wischen auf Bereich soll dieser markiert werden“):
    * every area the finger passes is marked – with takes in it or none – at the map's step (MAP_RES: 3 · 4 · 5); begun on
-   * a marked one, they are unmarked. Where a hexagon lies under the finger, that one (it may lie shifted off its true spot);
-   * elsewhere the spot under the finger in the view drawn when the finger was held (shownView, kept for the stroke, so
+   * a marked one, they are unmarked. Where a hexagon lies under the finger, that one (it may lie shifted off its true dune);
+   * elsewhere the dune under the finger in the view drawn when the finger was held (shownView, kept for the stroke, so
    * the map holds still) → its cell (where.js cellAt, h3 loaded ahead). A pale line follows the finger; let go = all at once.
    * 05.12. (user: „die Sechsecke lagen … entfernt voneinander und ließen sich nicht smooth drüber wischen und auswählen“):
    * the step follows what the eye sees – the finest whose cell is at least 17 px large in this view (dune-map.js resSeen),
@@ -1268,12 +1275,30 @@ export function gesturesOf(A) {
    * outline in the trail), before the finger lets go.
    */
   let areaStroke = null; // { el, view, rect, ids, to, busy, at, moved, trail, line }
-  const onMapRole = (r) => /^(over$|rail:spot$|value:spot:)/.test(r ?? '');
-  /** Held on a chosen area of a map (06.12.): the rings of nearness from every chosen area (ripple.js). → the overlay or null */
-  function rippleHere(ev, el, dir) {
-    const r = ev.role ?? '', id = r.startsWith('value:spot:') ? r.slice(11) : null, chosen = A.st.filters.value.spot ?? [];
+  const onMapRole = (r) => /^(over$|rail:dune$|value:dune:)/.test(r ?? '');
+  /**
+   * One finger on the empty globe (06.12., user: „Ja die Welt wird zur Kugel“): the earth turns under it – drawn right =
+   * what lay left comes to the middle; up and down tilts it (80° at most). Drawn anew once per frame; let go = it stays.
+   * → undefined = the map under the finger is flat
+   */
+  let globeGrab = null; // { id, from: { lon, lat }, R }
+  function turnGlobe(ev) {
+    if (!globeGrab) {
+      const el = mapUnder({ x: ev.x - (ev.dx ?? 0), y: ev.y - (ev.dy ?? 0) }), g = el?.dataset.map ? mapGlobe(el.dataset.map) : null;
+      if (!g || ev.type !== 'drag') return undefined;
+      globeGrab = { id: el.dataset.map, from: { lon: g.lon, lat: g.lat }, R: g.R, frame: 0 };
+    }
+    const g = globeGrab, look = A.data.looks?.[g.id] ?? { zoom: 1, dx: 0, dy: 0 };
+    A.data.looks = { ...A.data.looks, [g.id]: { ...look, globe: globeTurn(g.from, ev.dx ?? 0, ev.dy ?? 0, g.R) } };
+    if (ev.type !== 'drag') { globeGrab = null; return A.paint(); }
+    if (!g.frame) g.frame = requestAnimationFrame(() => { g.frame = 0; A.paint(); });
+    return null;
+  }
+  /** Held on a chosen area of a map (06.12.): the rings of nearness from every chosen area (map-wave.js). → the overlay or null */
+  function waveHere(ev, el, dir) {
+    const r = ev.role ?? '', id = r.startsWith('value:dune:') ? r.slice(11) : null, chosen = A.st.filters.value.dune ?? [];
     if (!id || !chosen.includes(id) || !el?.dataset.map) return null;
-    return showRipple(el, mapHexes(el.dataset.map), chosen, dir);
+    return showWave(el, mapHexes(el.dataset.map), chosen, dir);
   }
   const mapUnder = (p) => document.elementFromPoint(p.x, p.y)?.closest?.('svg.dune-map') ?? null;
   function strokeOn(ev) {
@@ -1289,14 +1314,14 @@ export function gesturesOf(A) {
     if (!s) return null;
     const line = s.line; line.setAttribute('points', `${line.getAttribute('points')} ${ev.x.toFixed(0)},${ev.y.toFixed(0)}`);
     const fx = (ev.x - s.rect.left) / s.rect.width, fy = (ev.y - s.rect.top) / s.rect.height;
-    if (fx < 0 || fx > 1 || fy < 0 || fy > 1 || (!v && !hex.startsWith('value:spot:'))) return null;
-    const f0 = A.st.filters, level = f0.group?.by === 'spot' ? f0.group.level : 2;
+    if (fx < 0 || fx > 1 || fy < 0 || fy > 1 || (!v && !hex.startsWith('value:dune:'))) return null;
+    const f0 = A.st.filters, level = f0.group?.by === 'dune' ? f0.group.level : 2;
     const res = v ? resSeen(s.rect.height / Math.max(v.lat1 - v.lat0, 1e-9), 17 * (A.L?.k ?? 1), MAP_RES[Math.max(0, Math.min(2, level))]) : MAP_RES[Math.max(0, Math.min(2, level))];
     const where = import('../5-take/where.js');
-    const cell = hex.startsWith('value:spot:') ? Promise.resolve(hex.slice(11)) : where.then((w) => w.cellAt(v.lat1 - fy * (v.lat1 - v.lat0), v.lon0 + fx * (v.lon1 - v.lon0), res));
+    const cell = hex.startsWith('value:dune:') ? Promise.resolve(hex.slice(11)) : where.then((w) => w.cellAt(v.lat1 - fy * (v.lat1 - v.lat0), v.lon0 + fx * (v.lon1 - v.lon0), res));
     s.busy = s.busy.then(() => cell).then(async (id) => {
       if (!id || s.ids.includes(id)) return;
-      s.to ??= !(A.st.filters.value.spot ?? []).includes(id);
+      s.to ??= !(A.st.filters.value.dune ?? []).includes(id);
       s.ids.push(id); navigator.vibrate?.(4);
       if (!v) return;
       const poly = await where.then((w) => w.outlineOf(id)).catch(() => null); // its outline under the finger at once, in the view the stroke holds still
@@ -1314,8 +1339,8 @@ export function gesturesOf(A) {
     s.trail.remove();
     return s.busy.then(() => {
       if (!s.ids.length) return;
-      const f = A.st.filters, now = f.value.spot ?? [], next = s.to ? [...new Set([...now, ...s.ids])] : now.filter((x) => !s.ids.includes(x));
-      A.dispatch({ type: 'filters', filters: { ...setFilter(f, 'spot', next), on: { ...f.on, spot: next.length > 0 } } });
+      const f = A.st.filters, now = f.value.dune ?? [], next = s.to ? [...new Set([...now, ...s.ids])] : now.filter((x) => !s.ids.includes(x));
+      A.dispatch({ type: 'filters', filters: { ...setFilter(f, 'dune', next), on: { ...f.on, dune: next.length > 0 } } });
     });
   }
   /** The own position on the map on/off (29.11.; 02.12.: by tapping ◎ while its map is shown), kept in the settings. */
@@ -1348,14 +1373,14 @@ export function gesturesOf(A) {
    */
   let edgePinch = null; // null = not decided · false = not at an edge · 'initial' | 'date'
   function fullEdge(ev) {
-    if (A.st.filters.full !== 'spot' || !railsOpen(A.st.filters).includes('spot')) { edgePinch = null; return undefined; }
+    if (A.st.filters.full !== 'dune' || !railsOpen(A.st.filters).includes('dune')) { edgePinch = null; return undefined; }
     if (edgePinch === null && !mapGrab) edgePinch = edgeOf(ev.at, innerWidth, A.L?.k ?? 1) ?? false;
     const side = edgePinch;
     if (ev.phase === 'end') edgePinch = null;
     if (!side) return undefined;
     if (ev.phase !== 'end') return null;
     const f = A.st.filters;
-    if (ev.scale > 1 + LIGHT || (ev.scale < 1 - LIGHT && railsOpen(f).includes(side))) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: { ...passSingle(zoomZone(f, side, ev.scale), f, A.data.entries ?? []), full: 'spot' } }); }
+    if (ev.scale > 1 + LIGHT || (ev.scale < 1 - LIGHT && railsOpen(f).includes(side))) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: { ...passSingle(zoomZone(f, side, ev.scale), f, A.data.entries ?? []), full: 'dune' } }); }
     return null;
   }
   function mapPinch(ev) {
@@ -1377,8 +1402,8 @@ export function gesturesOf(A) {
     if (ev.phase !== 'end' && (ev.scale < MAP_SHUT || (g.id === 'rail-map' && ev.scale > 1 / SHUT))) { // one squeeze below 75 % = closed, one spread past 133 % on the rail = large (02.12., user: „mehrfach bis 75 % verkleinern, einmal mehr – dann schließt“); less = the map zooms, as often as wanted
       g.el.style.transform = ''; mapGrab = null; shutByPinch = true; navigator.vibrate?.(8);
       const f = A.st.filters;
-      if (ev.scale > 1) return gripFull('spot');
-      return g.id === 'rail-map' ? closeRail('spot') : A.dispatch({ type: 'filters', filters: { ...f, full: null } });
+      if (ev.scale > 1) return gripFull('dune');
+      return g.id === 'rail-map' ? closeRail('dune') : A.dispatch({ type: 'filters', filters: { ...f, full: null } });
     }
     const sx = g.el.viewBox.baseVal.width / g.rect.width || 1, cNow = { x: (ev.centre.x - g.rect.left) * sx, y: (ev.centre.y - g.rect.top) * sx };
     const zoom = g.base.zoom * ev.scale, s = zoom / g.base.zoom; // free (30.11., user: „viel Bewegung frei, keine Limitierungen“): as large or as small as the fingers make it
@@ -1390,7 +1415,7 @@ export function gesturesOf(A) {
     const C = { x: g.el.viewBox.baseVal.width / 2, y: g.el.viewBox.baseVal.height / 2 };
     const look = { zoom, dx: Math.round(cNow.x - C.x + s * (C.x + g.base.dx - g.c0.x)), dy: Math.round(cNow.y - C.y + s * (C.y + g.base.dy - g.c0.y)) };
     A.data.looks = { ...(A.data.looks ?? {}), [g.id]: look };
-    requestAnimationFrame(() => requestAnimationFrame(() => A.similar.landFor?.(g.id))); // the land where the map lies now – after it is drawn there (02.12.: read before, it loaded the old view: tiles missing round it)
+    requestAnimationFrame(() => requestAnimationFrame(() => A.similar.landFor?.(g.id))); // the land where the map lies now – after it is drawn there (02.12.: read before, it loaded the old view: cards missing round it)
     g.el.style.transform = '';
     mapGrab = null;
     navigator.vibrate?.(4);
@@ -1423,7 +1448,7 @@ export function gesturesOf(A) {
     if (!lagoonFrom && !lagoonHere(ev)) return undefined;
     const L = A.L, C = A.similar.plane?.();
     if (!C?.lagoon) { lagoonFrom = null; return undefined; }
-    if (!lagoonFrom && ([a, b].some((x) => /^(bundle:|tile:|cell:|area:|part:|rail:|value:|period:|initial:)/.test(x ?? '')) || zoneOf(L.similarBox, ev.centre, L.k))) return undefined; // the rails and what is held keep their zoom
+    if (!lagoonFrom && ([a, b].some((x) => /^(bundle:|card:|cell:|area:|part:|rail:|value:|period:|initial:)/.test(x ?? '')) || zoneOf(L.similarBox, ev.centre, L.k))) return undefined; // the rails and what is held keep their zoom
     const view = A.data.lagoonView ?? { zoom: 1, yaw: 0, pitch: 0 };
     lagoonFrom ??= { zoom: view.zoom ?? 1, pan: { ...(A.data.pan ?? { x: 0, y: 0 }) } };
     const z0 = lagoonFrom.zoom, z = Math.max(1, Math.min(ZOOM_MAX, z0 * ev.scale)), twist = twistOf(ev.at, ev.now);
@@ -1465,10 +1490,10 @@ export function gesturesOf(A) {
    * Results marked by a finger drawn over them in the lagoon (30.11.): the first one met decides – unmarked = marking,
    * marked = unmarking – as on the map; grey behind them; carried, they go together. Similar closed = none marked.
    */
-  let tileStroke = null, markTo = null;
-  function markTiles(ev) {
-    const role = Number.isFinite(ev.x) && Number.isFinite(ev.y) ? roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '' : '', e = role.startsWith('tile:') ? A.data.entries?.[Number(role.slice(5))] : null; // a lifted finger has no point
-    const first = ev.role?.startsWith('tile:') ? A.data.entries?.[Number(ev.role.slice(5))] : null;
+  let cardStroke = null, markTo = null;
+  function markCards(ev) {
+    const role = Number.isFinite(ev.x) && Number.isFinite(ev.y) ? roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '' : '', e = role.startsWith('card:') ? A.data.entries?.[Number(role.slice(5))] : null; // a lifted finger has no point
+    const first = ev.role?.startsWith('card:') ? A.data.entries?.[Number(ev.role.slice(5))] : null;
     A.data.marked ??= new Set();
     if (markTo == null && first) { markTo = !A.data.marked.has(first.key); if (markTo) A.data.marked.add(first.key); else A.data.marked.delete(first.key); }
     if (e && markTo != null && A.data.marked.has(e.key) !== markTo) { if (markTo) A.data.marked.add(e.key); else A.data.marked.delete(e.key); navigator.vibrate?.(4); }
@@ -1478,22 +1503,22 @@ export function gesturesOf(A) {
   /** The hexagon whose middle lies nearest to the finger, at most 1.3 × its own reach away (≥ 22 px) → its role or ''. */
   function hexNear(ev) {
     let best = '', far = Infinity;
-    for (const g of mapUnder(ev)?.querySelectorAll('[data-role^="value:spot:"]') ?? []) {
+    for (const g of mapUnder(ev)?.querySelectorAll('[data-role^="value:dune:"]') ?? []) {
       const r = g.getBoundingClientRect(), d = Math.hypot(ev.x - (r.left + r.width / 2), ev.y - (r.top + r.height / 2));
       if (d < far && d <= Math.max(22, 0.65 * Math.max(r.width, r.height))) { far = d; best = g.dataset.role; }
     }
     return best;
   }
-  function drawSpots(ev) {
+  function drawDunes(ev) {
     if (ev.type !== 'drag') { // lifted: what was marked stays – pushed and back on the hexagon it came down on = let go (06.12.)
       const had = duneStroke; duneStroke = null;
-      if (had?.push && had.moved && had.last === had.from) { navigator.vibrate?.(6); const f = A.st.filters; return A.dispatch({ type: 'filters', filters: { ...setFilter(f, 'spot', []), on: { ...f.on, spot: false } } }); }
+      if (had?.push && had.moved && had.last === had.from) { navigator.vibrate?.(6); const f = A.st.filters; return A.dispatch({ type: 'filters', filters: { ...setFilter(f, 'dune', []), on: { ...f.on, dune: false } } }); }
       return had?.done.size || had?.push ? null : undefined;
     }
-    const under = roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '', at = under.startsWith('value:spot:') ? under : hexNear(ev); // beside a hexagon or between two (05.12.): the one whose middle the finger is nearest to, within a hexagon's reach – a stroke begins and goes on smoothly
-    const met = [...(!duneStroke && (ev.role ?? '').startsWith('value:spot:') ? [ev.role] : []), ...(at.startsWith('value:spot:') ? [at] : [])].map((r) => r.slice(11)); // the hexagon the finger came down on counts, even when it has left it already
+    const under = roleAt(document.elementFromPoint(ev.x, ev.y)) ?? '', at = under.startsWith('value:dune:') ? under : hexNear(ev); // beside a hexagon or between two (05.12.): the one whose middle the finger is nearest to, within a hexagon's reach – a stroke begins and goes on smoothly
+    const met = [...(!duneStroke && (ev.role ?? '').startsWith('value:dune:') ? [ev.role] : []), ...(at.startsWith('value:dune:') ? [at] : [])].map((r) => r.slice(11)); // the hexagon the finger came down on counts, even when it has left it already
     if (!met.length) return duneStroke ? null : undefined;
-    const f = A.st.filters, now = f.value.spot ?? [];
+    const f = A.st.filters, now = f.value.dune ?? [];
     // came down on what is chosen (06.12., user: „einen Bereich markieren und dann diesen über … Karte bewegen und in Echtzeit sehen“):
     // the whole choice goes with the finger, hexagon by hexagon (where.js shiftedNow); h3 not loaded yet = as before
     if (!duneStroke && now.includes(met[0]) && now.length) duneStroke = { push: { base: [...now] }, from: met[0], last: met[0], moved: false, to: false, done: new Set() };
@@ -1502,14 +1527,14 @@ export function gesturesOf(A) {
       if (here === duneStroke.last) return null;
       duneStroke.last = here; duneStroke.moved = true;
       const next = shiftedNow(duneStroke.push.base, duneStroke.from, here);
-      if (!next) { duneStroke.push = null; } else { navigator.vibrate?.(3); return A.dispatch({ type: 'filters', filters: { ...setFilter(f, 'spot', next), on: { ...f.on, spot: next.length > 0 } } }); }
+      if (!next) { duneStroke.push = null; } else { navigator.vibrate?.(3); return A.dispatch({ type: 'filters', filters: { ...setFilter(f, 'dune', next), on: { ...f.on, dune: next.length > 0 } } }); }
     }
     duneStroke ??= { to: !now.includes(met[0]), done: new Set() };
     let next = now;
     for (const id of met) { if (duneStroke.done.has(id)) continue; duneStroke.done.add(id); if (next.includes(id) !== duneStroke.to) next = duneStroke.to ? [...next, id] : next.filter((x) => x !== id); }
     if (next === now) return null;
     navigator.vibrate?.(4);
-    return A.dispatch({ type: 'filters', filters: { ...setFilter(f, 'spot', next), on: { ...f.on, spot: next.length > 0 } } });
+    return A.dispatch({ type: 'filters', filters: { ...setFilter(f, 'dune', next), on: { ...f.on, dune: next.length > 0 } } });
   }
   /**
    * A finger drawn along the letters' rail (28.11., as on the date's): from where it came down to where it is = those
@@ -1583,15 +1608,35 @@ export function gesturesOf(A) {
     setTimeout(() => { A.data.rise = false; A.engine?.handlers?.down(fake('sp:0')); A.engine?.handlers?.swipe('up'); A.paintSharing(); }, 320);
     return null;
   }
+  /** My own circle and the start check (09.12., user: „keine Einstellungen … smooth über Gesten“, open-ask.js): ↓ = Sign
+   *  closes now, the veil falls over the window – when nothing is asked yet, the chips come instead; ← or → = the chips
+   *  above my circle: device · gestures · knowledge, lit when on, a tap turns one · „zu“. */
+  async function openOwn(dir) {
+    if (!A.open) return null;
+    if (dir === 'down' && (await A.open.lock())) { navigator.vibrate?.(10); return A.engine?.show(false); } // a tap on the veil asks (WebAuthn wants a touch first)
+    const c = document.querySelector('[data-role="sp:0"]')?.getBoundingClientRect();
+    const { openChips } = await import('./open-ask.js');
+    return openChips(A.open, { at: c ? { x: c.left + c.width / 2, y: c.top } : { x: innerWidth / 2, y: innerHeight / 2 }, say: A.t });
+  }
   function sharing(ev, e) {
     const H = A.engine?.handlers, r = ev.role ?? ev.roles?.[0] ?? null;
     if (!H) return null;
     const on = (role) => H.down(fake(role));
     const deviceRole = (x) => (x?.startsWith('dev:') ? 'sp:0' : x);
+    if (ev.type === 'tap' && r?.startsWith('duneto:')) return null; // the small ◎: it is drawn, not tapped (08.12.)
+    if (ev.type === 'tap' && r?.startsWith('grip:')) { A.data.overShare = true; return gripFull(r.slice(5)); } // the row of the senses in the menu (08.12.): as in Similar – ◎ = the map, over the swarm
+    if (ev.type === 'drag' && /^(grip:dune$|duneto:)/.test(r ?? '')) { A.data.drag = { from: r, x0: ev.x - ev.dx, y0: ev.y - ev.dy, x: ev.x, y: ev.y }; return A.paintSharing(); } // ◎ carried in an open swarm (08.12.)
+    if ((ev.type === 'swipe' || ev.type === 'drag-end') && /^(grip:dune$|duneto:)/.test(A.data.drag?.from ?? r ?? '')) {
+      const from = A.data.drag?.from ?? r; A.data.drag = null; A.paintSharing();
+      const el = e && document.elementFromPoint(e.clientX, e.clientY), onto = el?.closest?.('[data-role]')?.dataset.role ?? '';
+      const her = onto.startsWith('swarm:') ? onto.slice(6) : onto.startsWith('duneto:') ? onto.slice(7) : null;
+      if (from === 'grip:dune') return her && A.data.snap?.swarm ? A.engine.duneOnto(her) : null; // onto her bubble = my dune to her in the moment · onto mine = to everyone within
+      return her === from.slice(7) ? null : A.engine.duneOff(from.slice(7)); // the small ◎ drawn off her bubble = it stops
+    }
     if (ev.type === 'tap') {
       if (r === 'confirm:box') return null; // the first circle itself: only its bars and its middle do something
       if (A.data.snap?.confirm && (r === 'sheet' || r === 'sharing' || !r)) { on('sheet'); return H.swipe('down'); } // a tap beside the first circle: nothing goes
-      if (!r || r === 'sharing') return A.data.snap?.swarm ? A.engine.back() : A.engine.show(false); // beside an open swarm: the tiles again (26.11.)
+      if (!r || r === 'sharing') return A.data.snap?.swarm ? A.engine.back() : A.engine.show(false); // beside an open swarm: the cards again (26.11.)
       if (r === 'web:save') return saveLast();
       if (r.startsWith('dev:')) return A.data.snap?.meaning === 'choose' ? A.engine.tapped('sp:0') : null; // choosing who: this device's bubbles = my own takes
       return A.engine.tapped(r);
@@ -1602,7 +1647,7 @@ export function gesturesOf(A) {
       A.data.drag = { from: r, x0, y0, x: ev.x, y: ev.y, all: r === 'sp:0' && heldSelf, rise: r === 'sp:0' && rises(x0, y0, ev.dx, ev.dy) };
       return A.paintSharing();
     }
-    if (ev.type === 'drag' && r?.startsWith('swarm:') && r !== 'swarm:me') { // her bubble carried out of an open group (28.11.): past 36 px the tiles come back, a group tile takes her
+    if (ev.type === 'drag' && r?.startsWith('swarm:') && r !== 'swarm:me') { // her bubble carried out of an open group (28.11.): past 36 px the cards come back, a group card takes her
       const d = A.data.drag ?? { from: r, x0: ev.x - ev.dx, y0: ev.y - ev.dy };
       if (!d.carried && Math.hypot(ev.dx, ev.dy) > 36 && !A.engine.connectionAt(r.slice(6), ev.dx, ev.dy)) d.carried = A.engine.carry(r.slice(6)); // towards one of her connections: a swipe that opens it, not a carry (29.11.)
       A.data.drag = { ...d, x: ev.x, y: ev.y };
@@ -1618,9 +1663,10 @@ export function gesturesOf(A) {
       const bubble = drag?.from?.startsWith('swarm:') ? drag.from : r?.startsWith('swarm:') ? r : null; // a swipe from a bubble towards one of its connections: that app opens (from mine: everyone in the group)
       if (bubble && !drag?.carried) { const way = A.engine.connectionAt(bubble.slice(6), ev.dx ?? 0, ev.dy ?? 0); if (way) { A.paintSharing(); return A.engine.connect(bubble.slice(6), way); } }
       if (drag && onto && onto !== drag.from && (onto.startsWith('sp:') || onto === 'add:new')) { on(deviceRole(drag.from)); H.dragEnd(el, true, null, { long: Boolean(drag.all) }); return A.paintSharing(); }
-      if (drag?.carried) { on(drag.from); H.dragEnd(el, true, null); return A.paintSharing(); } // carried, dropped beside a tile: nothing, the tiles stay
+      if (drag?.carried) { on(drag.from); H.dragEnd(el, true, null); return A.paintSharing(); } // carried, dropped beside a card: nothing, the cards stay
       A.paintSharing();
       if (ev.type === 'swipe' && r === 'sp:0' && ev.dir === 'up' && rises(ev.x - (ev.dx ?? 0), ev.y - (ev.dy ?? -40), ev.dx ?? 0, ev.dy ?? -40)) return paperRises(); // a quick ↑ too (05.12.)
+      if (ev.type === 'swipe' && r === 'sp:0' && ['down', 'left', 'right'].includes(ev.dir)) return openOwn(ev.dir); // ↓ = Sign closes · ← → = what it asks to open (09.12.)
       if (ev.type === 'swipe' && r) { on(deviceRole(r)); return H.swipe(ev.dir === 'down' && ev.far ? 'down-out' : ev.dir); }
       return null;
     }
@@ -1628,7 +1674,7 @@ export function gesturesOf(A) {
     if (ev.type === 'hold' && r === 'sp:0') heldSelf = true; // my circle held: what is carried from it now takes all stored too (05.12., one circle instead of two bubbles)
     if (ev.type === 'hold' && r) { on(deviceRole(r)); return H.holdLong?.(); }
     // squeezed shut (01.12., user: „das Sharing point Menü soll sich auch durch Zusammenzoomen wieder schließen lassen“): two fingers
-    // together below 75 % close it – not in an open swarm (there it gives the tiles back), not on an account tile (it shrinks)
+    // together below 75 % close it – not in an open swarm (there it gives the cards back), not on an account card (it shrinks)
     if (ev.type === 'pinch' && ev.phase !== 'end' && ev.scale < SHUT && !A.data.snap?.swarm && !/^(browse|person):/.test(r ?? '')) { shutByPinch = true; navigator.vibrate?.(6); return A.engine.show(false); }
     if (ev.type === 'pinch' && r) { on(r); return ev.phase === 'end' ? H.pinchEnd?.() : H.pinch?.(ev.scale); }
     return null;
@@ -1639,7 +1685,7 @@ export function gesturesOf(A) {
     const chain = take && [...(A.index?.tables.chains.values() ?? [])].find((c) => c.from?.path === take.id);
     const at = chain && A.media.visualOf(chain);
     if (!at) return A.engine.tapped('out:system');
-    const { url } = await A.media.playable(at, { whole: true }); // the file itself, not one that is still coming (27.11.)
+    const { url } = await A.media.playable(at, { whole: true }); // the wavelet itself, not one that is still coming (27.11.)
     const a = Object.assign(document.createElement('a'), { href: url, download: at.path.split('/').pop() });
     document.body.append(a); a.click(); a.remove();
     return null;

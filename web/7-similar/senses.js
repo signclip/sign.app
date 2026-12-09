@@ -66,7 +66,7 @@ export function dayOf(t, level = null) {
 
 /**
  * Where, as bells over the area of all takes (06.12.), like the dates: [lat, lon] in degrees, box { lat0, lat1, lon0,
- * lon1 } → GRID × GRID numbers – the same spot the same, a spot nearby alike, far apart nothing in common.
+ * lon1 } → GRID × GRID numbers – the same dune the same, a dune nearby alike, far apart nothing in common.
  */
 export function duneVector(at, box) {
   if (!at || !box || !Number.isFinite(at[0]) || !Number.isFinite(at[1])) return null;

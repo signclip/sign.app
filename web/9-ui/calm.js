@@ -82,13 +82,13 @@ export function calmOf(A) {
     const now = performance.now(), s = A.settings, st = A.st;
     if (st.rec !== was) { if (st.rec === 'recording') { still = now; if (was === 'idle') { moved = false; auto = starting; } } starting = false; was = st.rec; }
     // 28.11. (user: "nicht wenn ich woanders aktiv in der UI unterwegs bin und die Kamera, Audio deaktiv"): both times
-    // count only with the take window – the newest spot, Similar closed or one result (the live picture under it), no
+    // count only with the take window – the newest point, Similar closed or one result (the live picture under it), no
     // sharing, timeline, typing, settings, stacked lines or chosen line – and with a sense on: the picture or sound
     // strand, the camera running. Elsewhere nothing shows; back, the countdown begins anew and a take's stillness too.
     const here = live(st) && (st.similar === 'closed' || st.similar === 'single') && !st.share && st.wide < 0.02 && !st.typing && !setting && !A.data.timers && !A.data.fan && st.chosenLine == null && !document.hidden;
     const sensing = (st.strands.v || st.strands.a) && Boolean(A.take.camera?.getTracks?.().some((k) => k.readyState === 'live'));
     const near = here && sensing, idle = st.rec === 'idle' && near;
-    if ((idle && !wasIdle) || st.typing) free = now; // free again (kept, dropped, the newest spot, back): the countdown begins
+    if ((idle && !wasIdle) || st.typing) free = now; // free again (kept, dropped, the newest point, back): the countdown begins
     wasIdle = idle;
     if (st.rec === 'recording' && !near) still = now; // away: the take runs on; not still while you are elsewhere
     sense(on(s));

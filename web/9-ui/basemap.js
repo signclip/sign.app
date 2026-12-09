@@ -1,4 +1,4 @@
-// basemap.js — the land under Similar's spots (26.11., user: "Ort … Karte im Hintergrund").
+// basemap.js — the land under Similar's dunes (26.11., user: "Ort … Karte im Hintergrund").
 //
 // Purpose:   reads the tiles in app/basemap/ (made once from Natural Earth 1:10m, public domain – basemap/make.mjs),
 //            only those the map needs, each once per session, and draws them in the projection of the hexagons
@@ -10,7 +10,7 @@
 //            erst in der Weltstufe“): the world lies under everything, the tiles' squares cut out of it.
 //            Town names in the app's language (de, else en); none lies on a hexagon (avoid).
 // In / out:  tilesFor(view) → keys · baseOf(view, { get }) → Promise(base) · baseSvg(base, at, { scale, box }) → SVG text
-//            townsOf() → Promise(every town of the tiles) · townNamed(towns, word) → town or null (29.11.: a spot by its name)
+//            townsOf() → Promise(every town of the tiles) · townNamed(towns, word) → town or null (29.11.: a dune by its name)
 // Depends:   view/earth.js (RINGS, the world at 1°)
 // Test:      tests/ui.test.mjs (tiles of a view, merging, what shows at which nearness, names apart)
 // Limits:    5° tiles of 0.1–25 KB (the whole world since 06.12.: 1,435 tiles, 5.4 MB; before: 12 tiles = Germany and neighbours, 168 KB); a sketch true to ≈ 0.5 km · towns ≤ one per
@@ -70,7 +70,7 @@ let everyTown = null; // Promise([{ lat, lon, rank, name }]): the towns of every
 const fold = (x) => String(x ?? '').normalize('NFD').replace(/\p{M}/gu, '').replace(/ß/g, 'ss').toLocaleLowerCase('de').trim();
 /**
  * Every town the base map knows (29.11., user: „nach Ortsbezeichnungen suchen“ · „Instagram-Export … meist Ortsnamen“):
- * for finding a spot by its name without asking any server. Reads every listed tile once (today 12 tiles = 168 KB,
+ * for finding a dune by its name without asking any server. Reads every listed tile once (today 12 tiles = 168 KB,
  * 276 towns: Germany and its neighbours – what is not among them is no town here). → Promise([{ lat, lon, rank, name }]), the biggest first
  */
 export function townsOf({ get = fetchTile, list = null } = {}) {
@@ -110,21 +110,23 @@ export function baseSvg(base, at, { scale, box, k = 1, lang = 'de', avoid = [] }
   const r = ranksAt(scale), P = (pts) => pts.map(([lon, lat]) => at([lat, lon]));
   const seen = (ps) => ps.some(([x, y]) => x >= box.x - 40 && x <= box.x + box.w + 40 && y >= box.y - 40 && y <= box.y + box.h + 40);
   const path = (ps, close) => `M${ps.map(([x, y]) => `${f1(x)} ${f1(y)}`).join('L')}${close ? 'Z' : ''}`;
+  const front = (ps) => ps.some((q) => !q[2]); // on the globe (06.12., dune-map.js globeAt): a third value true = on the far side
+  const pieces = (ps) => { const out = [], cur = []; for (const q of ps) { if (q[2]) { if (cur.length > 1) out.push([...cur]); cur.length = 0; } else cur.push(q); } if (cur.length > 1) out.push(cur); return out; }; // a line: only its parts on my side
   const out = [];
   if (base.world?.length && base.boxes?.length) { // around the tiles: the world, the tiles' squares cut out (even-odd: the box, then each square)
     const id = `bw${++worldIds}`, frame = `M${f1(box.x - 60)} ${f1(box.y - 60)}H${f1(box.x + box.w + 60)}V${f1(box.y + box.h + 60)}H${f1(box.x - 60)}Z`;
     const holes = base.boxes.map(([lon, lat]) => path(P([[lon, lat], [lon + TILE, lat], [lon + TILE, lat + TILE], [lon, lat + TILE]]), true)).join('');
-    const world = base.world.map(P).filter((ps) => ps.length > 2 && seen(ps));
+    const world = base.world.map(P).filter((ps) => ps.length > 2 && front(ps) && seen(ps));
     if (world.length) out.push(`<clipPath id="${id}"><path clip-rule="evenodd" d="${frame}${holes}"/></clipPath><path class="base-land" clip-path="url(#${id})" d="${world.map((ps) => path(ps, true)).join('')}"/>`);
   }
-  const land = base.land.map(P).filter((ps) => ps.length > 2);
+  const land = base.land.map(P).filter((ps) => ps.length > 2 && front(ps));
   out.push(`<path class="base-land" d="${land.map((ps) => path(ps, true)).join('')}"/>`);
-  const lakes = base.lake.filter((l) => l.rank <= r.river).map((l) => P(l.ring)).filter((ps) => ps.length > 2 && seen(ps));
+  const lakes = base.lake.filter((l) => l.rank <= r.river).map((l) => P(l.ring)).filter((ps) => ps.length > 2 && front(ps) && seen(ps));
   if (lakes.length) out.push(`<path class="base-water" d="${lakes.map((ps) => path(ps, true)).join('')}"/>`);
-  const borders = base.border.map(P).filter(seen);
+  const borders = base.border.map(P).flatMap(pieces).filter(seen);
   if (borders.length) out.push(`<path class="base-border" d="${borders.map((ps) => path(ps)).join('')}"/>`);
   for (const [cls, from, to] of [['big', 0, r.river - 3], ['', r.river - 2, r.river]]) { // the bigger rivers a little wider
-    const lines = base.river.filter((x) => x.rank >= from && x.rank <= to).map((x) => P(x.line)).filter(seen);
+    const lines = base.river.filter((x) => x.rank >= from && x.rank <= to).map((x) => P(x.line)).flatMap(pieces).filter(seen);
     if (lines.length) out.push(`<path class="base-river ${cls}" d="${lines.map((ps) => path(ps)).join('')}"/>`);
   }
   // towns: by rank, as many as fit, no name over another, none outside the box
@@ -132,7 +134,9 @@ export function baseSvg(base, at, { scale, box, k = 1, lang = 'de', avoid = [] }
   for (const t of base.town) {
     if (taken.length - avoid.length >= most || t.rank > r.town) break;
     const name = t.name[lang] ?? t.name.en ?? t.name.de ?? '';
-    const [x, y] = at([t.lat, t.lon]), w = (name.length * size * 0.56) + 8 * k, b = [x - 3 * k, y - size, x + w, y + 4 * k];
+    const [x, y, behind] = at([t.lat, t.lon]);
+    if (behind) continue;
+    const w = (name.length * size * 0.56) + 8 * k, b = [x - 3 * k, y - size, x + w, y + 4 * k];
     if (b[0] < box.x || b[2] > box.x + box.w || b[1] < box.y || b[3] > box.y + box.h) continue;
     if (taken.some((o) => b[0] < o[2] && o[0] < b[2] && b[1] < o[3] && o[1] < b[3])) continue;
     taken.push(b);

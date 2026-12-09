@@ -9,7 +9,7 @@
 //            How two devices agree (offer, answer), in this order:
 //              a third through an open one   relay: the offer goes through a device both are connected to (a mesh:
 //                                            everyone in the connection with everyone)
-//              a group both are in           a note sealed for her pickup key at the group's tide (8-join/direct.js)
+//              a group both are in           a note ambered for her view knot at the group's tide (8-join/direct.js)
 //              nothing shared                a link (#direct=…) through her chat, text or mail – the system share
 //                                            sheet picks the app; she answers with a link back, I take it from the
 //                                            clipboard (tap on her bubble)
@@ -24,8 +24,8 @@
 //            `swell.chips` (6), each for `swell.shown` ms (20 s), both adjustable (04.12.); tapped = into my context like a word she wrote. Her bubble tapped = big over the take
 //            window, again = small · ↓ = gone (for both). A take or a line given to her (wer: tap on her bubble) and a
 //            grant (hold on her bubble) go through the connection when it stands – at once, nothing waits at a tide.
-//            What comes in: files go into my own sharing point as they are (their seals hold), Similar shows them;
-//            a grant becomes her folder's tile (share-give.js keepGrant).
+//            What comes in: wavelets go into my own sharing point as they are (their ambers hold), Similar shows them;
+//            a grant becomes her folder's card (share-give.js keepGrant).
 //            Nearby without a net (30.11., near.js): a device found nearby is a faint bubble (tap = connect, ↓ = not
 //            again); its pipe (1-model/near-wire.js) stands in for the data channel – words, takes, lines, grants alike.
 //            Her bubble is the swarm's bubble (swarm-view.js): her name in it, dashed = waiting, the blue dashed ring
@@ -33,19 +33,24 @@
 //            Picture and sound for her: in the same network WebRTC, agreed through the pipe (host addresses only);
 //            over the phones' own link (Wi-Fi Aware), or when that does not stand within RTC_OVER_MS = 6 s, packed
 //            pieces through the pipe (near-media.js).
+//            My dune in the moment (08.12., user: „Die map öffnen ist für den in Moment swarm gedacht“ · „Ich sehe wer
+//            mit mir teilen möchte“ · „direkt von Gerät zu Gerät mit der Person“): shareDune(id) = where I am goes to
+//            her through this connection, anew whenever the phone says it moved, as long as we are connected – nothing
+//            is written anywhere, she keeps it in memory. Not yet connected: it waits and goes when the connection
+//            stands. What comes to me (dunes()) stands on my large map as her card (paint-over.js).
 // In / out:  directPart(A, { tides, keys, ice, rtc, base, near }) → { call, invite, accept, end, words, sendChain,
-//            sendGrant, open, gesture, poll, peers, paint, fromLink, has, nearby, attach }
-// Depends:   browser (RTCPeerConnection, MediaStream); 1-model/direct-wire.js, 8-join/direct.js, 4-save/chain-files.js
+//            sendGrant, open, gesture, poll, peers, paint, fromLink, has, nearby, attach, shareDune, duneTo, dunes }
+// Depends:   browser (RTCPeerConnection, MediaStream); 1-model/direct-wire.js, 8-join/direct.js, 4-save/chain-wavelets.js
 // Test:      the wire and the notes: tests/direct.test.mjs · this file: two pages in Chromium (see the PR), no phone yet
 // Limits:    video for ≤ 4 others (each sends its picture to each: a mesh; 4 × ≈ 1 Mbit/s up), with more the picture of
-//            the 5th on is left out and only words and files go · without a TURN server about 1 in 5 connections
+//            the 5th on is left out and only words and wavelets go · without a TURN server about 1 in 5 connections
 //            across the internet does not come up (both behind strict NAT): then it says so and the tide stays the
-//            way · a call waits ≤ 2 min (EXPIRE_MS) · a file goes whole into memory on both sides · a camera turned or
+//            way · a call waits ≤ 2 min (EXPIRE_MS) · a wavelet goes whole into memory on both sides · a camera turned or
 //            changed during a connection is not sent anew (the old picture stops) · one transfer at a time per device.
 
-import { filesOut, Receiver, inviteLink, fromInvite, offersTo } from '../1-model/direct-wire.js';
+import { waveletsOut, Receiver, inviteLink, fromInvite, offersTo } from '../1-model/direct-wire.js';
 import { directNote, sendNote, notesFor, EXPIRE_MS } from '../8-join/direct.js';
-import { chainFiles } from '../4-save/chain-files.js';
+import { chainWavelets } from '../4-save/chain-wavelets.js';
 import { canSend, canTake, takes, mediaOut, mediaIn, HIGH } from './near-media.js';
 import { short } from './swarm-view.js';
 import { limit } from '../1-model/limits.js';
@@ -63,8 +68,32 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
   const me = () => A.device;
   const say = (t) => A.say?.(t);
   const local = () => document.querySelector('#live')?.srcObject ?? null;
-  const fromMe = async () => { const k = await keys(); return { person: { id: A.person?.id ?? null, label: A.person?.label ?? '' }, device: { id: A.device, key: k.device.public, label: A.person?.label ?? '' }, deviceKey: k.device, pickup: k.pickup.public }; };
+  const fromMe = async () => { const k = await keys(); return { person: { id: A.person?.id ?? null, label: A.person?.label ?? '' }, device: { id: A.device, key: k.markKnot.public, label: A.person?.label ?? '' }, markKnot: k.markKnot, viewKnot: k.viewKnot.public }; };
   const open = () => [...peers.values()].filter((p) => p.state === 'open');
+
+  // ---------- my dune in the moment (08.12.) ----------
+  const duneTo = new Set(), duneWaits = new Set(); // to whom my dune goes · to whom it goes once connected
+  let fixWatch = null, fix = null; // fix: where I am, in memory only – sent to whom I chose, never written
+  const fixOut = (p) => (fix ? send(p, { t: 'dune', lat: fix.lat, lon: fix.lon, at: fix.at }) : false);
+  function watching() {
+    const geo = globalThis.navigator?.geolocation;
+    if (duneTo.size && fixWatch == null && geo) fixWatch = geo.watchPosition((pos) => {
+      const f = { lat: pos.coords.latitude, lon: pos.coords.longitude, at: now() };
+      if (fix && fix.lat === f.lat && fix.lon === f.lon) return; // the same dune: nothing new to say
+      fix = f;
+      for (const id of duneTo) { const p = peers.get(id); if (p?.state === 'open') fixOut(p); }
+    }, () => {}, { enableHighAccuracy: true, maximumAge: 0 }); // as exact as the phone says, as often as it says it (06.12., user: „ohne Werte“)
+    if (!duneTo.size && fixWatch != null) { geo?.clearWatch(fixWatch); fixWatch = null; fix = null; }
+  }
+  /** My dune to her (on) or no more (off). → 'sent' | 'waits' (connected later) | 'off' */
+  function shareDune(id, on = true) {
+    const p = peers.get(id);
+    if (!on) { duneTo.delete(id); duneWaits.delete(id); if (p) send(p, { t: 'dune-off' }); watching(); onChange(); paint(); return 'off'; }
+    if (p?.state !== 'open') { duneWaits.add(id); return 'waits'; }
+    duneWaits.delete(id); duneTo.add(id); fixOut(p); watching(); onChange(); paint();
+    return 'sent';
+  }
+  const dunes = () => open().filter((p) => p.dune).map((p) => ({ id: p.id, label: p.person?.label || p.label || '?', lat: p.dune.lat, lon: p.dune.lon, at: p.dune.at }));
   const hi = (to) => ({ t: 'hi', v: 1, person: { id: A.person?.id ?? null, label: A.person?.label ?? '' }, device: me(), peers: open().filter((x) => x !== to && !x.link).map((x) => x.id) });
 
   // ---------- one connection ----------
@@ -89,6 +118,7 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
       p.state = 'open'; p.at = p.at ?? now();
       for (const x of open()) send(x, hi(x)); // the newcomer learns who else is here, the others learn of her: each connects to each (a mesh)
       navigator.vibrate?.(20); paint();
+      if (duneWaits.has(p.id)) shareDune(p.id); // ◎ was drawn onto her before we were connected (08.12.)
       if (p.pipe) nearMedia(p);
     };
     if (p.pipe && canTake()) ch.onmedia = (e) => { p.media ??= mediaIn(() => { p.remote = p.media.stream; paint(); }); p.media.push(e.data); };
@@ -108,7 +138,7 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
     const via = p.via ?? {};
     if (via.near) return null; // nearby: the pipe itself says yes, no and bye (near.js)
     if (via.relay) { const r = peers.get(via.relay); if (r?.state === 'open') return send(r, { t: 'relay', to: p.id, note: { kind, session: p.session, sdp, from: { person: { id: A.person?.id ?? null, label: A.person?.label ?? '' }, device: { id: me() } } } }); }
-    if (via.write && p.card?.pickup) return sendNote(via.write, await directNote({ to: p.card, from: await fromMe(), kind, session: p.session, sdp, group: via.group ?? '', now: now() }));
+    if (via.write && p.card?.viewKnot) return sendNote(via.write, await directNote({ to: p.card, from: await fromMe(), kind, session: p.session, sdp, group: via.group ?? '', now: now() }));
     if (via.link) {
       const { url } = await inviteLink(base || location.href, { kind, session: p.session, sdp, from: { label: A.person?.label ?? '' } });
       if (kind === 'bye') return null;
@@ -122,7 +152,7 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
   }
 
   // ---------- asking, answering, ending ----------
-  /** Call someone of a group. card: her hello { id, pickup, key, label, person } · via: { group, read: [stores], write: store } */
+  /** Call someone of a group. card: her hello { id, viewKnot, key, label, person } · via: { group, read: [stores], write: store } */
   async function call(card, via = {}, { relay = null, quiet = false } = {}) {
     if (!card?.id || card.id === me()) return null;
     const had = peers.get(card.id);
@@ -201,6 +231,8 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
     if (p.tag && was !== 'near') setTimeout(() => near()?.shown?.(), 0); // still nearby: her faint bubble again
     if (p.sink) { frames?.remove(p.sink); if (frames && !frames.size()) { frames.stop(); frames = null; } }
     peers.delete(p.id); sessions.delete(p.session);
+    if (duneTo.delete(p.id) | duneWaits.delete(p.id)) watching(); // the moment is over: my dune stops going to her (08.12.)
+    if (p.dune) onChange(); // her card leaves my map
     if (big === p.id) big = null;
     if (!mine) navigator.vibrate?.(10);
     paint();
@@ -228,6 +260,8 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
     }
     if (m.t === 'words') { p.words = [...p.words, ...String(m.text ?? '').split(/\s+/).filter(Boolean)].slice(-6); navigator.vibrate?.(5); return paint(); }
     if (m.t === 'bye') return gone(p, false);
+    if (m.t === 'dune') { const lat = Number(m.lat), lon = Number(m.lon); if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) { p.dune = { lat, lon, at: now() }; onChange(); } return paint(); } // her dune in the moment (08.12.): in memory, on my map
+    if (m.t === 'dune-off') { delete p.dune; onChange(); return paint(); }
     if (m.t === 'rtc' && p.pipe) return rtcOver(p, m);
     if (m.t === 'relay') {
       if (m.to !== me()) { const next = peers.get(m.to); if (next?.state === 'open') send(next, { ...m, note: { ...m.note, from: { ...m.note.from, device: { ...m.note.from.device, id: m.note.from.device?.id ?? p.id } } } }); return null; } // passed on to the one it is for
@@ -263,19 +297,19 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
     for (const p of open()) n += send(p, { t: 'seen', words: ws, at: now() }) ? 1 : 0;
     return n;
   }
-  /** A take or a line to her (or to everyone): every file of its chain as it lies. → how many files */
+  /** A take or a line to her (or to everyone): every wavelet of its chain as it lies. → how many wavelets */
   async function sendChain(id, chainPath, { label = '' } = {}) {
     const to = id ? [peers.get(id)].filter((p) => p?.state === 'open') : open();
     if (!to.length || !chainPath) return 0;
-    const { paths, line } = await chainFiles(A.store, chainPath), what = line ? 'line' : 'take';
-    const files = [];
-    for (const path of paths) files.push({ path, bytes: await A.store.read(path) });
+    const { paths, line } = await chainWavelets(A.store, chainPath), what = line ? 'line' : 'take';
+    const wavelets = [];
+    for (const path of paths) wavelets.push({ path, bytes: await A.store.read(path) });
     for (const p of to) {
       p.sending = true; paint();
-      for await (const m of filesOut({ id: rnd(), what, label, files })) { await drained(p.ch); if (!send(p, m)) break; }
+      for await (const m of waveletsOut({ id: rnd(), what, label, files: wavelets })) { await drained(p.ch); if (!send(p, m)) break; }
       p.sending = false; paint();
     }
-    return files.length;
+    return wavelets.length;
   }
   /** A grant chain (8-join/give.js alwaysFor) to her. */
   const sendGrant = (id, chain, label = '') => { const p = peers.get(id); return p?.state === 'open' ? send(p, { t: 'grant', chain: typeof chain === 'string' ? chain : JSON.stringify(chain), label }) : false; };
@@ -286,12 +320,12 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
     if (!k) return 0;
     let n = 0;
     for (const tide of tides()) {
-      const found = await notesFor(tide.read ?? [], { device: me(), pickupKey: k.pickup.privateKey, seen, now: now() }).catch(() => []);
+      const found = await notesFor(tide.read ?? [], { device: me(), viewKnotPrivate: k.viewKnot.privateKey, seen, now: now() }).catch(() => []);
       for (const note of found) {
         const card = tide.card?.(note.from.device.id) ?? null;
         if (card && card.key !== note.from.device.key) continue; // the group knows this id by another key
         n++;
-        if (note.kind === 'offer') ringing(note, { group: tide.group, write: tide.write, read: tide.read, card: { id: note.from.device.id, key: note.from.device.key, label: note.from.person?.label, ...(card ?? {}), pickup: card?.pickup ?? note.from.pickup } });
+        if (note.kind === 'offer') ringing(note, { group: tide.group, write: tide.write, read: tide.read, card: { id: note.from.device.id, key: note.from.device.key, label: note.from.person?.label, ...(card ?? {}), viewKnot: card?.viewKnot ?? note.from.viewKnot } });
         else if (note.kind === 'answer') await answered(note);
         else { const p = peers.get(note.from.device.id); if (p && p.session === note.session) gone(p, false); }
       }
@@ -321,7 +355,7 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
   // ---------- on the screen ----------
   /** How her bubble looks, in the swarm's own signs (swarm-view.js, look.css .sw): found or asked by me = waiting, dashed
    *  (asked: the edge of something being sent) · she asks = something of hers waits for me, the blue dashed ring, breathing ·
-   *  connected = a bubble within · files going = the edge of something being sent. */
+   *  connected = a bubble within · wavelets going = the edge of something being sent. */
   const look = (p) => (p.state === 'near' ? 'sw waits' : p.state === 'calling' || p.state === 'joining' ? 'sw waits sending' : p.state === 'ringing' ? 'sw brings breathe' : `sw${p.sending ? ' sending' : ''}`);
   function paint() {
     change();
@@ -352,10 +386,10 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
       node.querySelector('.dp-name').textContent = p.label;
       const ws = node.querySelector('.dp-words'), html = p.words.slice(-3).map((w, j) => `<span class="chip next" data-role="dword:${esc(p.id)}:${p.words.length - Math.min(3, p.words.length) + j}">${esc(w)}</span>`).join('');
       if (ws.dataset.html !== html) { ws.innerHTML = html; ws.dataset.html = html; }
-      const sg = node.querySelector('.dp-signed'), live = (p.signed ?? []).map((w, j) => ({ ...w, j })).filter((w) => now() - w.at < limit('swell.shown')).slice(-limit('swell.chips'));
-      const sh = live.map((w) => `<span class="chip next model s${w.step}" data-role="dsign:${esc(p.id)}:${w.j}">${esc(w.word)}</span>`).join('');
+      const sg = node.querySelector('.dp-signed'), swell = (p.signed ?? []).map((w, j) => ({ ...w, j })).filter((w) => now() - w.at < limit('swell.shown')).slice(-limit('swell.chips'));
+      const sh = swell.map((w) => `<span class="chip next model s${w.step}" data-role="dsign:${esc(p.id)}:${w.j}">${esc(w.word)}</span>`).join('');
       if (sg.dataset.html !== sh) { sg.innerHTML = sh; sg.dataset.html = sh; }
-      if (live.length && !p.signedTimer) p.signedTimer = setTimeout(() => { p.signedTimer = null; paint(); }, limit('swell.shown') + 50);
+      if (swell.length && !p.signedTimer) p.signedTimer = setTimeout(() => { p.signedTimer = null; paint(); }, limit('swell.shown') + 50);
     });
   }
   /** A touch on a bubble or one of its words (gestures-take.js passes everything with role direct:, dword: or dsign:). */
@@ -482,5 +516,5 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
   }
 
   watch();
-  return { call, invite, accept, end, words, signed, sendChain, sendGrant, poll, paint, layout, gesture, fromLink, nearby, attach, peers: () => [...peers.values()], open: () => open().map((p) => p.id), has: (id) => peers.get(id)?.state === 'open', watch };
+  return { call, invite, accept, end, words, signed, sendChain, sendGrant, poll, paint, layout, gesture, fromLink, nearby, attach, peers: () => [...peers.values()], open: () => open().map((p) => p.id), has: (id) => peers.get(id)?.state === 'open', watch, shareDune, duneTo: () => new Set([...duneTo, ...duneWaits]), dunes };
 }

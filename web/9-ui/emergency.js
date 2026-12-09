@@ -1,14 +1,14 @@
-// emergency.js — the emergency sheet (Notfallblatt, 14.11.): ↑ on this device's own tile → a PDF in the system
+// emergency.js — the emergency sheet (Notfallblatt, 14.11.): ↑ on this device's own card → a PDF in the system
 // share sheet (print, save, send). The screen never shows the paper password; only the paper does.
 //
 // Purpose:   sheetData() turns what share-mount.js holds (list, rules, opened sharing points, index, moon, accounts)
 //            into one plain sheet; sheetPages() draws it, in this order:
 //              cover     the app as it looks and the roadmap (view/sheet-cover.js)
 //              backup    paper password, how backups open, access IDs, password gestures and login by hand
-//              points    every sharing point as a tile of the sharing menu, with login and path
-//              stock     numbers, strands at their arcs, weeks, the earth with the spots, the index
+//              points    every sharing point as a card of the sharing menu, with login and path
+//              stock     numbers, strands at their arcs, weeks, the earth with the dunes, the index
 //              context   every take a point, placed by its words
-//              accounts  (moon) hello · join · within · quiet, tiles sized by bytes
+//              accounts  (moon) hello · join · within · quiet, cards sized by bytes
 //            One colour = one meaning on every page (view/sheet-charts.js INK). The paper password stays the same on every
 //            sheet; a new one only with the current one copied as second factor (paperChoice). The signer code (moon)
 //            stands on the sheet it was made for and on no device; later sheets name that sheet (27.11.).
@@ -18,7 +18,7 @@
 //            reaches the sheet (only user, server, path) · ≤ 24 sharing points drawn around the device.
 
 import { Page, makePages } from '../1-model/pdf.js';
-import { timeLabel } from '../1-model/filename.js';
+import { timeLabel } from '../1-model/wavelet-name.js';
 import { tally } from '../3-index/tally.js';
 import { contextMap } from '../3-index/context-map.js';
 import { INK, arcs } from './view/sheet-charts.js';
@@ -43,15 +43,15 @@ export function loginOf(spec, path) {
  * error, waiting }) · index: the Index or null · moon: { user, server } or null · accounts: [{ user, label, state, v, a,
  * x, l, chains, bytes }] · last: upkeep's ruleKey → ms of the last run · project: project.json · joins: [{ label, state, hello, join }] (time labels of the hello and the
  * answer) · passwordGestures: the words of the gestures one joined with, or null (then fields to write by hand) ·
- * signerCode: the paper's signer code, only on the sheet it was made for · signerPaper: { id, day } on every later sheet ·
- * signerLine: the paper's public half `q_… z_…` (06.12., user: „Wo steht q und z von dem Papier“), for project.json ·
- * services: { moon: n, atlas: n } (service tiles) · spots: [{ name, lat, lon, n }] (share-mount fills them from the o_ cells).
+ * signerLine: the paper's public half `q_… z_…` (06.12., user: „Wo steht q und z von dem Papier“), for project.json – the paper
+ *   password itself is the paper's signer (08.12.: one password opens and signs, the moon's paper alike) ·
+ * services: { moon: n, atlas: n } (service cards) · dunes: [{ name, lat, lon, n }] (share-mount fills them from the o_ cells).
  */
-export function sheetData({ person, device, key, paper, signerCode = null, signerPaper = null, signerLine = null, last = {}, joins = [], passwordGestures = null, services = {}, spots = [], date, entries = [], rules = [], open = new Map(), index = null, moon = null, accounts = [], project = null, nameSign = false, gestureSlots = 5, now = Date.now() }) {
+export function sheetData({ person, device, key, paper, signerLine = null, last = {}, joins = [], passwordGestures = null, services = {}, dunes = [], date, entries = [], rules = [], open = new Map(), index = null, moon = null, accounts = [], project = null, nameSign = false, gestureSlots = 5, now = Date.now() }) {
   const stats = tally(index ?? EMPTY, { now });
   // when something last went to n (upkeep: ruleKey "from>to mark kinds" → ms), as a day: 15.11.
   const lastOf = (n, marks) => { const ms = Math.max(0, ...Object.entries(last).filter(([k]) => { const m = /^\d+>(\d+) (\w+)/.exec(k); return m && Number(m[1]) === n && marks.includes(m[2]); }).map(([, v]) => v)); return ms ? `${new Date(ms).getDate()}.${new Date(ms).getMonth() + 1}.` : null; };
-  const files = new Map(stats.files);
+  const wavelets = new Map(stats.files);
   const countsOf = (store) => { const k = stats.kinds[store]; return k ? { v: k.v, a: k.a, x: k.x, l: k.l + k.m } : null; };
   const points = entries.map((e, i) => ({ e, n: i + 1 })).filter(({ e }) => e.id !== device).map(({ e, n }) => {
     const sp = open.get(n), spec = sp?.spec, mine = rules.filter((r) => r.to === n && r.from == null);
@@ -63,7 +63,7 @@ export function sheetData({ person, device, key, paper, signerCode = null, signe
       consent: [...new Set(mine.filter((r) => r.mark === 'consent').flatMap((r) => (r.kinds?.length ? r.kinds : ['v', 'a', 'x', 'l'])))],
       always: [...new Set(mine.filter((r) => r.mark === 'always').flatMap((r) => r.kinds ?? []))],
       kinds: mine.some((r) => !r.kinds?.length) ? [] : [...new Set(mine.flatMap((r) => r.kinds ?? []))],
-      files: files.get(e.label) ?? 0, counts: countsOf(e.label) ?? undefined,
+      files: wavelets.get(e.label) ?? 0, counts: countsOf(e.label) ?? undefined,
       lastCopy: lastOf(n, ['always', 'ask']), lastBackup: lastOf(n, ['backup']),
       ...(n === services.moon ? { service: 'moon', label: 'Moon' } : n === services.atlas ? { service: 'atlas', label: 'Atlas' } : {}), // as in the app: no storage, no bars
     };
@@ -79,15 +79,13 @@ export function sheetData({ person, device, key, paper, signerCode = null, signe
     { label: 'Konto (moon)', value: moon.server ? `${moon.user}@${host(moon.server)}` : `${moon.user} · ${moon.there?.gateway ?? ''}` }, // the object storage alone (27.11.): no Nextcloud login, the gateway instead
     ...(atlas ? [{ label: 'atlas', value: atlas }] : []),
     ...(project?.signer ? [{ label: 'signer des Projekts', value: project.signer, small: true }] : []),
-    ...(signerCode ? [{ label: 'Ersatz-signer', code: true, value: `sign-signer ${signerCode.replace(/(.{4})/g, '$1 ').trim()}` }] // the code: on the sheet made with it, on no device (27.11.)
-      : signerPaper ? [{ label: 'Ersatz-signer', value: `Code steht auf dem Blatt ${signerPaper.day ? `vom ${signerPaper.day}` : 'von früher'} · ${signerPaper.id}`, small: true }] : []),
-    ...(signerLine ? [{ label: 'Ersatz-signer für project.json (q_ z_)', value: signerLine, small: true }] : []), // the public half: from the code, so it can be written into signer (06.12.)
+    ...(signerLine ? [{ label: 'Papier als signer für project.json (q_ z_)', value: signerLine, small: true }] : []), // the public half of the paper password's signer, for project.json signer (06.12., 08.12.)
   ] : [];
   const own = countsOf('own') ?? { v: stats.strands.v, a: stats.strands.a, x: stats.strands.x, l: stats.strands.l };
   const flows = rules.filter((r) => ['always', 'ask', 'backup', 'show'].includes(r.mark)).map((r) => ({ from: r.from ?? 0, to: r.to, mark: r.mark }));
   const day = (label) => { const m = /^(\d{4})\.(\d\d)\.(\d\d)/.exec(label ?? ''); return m ? `${Number(m[3])}.${Number(m[2])}.` : null; };
   const joined = joins.map((j) => ({ label: j.label, state: j.state, hello: day(j.hello), join: day(j.join) })).filter((j) => points.some((pt) => pt.label === j.label));
-  return { name: person.label, person: person.id, date, now, roles, paper, ids, moonIds, moon: Boolean(moon), points, flows, joins: joined, passwordGestures, own, nameSign, gestureSlots, stats, context: contextMap(stats.list), spots,
+  return { name: person.label, person: person.id, date, now, roles, paper, ids, moonIds, moon: Boolean(moon), points, flows, joins: joined, passwordGestures, own, nameSign, gestureSlots, stats, context: contextMap(stats.list), dunes,
     accounts: moon ? accounts.map((a) => ({ ...a, label: a.label ?? a.user })) : null, atlas, device };
 }
 
@@ -132,12 +130,12 @@ export function sheetPages(sheet) {
 }
 
 /**
- * The file name as every file name in SCHEMA B4: readable in front, the identity behind —
+ * The wavelet name as every wavelet name in SCHEMA B4: readable in front, the identity behind —
  * (Sign Overview)@(Lena)'t(2026.11.15 10.30.00)!(n_…).pdf
  * n_ (the person, never changes) with 't (to the second) tells every sheet apart: one person makes no two sheets in
- * one second. The same 't stands at the foot of every page, so paper and file belong together.
+ * one second. The same 't stands at the foot of every page, so paper and wavelet belong together.
  */
 export const sheetName = (sheet) => `(Sign Overview)@(${String(sheet.name).replace(/[()/\\:*?"<>|#%{}]/g, '')})'t(${timeLabel(sheet.now)})!(${sheet.person}).pdf`;
 
-/** The sheet as a PDF file (its title = the file name without .pdf). */
+/** The sheet as a PDF wavelet (its title = the wavelet name without .pdf). */
 export const sheetPdf = (sheet) => makePages(sheetPages(sheet), { title: sheetName(sheet).slice(0, -4) });

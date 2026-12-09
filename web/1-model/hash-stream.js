@@ -1,6 +1,6 @@
-// hash-stream.js — the same hash as hash.js, for bytes that come piece by piece (26.11., user: big files, imports).
+// hash-stream.js — the same hash as hash.js, for bytes that come piece by piece (26.11., user: big wavelets, imports).
 //
-// Purpose:   a file that never lies whole in memory (a long Take, an import, a package of 100 GB) still gets the
+// Purpose:   a wavelet that never lies whole in memory (a long Take, an import, a package of 100 GB) still gets the
 //            hash of LOOM.md B2: SHA-256 over all its bytes, 52 Base32 characters. Web Crypto hashes only whole
 //            buffers (crypto.subtle.digest takes no pieces), so the rounds are written out here once. Same bytes →
 //            same hash as hashBytes, however they were cut: one meaning, one spelling.

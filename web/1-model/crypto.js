@@ -1,19 +1,19 @@
-// crypto.js — keys, signatures, sealing, secure randomness. Only what the platform has built in.
+// crypto.js — keys, signatures, ambering, secure randomness. Only what the platform has built in.
 //
 // Purpose:   every key is P-256 (ECDSA to sign, ECDH to agree; 30.11., user: fresh start, one curve): the curve the
 //            phones' secure hardware has, Android Keystore and StrongBox, iOS Secure Enclave; z_ = 33 bytes compressed,
-//            always 53 characters: sign files, confirm devices (join), sign wishes to a gateway, the paper's signer key
+//            always 53 characters: sign wavelets, confirm devices (join), sign wishes to a gateway, the paper's signer key
 //            (keyFromSeed: same code, same key). A key handle may be native (9-ui/native-keys.js):
 //            { sign(bytes) → raw r‖s } or { agree(peer65) → shared bits }, then the private half sits in the Keystore ·
-//            pickup (ECIES): the moon APK seals a device app password so only the asking device
+//            viewKnot (ECIES): the moon APK ambers a device app password so only the asking device
 //            can open it: ECDH P-256 → HKDF-SHA-256 → AES-256-GCM ·
 //            secure randomness for codes and random draws (never Math.random).
 // Depends:   Web Crypto (every current browser, Node 20+). No library.
 // Test:      tests/model.test.mjs
 // Limits:    keyFromSeed ≈ 35 ms on a server, est. 100–200 ms on a phone, once (BigInt point math, not constant time: only on the device where the code
-//            is typed) · signature 64 bytes (r‖s, 103 characters), ~0.1–1 ms in the browser, ≈ 5–50 ms in the Keystore · sealed app
+//            is typed) · signature 64 bytes (r‖s, 103 characters), ~0.1–1 ms in the browser, ≈ 5–50 ms in the Keystore · ambered app
 //            password ~150 bytes · private keys non-extractable: they never leave the device (storage holds the handle).
-// Witness:   y_ inside !( ) of the own head (decision 08.11.): signature over the whole file
+// Witness:   y_ inside !( ) of the own head (decision 08.11.): signature over the whole wavelet
 //            without its y_ token; copies keep it; checked with the public key of device q_.
 
 import { toBase32, fromBase32 } from './ids.js';
@@ -69,8 +69,8 @@ export async function keyFromSeed(seed) {
   return { privateKey, raw, public: b32(raw) };
 }
 
-/** Device key (also the access key): { privateKey (handle, never leaves), publicKey, public: Base32 of 33 bytes }. */
-export async function newDeviceKey() {
+/** Mark knot (also the line knot): { privateKey (handle, never leaves), publicKey, public: Base32 of 33 bytes }. */
+export async function newMarkKnot() {
   const k = await subtle().generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
   return { privateKey: k.privateKey, publicKey: k.publicKey, public: b32(compressP256(new Uint8Array(await subtle().exportKey('raw', k.publicKey)))) };
 }
@@ -91,8 +91,8 @@ export async function verify(publicB32, data, signatureB32) {
   return subtle().verify({ name: 'ECDSA', hash: 'SHA-256' }, key, sig, bytes);
 }
 
-/** Pickup key of the asking device: ECDH P-256. public: Base32 of the 65 raw bytes. */
-export async function newPickupKey() {
+/** View knot of the asking device: ECDH P-256. public: Base32 of the 65 raw bytes. */
+export async function newViewKnot() {
   const k = await subtle().generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
   return { privateKey: k.privateKey, public: b32(await subtle().exportKey('raw', k.publicKey)) };
 }
@@ -101,11 +101,11 @@ async function aesKey(privateKey, publicRaw) {
   const shared = typeof privateKey?.agree === 'function' ? await privateKey.agree(publicRaw) // native: the Keystore agrees, the key stays inside
     : await subtle().deriveBits({ name: 'ECDH', public: await subtle().importKey('raw', publicRaw, { name: 'ECDH', namedCurve: 'P-256' }, false, []) }, privateKey, 256);
   const hkdf = await subtle().importKey('raw', shared, 'HKDF', false, ['deriveKey']);
-  return subtle().deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: enc.encode('sign pickup 1') }, hkdf, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  return subtle().deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: enc.encode('sign viewKnot 1') }, hkdf, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
-/** Moon side: seal text for the device whose pickup public key is given. Returns one line of text. */
-export async function seal(devicePublicB32, text) {
+/** Moon side: amber text for the device whose viewKnot public key is given. Returns one line of text. */
+export async function amber(devicePublicB32, text) {
   const eph = await subtle().generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
   const key = await aesKey(eph.privateKey, bytesOf(devicePublicB32, 65));
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
@@ -113,9 +113,9 @@ export async function seal(devicePublicB32, text) {
   return [b32(await subtle().exportKey('raw', eph.publicKey)), b32(iv), b32(data)].join(' ');
 }
 
-/** Device side: open what was sealed for it. Fails if anything was changed on the way. */
-export async function unseal(privateKey, sealed) {
-  const [ephB32, ivB32, dataB32] = sealed.split(' ');
+/** Device side: open what was ambered for it. Fails if anything was changed on the way. */
+export async function unamber(privateKey, ambered) {
+  const [ephB32, ivB32, dataB32] = ambered.split(' ');
   const key = await aesKey(privateKey, bytesOf(ephB32, 65));
   const dataLen = Math.floor((dataB32.length * 5) / 8);
   const plain = await subtle().decrypt({ name: 'AES-GCM', iv: bytesOf(ivB32, 12) }, key, bytesOf(dataB32, dataLen));
@@ -124,7 +124,7 @@ export async function unseal(privateKey, sealed) {
 
 const W = / y_[0-9A-Z]+(?=[ )])/;
 
-/** The file without its witness: what is signed and checked. */
+/** The wavelet without its witness: what is signed and checked. */
 export function unwitnessed(text) {
   const [head, ...rest] = text.split('\n');
   return [head.replace(W, ''), ...rest].join('\n');
@@ -141,9 +141,9 @@ export async function witness(privateKey, text) {
   return [head.slice(0, close) + ` y_${w}` + head.slice(close), ...rest].join('\n');
 }
 
-/** Witness the text if a device key is there, else leave it (before the first key, foreign tools). */
-export async function signed(deviceKey, text) {
-  return deviceKey ? witness(deviceKey.privateKey, text) : text;
+/** Witness the text if a mark knot is there, else leave it (before the first key, foreign tools). */
+export async function signed(markKnot, text) {
+  return markKnot ? witness(markKnot.privateKey, text) : text;
 }
 
 /** Is the witness of this text right for the public key of its device? */
@@ -152,7 +152,7 @@ export async function checkWitness(publicB32, text) {
   return m ? verify(publicB32, unwitnessed(text), m[1]) : false;
 }
 
-/** A password for a link (read-only link, file drop): 26 Base32 characters = 130 bits. */
+/** A password for a link (read-only link, wavelet drop): 26 Base32 characters = 130 bits. */
 export function newPassword() {
   return toBase32(globalThis.crypto.getRandomValues(new Uint8Array(17))).slice(-26);
 }

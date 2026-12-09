@@ -1,8 +1,8 @@
 // json.js — a JSON view of any .sign: the same tree, symbols as keys, indented.
 //
 // Purpose:   tools (Python, tables, other apps) read JSON; we store only .sign. The JSON is made on
-//            demand (export, tools) and never stored (15.11.: 4 files per Take instead of 6).
-// Depends:   notation.js, file.js
+//            demand (export, tools) and never stored (15.11.: 4 wavelets per Take instead of 6).
+// Depends:   notation.js, wavelet.js
 // Test:      tests/model.test.mjs (text → JSON → text gives the same text)
 // Keys:      ":" kind or short form · ":v.1" definition · "{}" rows · "(" values · "{" references ·
 //            "()" prefix [head, body] · a symbol bracket under its symbol ("_", "?", "-") ·
@@ -10,7 +10,7 @@
 // Limits:    about 3× the size of the .sign (~0.3 KB → ~1 KB per Take text).
 
 import { parse, write } from './notation.js';
-import { readFile } from './file.js';
+import { readWavelet } from './wavelet.js';
 
 function node(n) {
   const out = {};
@@ -31,11 +31,11 @@ function node(n) {
 
 /** A .sign text → JSON text (2 spaces indent). */
 export function toJson(text) {
-  const file = readFile(text);
+  const wavelet = readWavelet(text);
   const lines = text.split('\n').filter(Boolean);
   const out = node(parse(lines[0])[0]); // head: { ":": kind, ".!": …, ".@": … }
-  for (const [name, d] of file.defs) out[`:${name}`] = node(d.node);
-  out['{}'] = file.rows.map((r) => r.items.map(node));
+  for (const [name, d] of wavelet.defs) out[`:${name}`] = node(d.node);
+  out['{}'] = wavelet.rows.map((r) => r.items.map(node));
   return JSON.stringify(out, null, 2) + '\n';
 }
 

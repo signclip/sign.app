@@ -4,8 +4,8 @@
 //
 // Purpose:   as computed.js does for landmarks: after a take is kept, and for earlier ones of this person on this
 //            device (≤ CATCH_UP a session), its visual gives a likeness :~k (6-compute/likeness.js) beside the take in
-//            echo/, one chain on top; it goes on with the take's other files by the rules. Then, in this session:
-//              faces    every face of the takes read here (computed now, or a :~k already there, ≤ READ files read)
+//            echo/, one chain on top; it goes on with the take's other wavelets by the rules. Then, in this session:
+//              faces    every face of the takes read here (computed now, or a :~k already there, ≤ READ wavelets read)
 //              groups   the same face across takes (clusterFaces) – a group has no name until the data gives one:
 //                       a take with exactly one face and exactly one name in its words (@profile, [[Logseq]], a
 //                       someone's name) votes; the group takes the name most voted for (namesOf)
@@ -19,7 +19,7 @@
 // Depends:   6-compute/likeness.js, 6-compute/face.js, 6-compute/frames.js, 1-model/ids
 // Test:      tests/likeness.test.mjs (an engine and stores of the test's own)
 // Limits:    one take at a time, ≤ 8 pictures of it · faces live in this session (≈ 0.6 KB each in memory: 10⁴ faces ≈
-//            6 MB); at the start ≤ READ = 400 earlier :~k files are read (≈ 0.3 KB each) · alikeOf compares with every
+//            6 MB); at the start ≤ READ = 400 earlier :~k wavelets are read (≈ 0.3 KB each) · alikeOf compares with every
 //            face: 10⁴ faces ≈ 2 ms · names only from this device's data – nothing asked outside.
 
 import { idKey, idTime } from '../1-model/ids.js';
@@ -54,7 +54,7 @@ export function likenessOf(A, { load = loadFace, stills = stillsOf, pause = 300 
     s.names = namesOf(s.groups, votesOf([...s.words].map(([key, w]) => ({ key, ...w }))), off);
   }
 
-  /** The :~k files already beside one's own takes (once a session, ≤ READ). */
+  /** The :~k wavelets already beside one's own takes (once a session, ≤ READ). */
   async function readEarlier() {
     if (s.read || !A.index || !A.store) return;
     s.read = true;
@@ -93,7 +93,7 @@ export function likenessOf(A, { load = loadFace, stills = stillsOf, pause = 300 
       const item = due.sort((a, b) => idTime(b.id) - idTime(a.id))[0];
       s.budget -= 1; s.status = 'computing';
       try {
-        const r = await computeLikeness({ item, stores: new Map([['own', A.store]]), own: A.store, engine, stills, device: A.device, person: A.person, deviceKey: await A.sealKey?.() });
+        const r = await computeLikeness({ item, stores: new Map([['own', A.store]]), own: A.store, engine, stills, device: A.device, person: A.person, markKnot: await A.amberKey?.() });
         s.done += 1;
         remember(item.key, r.faces, wordsOf(chainOfVisual(item.key)));
         A.engine?.afterTake?.([r.echo, r.chain].filter(Boolean)).catch(() => {});

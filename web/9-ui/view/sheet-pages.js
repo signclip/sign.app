@@ -1,23 +1,23 @@
 // sheet-pages.js — the pages of the emergency sheet after the cover (14.11.): backup, sharing points, stock, context,
 // accounts. Each function fills one Page from the plain sheet (emergency.js sheetData); nothing here reads a store.
-// Every fact stands once: a number at its bar or in its tile, a path in the table, never twice.
+// Every fact stands once: a number at its bar or in its card, a path in the table, never twice.
 //
 // Purpose:   backup   paper password, how backups open (this device or the paper → each backup target), access IDs,
 //                     password gestures and login by hand, the way back in 3 steps
-//            points   as in the sharing menu: this device first, 3 tiles a row, one bridge kind with chevron (new things go
-//                     there), under each tile the day of the last backup and copy; the joining icon with hello and join;
+//            points   as in the sharing menu: this device first, 3 cards a row, one bridge kind with chevron (new things go
+//                     there), under each card the day of the last backup and copy; the joining icon with hello and join;
 //                     then one table: name, login, whole path, q_, password line
 //            stock    takes, hours, words, versions · the field with the strand numbers · weeks · the earth · index
 //            context  every take a point, placed by its words (view/sheet-context.js)
-//            accounts (moon) hello · join · within · quiet; tile size = bytes (smallest → largest), GB in the tile,
-//                     files per strand at the bars; the space once, as a bar
+//            accounts (moon) hello · join · within · quiet; card size = bytes (smallest → largest), GB in the card,
+//                     wavelets per strand at the bars; the space once, as a bar
 // Depends:   1-model/pdf.js, view/sheet-charts.js, view/sheet-context.js, view/earth.js
 // Test:      tests/model.test.mjs (emergency sheet)
-// Limits:    sharing points: 3 a row, ≈ 4 rows on the page (12 incl. join tiles), more rows push the table on ·
+// Limits:    sharing points: 3 a row, ≈ 4 rows on the page (12 incl. join cards), more rows push the table on ·
 //            paths ≤ 140 characters whole (≥ 5 pt) · accounts flow in rows, a new page when full (≈ 30–40 a page).
 
 import { Page, fit, textWidth } from '../../1-model/pdf.js';
-import { INK, title, tiles, tile, arcs, weeks, indexMap, step, next, n0, short, hours } from './sheet-charts.js';
+import { INK, title, cards, card, arcs, weeks, indexMap, step, next, n0, short, hours } from './sheet-charts.js';
 import { contextPicture } from './sheet-context.js';
 import { earth, sun } from './earth.js';
 import { PASSWORD_PARTS } from '../../8-join/flow.js';
@@ -73,7 +73,7 @@ export function backupPage(sheet) {
     p.text(sx + 8, y + 4, PASSWORD_PARTS[i].endsWith('own') ? 'eigene' : String(i + 1), { size: 7, font: 'bold', color: INK.mut });
     if (sheet.passwordGestures?.[i]) p.text(sx + sw / 2, y + 15, fit(sheet.passwordGestures[i], 9, sw - 8), { size: 9, align: 'center' });
   }
-  // 2 dieses Blatt: the paper password, how it is used (copy → backup tile onto the device), where it opens
+  // 2 dieses Blatt: the paper password, how it is used (copy → backup card onto the device), where it opens
   y = title(p, M, y + 36, W, 'dieses Blatt · Papier-Passwort', 'öffnet jedes Backup');
   p.rect(M, y - 4, W, 46, { r: 12, fill: INK.handTint, stroke: INK.hand, width: 1 });
   p.text(M + W / 2, y + 27, groups(sheet.paper), { size: 22, font: 'mono', align: 'center' });
@@ -81,9 +81,9 @@ export function backupPage(sheet) {
   const fy = y + 16, fx = [M + 60, M + 200, M + 340];
   step(p, fx[0], fy, 1, 'kopieren', (cx, cy) => { p.rect(cx - 20, cy - 8, 40, 16, { r: 3, fill: INK.handTint, stroke: INK.hand, width: 0.8 }); p.text(cx, cy + 2.5, 'ABCD …', { size: 6, font: 'mono', align: 'center' }); });
   next(p, fx[0] + 36, fx[1] - 36, fy);
-  step(p, fx[1], fy, 2, 'Kachel aufs Gerät', (cx, cy) => { tile(p, cx - 16, cy - 4, 18, { run: 'ok', edges: false }); p.line(cx - 6, cy, cx + 6, cy + 2, { stroke: INK.safe, width: 1 }); tile(p, cx + 16, cy + 2, 20, { fill: INK.whoTint, stroke: INK.who, edges: false, number: 0 }); });
+  step(p, fx[1], fy, 2, 'Kachel aufs Gerät', (cx, cy) => { card(p, cx - 16, cy - 4, 18, { run: 'ok', edges: false }); p.line(cx - 6, cy, cx + 6, cy + 2, { stroke: INK.safe, width: 1 }); card(p, cx + 16, cy + 2, 20, { fill: INK.whoTint, stroke: INK.who, edges: false, number: 0 }); });
   next(p, fx[1] + 36, fx[2] - 36, fy);
-  step(p, fx[2], fy, 3, 'Backup offen', (cx, cy) => tile(p, cx, cy, 22, { fill: INK.whoTint, stroke: INK.who, edges: false, run: 'ok' }));
+  step(p, fx[2], fy, 3, 'Backup offen', (cx, cy) => card(p, cx, cy, 22, { fill: INK.whoTint, stroke: INK.who, edges: false, run: 'ok' }));
   const targets = sheet.points.filter((pt) => pt.marks.includes('backup'));
   targets.slice(0, 4).forEach((pt, i) => { // where it opens: the backup targets
     const ty = fy - 18 + i * 14;
@@ -111,14 +111,14 @@ export function backupPage(sheet) {
 }
 
 /**
- * sharing points as in the sharing menu (view/points.js): this device first, 3 tiles a row (86 × 64), bridges from tile to
- * tile — straight to the next, bent below when tiles lie between — with a chevron in the middle pointing where it runs;
+ * sharing points as in the sharing menu (view/points.js): this device first, 3 cards a row (86 × 64), bridges from card to
+ * card — straight to the next, bent below when cards lie between — with a chevron in the middle pointing where it runs;
  * the joining icon (me → group → my own space) with the day of the hello and of the join on its lines; the password
  * gestures one joins with; then one table. Returns the pages (the table may go on).
  */
 export function pointPages(sheet, self) {
   const p = new Page(), pages = [p];
-  // one tile per group or tide (06.12., user: „warum sind … mehrere sign Kacheln für hello und join separat“): its links
+  // one card per group or tide (06.12., user: „warum sind … mehrere sign Kacheln für hello und join separat“): its links
   // (read = join/, drop = hello/) are two entries of one name in the list – drawn once, as the menu shows them; the table
   // below keeps each link with its path and ID
   const joinedNames = new Set((sheet.joins ?? []).map((j) => j.label)), alias = new Map(), firstOf = new Map(), shown = [];
@@ -148,7 +148,7 @@ export function pointPages(sheet, self) {
   const at = (i) => ({ x: M + (i % 3) * CW + CW / 2, y: y0 + Math.floor(i / 3) * RH });
   const centre = (n) => at(slot.get(n));
   const marks = [];
-  const bridge = (from, to, style) => { // the app's bridge: centre to centre, bent below when tiles lie between
+  const bridge = (from, to, style) => { // the app's bridge: centre to centre, bent below when cards lie between
     const a = centre(from), b = centre(to);
     if (!a || !b) return;
     const far = Math.abs(slot.get(from) - slot.get(to)) > 1;
@@ -168,17 +168,17 @@ export function pointPages(sheet, self) {
   const days = [], near = (A, B) => { const d = Math.hypot(B.x - A.x, B.y - A.y) || 1, t = Math.max(0.5, 1 - (TW / 2 + 22) / d); return [A.x + (B.x - A.x) * t, A.y + (B.y - A.y) * t]; };
   for (const pt of shown) {
     const j = joinOf.get(pt.label);
-    if (!j || j.state === 'within' || j.state === 'quiet') continue; // within: the tiles take over, as in the app (the days stay under the name)
+    if (!j || j.state === 'within' || j.state === 'quiet') continue; // within: the cards take over, as in the app (the days stay under the name)
     const me = centre(0), g = centre(pt.n), own = at(ownSlot.get(pt.n)), done = j.state !== 'hello';
     p.line(me.x, me.y, g.x, g.y, { stroke: INK.where, width: 2, dash: done ? null : [1, 3] });
     if (j.hello) days.push([...near(me, g), `hello ${j.hello}`]);
     p.line(g.x, g.y, own.x, own.y, { stroke: INK.who, width: 2, dash: [1, 3] });
     if (j.join) days.push([...near(g, own), `join ${j.join}`]);
-    tile(p, own.x, own.y, TW, { h: TH, fill: INK.card, stroke: INK.who, dashed: true, edges: false });
+    card(p, own.x, own.y, TW, { h: TH, fill: INK.card, stroke: INK.who, dashed: true, edges: false });
     p.text(own.x, own.y + TH / 2 + 24, fit(sheet.name, 8, CW - 12, 'bold'), { size: 8, font: 'bold', align: 'center', color: INK.mut });
   }
   const draw = (pt, c) => {
-    tile(p, c.x, c.y, TW, { h: TH, counts: pt.service ? {} : pt.counts ?? {}, bars: barsOf(pt), edges: !pt.service, fill: pt.self ? INK.whoTint : pt.service ? INK.paper : pt.shown ? INK.whereSoft : INK.card,
+    card(p, c.x, c.y, TW, { h: TH, counts: pt.service ? {} : pt.counts ?? {}, bars: barsOf(pt), edges: !pt.service, fill: pt.self ? INK.whoTint : pt.service ? INK.paper : pt.shown ? INK.whereSoft : INK.card,
       stroke: pt.self ? INK.who : INK.where, width: pt.group ? 2.2 : 1, dashed: pt.offline, consent: pt.consent ?? [], friend: pt.friend, number: pt.n });
     p.text(c.x, c.y + TH / 2 + 24, fit(pt.label, 8, CW - 12, 'bold'), { size: 8, font: 'bold', align: 'center' });
     const j = joinOf.get(pt.label), marks = [];
@@ -227,13 +227,13 @@ function chevron(p, x1, y1, x2, y2, ink) {
 export function stockPage(sheet) {
   const p = new Page(), st = sheet.stats;
   let y = title(p, M, 80, W, 'Bestand');
-  tiles(p, { x: M, y, w: W, h: 52 }, [{ value: n0(st.takes), label: 'Takes' }, { value: hours(st.hours.all), label: 'Stunden' }, { value: short(st.words), label: 'Wörter' }, { value: n0(st.versions), label: 'Fassungen' }]);
+  cards(p, { x: M, y, w: W, h: 52 }, [{ value: n0(st.takes), label: 'Takes' }, { value: hours(st.hours.all), label: 'Stunden' }, { value: short(st.words), label: 'Wörter' }, { value: n0(st.versions), label: 'Fassungen' }]);
   y += 92;
   arcs(p, M + 80, y + 52, 46, { counts: st.strands, width: 4, window: INK.picture });
   weeks(p, { x: M + 200, y: y - 4, w: W - 200, h: 104 }, st.weeks, sheet.now);
   y = title(p, M, y + 140, W, 'Orte');
   sun(p, { x: M, y, w: 104, h: 168 });
-  earth(p, { x: M + 120, y, w: W - 120, h: 168 }, sheet.spots ?? []);
+  earth(p, { x: M + 120, y, w: W - 120, h: 168 }, sheet.dunes ?? []);
   y = title(p, M, y + 194, W, 'Index');
   indexMap(p, { x: M, y: y + 4, w: W }, st.tables, st.strands);
   return p;
@@ -280,7 +280,7 @@ export function accountPages(sheet) {
       if (x + cw > M + W) { x = M; y += rowH; rowH = 0; }
       if (y + s + 50 > 806) { p = new Page(); pages.push(p); y = 80; x = M; }
       const cx = x + cw / 2, cy = y + 10 + s / 2;
-      tile(p, cx, cy, s, { counts: counted ? { v: a.v, a: a.a, x: a.x, l: a.l } : {}, bars: counted ? { v: a.v ? 'always' : 'off', a: a.a ? 'always' : 'off', x: a.x ? 'always' : 'off', l: a.l ? 'always' : 'off' } : {}, edges: counted,
+      card(p, cx, cy, s, { counts: counted ? { v: a.v, a: a.a, x: a.x, l: a.l } : {}, bars: counted ? { v: a.v ? 'always' : 'off', a: a.a ? 'always' : 'off', x: a.x ? 'always' : 'off', l: a.l ? 'always' : 'off' } : {}, edges: counted,
         stroke: ink, dashed: Boolean(dash), fill: key === 'quiet' ? INK.paper : INK.card, number: a.bytes >= 5e7 ? gb(a.bytes) : null });
       p.text(cx, cy + s / 2 + (counted ? 22 : 12), fit(a.label || a.user, 7.5, cw - 6, 'bold'), { size: 7.5, font: 'bold', align: 'center' });
       x += cw; rowH = Math.max(rowH, s + (counted ? 40 : 30));

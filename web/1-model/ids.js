@@ -5,11 +5,11 @@
 // Depends:   nothing (Web Crypto random from the platform).
 // Origin:    Crockford Base32 alphabet; time part like UUIDv7 (RFC 9562), 48-bit milliseconds.
 // Test:      tests/model.test.mjs
-// Limits:    t_ runs until year 10889 · u_ has 80 random bits (16 chars): two files of the same
+// Limits:    t_ runs until year 10889 · u_ has 80 random bits (16 chars): two wavelets of the same
 //            source in the same millisecond collide with p ≈ 1 / 2^80 · o_ (Ort) is an H3 cell
-//            (resolution 5, ~250 km², optional) given by the caller · the file name carries the whole
-//            u_ (15.11.): two of 10⁹ files share it with p ≈ 4·10⁻⁷, so the index finds a file by its name.
-// Witness:   y_ ("yes") in the own head = signature of the device key over the whole file (crypto.js);
+//            (resolution 5, ~250 km², optional) given by the caller · the wavelet name carries the whole
+//            u_ (15.11.): two of 10⁹ wavelets share it with p ≈ 4·10⁻⁷, so the index finds a wavelet by its name.
+// Witness:   y_ ("yes") in the own head = signature of the mark knot over the whole wavelet (crypto.js);
 //            it confirms identity and content, it is not part of the identity.
 
 import { ID_PARTS } from './symbols.js';
@@ -63,7 +63,7 @@ export function newPerson() { return 'n_' + random(16); }
 /** A new source: a device or a sharing point (a device is a local sharing point). */
 export function newSource() { return 'q_' + random(16); }
 
-/** A new file identity. q: source, n: person, o: H3 cell (Ort) or null, now: ms. */
+/** A new wavelet identity. q: source, n: person, o: H3 cell (Ort) or null, now: ms. */
 export function newId({ q, n, o = null, now = Date.now() }) {
   if (!q?.startsWith('q_') || !n?.startsWith('n_')) throw new IdError('newId needs q_ and n_');
   return { q, n, o: o ? (o.startsWith('o_') ? o : 'o_' + o) : null, t: 't_' + timePart(now), u: 'u_' + random(16) };
@@ -71,7 +71,7 @@ export function newId({ q, n, o = null, now = Date.now() }) {
 
 /**
  * Identity as text in fixed order. Two forms only (SCHEMA B2), decided here and nowhere else:
- *   own head    q_ n_ o_ t_ u_ [z_] [y_]      the file itself, with its witness
+ *   own head    q_ n_ o_ t_ u_ [z_] [y_]      the wavelet itself, with its witness
  *   reference   q_ n_ o_ t_ u_ [z_] HASH      another file: with a hash, never with a witness
  * (15.11.: a reference that copied y_ was a second spelling of the same pointer, ~105 chars longer).
  */
@@ -100,7 +100,7 @@ export function readId(text) {
 /** The key the index uses: identity parts only (no witness, no hash). Two copies share it. */
 export function idKey(id) { return writeId({ ...id, z: null, y: null, hash: null }); }
 
-/** u_ as it stands in file names: whole, 16 characters (15.11.: the name finds the file, the head confirms it). */
+/** u_ as it stands in wavelet names: whole, 16 characters (15.11.: the name finds the wavelet, the head confirms it). */
 export function uOf(id) { return id.u ?? null; }
 
 /** Milliseconds of the time part. */

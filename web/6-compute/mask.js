@@ -5,7 +5,7 @@
 //            video without sound: white = the person, black = not, grey = unsure – one picture for every picture
 //            of the visual, each at the same time as its row in the landmarks strand (SCHEMA B5: "nur genau").
 //            H.264 by the browser's own encoder, picture after picture (not a recording in real time), put into a
-//            file by mp4.js. A picture in which nobody was found is black, so the count stays the same.
+//            wavelet by mp4.js. A picture in which nobody was found is black, so the count stays the same.
 // In / out:  maskWriter({ width, height, fps }) → { frames, add(mask | null, t (ms)), finish() → Uint8Array (.m.mp4) }
 //            mask: { width, height, data: Uint8Array (0 … 255, row by row) } as holistic.js maskOf gives it
 // Depends:   mp4.js · VideoEncoder and VideoFrame of the browser (given in by a test)
@@ -58,9 +58,9 @@ export function maskWriter({ width, height, fps = 30, Encoder = globalThis.Video
       await encoder.flush();
       try { encoder.close(); } catch { /* closed by its own error */ }
       if (failed) throw failed;
-      const file = mp4Writer({ width: w, height: h, config });
-      for (const s of samples.sort((a, b) => a.t - b.t)) file.add(s);
-      return file.finish({ last: Math.round(1000 / fps) });
+      const wavelet = mp4Writer({ width: w, height: h, config });
+      for (const s of samples.sort((a, b) => a.t - b.t)) wavelet.add(s);
+      return wavelet.finish({ last: Math.round(1000 / fps) });
     },
   };
 }

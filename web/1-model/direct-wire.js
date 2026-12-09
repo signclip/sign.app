@@ -3,23 +3,25 @@
 //            Objektspeicher – aus group und someone“).
 //
 // Purpose:   a direct connection is one WebRTC data channel between two devices (9-ui/direct.js opens it; video and
-//            sound go beside it as tracks). On the channel, text messages (JSON) and pieces of files (binary):
+//            sound go beside it as tracks). On the channel, text messages (JSON) and pieces of wavelets (binary):
 //              hi      { t, v, person: { id, label }, device, peers: [device ids] }   first, both ways: who, and whom
 //                      else I am connected to (so a third one connects to everyone: a mesh)
 //              words   { t, text, at }            what I wrote, to everyone in the connection
-//              files   { t, id, what, label, files: [{ path, size, hash }] }   then the bytes of every file in this
-//                      order, in pieces (PIECE), then { t: 'end', id }. what: 'take' | 'line' – the files of a chain
-//                      as they lie (4-save/chain-files.js), unchanged: their seals stay valid
+//              wavelets   { t, id, what, label, files: [{ path, size, hash }] }   then the bytes of every wavelet in this
+//                      order, in pieces (PIECE), then { t: 'end', id }. what: 'take' | 'line' – the wavelets of a chain
+//                      as they lie (4-save/chain-wavelets.js), unchanged: their ambers stay valid
 //              grant   { t, chain, label }        a grant chain as text (8-join/give.js alwaysFor): her folder to read
 //              relay   { t, to, note }            a note for a device I am connected to and the sender is not: the
 //                      offer and answer of a third one go through an open connection, not through a sharing point
+//              dune    { t, lat, lon, at }        where I am, in the moment (08.12.): to whom I drew ◎ onto, anew
+//                      whenever the phone says it moved; she keeps it in memory only · dune-off { t } = no more
 //              bye     { t }                      gone
-//            Receiver puts pieces together, checks every file against its SHA-256 and gives whole things only.
+//            Receiver puts pieces together, checks every wavelet against its SHA-256 and gives whole things only.
 //            pack / unpack: a description of a connection (SDP) as short text – for a note (8-join/direct.js) or a
 //            link (inviteLink: someone without a shared sharing point, sent through her chat or mail connection).
 // Depends:   CompressionStream (browsers, Node ≥ 18), crypto.subtle
 // Test:      tests/direct.test.mjs
-// Limits:    PIECE = 16 KiB (what every browser's data channel carries in one message) · a file waits whole in memory
+// Limits:    PIECE = 16 KiB (what every browser's data channel carries in one message) · a wavelet waits whole in memory
 //            until its last piece came (a take of 30 s ≈ 8 MB) · one transfer at a time per connection, in order ·
 //            an SDP of audio, video and data ≈ 3–6 KB, packed ≈ 1.5–2.5 KB · a link longer than ≈ 2,000 characters
 //            may be cut by a messenger (inviteLink says how long it is).
@@ -58,11 +60,11 @@ export async function fromInvite(text) {
   return v && v.v === V && ['offer', 'answer'].includes(v.kind) && typeof v.sdp === 'string' ? v : null;
 }
 
-/** The messages that send files: the head, then each file in pieces, then the end. files: [{ path, bytes }] */
-export async function* filesOut({ id, what, label = '', files }) {
-  const list = await Promise.all(files.map(async (f) => ({ path: f.path, size: f.bytes.length, hash: await hashOf(f.bytes) })));
+/** The messages that send files: the head, then each wavelet in pieces, then the end. files: [{ path, bytes }] */
+export async function* waveletsOut({ id, what, label = '', files: wavelets }) {
+  const list = await Promise.all(wavelets.map(async (f) => ({ path: f.path, size: f.bytes.length, hash: await hashOf(f.bytes) })));
   yield JSON.stringify({ t: 'files', id, what, label, files: list });
-  for (const f of files) for (let i = 0; i < f.bytes.length; i += PIECE) yield f.bytes.subarray(i, Math.min(f.bytes.length, i + PIECE));
+  for (const f of wavelets) for (let i = 0; i < f.bytes.length; i += PIECE) yield f.bytes.subarray(i, Math.min(f.bytes.length, i + PIECE));
   yield JSON.stringify({ t: 'end', id });
 }
 
@@ -71,8 +73,8 @@ const KNOWN = new Set(['hi', 'words', 'files', 'end', 'grant', 'relay', 'bye', '
 /**
  * The other side: push every message as it comes (text or bytes) → the things that became whole:
  *   { t: 'hi' | 'words' | 'grant' | 'relay' | 'bye', … } as sent ·
- *   { t: 'files', id, what, label, files: [{ path, bytes }], bad: [paths whose hash did not match] } after its end.
- * A file that does not fit what its head said is never given; a message of an unknown kind is skipped.
+ *   { t: 'wavelets', id, what, label, files: [{ path, bytes }], bad: [paths whose hash did not match] } after its end.
+ * A wavelet that does not fit what its head said is never given; a message of an unknown kind is skipped.
  */
 export class Receiver {
   constructor() { this.now = null; }
@@ -102,14 +104,14 @@ export class Receiver {
       const n = this.now;
       this.now = null;
       if (!n || n.head.id !== m.id) return [];
-      const files = [], bad = [];
+      const wavelets = [], bad = [];
       for (let i = 0; i < n.head.files.length; i++) {
         const f = n.head.files[i], part = n.parts[i];
         const bytes = new Uint8Array(part.got); let o = 0;
         for (const c of part.chunks) { bytes.set(c, o); o += c.length; }
-        if (part.got !== f.size || (await hashOf(bytes)) !== f.hash) bad.push(f.path); else files.push({ path: f.path, bytes });
+        if (part.got !== f.size || (await hashOf(bytes)) !== f.hash) bad.push(f.path); else wavelets.push({ path: f.path, bytes });
       }
-      return [{ t: 'files', id: n.head.id, what: n.head.what, label: n.head.label, files, bad }];
+      return [{ t: 'files', id: n.head.id, what: n.head.what, label: n.head.label, files: wavelets, bad }];
     }
     return [m];
   }

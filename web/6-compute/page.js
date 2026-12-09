@@ -8,7 +8,7 @@
 //              landmarks({ from, to, of, mask })  fetch the visual at `from`, compute, POST the .l.parquet to `to`
 //                                           and before it the mask .m.mp4 to `to`?mask (mask: false = none)
 //                                           → { frames, bytes, seen (pictures with pose, hands, face), detectMs, mask }
-//              maskTry()                    → does this browser's encoder pack a mask (30 pictures, the file back)
+//              maskTry()                    → does this browser's encoder pack a mask (30 pictures, the wavelet back)
 //              sample()                     → a second of moving picture made here (Base64 webm), to try the way through
 //              vectors({ hash, from, text }) → { label, text, visual } the vectors of one take (embed.js), as plain numbers
 //              vectorsTry({ hash })         does the LiteRT-LM library start here; with its model: three texts and a
@@ -47,7 +47,7 @@ window.signCompute = {
     if (!put.ok) throw new Error(`compute page: the strand was not taken (${put.status})`);
     return { frames: made.frames, bytes: made.bytes.length, seen: made.seen, detectMs: Math.round(detectMs), mask: made.mask?.length ?? 0, maskError: made.maskError ?? null };
   },
-  /** Does this browser pack a mask: 30 pictures of a disc that moves, through the real encoder → the file as Base64. */
+  /** Does this browser pack a mask: 30 pictures of a disc that moves, through the real encoder → the wavelet as Base64. */
   async maskTry() {
     const w = maskWriter({ width: 256, height: 256 }), data = new Uint8Array(256 * 256), began = performance.now();
     for (let i = 0; i < 30; i++) {

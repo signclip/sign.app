@@ -5,15 +5,15 @@
 //                      (Data Saver: navigator.connection.saveData; iOS does not tell, there it stays on).
 //                      27.11. (user): of a video far away only its first seconds are read ahead (stream.js FIRST =
 //                      4 MiB ≈ 2 s); the rest comes while it plays (media.js). Everything else as before.
-//            files     a small store of playable files (path → object URL), read once, the oldest let go: the
+//            wavelets     a small store of playable wavelets (path → object URL), read once, the oldest let go: the
 //                      cache that makes reading ahead count.
 //            fade      when a video moves to another take, its last frame stays on a canvas above it and fades out
 //                      once the next one shows (no black, no jump). Sound is not faded here.
 // Depends:   browser for fade (canvas); the rest is plain and tested
-// Test:      tests/ui.test.mjs (allowed, files, nextOf, firstOf)
+// Test:      tests/ui.test.mjs (allowed, wavelets, nextOf, firstOf)
 // Limits:    AHEAD.similar = 3 results, AHEAD.line = 2 takes: of far videos 4 MiB each, so ≤ 12 MiB per page of
-//            results (before 27.11.: whole files, a take ≈ 2 MB per second, 24–60 MB);
-//            files keeps MAX = 10 (≈ 30–100 MB in memory), the one just used never goes · fade 250 ms, given up
+//            results (before 27.11.: whole wavelets, a take ≈ 2 MB per second, 24–60 MB);
+//            wavelets keeps MAX = 10 (≈ 30–100 MB in memory), the one just used never goes · fade 250 ms, given up
 //            after 1.5 s when the next one does not show.
 
 import { limit, LIMITS } from '../1-model/limits.js';
@@ -30,13 +30,13 @@ export function nextOf(takes, take, n = limit('ahead.line')) {
   return i < 0 ? [] : takes.slice(i + 1, i + 1 + n);
 }
 
-/** The files of the first n results of Similar: [{ store, path }] (a person's pile: its first piece). */
+/** The wavelets of the first n results of Similar: [{ store, path }] (a person's pile: its first piece). */
 export function firstOf(entries, n = limit('ahead.similar')) {
   return entries.slice(0, n).map((e) => e.at ?? (e.pieces?.[0] ? { store: e.pieces[0].from, path: e.pieces[0].path } : null)).filter(Boolean);
 }
 
 /**
- * Playable files, each read once: get(where) → Promise({ url, picture }). read(where) does the reading; at most max
+ * Playable wavelets, each read once: get(where) → Promise({ url, picture }). read(where) does the reading; at most max
  * kept, the least recently used goes and its URL is let go. ahead(list) starts reading without waiting.
  */
 export function filesOf(read, { max = limit('ahead'), revoke = (u) => URL.revokeObjectURL(u) } = {}) {
@@ -80,7 +80,7 @@ export function fadeOver(video, { ms = FADE_MS } = {}) {
   return release;
 }
 
-/** Resolves when the video shows a frame of its new file (or after 1.5 s). */
+/** Resolves when the video shows a frame of its new wavelet (or after 1.5 s). */
 export function shown(video) {
   return new Promise((done) => {
     if (video.readyState >= 2 && !video.seeking) return done();

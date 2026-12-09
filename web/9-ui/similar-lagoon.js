@@ -4,14 +4,14 @@
 // Purpose:   Embedding Atlas shows every item as a point where alike lies near, its density as a soft ground, the names
 //            of its heaps (more of them the nearer one zooms), lets one move, zoom and draw round a group, and every view
 //            beside it shows what was drawn round. Here the same with Sign's elements:
-//              points    every take of the lagoon is a point at its spot on the map of likeness (7-similar/alike.js, three
+//              points    every take of the lagoon is a point where it lands on the map of likeness (7-similar/alike.js, three
 //                        numbers each), in the colour of its age (age.js); a take with no vector on a faint ring outside
 //              turned    the map is turned by yaw and pitch and seen from the front: what is nearer is drawn later and a
 //                        little larger (turned)
-//              zoom      1 = the whole lagoon in the box, up to ZOOM_MAX: as the points come apart, tiles come in
-//                        for them – a tile where nothing chosen lands within a tile's width, the best match first (semantic
+//              zoom      1 = the whole lagoon in the box, up to ZOOM_MAX: as the points come apart, cards come in
+//                        for them – a card where nothing chosen lands within a card's width, the best match first (semantic
 //                        zoom: from far a planet of points, near the takes themselves)
-//              density   each heap of Embedding Atlas (clustersOf) a soft glow of its tone under its points; the tiles
+//              density   each heap of Embedding Atlas (clustersOf) a soft glow of its tone under its points; the cards
 //                        of a heap on its pastel ground (similar-alike.js TONES)
 //              names     at the middle of a heap's points, the heap with more takes first; a name that would lie on one
 //                        set before it waits – nearer in, the heaps spread and more names fit (Embedding Atlas sets
@@ -28,13 +28,13 @@
 //                        the map): every point within BRUSH of the finger's way is marked – the first one met decides,
 //                        unmarked = marking, marked = unmarking (underStroke) – their numbers stand on the rails
 //            The scene is pure (lagoonPlane, kept per entries, map and view); the drawing of points and glows goes to one
-//            canvas (drawLagoon), the tiles and names stay elements as before (paint-similar.js).
-// In / out:  turned(p, yaw, pitch) → [x, y, z] · lagoonPlane(entries, map, { box, view, s, heaps, k }) → { lagoon, spots,
+//            canvas (drawLagoon), the cards and names stay elements as before (paint-similar.js).
+// In / out:  turned(p, yaw, pitch) → [x, y, z] · lagoonPlane(entries, map, { box, view, s, heaps, k }) → { lagoon, points,
 //            range, dots, labels, anchor, tones, box } | null · underStroke(C, pan, a, b, r) → [i] · twisted(view, yaw0, deg) → view ·
 //            drawLagoon(canvas, C, opts)
 // Depends:   age.js, similar-alike.js (ANCHOR, TONES), 7-similar/alike.js (LEAST)
 // Test:      tests/alike.test.mjs ("lagoon")
-// Limits:    the scene: n points projected (≈ 1 µs each) and tiles chosen on a grid of tile-wide cells (each point looks
+// Limits:    the scene: n points projected (≈ 1 µs each) and cards chosen on a grid of card-wide cells (each point looks
 //            at 9 cells): 3,000 takes ≈ 2–3 ms in Node · the canvas: n circles per paint, 3,000 ≈ 3 ms on a desktop,
 //            a phone ≈ 3–5 × (estimate) · ZOOM_MAX = 24 · pitch held within ±1.4 (≈ ±80°: never upside down) · names
 //            ≤ 3 words of the heap, two shown; a name box guessed from its letters (7.5 px each) · the heaps are found
@@ -59,7 +59,7 @@ export function turned([x, y, z = 0], yaw = 0, pitch = 0) {
 const scenes = new WeakMap(); // entries → { id, out }: a paint, a move and the pictures ask for the same
 
 /**
- * The lagoon of these takes on this map, seen this way (see Purpose). view: { zoom, yaw, pitch } · s: a tile's width ·
+ * The lagoon of these takes on this map, seen this way (see Purpose). view: { zoom, yaw, pitch } · s: a card's width ·
  * heaps: [{ keys, words }] → null when fewer than LEAST of the takes land on the map.
  */
 export function lagoonPlane(entries, map, { box, view = {}, s = 52, heaps = null, k = 1 } = {}) {
@@ -77,21 +77,21 @@ export function lagoonPlane(entries, map, { box, view = {}, s = 52, heaps = null
     const p = on[i] ?? (() => { const a = (2 * Math.PI * m++) / Math.max(1, missing); return [RING * Math.cos(a), RING * Math.sin(a), 0]; })();
     return { i, ...onScreen(p), vec: Boolean(on[i]) };
   });
-  // tiles where there is room: the best match first (the entries come ordered), none within a tile's width of another
-  const cell = s * 0.92, grid = new Map(), keyOf = (gx, gy) => `${gx}:${gy}`, spots = [];
+  // cards where there is room: the best match first (the entries come ordered), none within a card's width of another
+  const cell = s * 0.92, grid = new Map(), keyOf = (gx, gy) => `${gx}:${gy}`, points = [];
   for (const d of dots) {
     const gx = Math.floor(d.x / cell), gy = Math.floor(d.y / cell);
     let free = true;
     for (let ox = -1; ox <= 1 && free; ox++) for (let oy = -1; oy <= 1 && free; oy++) for (const o of grid.get(keyOf(gx + ox, gy + oy)) ?? []) if (Math.abs(o.x - d.x) < cell && Math.abs(o.y - d.y) < cell) { free = false; break; }
     if (!free) continue;
-    const spot = { i: d.i, x: d.x, y: d.y, s };
-    spots.push(spot);
-    grid.set(keyOf(gx, gy), [...(grid.get(keyOf(gx, gy)) ?? []), spot]);
+    const point = { i: d.i, x: d.x, y: d.y, s };
+    points.push(point);
+    grid.set(keyOf(gx, gy), [...(grid.get(keyOf(gx, gy)) ?? []), point]);
   }
   const xs = dots.map((d) => d.x), ys = dots.map((d) => d.y);
   const span = (lo, hi, from, size) => (hi - lo + s <= size ? [0, 0] : [from + size - (hi + s / 2), from - (lo - s / 2)].sort((a, b) => a - b)); // the lagoon's edge may come to the box's edge, no further
   const range = { x: span(Math.min(...xs), Math.max(...xs), box.x, box.w), y: span(Math.min(...ys), Math.max(...ys), box.y, box.h) };
-  // the heaps: each tile its heap's tone; each name at its heap's middle, the larger heap first, none over another
+  // the heaps: each card its heap's tone; each name at its heap's middle, the larger heap first, none over another
   const index = new Map(entries.map((e, i) => [e.key, i])), tones = new Array(entries.length).fill(null), glows = new Array(entries.length).fill(null), labels = [], boxes = [];
   (heaps ?? []).forEach((h, j) => {
     const members = h.keys.map((key) => index.get(key)).filter((i) => i != null);
@@ -106,7 +106,7 @@ export function lagoonPlane(entries, map, { box, view = {}, s = 52, heaps = null
     labels.push({ x, y, name, tone: TONES[j % TONES.length], n: members.length });
   });
   const a = map.get(ANCHOR), anchor = a ? onScreen(a) : null;
-  const out = { lagoon: true, spots, range, dots, labels, anchor, tones, glows, box, scale, zoom, s };
+  const out = { lagoon: true, points, range, dots, labels, anchor, tones, glows, box, scale, zoom, s };
   scenes.set(entries, { id, map, heaps, out });
   return out;
 }

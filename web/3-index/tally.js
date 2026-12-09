@@ -8,12 +8,12 @@
 //              weeks      takes per week, the last 26 weeks, oldest first
 //              rooms     ° (room or town) of the take chains, else the o_ cell; people = @ of the chains
 //              cells     o_ cells with how many takes and their most used ° (for the earth: centre via 5-take/where.js)
-//              files      files per sharing point (store name of the index), also per kind (v a x l m chain)
+//              wavelets      wavelets per sharing point (store name of the index), also per kind (v a x l m chain)
 //              list       every take { ms, at, lead, by, kinds, words } (lead = sticky words of a series) for the context cluster (3-index/clusters.js) ·
 //              tables     size of each index table
 // Depends:   3-index/index.js (the Index it reads), 1-model/ids.js (idKey)
 // Test:      tests/model.test.mjs (emergency sheet)
-// Limits:    one pass, ~1 µs per file → 10⁵ takes ≈ 0.1–0.3 s · a take without length counts 0 s · list: ≤ 200,000 takes (~60 B each in memory).
+// Limits:    one pass, ~1 µs per wavelet → 10⁵ takes ≈ 0.1–0.3 s · a take without length counts 0 s · list: ≤ 200,000 takes (~60 B each in memory).
 
 import { msOf } from '../1-model/time.js';
 import { idKey } from '../1-model/ids.js';
@@ -78,13 +78,13 @@ export function tally(index, { now = Date.now() } = {}) {
   out.rooms = top(rooms, 12);
   out.cells = [...cells].sort((a, b) => b[1].n - a[1].n).slice(0, 40).map(([o, { n, names }]) => [o, n, top(names, 1)[0]?.[0] ?? '']);
   out.people = top(people, 12);
-  const files = new Map();
+  const wavelets = new Map();
   for (const paths of t.sharingPoints.values()) for (const p of paths) {
     const store = p.slice(0, p.indexOf(':')), kind = /\.chain\.sign$/.test(p) ? 'chain' : /\.([vaxlm])\.(mp4|png|wav|sign|parquet)$/.exec(p)?.[1];
-    bump(files, store);
+    bump(wavelets, store);
     if (kind) { const k = (out.kinds[store] ??= { v: 0, a: 0, x: 0, l: 0, m: 0, chain: 0 }); k[kind] += 1; }
   }
-  out.files = top(files, 40);
+  out.files = top(wavelets, 40);
   out.tables = Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.size]));
   return out;
 }

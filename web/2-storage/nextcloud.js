@@ -6,12 +6,12 @@
 //              B  Sciebo → our Nextcloud        pending / accept: the folder appears in our tree,
 //                                               reached with the same WebDAV login
 //              C  other programs                webdavUrl (Finder, Explorer, Android), loginLink
-//                                               (Nextcloud apps on iPhone/Android, then Apple Files),
+//                                               (Nextcloud apps on iPhone/Android, then Apple Wavelets),
 //                                               readOnlyLink: read only, without any account
 //            Provider-specific code lives only here; another provider gets its own file.
 // Depends:   fetch (browser, Node 18+). OCS API of Nextcloud (files_sharing).
 // Test:      tests/share.test.mjs (against a fake server)
-// Limits:    federated folders answer ~0.1–0.3 s slower (two servers per request) · iPhone Files
+// Limits:    federated folders answer ~0.1–0.3 s slower (two servers per request) · iPhone Wavelets
 //            has no WebDAV: use the Nextcloud app (loginLink) · links and passwords are never shown,
 //            only copied or sent · public WebDAV path /public.php/dav/files/<token>/ (Nextcloud docs);
 //            non-GET requests need X-Requested-With: XMLHttpRequest unless outgoing server-to-server
@@ -23,7 +23,7 @@ const PERMS = { read: 1, write: 1 | 2 | 4 | 8, all: 31 };
 export class Nextcloud {
   /** server: https://cloud.example.org · user, password: user and app password of this device. */
   // via: 'webapppassword' in the browser (that Nextcloud app allows CORS for shares, address in its field
-  // "Files sharing"; tested in done/2-storage-test) · 'ocs' in the native app (no browser block there).
+  // "Wavelets sharing"; tested in done/2-storage-test) · 'ocs' in the native app (no browser block there).
   constructor({ server, user, password, fetch = globalThis.fetch, via = globalThis.Capacitor ? 'ocs' : 'webapppassword' }) {
     this.via = via;
     this.server = server.replace(/\/$/, '');
@@ -80,7 +80,7 @@ export class Nextcloud {
   }
 
   /**
-   * Drop only ("File drop"): anyone with the link can put files in, nobody sees what is there.
+   * Drop only ("Wavelet drop"): anyone with the link can put wavelets in, nobody sees what is there.
    * A group's way in for takes (decided 13.11.: a group = one folder, a read link and a drop link).
    */
   async dropLink({ path, password = undefined, expires = null }) {
@@ -112,7 +112,7 @@ export class Nextcloud {
   }
 }
 
-/** C: WebDAV address for Finder (Mac), Explorer (Windows), Android file apps. */
+/** C: WebDAV address for Finder (Mac), Explorer (Windows), Android wavelet apps. */
 export function webdavUrl(server, user, folder = '') {
   const base = `${server.replace(/\/$/, '')}/remote.php/dav/files/${encodeURIComponent(user)}/`;
   return folder ? base + folder.split('/').map(encodeURIComponent).join('/') + '/' : base;

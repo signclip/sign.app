@@ -1,26 +1,26 @@
 // list.js — the person's list of sharing points as a chain: read the rules in it, change it, keep it.
 //
 // Purpose:   the list (sharing-point.js listText) holds one definition per sharing point
-//            :sharing-point.n^(name)=(full path)!(q_…) and relation lines (relations.js). Read from the
+//            :sharing-point.n^(name)=(full path)!(q_…) and sharing line lines (sharing-line.js). Read from the
 //            oldest line to the newest, a line sets one rule per pair "from → to" and mark; a newer line
 //            replaces it, (quiet) ends every rule of that pair. A change never edits the list: it writes
-//            a new chain file with all sharing points and all rules in force, :chain.1!(old id, hash)
+//            a new chain wavelet with all sharing points and all rules in force, :chain.1!(old id, hash)
 //            and the row {:chain.1} (like every other chain version, LOOM.md G4a).
 //              chain/JJJJ.MM/(sharing-points)@(Lena)'t(…)!(u_…).chain.sign       newest = in force
 //            consentAt: what a sharing point may also use, read where the list lies (atlas, 6-compute).
-// Depends:   1-model (file, ids, hash, filename), relations.js, sharing-point.js, layout.js
+// Depends:   1-model (wavelet, ids, hash, wavelet-name), sharing-line.js, sharing-point.js, layout.js
 // Test:      tests/list.test.mjs
 // Limits:    one list ≈ 100 B per sharing point + 60 B per rule; 10³ versions ≈ 0.5 MB in chain/;
 //            numbers n are positions, so a removed sharing point renumbers the rest in the new version.
 
 import { signed } from '../1-model/crypto.js';
-import { readFile, headLine, defLine, fileText } from '../1-model/file.js';
+import { readWavelet, headLine, defLine, waveletText } from '../1-model/wavelet.js';
 import { newId, writeId, uOf } from '../1-model/ids.js';
 import { hashBytes } from '../1-model/hash.js';
-import { buildName, readName } from '../1-model/filename.js';
-import { relationLine } from './relations.js';
+import { buildName, readName } from '../1-model/wavelet-name.js';
+import { writeSharingLine } from './sharing-line.js';
 import { withFollowers } from '../1-model/symbols.js';
-import { readList, readRelations, labelOf, readDescription } from './sharing-point.js';
+import { readList, readSharingLines, labelOf, readDescription } from './sharing-point.js';
 import { monthOf } from './layout.js';
 
 export const RULE_MARKS = ['always', 'ask', 'show', 'backup', 'consent'];
@@ -33,7 +33,7 @@ const enc = new TextEncoder();
  */
 export function rulesOf(text) {
   const rules = new Map();
-  for (const r of readRelations(text).reverse()) { // oldest first, a newer line wins
+  for (const r of readSharingLines(text).reverse()) { // oldest first, a newer line wins
     if (r.what?.some((k) => k.includes('.'))) continue;
     const pair = `${r.from ?? 0}>${r.to}:`;
     if (r.marks.includes('quiet')) {
@@ -49,7 +49,7 @@ export function rulesOf(text) {
   return [...rules.values()];
 }
 
-/** Does a rule's kinds take this file? Chains always go along (they keep the order of strands). */
+/** Does a rule's kinds take this wavelet? Chains always go along (they keep the order of strands). */
 export function wants(kinds, path) {
   if (!kinds?.length) return true;
   const kind = readName(path.slice(path.lastIndexOf('/') + 1))?.kind;
@@ -64,7 +64,7 @@ export function wants(kinds, path) {
  *   { label: 'Kurs 3', n }                                         rename
  * meta: { device (q_), person: { id, label }, now (ms), time } → { text, entries, rules }
  */
-export async function editList(oldText, edit, { device, person, now = Date.now(), time, deviceKey = null }) {
+export async function editList(oldText, edit, { device, person, now = Date.now(), time, markKnot = null }) {
   let entries = readList(oldText).map(({ always, ...sp }) => sp);
   let rules = rulesOf(oldText);
   const same = (a, b) => (a.from ?? 0) === (b.from ?? 0) && a.to === b.to && a.mark === b.mark;
@@ -88,9 +88,9 @@ export async function editList(oldText, edit, { device, person, now = Date.now()
   }
   if (edit.label) entries = entries.map((sp, i) => (i + 1 === edit.n ? { ...sp, label: edit.label } : sp));
 
-  const old = readFile(oldText);
+  const old = readWavelet(oldText);
   const id = newId({ q: device, n: person.id, now });
-  const text = await signed(deviceKey, fileText(headLine('chain', { '!': writeId(id), '@': person.label, "'t": time }), [
+  const text = await signed(markKnot, waveletText(headLine('chain', { '!': writeId(id), '@': person.label, "'t": time }), [
     ...entries.map((sp, i) => {
       const id = sp.key ? `${sp.id} z_${sp.key}` : sp.id; // a device carries its check key
       return defLine(`sharing-point.${i + 1}`, { hint: sp.label, path: sp.path, id });
@@ -99,7 +99,7 @@ export async function editList(oldText, edit, { device, person, now = Date.now()
   ], [
     ...rules.map((r) => {
       const marks = [r.mark, ...(r.write ? ['write'] : []), ...(r.all ? ['all'] : [])];
-      return relationLine({ what: r.kinds, from: r.from, to: r.to, marks, time: r.time });
+      return writeSharingLine({ what: r.kinds, from: r.from, to: r.to, marks, time: r.time });
     }),
     ...(old.head.id ? ['{:chain.1}'] : []),
   ]));
@@ -112,7 +112,7 @@ export function listPath({ id, person, time }) {
 }
 
 /**
- * The list in force: the newest list file in chain/ (by time in its name), or null. person: only that person's (14.11.:
+ * The list in force: the newest list wavelet in chain/ (by time in its name), or null. person: only that person's (14.11.:
  * several on a device). Two versions of the same second (17.11.: the tide's two links are added one right after the
  * other): the one in force is the one no other version of that second builds on (its `:chain.1` names the one below).
  * Limits: the tie costs one read per version of that second (≤ 5 in practice); otherwise only the listing.
@@ -128,7 +128,7 @@ export async function findList(store, person = null) {
   if (tie.length === 1) return last.path;
   const below = new Set();
   for (const f of tie) {
-    try { const d = readFile(new TextDecoder().decode(await store.read(f.path))).defs.get('chain.1'); if (d?.id?.u) below.add(d.id.u); } catch { /* unreadable: it cannot be the one in force */ below.add(f.name.u); }
+    try { const d = readWavelet(new TextDecoder().decode(await store.read(f.path))).defs.get('chain.1'); if (d?.id?.u) below.add(d.id.u); } catch { /* unreadable: it cannot be the one in force */ below.add(f.name.u); }
   }
   return (tie.filter((f) => !below.has(f.name.u)).at(-1) ?? last).path;
 }
@@ -138,7 +138,7 @@ export async function changeList(store, edit, meta) {
   const at = await findList(store, meta.person.label);
   const oldText = at
     ? new TextDecoder().decode(await store.read(at))
-    : fileText(headLine('chain', { '@': meta.person.label })); // the very first list
+    : waveletText(headLine('chain', { '@': meta.person.label })); // the very first list
   const next = await editList(oldText, edit, meta);
   const path = listPath({ id: next.id, person: meta.person.label, time: meta.time });
   await store.write(path, enc.encode(next.text));
@@ -151,7 +151,7 @@ export async function changeList(store, edit, meta) {
  * (found by the q_ of its sharing-point.sign). kind: 'l' (landmarks), 'x', … · a rule without kinds = every kind ·
  * a kind that follows another (the mask and the wake follow :v, 1-model/symbols.js) counts with that one.
  * → Set of n_. No sharing-point.sign, no list, no rule: nobody.
- * Limits: one listing of chain/ and one read per person with a list here · a list is believed as it stands (no seal
+ * Limits: one listing of chain/ and one read per person with a list here · a list is believed as it stands (no waveletmark
  *         is checked here): it is that person's word only where she alone can write – her own Sign/, not a group folder.
  */
 export async function consentAt(store, kind) {
@@ -159,12 +159,12 @@ export async function consentAt(store, kind) {
   let here = null;
   try { here = readDescription(dec.decode(await store.read('sharing-point.sign'))).id; } catch { return agreed; }
   if (!here) return agreed;
-  const files = await store.list('chain/'), once = { list: async () => files, read: (p) => store.read(p) };
-  const people = new Set(files.map((f) => readName(f.path.slice(f.path.lastIndexOf('/') + 1))).filter((n) => n?.words.includes(WORD)).map((n) => n.person));
+  const wavelets = await store.list('chain/'), once = { list: async () => wavelets, read: (p) => store.read(p) };
+  const people = new Set(wavelets.map((f) => readName(f.path.slice(f.path.lastIndexOf('/') + 1))).filter((n) => n?.words.includes(WORD)).map((n) => n.person));
   for (const label of people) {
     try {
       const text = dec.decode(await store.read(await findList(once, label)));
-      const n = readFile(text).head.id?.n, to = readList(text).findIndex((sp) => sp.id === here) + 1;
+      const n = readWavelet(text).head.id?.n, to = readList(text).findIndex((sp) => sp.id === here) + 1;
       if (n && to && rulesOf(text).some((r) => r.mark === 'consent' && !r.from && r.to === to && (!r.kinds?.length || withFollowers(r.kinds).includes(kind)))) agreed.add(n);
     } catch { /* a list that cannot be read agrees to nothing */ }
   }
