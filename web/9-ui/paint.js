@@ -341,7 +341,8 @@ export function rowHtml(row, { caret = null, typing = '', offers = [], owned = [
   const list = (nodes, path) => {
     const items = nodes.map((c) => node(c) + (c.at && !hidden(c) ? gap(c.at) : ''));
     if (!open || !same(path, level)) return items.join('');
-    return `${items.slice(0, from).join('')}<span class="bubble opening">${items.slice(from, from + pre).join('')}${atOpen ? caretHtml() : ''}${items.slice(from + pre).join('')}</span>`;
+    const rest = `${atOpen ? caretHtml() : ''}${items.slice(from + pre).join('')}`;
+    return `${items.slice(0, from).join('')}<span class="bubble opening">${items.slice(from, from + pre).join('')}${pre ? `<span class="bubble inner list opening">${rest}</span>` : rest}</span>`; // a prefix in front (10.12.): its bracket a bubble inside at once, as it will stand after ")"
   };
   const node = (n) => {
     if (hidden(n)) return '';
@@ -355,7 +356,10 @@ export function rowHtml(row, { caret = null, typing = '', offers = [], owned = [
     // 30.11. (user: „Hintergrund Pastell um Präfix inkl. ggf. innen liegender Schachtelungen“; before, 22.11.: the word in
     // front stood before the bubble): the pastel bubble holds the prefix and everything its bracket holds, nestings inside
     // it each a bubble of their own inside, with their prefix; the next nesting at the same level is a bubble beside it
-    return `<span class="bubble d${Math.min(3, n.depth)}"${edge(n.nest)} data-role="bubble:${(n.at ?? []).join('.')}"><span class="head">${head}</span>${gap(n.at, 'first')}${list(n.children, n.at)}${tail}</span>`;
+    // 10.12. (user: „a(b c) … eine Pastell gelbe Schachtelung um alles … und um b c“): the bracket behind the prefix, when it
+    // holds several, is a bubble of its own inside – the bubbles follow the brackets as they were typed
+    const inner = `${gap(n.at, 'first')}${list(n.children, n.at)}${tail}`;
+    return `<span class="bubble d${Math.min(3, n.depth)}"${edge(n.nest)} data-role="bubble:${(n.at ?? []).join('.')}"><span class="head">${head}</span>${n.list ? `<span class="bubble inner list"${edge(n.list)}>${inner}</span>` : inner}</span>`;
   };
   const top = list(row, []);
   const atEnd = on && !caret;

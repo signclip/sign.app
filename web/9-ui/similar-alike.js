@@ -190,5 +190,11 @@ export function alikeOf(A, { run = inWorker, heaps = heapsInWorker } = {}) {
   /** Does the map there hold at least LEAST of these takes? */
   const covers = (entries) => Boolean(s.map) && (entries ?? []).filter((e) => s.map.has(e.key)).length >= LEAST;
 
-  return { ask, covers, get state() { return { id: s.id, busy: !!s.busy, failed: s.failed.size, takes: s.map ? s.map.size : 0 }; } };
+  /** A card's visual vector (10.12.): the graph's lines by the picture while the visual strand is on – landmarks, else what was seen. */
+  const vecOf = (e) => { for (const src of sources()) { const v = visualsOf(e).map((k) => src.vectorOf(k)).find(Boolean); if (v) return v; } return null; };
+
+  /** A card's sound vector (10.12., user: „Audio soll Sound gesamt umfassen“): the graph's lines by sound while the audio strand is on. */
+  const soundOf = (e) => { for (const k of visualsOf(e)) { const v = A.cutsMusic?.musicOf?.(k); if (v) return v; } return A.cutsMusic?.musicOf?.(e.key) ?? null; };
+
+  return { ask, covers, vecOf, soundOf, get state() { return { id: s.id, busy: !!s.busy, failed: s.failed.size, takes: s.map ? s.map.size : 0 }; } };
 }

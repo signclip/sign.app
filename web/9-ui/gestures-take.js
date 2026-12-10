@@ -42,8 +42,8 @@ import { SPACE, shownView, mapHexes, mapGlobe } from './paint-over.js';
 import { globeTurn } from './dune-map.js';
 import { showWave, stopWave } from './map-wave.js';
 import { MAP_RES, resSeen } from './dune-map.js';
-import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, edgeOf, railsOpen, openRail, closeZone, openCell, LADDERS, LIGHT, movedLetters } from './similar-zoom.js';
-import { arrange, layoutOf, arrangementOf, TURN, LINES_FIRST, withLantern } from './similar-arrange.js';
+import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, edgeOf, railsOpen, openRail, closeZone, openCell, LADDERS, LIGHT, STRONG, movedLetters } from './similar-zoom.js';
+import { arrange, layoutOf, arrangementOf, TURN, strandLines, withLantern } from './similar-arrange.js';
 import { dragTurn, snap as snapFace, twistOf } from './graph-space.js';
 import { watchHand, commandOf } from './graph-hand.js';
 import { loadHolistic } from '../6-compute/holistic.js';
@@ -506,9 +506,17 @@ export function gesturesOf(A) {
   // = only its takes (openPart, as before) · two fingers spread or squeezed without turning = finer, coarser (as before)
   let turning = null; // { base, twist }
   const graphNow = () => (A.st.similar === 'many' || A.st.similar === 'full') && A.L?.similarBox && arrangementOf(A.st.filters).kind === 'graph';
+  /** The hand turns the graph the whole time the visual strand is on (10.12., user: „die Handsteuerung dauerhaft, solange der
+   *  visuelle strand an ist“ – before: switched with ✋): started when the graph shows, it ends by itself when either goes. */
+  function handFollow() {
+    if (A.data.handLoop || !graphNow() || !A.st.strands.v) return;
+    A.data.handLoop = watchHand({ video: document.querySelector('#live'), load: () => loadHolistic(), onTurn: (t) => { A.st.turn3 = t; A.paint(); }, now: () => A.st.turn3 ?? TURN,
+      view: () => A.st.view3 ?? { zoom: 1, x: 0, y: 0 }, onView: (v) => { A.st.view3 = v; }, size: () => A.L?.similarBox ?? { w: innerWidth, h: innerHeight }, // both hands: zoom, turn, move (10.12.)
+      on: () => { const go = Boolean(graphNow() && A.st.strands.v); if (!go) A.data.handLoop = null; return go; } });
+  }
   function inGraph(ev) {
     if (!graphNow()) return false;
-    if ((ev.role ?? '').startsWith('lines:') || ev.role === 'graph:hand' || turning) return true;
+    if (turning) return true;
     if (ev.type === 'hold' && (ev.role ?? 'screen') === 'screen') { const b = layoutOf(A.L.similarBox, A.st.filters, A.L.k, A.data.duneMap ?? null, A.L.bottom).parts.inner; return ev.x >= b.x && ev.x <= b.x + b.w && ev.y >= b.y && ev.y <= b.y + b.h; }
     const p = ev.type === 'pinch' ? ev.centre : ev.x != null ? { x: ev.x - (ev.dx ?? 0), y: ev.y - (ev.dy ?? 0) } : null;
     const box = layoutOf(A.L.similarBox, A.st.filters, A.L.k, A.data.duneMap ?? null, A.L.bottom).parts.inner;
@@ -517,17 +525,6 @@ export function gesturesOf(A) {
   /** → undefined = not for the graph (the usual handling goes on) · null / paint = done */
   function graphTurn(ev) {
     const r = ev.role ?? '', turn = A.st.turn3 ?? TURN;
-    if (r.startsWith('lines:') && ev.type === 'tap') {
-      const kind = r.slice(6), on = A.st.filters.lines ?? LINES_FIRST;
-      navigator.vibrate?.(6);
-      return A.dispatch({ type: 'filters', filters: { ...A.st.filters, lines: on.includes(kind) ? on.filter((x) => x !== kind) : [...on, kind] } });
-    }
-    if (r === 'graph:hand' && ev.type === 'tap') { // ✋: the camera watches a hand; again = off (graph-hand.js)
-      A.st.handWatch = !A.st.handWatch;
-      if (A.st.handWatch) watchHand({ video: document.querySelector('#live'), load: () => loadHolistic(), onTurn: (t) => { A.st.turn3 = t; A.paint(); }, now: () => A.st.turn3 ?? TURN, on: () => A.st.handWatch && graphNow() });
-      navigator.vibrate?.(8);
-      return A.paint();
-    }
     if (ev.type === 'hold') { // held on the empty graph: a word turns it (Whisper on)
       if (!A.heard?.state?.on || A.heard.state.status !== 'ready') return A.say?.('Whisper an: Ton-Bogen auf den context-Bogen ziehen');
       navigator.vibrate?.(10);
@@ -574,7 +571,8 @@ export function gesturesOf(A) {
     if (outer) {
       if (ev.phase !== 'end') return null;
       const f = A.st.filters;
-      if (ev.scale > 1 + LIGHT || (ev.scale < 1 - LIGHT && railsOpen(f).includes(outer))) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, outer, ev.scale), f, A.data.entries ?? []) }); }
+      const isOpen = railsOpen(f).includes(outer); // 10.12. (user: „spezifischer öffnen und schließen“): shut = a strong spread opens it · open = a light zoom steps it
+      if (isOpen ? Math.abs(ev.scale - 1) > LIGHT : ev.scale > 1 + STRONG) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, outer, ev.scale), f, A.data.entries ?? []) }); }
       return null;
     }
     const arcRole = [a, b].find((x) => x?.startsWith('strand:'));
@@ -608,7 +606,13 @@ export function gesturesOf(A) {
         // the lower edge = who (it has no rail); else the rail touched last – a view open: zooming anywhere = its steps (22.11.);
         // no rail open = the zone under the fingers
         const back = ev.scale < 1 - LIGHT ? (f.value.cell ? f.group?.by ?? null : f.value.bundle?.by ?? null) : null;
-        const zone = (edge && (rails.includes(edge) || (edge === 'who' && ev.scale < 1) || (edge !== 'who' && ev.scale > 1)) ? edge : null) ?? active ?? (ev.scale > 1 ? edge : null) ?? back; // spread at the edge of a closed rail = that one opens (02.12.: the signs open only by zooming); squeezed, no rail opens (02.12., user: „nur beim Aufzoomen öffnen“)
+        // 10.12. (user: „spezifischer öffnen und schließen … Tippen + kräftiger Zoom am Rand“ · „nur zoomen auf Leisten oder
+        // Map, in der Mitte schließt, wechselt“): a shut rail opens by a strong spread (≥ 30 %) at its edge, or a tap on its
+        // sign; a rail is stepped only by zooming on it (date: day ↔ month ↔ year, the lagoon bundled by it); a zoom in the
+        // middle is the lagoon's own: it zooms the lagoon, opens Similar full or closes it – never a rail
+        const strong = ev.scale > 1 + STRONG;
+        const opens = edge && !rails.includes(edge) && edge !== 'who' && strong ? edge : null;
+        const zone = opens ?? (edge && rails.includes(edge) ? edge : null) ?? (edge === 'who' && ev.scale < 1 ? edge : null) ?? back;
         if (zone === 'who' && ev.scale > 1) return null; // who only at the button (28.11., user); squeezed at the lower edge = the lagoon bundled by who, as before
         if (zone) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, zone, ev.scale), f, A.data.entries ?? []) }); } // a step with everything in one bundle is passed over (29.11.)
       }
@@ -1070,14 +1074,18 @@ export function gesturesOf(A) {
    * A sense in the row at the top tapped (27.11.): its rail opens (the lagoon one by one, sorted by it); tapped again
    * = closed, as by pushing the rail out or squeezing it. What was chosen stays chosen and stays written in the row.
    */
-  function grip(z) { // tapped (02.12., user: „nur durch Zoomen öffnen … kein Antippen“): opens and closes nothing; ◎ = the own position on/off (searched, shown on the map; tapped again = off)
-    return z === 'dune' ? toggleHere() : null;
+  function grip(z) { // tapped (10.12., user: „Tippen + kräftiger Zoom am Rand“ – before, 02.12.: only by zooming): A and ▮ open and shut their rail; ◎ shut = the map opens, open = the own position on/off (searched, shown on the map; tapped again = off)
+    const f = A.st.filters, open = railsOpen(f).includes(z);
+    if (z === 'dune' && open) return toggleHere();
+    if (!['initial', 'date', 'dune'].includes(z)) return null;
+    navigator.vibrate?.(6);
+    return A.dispatch({ type: 'filters', filters: open ? closeZone(f, z) : openRail(f, z) });
   }
 
   /** The arranged lagoon as it is drawn (similar-arrange.js), to know what a cell, a row or an area holds. */
   function arrangedNow() {
     const L = A.L, c = lagoonNow(), f = c.eff, shapes = A.data.duneMap ?? null;
-    return arrange(A.data.entries ?? [], f, layoutOf(L.similarBox, f, L.k, shapes, L.bottom).parts.inner, { k: L.k, shapes, near: A.take?.here?.(), turn: A.st.turn3 ?? null, extra: c.extra });
+    return arrange(A.data.entries ?? [], { ...f, lines: strandLines(A.st.strands, A.st.chosenLine != null) }, layoutOf(L.similarBox, f, L.k, shapes, L.bottom).parts.inner, { k: L.k, shapes, near: A.take?.here?.(), turn: A.st.turn3 ?? null, view: A.st.view3 ?? null, linksOf: A.data.graphLinks ?? null, vecOf: A.alike?.vecOf ?? null, soundOf: A.alike?.soundOf ?? null, extra: c.extra }); // the same lines as drawn: they pull the nodes (10.12.)
   }
   /** A cell (cell:r:c), a row or column (axis:row:i), an area of the map (area:i) or a small bubble round it (part:i:j) tapped: only what is in it, one by one. */
   function openPart(role) { // not openAt (29.11.): that name is context-edit.js' – since 28.11. this one hid it, and a tap to write threw before the keyboard came
@@ -1691,5 +1699,5 @@ export function gesturesOf(A) {
     return null;
   }
 
-  return { onEvent, commit, backspace, finish, typed };
+  return { onEvent, commit, backspace, finish, typed, handFollow };
 }

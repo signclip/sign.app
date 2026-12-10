@@ -308,19 +308,26 @@ export function graphPoints(nodes, near, box, { k = 1, rounds = 60 } = {}) {
 
 /** The view a graph opens with: a little from the left and from above, so depth is seen. */
 export const TURN = { yaw: -22, pitch: 14, roll: 0 };
-/** The lines shown until the person switches: words and links; the model when vectors are there. */
+/**
+ * Which lines the graph shows (10.12., user: „die Zeichen weg · durch Hinterlegen in UI von visuell, context, line oder
+ * auch audio strands sichtbar, wonach welche Verbindungen angezeigt“): the strands that are on at the take say it –
+ * context = shared words (terms) · audio = near by the whole sound (sound) · visual = near by the picture (model) · a line chosen
+ * = joined on purpose (links). strands: { v, x, a } · lineChosen: a line is outlined → [kind]
+ */
+export const strandLines = (strands = {}, lineChosen = false) => [strands.x && 'terms', strands.a && 'sound', strands.v && 'model', lineChosen && 'links'].filter(Boolean);
 export const LINES_FIRST = ['terms', 'links', 'model'];
 let kept = null; // the last space: turning only projects it again
 /**
  * Three or four senses (28.11., user: graph in space): nodes laid on two or three axes of metadata, pulled
  * together by their lines (graph-lines.js), projected by the turn. Kept while nodes, lines and axes stay the same.
  */
-export function graphInSpace(entries, f, senses, box, { k = 1, turn = TURN, linksOf = null, vecOf = null } = {}) {
+export function graphInSpace(entries, f, senses, box, { k = 1, turn = TURN, linksOf = null, vecOf = null, soundOf = null, view = null } = {}) {
   const graph = graphOf(entries, f, senses), kinds = (f.lines ?? LINES_FIRST).filter((x) => LINE_KINDS.includes(x));
   const order = (r) => (r.by === 'template' ? (f.value.template ?? []).map((t) => t.key ?? t) : null);
-  const id = [graph.nodes.map((x) => `${x.key}:${x.n}`).join(','), kinds.join(), senses.map((r) => `${r.by}${r.level}${r.by !== 'date' && backwards(f, r.by) ? '-' : ''}`).join()].join('|');
+  const known = (fn) => (fn ? graph.nodes.filter((x) => x.entries?.some?.((e) => fn(e))).length : 0); // vectors that came meanwhile lay the space anew
+  const id = [graph.nodes.map((x) => `${x.key}:${x.n}`).join(','), kinds.join(), kinds.includes('model') ? known(vecOf) : 0, kinds.includes('sound') ? known(soundOf) : 0, senses.map((r) => `${r.by}${r.level}${r.by !== 'date' && backwards(f, r.by) ? '-' : ''}`).join()].join('|');
   if (kept?.id !== id) {
-    const lines = linesOf(graph.nodes, { kinds, linksOf, vecOf });
+    const lines = linesOf(graph.nodes, { kinds, linksOf, vecOf, soundOf });
     const axes = axesOf(graph.nodes, senses, { backwards: (r) => (r.by === 'date' ? false : backwards(f, r.by)), order }); // time runs early → late, as in the grid
     kept = { id, lines, axes, points: space(graph.nodes, axes, lines) };
   }
@@ -330,10 +337,14 @@ export function graphInSpace(entries, f, senses, box, { k = 1, turn = TURN, link
   const raw = [...kept.points, ...ends, [0, 0, 0]].map((p, i) => { const [X, Y, Z] = rotate(p, turn), persp = DEPTH / (DEPTH - Z); return { i, X: X * persp, Y: -Y * persp }; });
   const fit = fitOf(raw, box, pad); // nodes and the ends of the axes fitted together: the axes stay inside too
   const points = project(kept.points, turn, box, { pad, fit }).map((p) => ({ ...p, s: Math.max(22 * k, S * (0.5 + 0.5 * Math.sqrt(graph.nodes[p.i].n / top)) * p.s) }));
-  const at = []; for (const p of points) at[p.i] = p;
-  const from = project([[0, 0, 0]], turn, box, { pad, fit })[0];
-  const axes = kept.axes.map((x, d) => ({ by: x.by, ticks: x.ticks, end: axisEnd(d, turn, box, pad, fit), from }));
-  return { graph, points, at, lines: kept.lines, axes, turn, kinds };
+  // zoomed and moved by two hands (10.12., user: „mit beiden Händen zoomen, drehen, schieben“): view = { zoom, x, y } round the box's middle
+  const v = view ?? { zoom: 1, x: 0, y: 0 }, cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+  const moved = (p) => ({ ...p, x: cx + (p.x - cx) * v.zoom + v.x, y: cy + (p.y - cy) * v.zoom + v.y });
+  const shown = points.map((p) => ({ ...moved(p), s: p.s * v.zoom }));
+  const at = []; for (const p of shown) at[p.i] = p;
+  const from = moved(project([[0, 0, 0]], turn, box, { pad, fit })[0]);
+  const axes = kept.axes.map((x, d) => ({ by: x.by, ticks: x.ticks, end: moved(axisEnd(d, turn, box, pad, fit)), from }));
+  return { graph, points: shown, at, lines: kept.lines, axes, turn, kinds, view: v };
 }
 
 /**
@@ -352,11 +363,11 @@ export function layoutOf(box, f, k = 1, shapes = null, bottom = null) { // botto
  *   { kind: 'graph', graph, points (far first), at (by node), lines, axes, turn } – in space (graph-space.js) –
  * each with across / upright. A map without shapes yet (h3 still loading, no take has a dune) = bundles by the first sense.
  */
-export function arrange(entries, f, box, { k = 1, shapes = null, near = null, turn = null, linksOf = null, vecOf = null, extra = null } = {}) { // graph: in space (#173); bundles: a far sharing point counted in (extra, 29.11.)
+export function arrange(entries, f, box, { k = 1, shapes = null, near = null, turn = null, linksOf = null, vecOf = null, soundOf = null, view = null, extra = null } = {}) { // graph: in space (#173); bundles: a far sharing point counted in (extra, 29.11.)
   const a = arrangementOf(f);
   if (a.kind === 'cards') return a;
   if (a.kind === 'map' && shapes?.length && shapes[0].id !== NO_DUNE) return { ...a, map: areasOnMap(entries, f, a.dune, a.other, shapes, box, { k }) }; // NO_DUNE: no take carries a point, only the land is shown
-  if (a.kind === 'graph') return { ...a, ...graphInSpace(entries, f, a.by, { ...box, y: box.y + 32 * k, h: Math.max(60 * k, box.h - 32 * k) }, { k, turn: turn ?? TURN, linksOf, vecOf }) }; // the row of switches stays free
+  if (a.kind === 'graph') return { ...a, ...graphInSpace(entries, f, a.by, box, { k, turn: turn ?? TURN, linksOf, vecOf, soundOf, view }) }; // the whole box (10.12.: the row of switches is gone, the strands say which lines)
   if (a.kind === 'grid') {
     const rowLabel = ROW_LABEL[stepOf(a.rows)] ?? 30, fits = gridFits(box, k, rowLabel), grid = gridOf(entries, f, a.rows, a.cols, { maxRows: fits.rows, maxCols: fits.cols });
     return { ...a, grid, at: gridPoints(grid, box, { k, rowLabel }) };
