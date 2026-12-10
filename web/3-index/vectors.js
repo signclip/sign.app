@@ -84,6 +84,7 @@ function inMemory() {
     async lengths() { return new Map([...rows.values()].map((r) => [r.echo, r.fine.length])); },
     async rows(ids) { return ids.map((id) => rows.get(id)).filter(Boolean); },
     async of(echo, n, max) { return [...rows.values()].filter((r) => r.echo === echo && r.n === n && r.part === 0).slice(0, max); },
+    async every(echo, max) { return [...rows.values()].filter((r) => r.echo === echo && r.part === 0).slice(0, max); },
     async drop(column, value) { let gone = 0; for (const [id, r] of rows) if (r[column] === value) { rows.delete(id); taken.delete(name(r)); gone += 1; } return gone; },
     async batch(work) { return work(); },
   };
@@ -105,6 +106,7 @@ async function inDatabase(db) {
     async lengths() { return new Map((await db.all('SELECT v.echo AS echo, length(f.fine) AS length FROM (SELECT echo, min(id) AS id FROM vector GROUP BY echo) v JOIN vector_fine f ON f.id = v.id')).map((r) => [r.echo, Number(r.length)])); },
     async rows(ids) { return ids.length ? (await db.all(`${JOINED} WHERE v.id IN (${ids.map(() => '?').join(',')})`, ids)).map(read) : []; },
     async of(echo, n, max) { return (await db.all(`${JOINED} WHERE echo = ? AND n = ? AND part = 0 ORDER BY v.id LIMIT ?`, [echo, n, max])).map(read); },
+    async every(echo, max) { return (await db.all(`${JOINED} WHERE echo = ? AND part = 0 ORDER BY v.id LIMIT ?`, [echo, max])).map(read); },
     async drop(column, value) {
       if (!['store', 'key', 'echo'].includes(column)) throw new Error(`not a column to drop by: ${column}`);
       await db.run(`DELETE FROM vector_fine WHERE id IN (SELECT id FROM vector WHERE ${column} = ?)`, [value]);
@@ -188,6 +190,9 @@ export async function vectorsOf(db = null) {
 
     /** The whole-strand vectors of one person (n_) in one echo, at most max → [{ key, n, store, fine }]. */
     async of(echo, n, max = 200) { return keep.of(echo, n, max); },
+
+    /** Every whole-strand vector of one echo, at most max (10.12.: what this device computed before, read back at the start) → [{ key, n, store, fine }]. */
+    async every(echo, max = 20000) { return keep.every(echo, max); },
 
     /** A sharing point whose access is gone: its vectors leave (as merged.forget). → how many */
     async forget(store) { const gone = await keep.drop('store', store); if (gone) await load(); return gone; },

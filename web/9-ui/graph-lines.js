@@ -4,7 +4,7 @@
 //
 // Purpose:   four kinds, each shown while its strand is on (10.12., user: „durch Hinterlegen … von visuell, context, line
 //            oder auch audio strands sichtbar, wonach welche Verbindungen angezeigt“ – similar-arrange.js strandLines):
-//              terms   (context, alone – 10.12.) the same words in context: every shared word counts by how rare it is
+//              terms   (context as it stands; Whisper's words once taken over – 10.12.) the same words: every shared word counts by how rare it is
 //                      (idf = log(nodes / nodes with the word)), so "Kaffee" joins more than "und"; two texts that
 //                      overlap only in part are joined by what they share – a page, a post, a note, a Take alike
 //              sound   (audio, 10.12., user: „Audio soll Sound gesamt umfassen, similar“) near by the whole sound: the
@@ -105,7 +105,7 @@ export function linkLines(nodes, linksOf, keyOf = (e) => e.chain?.key ?? e.key) 
 /** All lines of the kinds switched on. → [{ a, b, kind, w }] */
 export function linesOf(nodes, { kinds = KINDS, wordsOf = contextWordsOf, vecOf = null, soundOf = null, linksOf = null } = {}) {
   return [
-    ...(kinds.includes('terms') ? termLines(nodes, wordsOf, 'terms') : []), // context alone (10.12., user: „Context separat“)
+    ...(kinds.includes('terms') ? termLines(nodes, wordsOf, 'terms') : []), // the context as it stands – a word of Whisper counts once it is taken over into it, its offers alone do not (10.12., user: „Whisper zeigt zuerst als Vorschlag und erst wenn übernommen“)
     ...(kinds.includes('sound') ? modelLines(nodes, soundOf, 'sound') : []),
     ...(kinds.includes('model') ? modelLines(nodes, vecOf) : []),
     ...(kinds.includes('links') ? linkLines(nodes, linksOf) : []),

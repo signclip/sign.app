@@ -530,7 +530,7 @@ export function similarFlow(A) {
     const e = s.entries.find((x) => x.key === key);
     A.data.picked = e ?? null; // the single view keeps its result while the results change (20.11.)
     A.notePage?.open(e ?? null); // a note: read and shown whole in its window (note-view.js, 05.12.)
-    const mine = e?.pieces ? e.pieces.map((p) => ({ store: p.from, path: p.path })) : e?.at ? [e.at] : [];
+    const mine = queueOf(e);
     const folders = e?.pieces?.[0]?.pile === 'hello' ? e.pieces[0].candidates ?? [] : [];
     s.cmp = folders.length ? { key, folders, i: 0, from: e.pieces[0].from, mine } : null;
     if (s.cmp) { playBelow(mine); return showCandidate(); }
@@ -538,8 +538,12 @@ export function similarFlow(A) {
     tell();
     s.playing = { key, queue: mine, i: 0 };
     A.paint();
+    const i = s.entries.indexOf(e); // the ones a swipe brings next (10.12., user: „direkt abspielen … wie wenn ich nach links und rechts wische“): their beginnings are read while this one plays
+    if (i >= 0 && s.entries.length > 1) A.media.ahead?.([s.entries[(i + 1) % s.entries.length], s.entries[(i - 1 + s.entries.length) % s.entries.length]].map((x) => queueOf(x)[0]).filter(Boolean));
     await play();
   }
+  /** What a result plays: a person's pieces one after another, else its take. */
+  function queueOf(e) { return e?.pieces ? e.pieces.map((p) => ({ store: p.from, path: p.path })) : e?.at ? [e.at] : []; }
   /** The account above: its takes from within/, oldest first. */
   async function showCandidate() {
     const c = s.cmp;
@@ -593,18 +597,22 @@ export function similarFlow(A) {
     const v = document.querySelector('#pickvideo'), p = s.playing;
     if (!v || !p?.queue.length) return;
     const one = p.queue[p.i % p.queue.length];
+    // 10.12. (user: „direkt abspielen … bisher verpixelt und so, als würde es lange laden, eingefroren“): the one before stops
+    // at once and the new one's wake shows soft (it is 96 px – drawn large it was blocky), sharp from its first frame; a
+    // video from far starts with its first piece instead of waiting until it could play through without a halt
+    if (p.i === 0 || !v.src) { v.pause(); v.removeAttribute('src'); v.poster = A.data.picked?.thumb || BLACK; v.classList.add('waking'); v.hidden = false; v.load(); }
     let f = null;
-    try { f = await A.media.playable(one); } catch (err) { debugNote({ method: 'play', where: one.path, error: `read: ${err?.message ?? err}`, ms: 0 }); }
+    try { f = await A.media.playable(one, { soon: true }); } catch (err) { debugNote({ method: 'play', where: one.path, error: `read: ${err?.message ?? err}`, ms: 0 }); }
     if (s.playing !== p) return;
     if (!f?.url) return;
     const onward = () => { p.i += 1; if (s.look && p.i >= p.queue.length) return playOn(); return play(); }; // kept elements: the next one plays after (21.11.)
-    if (f.picture) { v.removeAttribute('src'); v.poster = f.url; v.load(); if (p.queue.length > 1 || s.look) setTimeout(() => { if (s.playing === p) onward(); }, 1500); return; }
-    const release = fadeOver(v); // the last frame of the one before fades into this one (21.11.)
+    if (f.picture) { v.removeAttribute('src'); v.poster = f.url; v.classList.remove('waking'); v.load(); if (p.queue.length > 1 || s.look) setTimeout(() => { if (s.playing === p) onward(); }, 1500); return; }
+    const release = p.i > 0 ? fadeOver(v) : () => {}; // within one result: the last frame of the piece before fades into this one (21.11.)
     v.poster = A.data.picked?.thumb || BLACK; // its picture, or black, until the first frame (20.11.: no grey placeholder)
     v.hidden = false; v.src = f.url; v.loop = p.queue.length === 1 && !s.look;
     v.onended = onward;
     start(v, one.path);
-    shown(v).then(release);
+    shown(v).then(() => { release(); if (s.playing === p) v.classList.remove('waking'); });
     A.media.ahead?.([p.queue[(p.i + 1) % p.queue.length]]); // and the next one is read meanwhile
   }
 

@@ -3,6 +3,7 @@
 //
 // Purpose:   three ways, all only while the graph is shown:
 //              two hands  (10.12.) apart / together = zoom · the line between them turned = turn · both moved = move
+//              one hand   also zooms (10.12.): thumb and index apart / together · the hand drawn back towards me = nearer
 //              a hand    the camera sees a hand (MediaPipe Holistic, 6-compute/holistic.js, the same engine as for the
 //                        landmarks of a take): turning the hand like a knob turns the graph round the line of sight
 //                        (roll); turning the palm to the left or right turns it round the upright (yaw); a hand moved
@@ -71,6 +72,26 @@ export function twoHands(before, now, view = { zoom: 1, x: 0, y: 0 }, turn = { y
   };
 }
 
+/**
+ * One hand zooms too (10.12., user: „eine Hand kann auch zoomen – Finger auf und zu – und den Graphen zu sich ziehen, Hand zu
+ * mir in der Tiefe des Bildes“): thumb and index apart / together (measured against the hand's own size, so its distance
+ * to the camera does not count) = larger / smaller · the whole hand drawn back towards me (it grows smaller in the
+ * picture) = the graph comes nearer, pushed towards the camera = it goes away. Turning stays as handTurn.
+ * → { view, turn } or null (fingers below PINCH 12 %, depth below DEPTH_STEP 4 %, turn below DEAD: nothing)
+ */
+export const PINCH = 0.12, DEPTH_STEP = 0.04;
+const dist = (h, i, j) => Math.hypot(h[i * 3] - h[j * 3], h[i * 3 + 1] - h[j * 3 + 1]);
+export function oneHand(before, now, view = { zoom: 1, x: 0, y: 0 }, turn = { yaw: 0, pitch: 0, roll: 0 }) {
+  if (!before || !now || before.length < 63 || now.length < 63) return null;
+  const size0 = dist(before, 0, 9), size1 = dist(now, 0, 9);
+  if (!size0 || !size1) return null;
+  const open = (dist(now, 4, 8) / size1) / Math.max(1e-6, dist(before, 4, 8) / size0), back = size0 / size1;
+  const pinch = Math.abs(open - 1) >= PINCH ? open : 1, depth = Math.abs(back - 1) >= DEPTH_STEP ? back : 1;
+  const t = handTurn(before, now, turn);
+  if (pinch === 1 && depth === 1 && !t) return null;
+  return { view: { ...view, zoom: Math.max(0.4, Math.min(6, view.zoom * pinch * depth)) }, turn: t ?? turn };
+}
+
 const SAY = { date: ['zeit', 'datum', 'time', 'date'], dune: ['ort', 'karte', 'where'], who: ['wer', 'who', 'leute'], initial: ['buchstaben', 'buchstabe', 'anfang', 'letters'], template: ['reihenfolge', 'folge', 'order'] };
 const TURNS = { links: [-90, 0], left: [-90, 0], rechts: [90, 0], right: [90, 0], oben: [0, 90], up: [0, 90], unten: [0, -90], down: [0, -90] };
 /** What was said, as a turn: an axis to the front, a quarter turn, or back. axes: the graph's axes in their order. */
@@ -108,7 +129,7 @@ export function watchHand({ video, load, onTurn, now, on, onView = null, view = 
             both = two; before = null;
           } else {
             const hand = frame?.right ?? frame?.left ?? null;
-            if (hand && before) { const t = handTurn(before, hand, now()); if (t) onTurn(t); }
+            if (hand && before) { const r = oneHand(before, hand, view(), now()); if (r) { onView?.(r.view); onTurn(r.turn); } } // turns, and zooms by the fingers and by drawing it near (10.12.)
             before = hand; both = null;
           }
         }
