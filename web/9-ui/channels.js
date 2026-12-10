@@ -40,6 +40,7 @@ import { turned } from './similar-arrange.js';
 import { twisted } from './similar-lagoon.js';
 import { loadHolistic } from '../6-compute/holistic.js';
 import { gestureFromWords } from './gesture-table.js';
+import { isJipp } from './heard.js';
 import { situation } from './take-state.js';
 
 const SAID = 20, HELD = 100, FAST = 200, SLOW = 1000, NO_HAND = 10_000;
@@ -124,6 +125,10 @@ export function channelsOf(A, {
     try {
       const channels = me.tap.range(u.from - 150, u.to + 150);
       const words = await A.heard.listen(channels, me.tap.sampleRate);
+      if (isJipp(words) && A.heard.yes?.(me.tap.startedAt + u.from)) { // „jipp“ alone (10.12.): the heard word before it is taken – and the jipp is no word of the take
+        A.data.said = [...(A.data.said ?? []), { from: me.tap.startedAt + u.from, to: me.tap.startedAt + u.to, phrase: 'jipp', acted: true }].slice(-SAID);
+        return;
+      }
       const cmd = commandOf(words.map((w) => ({ ...w, from: w.from + u.from - 150, to: w.to + u.from - 150 })), { call: A.settings.callWords ?? CALL });
       if (!cmd) return;
       const act = similarAct(cmd.phrase, A.lang ?? 'de'); // Similar first: its level, rails, arrangement, a letter, a time (voice-similar.js)

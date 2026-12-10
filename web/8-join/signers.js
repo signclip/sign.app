@@ -38,22 +38,22 @@ const enc = new TextEncoder();
 /** The paper's name as a signer: its mark knot (09.12.). */
 export const PAPER_LABEL = 'Papier';
 
-/** My knowledge as typed, made the same on any device: one form of letters, spaces as one, nothing around it. */
-export const cleanKnowledge = (k) => String(k ?? '').normalize('NFC').trim().replace(/\s+/g, ' ');
+/** My thoughts as typed, made the same on any device: one form of letters, spaces as one, nothing around it. */
+export const cleanThoughts = (k) => String(k ?? '').normalize('NFC').trim().replace(/\s+/g, ' ');
 
 /**
  * The paper's two knots (09.12., user: „bei paper viewknot und markknot separat“ · „Setze um“):
  *   view knot = the paper password alone – its line in every key note opens (1-model/sealed.js, as before);
- *   mark knot = the paper password and my knowledge together – a P-256 signer, the line `Papier` in sharing-point.sign:
+ *   mark knot = the paper password and my thoughts together – a P-256 signer, the line `Papier` in sharing-point.sign:
  *   it writes a new phone in. Two things of mine for every widening (08.12.): the paper alone reads, it decides nothing.
- * Same paper, same knowledge → the same key on any device; my knowledge stands nowhere, only this public half.
- * → { id (q_…), key (z_ Base32), privateKey, label } · throws without knowledge
+ * Same paper, same thoughts → the same key on any device; my thoughts stand nowhere, only this public half.
+ * → { id (q_…), key (z_ Base32), privateKey, label } · throws without thoughts
  * Limits: PBKDF2-SHA-256, 200 000 rounds ≈ 0.3 s on a phone; whoever holds the public half can guess offline –
- *   ≈ 15 bits of knowledge = seconds on a graphics card, ≈ 48 bits ≈ 180 years (09.12.).
+ *   ≈ 15 bits of thoughts = seconds on a graphics card, ≈ 48 bits ≈ 180 years (09.12.).
  */
-export async function markKnot(paper, knowledge) {
-  const k = cleanKnowledge(knowledge);
-  if (!k) throw new Error('mark knot: knowledge needed');
+export async function markKnot(paper, thoughts) {
+  const k = cleanThoughts(thoughts);
+  if (!k) throw new Error('mark knot: thoughts needed');
   const clean = String(paper).replace(/[\s-]+/g, '').toUpperCase();
   const base = await subtle().importKey('raw', enc.encode(`${clean}\n${k}`), 'PBKDF2', false, ['deriveBits']);
   const seed = new Uint8Array(await subtle().deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('sign mark knot'), iterations: 200000 }, base, 256));

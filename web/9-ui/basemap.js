@@ -91,6 +91,17 @@ export async function baseOf(view, { get = fetchTile, list = null } = {}) {
   return merge(await Promise.all(keys.map((k) => tiles.get(k))));
 }
 
+/**
+ * The tiles of a view read into the cache, nothing drawn (10.12., review: the map read while two fingers move it – drawing
+ * then would reset the map under the fingers, morph.js writes its attributes anew). baseOf afterwards finds them at once.
+ */
+export async function warmTiles(view, { get = fetchTile, list = null } = {}) {
+  const have = await (list ? list() : (listed ??= fetchList()));
+  const keys = tilesFor(view).filter((k) => have.has(k));
+  for (const k of keys) if (!tiles.has(k)) tiles.set(k, get(k));
+  return keys.length;
+}
+
 /** How near the map is → the highest rank of river and town still drawn (scale = px per degree of latitude). */
 export function ranksAt(scale) {
   const step = Math.log2(Math.max(1, scale) / 40);

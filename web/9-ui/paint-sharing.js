@@ -77,7 +77,7 @@ export function sharingView(snap, size, { drag = null, rise = false, quick = nul
       html.push(`<span class="way-bubble join ${look}" data-role="sp:${tide.card.n}" style="left:${f1(j.x - j.r)}px;top:${f1(j.y - j.r)}px;width:${f1(2 * j.r)}px;height:${f1(2 * j.r)}px">join</span>`);
     }
   }
-  for (const p of L.piles) html.push(`<div class="pile${p.n ? '' : ' faint'}${mark(`hello:${(snap.hellos ?? []).findIndex((x) => x.pile === p.pile)}`)}" data-role="hello:${(snap.hellos ?? []).findIndex((x) => x.pile === p.pile)}" style="left:${f1(p.x)}px;top:${f1(p.y)}px;width:${f1(p.s)}px;height:${f1(p.s)}px"><b>${p.pile}</b><em>${p.n}</em></div>`);
+  for (const p of L.piles) html.push(`<div class="pile${p.n ? '' : ' faint'}${mark(`hello:${(snap.hellos ?? []).findIndex((x) => x.pile === p.pile)}`)}" data-pile="${esc(p.pile)}" data-role="hello:${(snap.hellos ?? []).findIndex((x) => x.pile === p.pile)}" style="left:${f1(p.x)}px;top:${f1(p.y)}px;width:${f1(p.s)}px;height:${f1(p.s)}px"><b>${p.pile}</b><em>${p.n}</em></div>`);
   for (const t of L.cards) {
     const c = { x: t.x + t.s / 2, y: t.y + t.s / 2 }, r = t.s / 2 + 5;
     const box = `style="left:${f1(t.x)}px;top:${f1(t.y)}px;width:${f1(t.s)}px;height:${f1(t.s)}px"`;

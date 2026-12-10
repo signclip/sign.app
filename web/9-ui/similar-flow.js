@@ -21,7 +21,7 @@ import { middleNow } from '../5-take/where.js';
 import { layoutOf } from './similar-arrange.js';
 import { inBundle, inCell, sortedBy, railsOpen, bundled, autoGroup, bundlesOf } from './similar-zoom.js';
 import { areasOf, aroundOf, NO_DUNE, swarmMarks, pointMarks, withSwarms, nestOf, MAP_RES } from './dune-map.js';
-import { baseOf, middleOf, townsOf, townNamed } from './basemap.js';
+import { baseOf, warmTiles, middleOf, townsOf, townNamed } from './basemap.js';
 import { step as logStep } from './debug.js';
 import { dunesIn, duneOf } from '../1-model/dune-text.js';
 import { wideOpen, wordWeights, applyRange, parentCell } from './similar-range.js';
@@ -32,7 +32,7 @@ import { deviceKeys } from './device-keys.js';
 import { writeId as writeIdOf } from '../1-model/ids.js';
 
 const amberKey = async () => (await deviceKeys().catch(() => null))?.markKnot ?? null;
-import { readContext } from '../1-model/context.js';
+import { readContext, chipTexts } from '../1-model/context.js';
 import { takeWords } from '../1-model/context-edit.js';
 import { msOf } from '../1-model/time.js';
 import { BLACK } from './player.js';
@@ -253,7 +253,13 @@ export function similarFlow(A) {
     const beside = chainsBeside(found, ws);
     // 21.11. (user): the lagoon holds takes only; templates, series and saved similar lie as a bubble where they are used
     // (the row, the line, the top of Similar) – spread on it = their own lagoon, to choose from
-    const kinds = { template: found.filter((e) => e.kind === 'template'), series: beside.filter((e) => e.kind === 'series'), search: beside.filter((e) => e.kind === 'search'), ask: A.pass?.entries(dress) ?? [] }; // ask: requests to pass on my takes (pass-flow.js)
+    // my lines as a lagoon of their own (10.12., user: „über diese gelben Bubbles … suchen und nach Metadatenauswahl, z. B. nach Datum sortiert, mir … die lines anzeigen lassen“):
+    // each line a card – its newest take's picture and time, the words of all its takes; what is written narrows them, the rails sort them
+    const lineCards = (A.st.lines ?? []).map((l, n) => ({ l, n })).filter(({ l }) => l.takes?.length).map(({ l, n }) => {
+      const last = l.takes.at(-1), wordsOfLine = [...new Set(l.takes.flatMap((t) => chipTexts(t.context ?? '').flat()))];
+      return { key: `line:${n}`, kind: 'line', n, words: wordsOfLine.slice(0, 6), all: wordsOfLine, t: last.t ?? 0, person: A.person?.label ?? '', sharing: ['own'], dune: last.dune ?? last.o ?? null, get thumb() { return A.thumbOf?.(last) ?? A.data.thumbs?.[last.id] ?? null; }, count: l.takes.length }; // thumb read at every paint: the wake arrives later (10.12.)
+    }).filter((e) => !written.length || written.every((w) => e.all.some((x) => x.toLocaleLowerCase('de').startsWith(String(w).toLocaleLowerCase('de')))));
+    const kinds = { template: found.filter((e) => e.kind === 'template'), series: beside.filter((e) => e.kind === 'series'), search: beside.filter((e) => e.kind === 'search'), ask: A.pass?.entries(dress) ?? [], line: lineCards }; // ask: requests to pass on my takes (pass-flow.js)
     A.data.kindCounts = Object.fromEntries(Object.entries(kinds).map(([k, list]) => [k, list.length]));
     A.data.kindPics = Object.fromEntries(Object.entries(kinds).map(([k, list]) => [k, list.map((e) => e.thumb).filter(Boolean).slice(0, 4)]));
     const only = A.data.kindLagoon; // a kind's own lagoon is open
@@ -343,10 +349,12 @@ export function similarFlow(A) {
    * the middle of its cell (null until the library is loaded: not drawn). Kept beside the lists the painters get.
    */
   /** The land under a map moved by the fingers (30.11.): the cards of what it shows now and of what lay round the takes, together. */
-  function landFor(id) {
+  function landFor(id, moved = null) { // moved (10.12., user: „die Karte soll laden, wenn ich sie bewege“): (view) → the view the fingers show now – its tiles are read while they move, drawn when they let go
     import('./paint-over.js').then(({ shownView }) => {
-      const v = shownView(id), a = aroundOf(A.data.duneMap ?? []);
-      if (!v) return;
+      const v0 = shownView(id), a = aroundOf(A.data.duneMap ?? []);
+      if (!v0) return;
+      if (moved) { warmTiles(moved(v0)).catch(() => {}); return; } // nothing drawn under the fingers: it would reset the map they hold
+      const v = v0;
       const view = a ? { lon0: Math.min(v.lon0, a.lon0), lon1: Math.max(v.lon1, a.lon1), lat0: Math.min(v.lat0, a.lat0), lat1: Math.max(v.lat1, a.lat1) } : v;
       baseOf(view).then((base) => { if (base) { A.data.duneBase = base; A.paint(); } }, () => {});
     }, () => {});
@@ -437,7 +445,7 @@ export function similarFlow(A) {
   }
   /** Fill the cards, AT_ONCE takes at a time (before: one after another, and a hanging one stopped all). */
   async function fill(list) {
-    const todo = list.filter((e) => { const g = got.get(takeKey(e)); if (g) dress(e); return !(g?.thumb && g?.words) && !loading.has(takeKey(e)); });
+    const todo = list.filter((e) => e.kind !== 'line').filter((e) => { const g = got.get(takeKey(e)); if (g) dress(e); return !(g?.thumb && g?.words) && !loading.has(takeKey(e)); });
     const put = (k) => (g) => {
       got.set(k, { ...got.get(k), ...g });
       for (const x of [...s.entries, ...(s.look ?? [])]) if (takeKey(x) === k) Object.assign(x, x.pieces ? { thumb: g.thumb ?? x.thumb } : g); // every card of this take, also the one shown now
@@ -744,5 +752,5 @@ export function similarFlow(A) {
   }
 
   const close = () => { if (s.carried) return; s.look = null; s.playing = null; s.cmp = null; A.data.picked = null; A.notePage?.close(); stopBelow(); tell(); }; // someone lies in the window: her pile stays until she is decided
-  return { warmMap, toLineMany, chooseWritten, landFor, refresh, plane, seen, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareLagoon, shareElement, saveSearch: (...a) => shareLagoon(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, get comparing() { return Boolean(s.cmp); } };
+  return { wakeOf: (path) => (path ? got.get(path)?.thumb ?? null : null), warmMap, toLineMany, chooseWritten, landFor, refresh, plane, seen, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareLagoon, shareElement, saveSearch: (...a) => shareLagoon(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, get comparing() { return Boolean(s.cmp); } };
 }

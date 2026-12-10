@@ -69,7 +69,11 @@ export function modelLines(nodes, vecOf, kind = 'model') {
   if (!vecOf) return [];
   const means = nodes.map((x) => {
     let m = null, k = 0;
-    for (const e of x.entries ?? []) { const v = vecOf(e); if (!v?.length) continue; m ??= new Float64Array(v.length); if (v.length !== m.length) continue; for (let i = 0; i < v.length; i++) m[i] += v[i]; k++; }
+    for (const e of x.entries ?? []) { // each vector counted at length 1 (10.12., review): one read back from the index (bytes −127…127) and one just computed (≈ ±1) weigh the same
+      const v = vecOf(e); if (!v?.length) continue; m ??= new Float64Array(v.length); if (v.length !== m.length) continue;
+      let len = 0; for (let i = 0; i < v.length; i++) len += v[i] * v[i]; len = Math.sqrt(len) || 1;
+      for (let i = 0; i < v.length; i++) m[i] += v[i] / len; k++;
+    }
     if (!m) return null;
     const len = Math.hypot(...m) || 1;
     return m.map((x) => x / len);

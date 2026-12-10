@@ -184,6 +184,10 @@ export function takeSvg(st, L, data = {}) {
   if (data.series && st.similar !== 'full' && !L.full) { // the series' bubble at the end of the line (21.11.): spread or tap = their lagoon
     const [x, y] = edge(L, 25, L.lineOff), rr = 15 * L.k; // on the line, right of the button (where no take lies yet)
     out.push(`<g class="kind-dot" data-role="kinds:series"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(rr)}"/><text x="${f1(x)}" y="${f1(y - 3 * L.k)}">—</text><text class="n" x="${f1(x)}" y="${f1(y + 7 * L.k)}">${data.series}</text></g>`);
+  }
+  if (data.linesN > 1 && st.similar !== 'full' && !L.full) { // my lines' bubble beside it (10.12., user: „die gelben Bubbles für die lines“): tap or spread = all my lines as a lagoon, by date, to search
+    const [x, y] = edge(L, 38, L.lineOff), rr = 15 * L.k;
+    out.push(`<g class="kind-dot lines" data-role="kinds:line"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(rr)}"/><text x="${f1(x)}" y="${f1(y - 3 * L.k)}">≡</text><text class="n" x="${f1(x)}" y="${f1(y + 7 * L.k)}">${data.linesN}</text></g>`);
   } // only the inside is seen (20.11., user): the picture itself is clipped to the window (app.js)
   // chosen = a slightly tinted ground, one colour for all (22.11., user): a band behind the line, as wide as its takes
   const bands = [], band = (d, w) => bands.push(`<path class="chosen-band" d="${d}" stroke-width="${f1(w)}"/>`); // behind the arcs, never over them (02.12., user)
@@ -294,8 +298,28 @@ export function nowHtml(words, L, offers = [], { len = 0, atMs = null, owned = [
     const s = nowChipDune(L, widths, i), timed = w.from != null && len > 0;
     const said = timed && atMs != null && atMs >= w.from && atMs <= w.to;
     const bar = timed ? `<i class="when" style="left:${((100 * w.from) / len).toFixed(1)}%;width:${Math.max(4, (100 * (w.to - w.from)) / len).toFixed(1)}%"></i>` : '';
-    return `<span class="chip ${w.tone} in${offers.includes(w.text) || w.wait ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${w.wait ? ' wait' : ''}${timed ? ' timed' : ''}${said ? ' said' : ''}${w.heard ? ' heard' : ''}" data-role="chip:${esc(w.text)}" style="left:${f1(s.x)}px;top:${f1(s.y)}px;width:${widths[i]}px;height:${f1(26 * L.k)}px;font-size:${f1(13 * L.k)}px;transform:translate(-50%,-50%) rotate(${f1(s.rot)}deg)">${esc(w.text)}${bar}</span>`;
+    return `<span class="chip ${w.tone} in${offers.includes(w.text) || w.wait ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${w.wait ? ' wait' : ''}${timed ? ' timed' : ''}${said ? ' said' : ''}${w.heard ? ' heard' : ''}${w.maybe ? ' maybe' : ''}${w.typing ? ' typing' : ''}" data-role="chip:${esc(w.text)}" style="left:${f1(s.x)}px;top:${f1(s.y)}px;width:${widths[i]}px;height:${f1(26 * L.k)}px;font-size:${f1(13 * L.k)}px;transform:translate(-50%,-50%) rotate(${f1(s.rot)}deg)">${esc(w.text)}${bar}</span>`;
   }).join('');
+}
+
+/**
+ * Which take the word being typed goes into (22.11.): 'now' · 'next' · 'later' – by where the caret stands in the row
+ * (null = at the end) and whether it joins the take before it. Also tells the window (10.12., user: „beim Schreiben des
+ * ersten Chips direkt synchron oben im Fenster anzeigen“): 'now' = the word shows in the window while it is typed.
+ */
+export function typingTone(row, { caret = null, join = false } = {}) {
+  const takes = [];
+  const walk = (n) => (n.take ? takes.push(n) : n.children?.forEach(walk));
+  row.forEach(walk);
+  const within = (p, q) => p.length >= q.length && q.every((x, i) => x === p[i]);
+  const ordinal = () => {
+    if (!caret) return takes.length;
+    const at = caret.at ?? [], inside = takes.filter((t) => within(t.at, at));
+    if (caret.how === 'first') return at.length ? takes.indexOf(inside[0] ?? takes[0]) : 0;
+    const last = inside.at(-1);
+    return last ? takes.indexOf(last) + (join && caret.how === 'after' ? 0 : 1) : takes.length;
+  };
+  return ['now', 'next'][ordinal()] ?? 'later';
 }
 
 /**
@@ -316,18 +340,7 @@ export function rowHtml(row, { caret = null, typing = '', offers = [], owned = [
   }
   const atOpen = Boolean(open && on && caret && caret.how === open.how && same(caret.at, open.at));
   // the word being typed: before the caret, already in the colour of the take it goes into (22.11., user)
-  const takes = [];
-  const walk = (n) => (n.take ? takes.push(n) : n.children?.forEach(walk));
-  row.forEach(walk);
-  const within = (p, q) => p.length >= q.length && q.every((x, i) => x === p[i]);
-  const ordinal = () => {
-    if (!caret) return takes.length;
-    const at = caret.at ?? [], inside = takes.filter((t) => within(t.at, at));
-    if (caret.how === 'first') return at.length ? takes.indexOf(inside[0] ?? takes[0]) : 0;
-    const last = inside.at(-1);
-    return last ? takes.indexOf(last) + (join && caret.how === 'after' ? 0 : 1) : takes.length;
-  };
-  const tone = ['now', 'next'][ordinal()] ?? 'later';
+  const tone = typingTone(row, { caret, join });
   const typed = `<span class="chip ${tone} typing">${esc(typing) || '&nbsp;'}</span>`;
   const caretHtml = (cls = '') => `${typing ? typed : ''}<i class="gap caret${cls}"></i>`;
   const gap = (at, how = 'after') => {

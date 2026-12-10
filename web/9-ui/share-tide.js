@@ -118,6 +118,7 @@ export function tidePart(ctx, { panel, onLookAll }) {
       const takes = seen ? seen.takes : [...(await firstPieces(from, x.folder).catch(() => new Map())).values()].map((path) => ({ path }));
       for (const t of takes) items.push({ ...t, from, group, pile: name, name: x.name ?? null, known: seen?.folder ?? null, candidates: seen?.candidates ?? [], up: wrap(steps.up), down: wrap(steps.down) }); // known: the account folder in within/ to compare with; candidates: ← → in the single view
     }
+    s.tideWakePath = { ...(s.tideWakePath ?? {}), ...Object.fromEntries([...items].reverse().map((i) => [i.group, i.path])) }; // the first take of each: its wake flies when she moves on (10.12., tide-motion.js)
     if (items.length) return onLookAll(items);
     s.shake = `hello:${s.piles?.findIndex((p) => p.pile === name)}`; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); // empty: it shakes, the count says 0
     return say(ctx.moon && !moonStore() ? t('menu.noTide') : '');

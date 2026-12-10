@@ -180,9 +180,10 @@ export function lagoonParts(box, open = null, k = 1, bottom = null) {
     const free = box.h - q - g - pad;
     let h = Math.max(Math.min(RAIL.duneMin * k, box.h * 0.6), Math.min(box.h * RAIL.duneShare, box.h - q - g - RAIL.cardsMin * k));
     if (free - h < RAIL.cardsMin * k) h = Math.max(48 * k, Math.min(h, free * 0.45)); // a low lagoon (28.11.: a tablet upright, 251 px – the map took 150 px and no card was left): the map 45 % of what is free
-    const room = (z) => quick.x + sign + (RAIL[z] * k) / 2 + pad; // the map in the middle, the rails' room kept on both sides whether they are open or not (06.12., user: „die Karte soll mittig bleiben und links und rechts den Platz für die Leisten lassen“)
-    const mx0 = Math.max(x0, room('initial')), mx1 = Math.min(x1, box.x + box.w - (room('date') - box.x));
-    rails.dune = { x: mx0, y: top, w: mx1 - mx0, h: h + (box.y + q - top), mid: box.x + box.w / 2 }; // up to the top, under the row, between the upright rails (06.12., user: „lassen die Karte bis an den oberen Rand gehen“); mid: where ◎ stands over it
+    // 10.12. (user: „wenn die Leisten zugehen, links und rechts die Karte dahinter sichtbar“): a rail that is open keeps its room,
+    // one that is shut gives it to the map – the land shows where the rail stood (06.12. – 10.12.: the room stayed empty)
+    const mx0 = x0, mx1 = x1;
+    rails.dune = { x: mx0, y: top, w: mx1 - mx0, h: h + (box.y + q - top), mid: box.x + box.w / 2 }; // up to the top, under the row (06.12., user: „lassen die Karte bis an den oberen Rand gehen“); mid: where ◎ stands over it
     inner.y = rails.dune.y + rails.dune.h + pad; inner.h = box.y + box.h - g - inner.y;
   }
   inner.x = x0; inner.w = x1 - x0;

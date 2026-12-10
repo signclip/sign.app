@@ -135,7 +135,11 @@ export function gesturesOf(A) {
     if (ev.type === 'tap') {
       if (r.startsWith('nlink:') || r.startsWith('nembed:')) return A.notePage?.tap(r); // inside a note (note-view.js, 05.12.): a page or tag = its words into the take · a link opens · an embedded take plays
       if (r === 'flow:a>x') return A.heard?.toggle(); // its wave tapped: off (26.11.)
-      if (r.startsWith('strand:') && !live(A.st) && A.st.rec === 'idle' && A.take.addStrand(r.slice(7))) return null; // an earlier take without it: only this strand is taken, onto it (21.11.)
+      // a take in the button (10.12., user: „renew Kontext der Takes und renew visuell“ · „simpel, eindeutig“): its arcs act on
+      // that take – the picture's or the sound's arc = that strand taken, anew if it has one; the context's arc = its context
+      // written. With the button free, an arc switches its strand for the takes to come, as before.
+      if (r === 'strand:x' && !live(A.st) && A.st.rec === 'idle' && A.st.at < (A.st.lines.at(-1)?.takes.length ?? 0)) return openTyping('context');
+      if (r.startsWith('strand:') && !live(A.st) && A.st.rec === 'idle' && A.take.addStrand(r.slice(7))) return null; // only this strand is taken, onto it (21.11.), or taken anew (10.12.)
       if (r.startsWith('strand:')) return A.dispatch({ type: 'strand', kind: r.slice(7) });
       if (r.startsWith('dstrand:') && isOwn(picked()) && !hasStrand(picked(), r.slice(8))) return changeOwn(picked(), r.slice(8)); // one's own result without that strand: only it is taken, onto it (27.11.)
       if (r.startsWith('dstrand:')) { navigator.vibrate?.(8); return A.dispatch({ type: 'dstrand', kind: r.slice(8) }); } // the single view: what one sees and hears (20.11.)
@@ -145,6 +149,7 @@ export function gesturesOf(A) {
       if (r.startsWith('card:')) { // what lies on top of a chain decides where it opens (21.11., user): ?( ) Similar · a line or _() the take window
         const e = A.data.entries[Number(r.slice(5))];
         if (e?.kind === 'search') return A.similar.openSearch(e); // a similar is a view: it opens
+        if (e?.kind === 'line') { navigator.vibrate?.(8); A.similar.closeKind(); A.dispatch({ type: 'similar', level: 'closed' }); A.take.showLine(e.n); return A.paint(); } // one of my lines (10.12.): it comes to the button
         return A.similar.pick(e?.key); // a take, a series, a template: seen in the single view first; dragged into the take = taken over (similar-flow toLine)
       }
       if (r === 'single' && A.st.similar === 'single') return A.dispatch({ type: 'choose', what: 'element' }); // the element tapped again: it is what goes over (21.11.)
@@ -152,7 +157,8 @@ export function gesturesOf(A) {
         const b = A.L.similarBox;
         if (ev.x > b.x && ev.x < b.x + b.w && ev.y > b.y && ev.y < b.y + b.h) { navigator.vibrate?.(8); return A.dispatch({ type: 'choose', what: A.st.sel === 'lagoon' ? null : 'lagoon' }); }
       }
-      if (r.startsWith('kinds:')) return A.similar.openKind(r.slice(6)); // the bubble of templates, series or saved similar: their own lagoon (21.11.)
+      if (r === 'kinds:context') return earlierOf('x'); // the context's bubble (10.12.): my earlier contexts, by date or letters, narrowed by what I write
+      if (r.startsWith('kinds:')) return A.similar.openKind(r.slice(6)); // the bubble of templates, series, lines or saved similar: their own lagoon (21.11.)
       if (r.startsWith('kind:')) { const k = r.slice(5), f = A.st.filters; return A.dispatch({ type: 'filters', filters: { ...f, on: { ...f.on, [k]: f.on[k] === false } } }); } // which chains the lagoon shows
       if (r.startsWith('filter:')) return A.dispatch({ type: 'filters', filters: tapFilter(A.st.filters, r.slice(7)) });
       if (r.startsWith('bundle:')) return openBundleAt(Number(r.slice(7))); // a bundle: only it, one step finer (21.11.)
@@ -510,9 +516,10 @@ export function gesturesOf(A) {
    *  visuelle strand an ist“ – before: switched with ✋): started when the graph shows, it ends by itself when either goes. */
   function handFollow() {
     if (A.data.handLoop || !graphNow() || !A.st.strands.v) return;
+    if (A.data.handFailedAt && Date.now() - A.data.handFailedAt < 60_000) return; // the engine would not load: tried again after 1 min, not at every paint (10.12., review)
     A.data.handLoop = watchHand({ video: document.querySelector('#live'), load: () => loadHolistic(), onTurn: (t) => { A.st.turn3 = t; A.paint(); }, now: () => A.st.turn3 ?? TURN,
       view: () => A.st.view3 ?? { zoom: 1, x: 0, y: 0 }, onView: (v) => { A.st.view3 = v; }, size: () => A.L?.similarBox ?? { w: innerWidth, h: innerHeight }, // both hands: zoom, turn, move (10.12.)
-      on: () => { const go = Boolean(graphNow() && A.st.strands.v); if (!go) A.data.handLoop = null; return go; } });
+      on: () => Boolean(graphNow() && A.st.strands.v), onEnd: (err) => { A.data.handLoop = null; A.data.handFailedAt = err ? Date.now() : null; } });
   }
   function inGraph(ev) {
     if (!graphNow()) return false;
@@ -578,10 +585,12 @@ export function gesturesOf(A) {
     const arcRole = [a, b].find((x) => x?.startsWith('strand:'));
     if (arcRole && ['v', 'x', 'a'].includes(arcRole.slice(7)) && !A.st.onboard.on) return ev.phase === 'end' && ev.scale > 1.15 ? earlierOf(arcRole.slice(7)) : null; // an arc spread = the earlier ones of that strand (27.11.)
     const kindRole = [a, b].find((x) => x?.startsWith('kinds:'));
-    if (kindRole) return ev.phase === 'end' && ev.scale > 1.12 ? A.similar.openKind(kindRole.slice(6)) : null; // spread on a bubble = its lagoon
+    if (kindRole) return ev.phase === 'end' && ev.scale > 1.12 ? (kindRole === 'kinds:context' ? earlierOf('x') : A.similar.openKind(kindRole.slice(6))) : null; // spread on a bubble = its lagoon
     const nearButton = L && Math.hypot(ev.centre.x - L.button.x, ev.centre.y - L.button.y) < 90 * L.k; // 70 until 02.12.
     // both fingers began off the take (20.11.): above, below, beside it on a tablet, on Similar — that zooms Similar open and shut
-    const free = !shaping && !wide && Boolean(ev.at) && ev.at.every((pt, i) => !onTake(L, pt, ev.roles?.[i]));
+    // Similar full (10.12., user: „auch im Similar-Vollbildmodus möchte ich den Button aufziehen können, um in sharing points zu kommen“): spread upright on the button = who, as below
+    const whoInFull = A.st.similar === 'full' && upright && A.st.rec === 'idle' && !A.st.share && (a === 'button' || b === 'button' || nearButton);
+    const free = !shaping && !wide && !whoInFull && Boolean(ev.at) && ev.at.every((pt, i) => !onTake(L, pt, ev.roles?.[i]));
     if (free) {
       const zoomedLagoon = lagoonZoom(ev, a, b); // in the lagoon of likeness: the lagoon itself zooms (04.12., user: „In der Wolke zoomen“)
       if (zoomedLagoon !== undefined) return zoomedLagoon;
@@ -625,7 +634,7 @@ export function gesturesOf(A) {
     const emptyButton = !shaping && (a === 'button' || b === 'button' || nearButton) && A.st.similar !== 'full' && live(A.st); // also while it records: a series is switched off there
     // the button spread upright (28.11., user: opened by spreading, like the signs): who. A take in it = sharing (what ↑ does); empty = choosing.
     // Across stays what it was: a take opens as its clip, the empty button shows its two times.
-    if ((onButton || emptyButton) && A.st.rec === 'idle' && upright && !wide && !zooming && !A.calm?.setting && A.st.wide < 0.02 && !A.st.share) {
+    if ((onButton || emptyButton || whoInFull) && A.st.rec === 'idle' && upright && !wide && !zooming && !A.calm?.setting && A.st.wide < 0.02 && !A.st.share) {
       const fly = document.querySelector('#fly');
       if (ev.phase !== 'end') { peek(fly, L, ev.scale); return null; } // the button stretches along the fingers, what opens shows (30.11.)
       const opens = ev.scale > OPEN_AT;
@@ -1085,7 +1094,7 @@ export function gesturesOf(A) {
   /** The arranged lagoon as it is drawn (similar-arrange.js), to know what a cell, a row or an area holds. */
   function arrangedNow() {
     const L = A.L, c = lagoonNow(), f = c.eff, shapes = A.data.duneMap ?? null;
-    return arrange(A.data.entries ?? [], { ...f, lines: strandLines(A.st.strands, A.st.chosenLine != null) }, layoutOf(L.similarBox, f, L.k, shapes, L.bottom).parts.inner, { k: L.k, shapes, near: A.take?.here?.(), turn: A.st.turn3 ?? null, view: A.st.view3 ?? null, linksOf: A.data.graphLinks ?? null, vecOf: A.alike?.vecOf ?? null, soundOf: A.alike?.soundOf ?? null, extra: c.extra }); // the same lines as drawn: they pull the nodes (10.12.)
+    return arrange(A.data.entries ?? [], { ...f, lines: strandLines(A.st.strands, A.st.chosenLine != null) }, layoutOf(L.similarBox, f, L.k, shapes, L.bottom).parts.inner, { k: L.k, shapes, near: A.take?.here?.(), turn: A.st.turn3 ?? null, view: A.st.view3 ?? null, linksOf: A.data.graphLinks ?? null, vecOf: A.alike?.vecOf ?? null, soundOf: A.alike?.soundOf ?? null, vectorsAt: (A.motion?.state?.vectors ?? 0) + (A.seen?.state?.vectors ?? 0) + (A.cutsMusic?.state?.music ?? 0), extra: c.extra }); // the same lines as drawn: they pull the nodes (10.12.)
   }
   /** A cell (cell:r:c), a row or column (axis:row:i), an area of the map (area:i) or a small bubble round it (part:i:j) tapped: only what is in it, one by one. */
   function openPart(role) { // not openAt (29.11.): that name is context-edit.js' – since 28.11. this one hid it, and a tap to write threw before the keyboard came
@@ -1418,6 +1427,15 @@ export function gesturesOf(A) {
     if (ev.phase !== 'end') {
       g.el.style.transformOrigin = '0 0';
       g.el.style.transform = `translate(${((cNow.x - s * g.c0.x) / sx).toFixed(1)}px, ${((cNow.y - s * g.c0.y) / sx).toFixed(1)}px) scale(${s.toFixed(3)})`;
+      // the land loads while the map moves (10.12., user): every 250 ms the view the fingers show now, half as much again round it
+      if (!g.landAt || performance.now() - g.landAt > 250) {
+        g.landAt = performance.now();
+        const W = g.el.viewBox.baseVal.width, H = g.el.viewBox.baseVal.height, tx = cNow.x - s * g.c0.x, ty = cNow.y - s * g.c0.y;
+        A.similar.landFor?.(g.id, (v) => {
+          const x0 = -tx / s / W, x1 = (W - tx) / s / W, y0 = -ty / s / H, y1 = (H - ty) / s / H, dl = v.lon1 - v.lon0, dt = v.lat1 - v.lat0, mx = (x1 - x0) / 2, my = (y1 - y0) / 2;
+          return { lon0: v.lon0 + (x0 - mx) * dl, lon1: v.lon0 + (x1 + mx) * dl, lat1: v.lat1 - (y0 - my) * dt, lat0: v.lat1 - (y1 + my) * dt };
+        });
+      }
       return null;
     }
     const C = { x: g.el.viewBox.baseVal.width / 2, y: g.el.viewBox.baseVal.height / 2 };
@@ -1618,7 +1636,7 @@ export function gesturesOf(A) {
   }
   /** My own circle and the start check (09.12., user: „keine Einstellungen … smooth über Gesten“, open-ask.js): ↓ = Sign
    *  closes now, the veil falls over the window – when nothing is asked yet, the chips come instead; ← or → = the chips
-   *  above my circle: device · gestures · knowledge, lit when on, a tap turns one · „zu“. */
+   *  above my circle: device · gestures · thoughts, lit when on, a tap turns one · „zu“. */
   async function openOwn(dir) {
     if (!A.open) return null;
     if (dir === 'down' && (await A.open.lock())) { navigator.vibrate?.(10); return A.engine?.show(false); } // a tap on the veil asks (WebAuthn wants a touch first)

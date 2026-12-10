@@ -30,7 +30,8 @@ import { installDebug, note as debugNote } from './debug.js';
 import { initial, next } from './take-state.js';
 import { takeLayout, markedButton } from './layout.js';
 import { outline } from './form.js';
-import { takeSvg, nowHtml, rowHtml } from './paint.js';
+import { takeSvg, nowHtml, rowHtml, typingTone } from './paint.js';
+import { tideMoves, flyTide } from './tide-motion.js';
 import { similarHtml, railHtml } from './paint-similar.js';
 import { morph } from './morph.js';
 import { arrangementOf, turnOf, layoutOf } from './similar-arrange.js';
@@ -78,7 +79,7 @@ import { adjustAll, limitsNow, limit } from '../1-model/limits.js';
 import { keptLimits, keepLimit } from './limits-kept.js';
 import { pocket } from './pocket.js';
 import { openAsk, passkeyOf } from './open-ask.js';
-import { askKnowledge } from './knowledge-ask.js';
+import { askThoughts } from './thoughts-ask.js';
 
 installDavFetch(); // native app: PROPFIND, MKCOL, MOVE through the app's own plugin (17.11.: lost in the rewrite, so the tide never answered in the APK)
 installDebug();
@@ -174,16 +175,21 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
    * cut, a join the first take's. One that is not there yet is asked for here, whenever it is painted without one
    * (again after ASK_AGAIN_MS at the earliest), and painted when it arrives. → URL or null
    */
-  const ASK_AGAIN_MS = 15_000;
+  const ASK_AGAIN_MS = 15_000, looked = new Map();
   A.thumbOf = (take) => {
     if (!take) return null;
     const k = thumbKey(take), have = A.data.thumbs[k.key] ?? (k.at ? null : A.data.thumbs[take.id]);
     if (have) return have;
     if (A.data.guestAt?.[take.id]) return A.data.thumbs[take.id] ?? null; // a guest from Similar: similar-flow.js brings its picture
     if (Date.now() - (asked.get(k.key) ?? 0) < ASK_AGAIN_MS) return A.data.thumbs[take.id] ?? null; // meanwhile: the whole take's picture, if there is one
-    asked.set(k.key, Date.now());
+    // 10.12. (user: „die wake im Button und in Similar da“): a take whose chain the index does not know yet (the start, a take
+    // just kept) is looked for again a second later – before, the 15 s pause began before anything was asked, the line stayed black
+    if (Date.now() - (looked.get(k.key) ?? 0) < 1000) return A.data.thumbs[take.id] ?? null;
+    looked.set(k.key, Date.now());
     const chain = A.chainAt(k.id), where = chain && A.media.visualOf(chain);
-    if (where) A.media.picOf(where, k.at).then((url) => { if (url) { A.data.thumbs[k.key] = url; A.paint(); } }, () => {});
+    if (!where) return A.data.thumbs[take.id] ?? null;
+    asked.set(k.key, Date.now());
+    A.media.picOf(where, k.at).then((url) => { if (url) { A.data.thumbs[k.key] = url; A.paint(); } else asked.delete(k.key); }, () => asked.delete(k.key)); // no picture yet (its wavelet still coming): asked again at the next paint, a second later
     return A.data.thumbs[take.id] ?? null;
   };
 
@@ -376,6 +382,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     },
     onHello: () => A.syncOnboard(),
     onLook: () => {}, onLookAll: (items) => { A.engine.show(false); A.similar.lookAt(items); },
+    wakeOf: (path) => A.similar?.wakeOf?.(path) ?? null, // a pile's card flies with her wake (tide-motion.js, 10.12.)
   }).catch((err) => { console.warn('sharing', err); return null; });
   // a direct connection, device to device (30.11., direct.js): calls lie at the tides of my groups, or come as a link
   A.direct = directPart(A, { tides: () => A.engine?.directTides?.() ?? [], keys: deviceKeys, ice: Array.isArray(project?.ice) ? project.ice : DEFAULT_ICE, base: project?.web ?? '', onChange: () => { A.engine?.nearChanged?.(); if (A.st.filters.full === 'dune') A.paint(); } }); // a dune in the moment moved (08.12.): her card on the large map follows
@@ -474,6 +481,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     if (markT === want) markAt = 0;
     return markT;
   }
+  const graphLinks = graphLinksOf(A), vectorsAt = vectorCount(A); // for the graph (10.12., review: inside, where A is known)
   function paint() {
     const st = A.st, open = Boolean(A.data.fan) && (st.similar === 'closed' || st.similar === 'many') && st.lines.length > 1; // under the open lagoon too: its rails choose them (27.11.)
     const stackT = stackStep(open ? 1 : 0); // the lines stacked between button and window open and fold in 0.3 s (27.11.)
@@ -500,7 +508,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     win.classList.toggle('gone', st.similar === 'full');
     A.data.fanRows = L.stackRows ?? 0; // how many older lines stand between button and window at once (27.11.)
     A.data.stackOrder = L.stackRows ? stackOrder(st.lines, st.filters, (t) => ({ t: t.t ?? 0, words: chipTexts(t.context ?? '').flat(), person: A.person?.id ?? A.person?.label ?? '', sharing: ['own'], dune: t.dune ?? t.o ?? null })) : null; // chosen and ordered by the same rails as the lagoon // Similar full glides by itself (glideFull)
-    const svg = takeSvg(st, L, { w: innerWidth, fan: A.data.fan, fanOff: A.data.fanOff, fanShift: A.data.fanShift, stackDrag: A.data.stackDrag, stackOrder: A.data.stackOrder, /* the stacked lines follow the finger and the rails (27.11.) */ playing: Boolean(A.player?.playing), thumbs: A.data.thumbs, thumbOf: A.thumbOf, buttonPic: A.data.buttonPic, cut: A.data.cut, lineShift: A.data.lineShift, split: A.data.split, calm: A.data.calm, timers: A.data.timers, flow: A.heard?.state, auto: A.settings.restartMs != null, autoWaits: A.settings.restartMs != null && Boolean(A.calm?.waiting), meter: A.settings.restartMs != null || A.settings.stillEndMs > 0, range: st.filters.range ?? {}, ranging: A.data.ranging, series: isLive(st) && !st.typing ? A.data.kindCounts?.series ?? 0 : 0 });
+    const svg = takeSvg(st, L, { w: innerWidth, fan: A.data.fan, fanOff: A.data.fanOff, fanShift: A.data.fanShift, stackDrag: A.data.stackDrag, stackOrder: A.data.stackOrder, /* the stacked lines follow the finger and the rails (27.11.) */ playing: Boolean(A.player?.playing), thumbs: A.data.thumbs, thumbOf: A.thumbOf, buttonPic: A.data.buttonPic, cut: A.data.cut, lineShift: A.data.lineShift, split: A.data.split, calm: A.data.calm, timers: A.data.timers, flow: A.heard?.state, auto: A.settings.restartMs != null, autoWaits: A.settings.restartMs != null && Boolean(A.calm?.waiting), meter: A.settings.restartMs != null || A.settings.stillEndMs > 0, range: st.filters.range ?? {}, ranging: A.data.ranging, series: isLive(st) && !st.typing ? A.data.kindCounts?.series ?? 0 : 0, linesN: isLive(st) && !st.typing && st.rec === 'idle' ? st.lines.filter((l) => l.takes?.length).length : 0 });
     if ($('#take').dataset.svg !== svg) { $('#take').innerHTML = svg; $('#take').dataset.svg = svg; const ring = $('#take .motion'); if (ring) ring.style.opacity = (A.data.motionSeen ?? 0).toFixed(2); } // the motion ring as bright as it was (28.11.: it flickered)
     slide(L); // the picture, the drawing, the words and the row: one way, one clock (26.11.)
     const ob = st.onboard.on ? onboardingView(st.onboard, st.typing ? A.data.typing ?? '' : '') : null; // onboarding: typed into its green chip (21.11.)
@@ -512,6 +520,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const heardWords = earlier ? takeWords(earlier.heard ?? '') : st.rec !== 'idle' ? (A.data.heardNow ?? []) : []; // from the sound: kept with the take, or read live while it runs (heard.js, 26.11.)
     const lead = ob && st.onboard.nameSign && st.onboard.name ? `${st.onboard.name} ${st.sticky ?? ''}`.trim() : st.sticky; // onboarding (06.12., user: „der Name … wird danach unten im Kontext strand nicht weiter angezeigt“): the name stays in front in the window too, as in the row – shown, the password gesture takes keep their own word
     const shownWords = [...(earlier ? takeWords(ctx).map((w) => ({ ...w, tone: 'now' })) : nowWords(ctx, lead)), ...heardWords.map((w) => ({ ...w, tone: 'now', heard: true, ...(earlier ? {} : { from: null, to: null }) }))];
+    const typingNow = st.typing && !ob?.series && !earlier && String(A.data.typing ?? '').trim() ? typingTone(row, { caret: st.caret, join: Boolean(A.data.join) }) === 'now' : false; // the word being typed into the take now shows in the window at once, letter by letter (10.12.)
+    if (typingNow) shownWords.push({ text: String(A.data.typing).trim(), tone: 'now', typing: true });
     if (ob?.slot && st.typing && !ob.series) shownWords.splice(0, shownWords.length, { text: '', tone: 'now', wait: true }); // onboarding (30.11., user: „direkt in grünem Chip schreiben“): tapped, the green chip in the window holds the caret until the first letter
     A.data.timedWords = shownWords.some((w) => w.from != null);
     const nowText = st.strands.x ? nowHtml(shownWords, L, ob?.green ?? [], { len: earlier?.ms ?? 0, atMs, owned: ob?.owned ?? [] }) : '';
@@ -524,11 +534,12 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const rowText = rowHtml(row, { waiting: false, // one's own word: its empty chip stands in the nest from the start (onboardingRow, 02.12.; before: only while the keyboard was open, outside the nest)
       all: st.typing, on: st.typing && !ob?.series, caret: st.caret, typing: st.typing && !ob?.series ? A.data.typing : '', offers: ob?.green ?? [], owned: ob?.owned ?? [], open: A.data.open ?? undefined, join: Boolean(A.data.join), known: A.index ? (w) => A.index.tables.context.has(w.normalize('NFC').toLowerCase()) : null });
     const nTemplates = A.data.kindCounts?.template ?? 0; // the templates' bubble at the end of the row (21.11.): spread or tap = their lagoon
-    const rowAll = rowText + (!earlier && !ob && !st.typing && nTemplates ? `<span class="kind-bubble" data-role="kinds:template"><em>_</em><b>${nTemplates}</b></span>` : '');
+    const hasContexts = st.lines.some((l) => l.takes?.some((t) => t.context)); // my earlier contexts' bubble (10.12., user: „irgendwo bei Kontext sollte auch noch diese gelbe Bubble sein“): tap or spread = them in Similar, by date
+    const rowAll = rowText + (!earlier && !ob && !st.typing && hasContexts ? '<span class="kind-bubble" data-role="kinds:context"><em>▭</em></span>' : '') + (!earlier && !ob && !st.typing && nTemplates ? `<span class="kind-bubble" data-role="kinds:template"><em>_</em><b>${nTemplates}</b></span>` : '');
     if (rowEl.dataset.html !== rowAll) { rowEl.innerHTML = rowAll; rowEl.dataset.html = rowAll; }
     A.data.graphLinks ??= graphLinks; // the graph's links, also for a tap on a node (gestures-take.js arrangedNow)
     A.handFollow?.();
-    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), looks: A.data.looks ?? {}, marked: [...(A.data.marked ?? [])], linksOf: graphLinks, vecOf: A.alike?.vecOf ?? null, soundOf: A.alike?.soundOf ?? null, picked: A.data.picked ?? null, reads: A.notePage?.shown() ?? false, search: A.data.search ?? null, lang, kindLagoon: A.data.kindLagoon ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', lagoon: A.data.lagoon ?? null, pan: A.data.pan ?? null, scene: A.similar?.plane?.() ?? null });
+    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), looks: A.data.looks ?? {}, marked: [...(A.data.marked ?? [])], linksOf: graphLinks, vecOf: A.alike?.vecOf ?? null, soundOf: A.alike?.soundOf ?? null, vectorsAt: vectorsAt(), picked: A.data.picked ?? null, reads: A.notePage?.shown() ?? false, search: A.data.search ?? null, lang, kindLagoon: A.data.kindLagoon ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, templates: A.data.kindCounts?.template ?? 0, duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', lagoon: A.data.lagoon ?? null, pan: A.data.pan ?? null, scene: A.similar?.plane?.() ?? null });
     const lagoon = $('#similar'), lagoonOpen = st.similar !== 'closed';
     if (lagoonOpen !== Boolean(A.data.lagoonOpen)) { // Similar appears and goes moving (26.11., user): it comes in while the take glides down, fades while it glides back
       A.data.lagoonOpen = lagoonOpen;
@@ -610,7 +621,10 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
       const at = $('#sharing-html .row')?.scrollLeft ?? 0;
       $('#sharing-html').innerHTML = v.html; $('#sharing-html').dataset.text = v.html;
       const row = $('#sharing-html .row'); if (row && at) row.scrollLeft = at;
-    }    for (const el of $('#sharing-html').querySelectorAll('.card')) el.classList.toggle('suggest', Boolean(A.data.suggest) && el.textContent.trim().startsWith(A.data.suggest)); // the person of the single view first in sight (21.11.)
+    }
+    const tk = A.data.snap.tideKeys; // the moon's tide (10.12.): who moved since the last look glides from pile to pile
+    if (tk) { const moves = tideMoves(A.data.tideBefore, tk); A.data.tideBefore = tk; if (moves.length && !$('#sharing').hidden) flyTide(moves, { rectOf: (p) => $(`#sharing-html [data-pile="${p}"]`)?.getBoundingClientRect() ?? null, reduced: Boolean(matchMedia?.('(prefers-reduced-motion: reduce)').matches) }); }
+    for (const el of $('#sharing-html').querySelectorAll('.card')) el.classList.toggle('suggest', Boolean(A.data.suggest) && el.textContent.trim().startsWith(A.data.suggest)); // the person of the single view first in sight (21.11.)
 
     A.paint();
   }
@@ -676,7 +690,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // the start check (09.12., open-ask.js): what is turned on is asked at every start and every time Sign goes away
   // (closed, another app, the screen locked: the page is hidden) – a warm veil over the window until it is passed
   A.open = openAsk({ keychain, device, say: (k) => t(k), note: (x) => A.say(x),
-    askText: (o) => askKnowledge({ say: o, twice: o.twice }),
+    askText: (o) => askThoughts({ say: o, twice: o.twice }),
     faceNow: async () => { const v = document.querySelector('#live'); if (!v?.videoWidth) return null; const f = await (await (await import('../6-compute/face.js')).loadFace()).detect(v); return f.length === 1 ? f[0].v : null; },
     passkey: passkeyOf(location.hostname) });
   await A.open.lock().catch(() => false);
@@ -692,10 +706,16 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.engine?.runRules?.().catch(() => {});
   globalThis.SIGN = A; // for the debugging console only
 }
-/** The graph's lines joined on purpose (28.11.): what the index's weave holds for a take – chains that build on it, series it is in. */
-function graphLinks(e) {
+/**
+ * The graph's lines joined on purpose (28.11.): what the index's weave holds for a take – chains that build on it, series it
+ * is in. 10.12. (review): made for one app (A) – at the module's top A is not known, every call threw (the graph with its
+ * links could not be drawn since 28.11.).
+ */
+const graphLinksOf = (A) => (e) => {
   const w = A.index?.tables?.weave;
   if (!w) return [];
   return [...new Set([e.chain?.key, e.key, e.id].filter(Boolean).flatMap((k) => [...(w.get(k) ?? [])]))];
-}
+};
+/** How many vectors this device knows (10.12., review): the graph lays its space anew when more came – one number, read once per paint. */
+const vectorCount = (A) => () => (A.motion?.state?.vectors ?? 0) + (A.seen?.state?.vectors ?? 0) + (A.cutsMusic?.state?.music ?? 0);
 

@@ -33,7 +33,7 @@ export function playerOf(A, video) {
     }
     return points.get(id);
   };
-  const waveletOf = (id) => { const at = whereOf(id); return at ? A.media.playable(at).catch(() => null) : Promise.resolve(null); };
+  const waveletOf = (id) => { const at = whereOf(id); return at ? A.media.playable(at, { soon: true }).catch(() => null) : Promise.resolve(null); }; // from far: it starts with its first piece (10.12., as in Similar)
   /** The next takes of the line are read while this one plays (21.11., user; ahead.js). */
   const readNext = (take) => A.media.ahead?.(nextOf(A.st.lines.at(-1)?.takes ?? [], take).flatMap(partsOf).map((p) => whereOf(p.id)).filter(Boolean));
   const ready = () => new Promise((done) => {
@@ -68,15 +68,16 @@ export function playerOf(A, video) {
       if (video.getAttribute('src')) { video.removeAttribute('src'); delete video.dataset.file; video.load(); }
       video.dataset.take = take.id;
       video.hidden = false;
+      video.classList.add('waking'); // its wake soft until the first frame (10.12.): the small picture drawn large is blocky
     }
     const f = await waveletOf(where.id);
     if (cur !== me) { release(); return false; } // another call came meanwhile
-    if (!f) { release(); stop(); return false; }
-    if (f.picture) { video.removeAttribute('src'); video.poster = f.url; video.dataset.file = ''; video.load(); release(); return true; }
+    if (!f) { release(); video.classList.remove('waking'); stop(); return false; }
+    if (f.picture) { video.removeAttribute('src'); video.poster = f.url; video.dataset.file = ''; video.load(); video.classList.remove('waking'); release(); return true; }
     if (video.dataset.file !== where.id) { video.poster = still; video.src = f.url; video.dataset.file = where.id; await ready(); if (cur !== me) { release(); return false; } }
     video.muted = muted; video.loop = false; video.playbackRate = rate;
     try { video.currentTime = where.at / 1000; } catch { /* not seekable yet */ }
-    shown(video).then(release);
+    shown(video).then(() => { release(); if (cur === me) video.classList.remove('waking'); });
     if (!play) { if (!video.paused) video.pause(); return true; }
     video.setAttribute('playsinline', ''); video.disableRemotePlayback = true; // iPhone feeds a coming take only so (stream.js)
     video.play().catch((err) => debugNote({ method: 'play', where: where.id, error: String(err?.message ?? err).slice(0, 200), ms: 0 }));

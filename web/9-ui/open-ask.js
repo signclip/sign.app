@@ -7,7 +7,7 @@
 //                         cannot ask one (the APK's WebView today) it is said once and skipped
 //              gestures   my face seen in the live picture, near the face kept when it was turned on (face-api, local,
 //                         distance < LIKENESS.same = 0.45), and the words of my password gestures typed
-//              knowledge  my knowledge – the same as for the mark knot (8-join/signers.js cleanKnowledge)
+//              thoughts  my thoughts – the same as for the mark knot (8-join/signers.js cleanThoughts)
 //            Asked every time Sign opens, every time it goes away (another app, the screen locked: the page hidden) and
 //            when I close it (↓ on my own circle, the chip „zu“). A tap on the veil asks. Until all asks that are on are
 //            passed, the window lies under a warm veil: the live picture warm and blurred, nothing else to touch. Passed = the
@@ -16,22 +16,22 @@
 //            device) in the keychain; the face as its 128 numbers. Turning an ask off asks it first.
 // In / out:  openAsk({ keychain, device, say, note, askText, faceNow, passkey, doc, now }) →
 //              { kinds(), turn(kind) → on, lock(), open() → true when passed, locked }
-//            askText({ ask, again, differ, twice }) → string | null (9-ui/knowledge-ask.js) · faceNow() → Float32Array
+//            askText({ ask, again, differ, twice }) → string | null (9-ui/thoughts-ask.js) · faceNow() → Float32Array
 //            of the one face in the live picture, or null · passkey: { ready(), make() → id, ask(id) → true }
-// Depends:   Web Crypto, 6-compute/likeness.js (SAME), 8-join/signers.js (cleanKnowledge)
+// Depends:   Web Crypto, 6-compute/likeness.js (SAME), 8-join/signers.js (cleanThoughts)
 // Test:      tests/open-ask.test.mjs (stand-ins for the keychain, the field, the face and the passkey)
 // Limits:    PBKDF2 ≈ 0.3 s a check on a phone · 5 wrong answers in a row → a wait of 30 s, doubled each time up to
 //            16 min · a face seen by the camera can be a photo: gestures are a pair with the typed words, and the
-//            chips let gestures be on only beside device or knowledge.
+//            chips let gestures be on only beside device or thoughts.
 
 import { LIKENESS } from '../6-compute/likeness.js';
-import { cleanKnowledge } from '../8-join/signers.js';
+import { cleanThoughts } from '../8-join/signers.js';
 
-export const KINDS = Object.freeze(['device', 'gestures', 'knowledge']);
+export const KINDS = Object.freeze(['device', 'gestures', 'thoughts']);
 const CHOICE = 'open.ask', ROUNDS = 200_000, enc = new TextEncoder();
 const subtle = () => globalThis.crypto.subtle;
 const hex = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
-const cleanTerms = (t) => cleanKnowledge(t).toLowerCase().split(/[\s,;·]+/).filter(Boolean).sort().join(' '); // the words of my gestures, in any order
+const cleanTerms = (t) => cleanThoughts(t).toLowerCase().split(/[\s,;·]+/).filter(Boolean).sort().join(' '); // the words of my gestures, in any order
 
 /** The check value of a typed answer: PBKDF2-SHA-256 salted with the kind and this device. */
 export async function checkValue(kind, text, device, rounds = ROUNDS) {
@@ -43,7 +43,7 @@ const dist = (a, b) => Math.sqrt(a.reduce((s, x, i) => s + (x - b[i]) ** 2, 0));
 export function openAsk({ keychain, device, say = (k) => k, note = null, askText, faceNow = async () => null, passkey = null, doc = globalThis.document, now = () => Date.now(), rounds = ROUNDS }) {
   let wrong = 0, waitUntil = 0, veil = null, asking = false;
   const tell = (k) => { const x = say(k); if (veil) veil.dataset.say = x; else note?.(x); return x; }; // shown on the veil itself: the rest lies blurred beneath
-  const choice = async () => { try { return { device: false, gestures: false, knowledge: false, ...JSON.parse((await keychain.get(CHOICE)) ?? '{}') }; } catch { return { device: false, gestures: false, knowledge: false }; } };
+  const choice = async () => { try { return { device: false, gestures: false, thoughts: false, ...JSON.parse((await keychain.get(CHOICE)) ?? '{}') }; } catch { return { device: false, gestures: false, thoughts: false }; } };
   const value = (kind, text) => checkValue(kind, text, device, rounds);
 
   /** Ask one kind; true when passed. */
@@ -55,9 +55,9 @@ export function openAsk({ keychain, device, say = (k) => k, note = null, askText
       if (!passkey || !(await passkey.ready?.()) || !id) { tell('open.noDevice'); return true; } // this app cannot ask the phone here: said, skipped
       ok = Boolean(await passkey.ask(id).catch(() => false));
     }
-    if (kind === 'knowledge') {
-      const t = await askText({ ask: say('open.knowledge') });
-      ok = t != null && (await value('knowledge', cleanKnowledge(t))) === (await keychain.get('open.knowledge'));
+    if (kind === 'thoughts') {
+      const t = await askText({ ask: say('open.thoughts') });
+      ok = t != null && (await value('thoughts', cleanThoughts(t))) === (await keychain.get('open.thoughts'));
     }
     if (kind === 'gestures') {
       const kept = JSON.parse((await keychain.get('open.face')) ?? 'null'), seen = await faceNow();
@@ -81,20 +81,20 @@ export function openAsk({ keychain, device, say = (k) => k, note = null, askText
     if (c[kind]) {
       if (!(await askOne(kind))) return true;
       c[kind] = false;
-      if (kind === 'gestures' || (!c.device && !c.knowledge)) c.gestures = false; // gestures only beside device or knowledge
+      if (kind === 'gestures' || (!c.device && !c.thoughts)) c.gestures = false; // gestures only beside device or thoughts
       await keychain.set(CHOICE, JSON.stringify(c));
       return false;
     }
-    if (kind === 'gestures' && !c.device && !c.knowledge) { tell('open.gesturesPair'); return false; }
-    if (kind === 'knowledge') {
-      const t = await askText({ ask: say('open.knowledge'), again: say('knowledge.again'), differ: say('knowledge.differ'), twice: true });
+    if (kind === 'gestures' && !c.device && !c.thoughts) { tell('open.gesturesPair'); return false; }
+    if (kind === 'thoughts') {
+      const t = await askText({ ask: say('open.thoughts'), again: say('thoughts.again'), differ: say('thoughts.differ'), twice: true });
       if (t == null) return false;
-      await keychain.set('open.knowledge', await value('knowledge', cleanKnowledge(t)));
+      await keychain.set('open.thoughts', await value('thoughts', cleanThoughts(t)));
     }
     if (kind === 'gestures') {
       const seen = await faceNow();
       if (!seen) { tell('open.noFace'); return false; }
-      const t = await askText({ ask: say('open.terms'), again: say('knowledge.again'), differ: say('knowledge.differ'), twice: true });
+      const t = await askText({ ask: say('open.terms'), again: say('thoughts.again'), differ: say('thoughts.differ'), twice: true });
       if (t == null) return false;
       await keychain.set('open.face', JSON.stringify(Array.from(seen, (x) => Math.round(x * 1e4) / 1e4)));
       await keychain.set('open.terms', await value('terms', cleanTerms(t)));
@@ -150,7 +150,7 @@ export function openAsk({ keychain, device, say = (k) => k, note = null, askText
 }
 
 /**
- * The chips by my own circle (09.12.): held and let go there, they appear above it – device · gestures · knowledge, lit
+ * The chips by my own circle (09.12.): held and let go there, they appear above it – device · gestures · thoughts, lit
  * when on, a tap turns one; „zu“ closes Sign now. Tapping beside them lets them go. at: { x, y } of my circle.
  */
 export function openChips(ask, { at, say = (k) => k, doc = globalThis.document }) {
