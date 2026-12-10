@@ -206,7 +206,7 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
    * comes ({ coming: true }: the address is for one element, once). whole: true = the wavelet itself in any case (to
    * hand it on, to save it).
    */
-  async function playable(p, { whole = false } = {}) {
+  async function playable(p, { whole = false, soon = false } = {}) { // soon (10.12.): start with the first piece – a moment of halt later reads better than a frozen start
     if (whole || !comes(p) || wavelets.has(p)) return wavelets.get(p);
     let c;
     try { c = await begun(p); } catch { comings.delete(p.path); return wavelets.get(p); } // its beginning could not be read: the whole read says why
@@ -214,7 +214,7 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
     if (!c.type || !Source.isTypeSupported?.(c.type)) return wavelets.get(p); // nothing this browser can be fed with: whole, as before
     // a line slower than the take: first as much as it takes to play through without a halt (stream.js startAt)
     const seconds = c.file.have[0] && p.path.endsWith('.mp4') ? secondsOf(c.file.have[0]) : null;
-    while (!c.file.ended && c.file.bytes < startAt(c.file.size, seconds, c.file.speed)) await c.file.more();
+    while (!soon && !c.file.ended && c.file.bytes < startAt(c.file.size, seconds, c.file.speed)) await c.file.more();
     if (c.file.ended && c.file.keep) return wavelets.get(p); // all of it has come: one address for everyone, like a wavelet of this device
     const s = feed(c.file, c.type, { MediaSource: Source, onError: (err) => { feeding = false; debugNote({ method: 'stream', where: p.path, error: String(err?.message ?? err).slice(0, 200), ms: 0 }); } });
     return { url: s.url, picture: false, coming: true };

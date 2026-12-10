@@ -15,7 +15,7 @@
 // In / out:  cutsMusicOf(A, { grays, sound, table }) → { fill(), near(key, kind), focus(step), state }
 // Depends:   6-compute/cuts.js, 6-compute/music.js, 9-ui/seen.js (ownVisuals), 3-index/vectors.js, debug.js
 // Test:      tests/ui.test.mjs ("cuts and music")
-// Limits:    the vectors live in this session only (as motion's and seen's; where they are kept for good is open) ·
+// Limits:    the vectors stay in the index on this device (its SQLite, 10.12.; memory where it cannot open) – read back at the start ·
 //            ≤ BUDGET = 40 takes a session · a take: reading ≈ 10 pictures a second of it (a 30 s video ≈ 300 seeks,
 //            ≈ 5–15 s on a phone, estimate) and its sound (≈ 0.2–0.5 s) · only one's own takes: another's takes get
 //            theirs on her device.
@@ -28,7 +28,7 @@ import { readyNow } from './similar-range.js';
 export const BUDGET = 40, CUTS_FLOW = 'v>c', MUSIC_FLOW = 'a>m';
 const grayFrames = async (blob) => (await import('../6-compute/cuts.js')).graysOf(blob);
 const soundFrom = async (blob) => (await import('../6-compute/music.js')).soundOf(blob);
-const tableOf = async () => (await import('../3-index/vectors.js')).vectorsOf();
+const tableOf = async (db = null) => (await import('../3-index/vectors.js')).vectorsOf(db);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The own :a of a take's chain (its path), when it has one. */
@@ -48,13 +48,23 @@ export function cutsMusicOf(A, { grays = grayFrames, sound = soundFrom, table = 
   const s = { table, cuts: new Map(), music: new Map(), failed: new Set(), budget, filling: null, label: { cuts: null, music: null } };
   const off = (f) => (A.settings?.flowsOff ?? []).includes(f);
   const calm = () => A.st.rec === 'idle' && (globalThis.document?.visibilityState ?? 'visible') === 'visible';
-  const vectors = async () => (s.table ??= await tableOf());
+  // in the index on this device (10.12., user: „der Ton auch im Index“): the device's SQLite when it opens (≤ 15 s), else memory
+  const vectors = async () => (s.table ??= await tableOf(A.dbReady ? await Promise.race([A.dbReady, sleep(15000).then(() => null)]) : null));
+  /** What this device computed before: read back once, so a take is measured once and its sound stays known (10.12.). */
+  async function known(CUTS, MUSIC) {
+    if (s.loaded) return;
+    s.loaded = true;
+    const t = await vectors();
+    for (const [kind, echo] of [['cuts', CUTS], ['music', MUSIC]]) for (const r of await t.every?.(echo) ?? []) if (!s[kind].has(r.key)) s[kind].set(r.key, Array.from(r.fine));
+    if (s.music.size) readyNow('a', true);
+  }
 
   function fill() {
     s.filling ??= (async () => {
       const { cutsVector, METHOD: CUTS } = await import('../6-compute/cuts.js');
       const { musicVector, METHOD: MUSIC } = await import('../6-compute/music.js');
       s.label = { cuts: CUTS, music: MUSIC };
+      await known(CUTS, MUSIC);
       for (const t of ownVisuals(A.index, A.person?.id ?? null)) {
         if (s.budget <= 0) break;
         const needCuts = !off(CUTS_FLOW) && !s.cuts.has(t.key), needMusic = !off(MUSIC_FLOW) && !s.music.has(t.key);

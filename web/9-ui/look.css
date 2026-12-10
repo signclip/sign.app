@@ -78,10 +78,10 @@ video::-webkit-media-controls { display: none !important; }
 .chip.now, .chip.sticky { background: var(--c-now); border-color: var(--nc, var(--b-now)); font-weight: 600; }
 .chip.next { border-color: var(--nc, var(--b-next)); }
 .chip.later { background: var(--c-later); border-color: var(--nc, var(--b-later)); }
-#row .chip.new { background: #fff; border-style: dashed; } /* a word with no take yet: white, dashed; one already taken: filled (27.11.) */
-.chip.offer { background: var(--mint); border-color: var(--mint-b); color: #085041; border-style: dashed; }
+#row .chip.new { background: #fff; border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); } /* a word with no take yet: white, a thin pale edge (10.12., before dashed); one already taken: filled (27.11.) */
+.chip.offer { background: var(--mint); border: 1px solid color-mix(in srgb, var(--mint-b) 35%, transparent); color: #085041; } /* an offer: a thin pale edge (10.12., before dashed) */
 #row .chip.offer, .chip.offer.now { background: #BFE8D8; } #row .chip.offer.next, .chip.offer.next { background: var(--mint); } #row .chip.offer.later, .chip.offer.later { background: color-mix(in srgb, var(--mint) 35%, #fff); } /* now · next · some time, as later (30.11.): the fill says when – also for a word no take has yet */
-.chip.offer.own, #row .chip.offer.own { border-style: solid; } /* one's own name and password word, taken over (30.11.): drawn through */
+.chip.offer.own, #row .chip.offer.own { border: 1.5px solid var(--mint-b); } /* one's own name and password word, taken over (30.11.): drawn through */
 .chip.typing { } /* the word being typed: in the colour of its take at once, the caret behind it (22.11.) */
 .chip.timed { position: relative; overflow: hidden; } .chip .when { position: absolute; bottom: 2px; height: 3px; border-radius: 2px; background: var(--b-now); pointer-events: none; } /* a word with its own time: where in the take (21.11.) */
 .chip.said { background: var(--b-now); color: #fff; border-color: var(--b-now); } .chip.said .when { background: #fff; }
@@ -163,7 +163,7 @@ video::-webkit-media-controls { display: none !important; }
 .np-embed.on::after, .np-embed.pic::after, .np-embed.still::after { display: none; } .np-embed.still { aspect-ratio: auto; padding: .3em .6em; color: var(--paper); } .np-embed.still::before { content: attr(data-name); }
 .np-in pre.np-raw { margin: 0; padding: 0; white-space: pre-wrap; tab-size: 2; font: 400 .9em/1.4 ui-monospace, Menlo, Consolas, monospace; background: none; } /* as written: a tab as wide as Logseq's two blanks */
 .np-page.down, .np-link.down, .np-embed.down { filter: brightness(.88); }
-#pickvideo { object-fit: cover; background: var(--sc); pointer-events: none; }
+#pickvideo { object-fit: cover; background: var(--sc); pointer-events: none; transition: filter .25s ease; } #pickvideo.waking { filter: blur(6px) saturate(.9); } /* the wake (96 px) soft until the first frame (10.12.) */
 .single video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .empty { text-align: center; color: var(--sc-stroke); font-size: 28px; }
 .sel { width: 26px; height: 26px; border-radius: 13px; display: flex; align-items: center; justify-content: center; font: 600 13px Inter, system-ui, sans-serif;
@@ -529,7 +529,7 @@ video::-webkit-media-controls { display: none !important; }
 .dp-words .chip { flex: none; height: 22px; font-size: 12px; padding: 0 7px; }
 .dp-signed { display: none; } /* 01.12.: signs her phone recognised – in her big picture along its lower edge, as chips lie under a take */
 .dp.big .dp-signed { display: flex; position: absolute; left: 8px; right: 8px; bottom: 34px; gap: 4px; flex-wrap: nowrap; overflow: hidden; justify-content: flex-start; pointer-events: all; }
-.dp-signed .chip.model { flex: none; height: 26px; font-size: 13px; padding: 0 9px; border-style: dashed; border-width: 1.5px; } /* dashed: from the model, not written */
+.dp-signed .chip.model { flex: none; height: 26px; font-size: 13px; padding: 0 9px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); } /* from the model, not written: a thin pale edge (10.12., before dashed) */
 .dp-signed .chip.s2 { opacity: .85; } .dp-signed .chip.s3 { opacity: .65; } /* the further the takes it came from, the fainter */
 .dp.big .dp-name { position: absolute; bottom: 8px; background: color-mix(in srgb, var(--paper, #fff) 85%, transparent); border-radius: 6px; padding: 0 4px; color: var(--ink, #222); } .dp.big .dp-words { left: 8px; top: 8px; max-width: calc(100% - 16px); }
 

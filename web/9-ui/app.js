@@ -145,7 +145,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // never in its way: until it is there (and if it cannot be: no OPFS, library not loadable) the parts stay as files.
   if (globalThis.Worker && navigator.storage?.getDirectory) {
     const db = openDevice();
-    mergedOf(db).then(async (m) => { A.merged = m; A.tables = await tablesOf(db); }).catch((err) => { if (!A.merged) db.close(); debugNote({ method: 'sqlite', where: 'open', error: String(err?.message ?? err).slice(0, 200), ms: 0 }); });
+    A.dbReady = mergedOf(db).then(async (m) => { A.merged = m; A.tables = await tablesOf(db); return db; }).catch((err) => { if (!A.merged) db.close(); debugNote({ method: 'sqlite', where: 'open', error: String(err?.message ?? err).slice(0, 200), ms: 0 }); return null; }); // the sound's vectors keep there too (cuts-music.js, 10.12.)
   }
   // New takes of others also while the app is open (21.11., user): every SYNC_MS when seen, at once when coming back
   // (after ≥ 1 min away); never while recording. Cost: one listing per folder of each sharing point (parts.js).
