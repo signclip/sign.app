@@ -200,7 +200,8 @@ video::-webkit-media-controls { display: none !important; }
 .rail.upright.slim .rail-list span.month { flex: 0 0 7px; max-height: 7px; } .rail.upright.slim .rail-list span.month::before { content: ''; position: absolute; left: 9px; right: 9px; top: 3px; height: 1.5px; border-radius: 1px; background: var(--sc-stroke); opacity: .55; }
 .rail.upright.letters .rail-list span { flex: 1 1 0; min-height: 0; height: auto; max-height: 40px; margin: 0 3px; border-radius: 6px; font-size: 12px; line-height: 1; }
 .rail.upright.letters .rail-list span.none { color: color-mix(in srgb, var(--ink) 30%, var(--paper)); }
-.rail.upright.letters .rail-list { padding: 4px 0 8px; } .rail.upright.letters.tight .rail-list span { font-size: 10px; } .rail.upright.letters .rail-list span.on { position: relative; background: none; overflow: visible; }
+.rail.upright.letters .rail-list { padding: 4px 0 8px; } .rail.upright.letters .rail-list span { font-size: var(--lf, 12px); } /* every letter written, as large as its row allows (10.12.) */
+.rail.upright.letters.dual .rail-list { display: grid; grid-auto-flow: column; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 13), minmax(0, 1fr)); } .rail.upright.letters.dual .rail-list span { margin: 0; min-width: 0; max-height: none; } /* two columns, A–M · N–Z, when one is too tight (10.12.) */ .rail.upright.letters .rail-list span.on { position: relative; background: none; overflow: visible; }
 .rail.upright.letters .rail-list span.on b { position: absolute; left: 3px; right: 3px; top: 50%; transform: translateY(-50%); height: 16px; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--sc-stroke); color: #fff; font: 600 11px Inter, system-ui, sans-serif; z-index: 1; }
 .rail.lying { flex-direction: row; align-items: center; }
 .rail-order { flex: none; display: flex; align-items: center; justify-content: center; font: 700 15px Inter, system-ui, sans-serif; font-style: normal; color: #0C447C; background: var(--sc); }
@@ -305,11 +306,9 @@ video::-webkit-media-controls { display: none !important; }
 /* three or four senses (28.11.): a graph by nearness – nodes as large as they hold takes, a line to the nearest */
 #similar > .graph-lines { position: absolute; pointer-events: none; overflow: visible; } .graph-lines line { stroke: var(--nest-b); stroke-linecap: round; }
 /* the graph in space (28.11.): three kinds of line, the axes, the switches */
-.graph-lines line.terms { stroke: var(--nest-b); } .graph-lines line.model { stroke: var(--mint-b); stroke-dasharray: 4 3; } .graph-lines line.links { stroke: var(--video); }
+.graph-lines line.terms { stroke: var(--nest-b); } .graph-lines line.model { stroke: var(--mint-b); stroke-dasharray: 4 3; } .graph-lines line.links { stroke: var(--video); } .graph-lines line.heard { stroke: var(--b-next); stroke-dasharray: 1 4; } /* words heard (audio strand on, 10.12.) */
 .graph-lines line.axis3 { stroke: var(--ink); opacity: .22; stroke-width: 1; stroke-dasharray: 2 4; }
 #similar > .axis3-name { position: absolute; width: 18px; height: 18px; font: 600 11px/18px Inter, system-ui, sans-serif; text-align: center; color: var(--ink); opacity: .6; pointer-events: none; }
-#similar > .line-kind { position: absolute; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--ink); opacity: .45; font: 600 11px/1 Inter, system-ui, sans-serif; display: flex; align-items: center; justify-content: center; background: var(--paper); color: var(--ink); }
-#similar > .line-kind.on { opacity: 1; } #similar > .line-kind.on.terms { border-color: var(--nest-b); } #similar > .line-kind.on.model { border-color: var(--mint-b); } #similar > .line-kind.on.links { border-color: var(--video); }
 #similar > .node { display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%; box-sizing: border-box; background: var(--nest-paper); border: 2px solid var(--nest-b); color: var(--ink); overflow: hidden; animation: appear .3s ease-out both; }
 .node b { font: 600 10px/1.1 Inter, system-ui, sans-serif; max-width: 88%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .node i { font: 600 10px/1.2 Inter, system-ui, sans-serif; font-style: normal; opacity: .75; }
 .card .sign { position: absolute; top: 3px; left: 5px; font: 700 13px Inter, system-ui, sans-serif; font-style: normal; color: var(--ink); background: var(--paper); border-radius: 8px; padding: 0 5px; z-index: 1; } /* a chain in the lagoon: ? search · # choice · — series · _ template (21.11.) */
@@ -327,6 +326,7 @@ video::-webkit-media-controls { display: none !important; }
 .acc.current { box-shadow: 0 0 0 2px var(--fg); } .acc sup { position: absolute; top: -7px; right: -9px; min-width: 15px; height: 15px; border-radius: 8px; background: var(--hold); color: var(--ink); font: 600 10px/15px Inter, system-ui, sans-serif; text-align: center; padding: 0 3px; } /* moon: persons who gave a view (27.11.) */ .acc.waiting { border-style: dashed; }
 .plus { border-radius: 50%; border: 1.5px dashed var(--mut); font: 400 22px Inter, system-ui, sans-serif; color: var(--mut); }
 .plus.ready { border: 2.5px solid var(--rc-stroke); color: var(--b-now); animation: breathe 1.4s ease-in-out infinite; }
+.plus { display: flex; align-items: center; justify-content: center; } .plus.clip-hint { border: 2px solid var(--nest-b); background: var(--nest); color: var(--ink); } .plus .clip-sign { width: 62%; height: 62%; fill: currentColor; animation: veil-in .18s ease-out; } /* nothing on the clipboard (10.12.): the + shakes and shows the clipboard's sign for 1.4 s */
 .card.device { background: var(--rc); border-color: var(--rc-stroke); border-radius: 22px; }
 .bubble-acc { border-radius: 50%; font: 600 12px Inter, system-ui, sans-serif; color: var(--ink); text-align: center; line-height: 1.1; padding: 2px; overflow: hidden; }
 .bubble-acc.front { background: var(--paper); border: 2.5px solid var(--rc-stroke); z-index: 2; }
@@ -558,3 +558,11 @@ canvas.lagoon-dots { position: absolute; pointer-events: none; }
 .open-chips .chip { background: var(--card); border: 1px solid var(--line); }
 .open-chips .chip.on { background: var(--nest); border-color: var(--nest-b); font-weight: 600; }
 .open-veil[data-say]::after { content: attr(data-say); position: absolute; left: 0; right: 0; bottom: 22%; text-align: center; color: var(--ink); font-size: 15px; }
+/* my knowledge (09.12., knowledge-ask.js) in the look of a nesting (10.12., user: „UI von Wissen wie bei Schachtelung“): the field a pastel-yellow
+   bubble with the bracket's edge, the question a chip at its top, the letters typed into a chip inside it */
+.knowledge-ask { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--bg) 70%, transparent); }
+.knowledge-ask .k-nest { display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(86vw, 340px); box-sizing: border-box; padding: 10px 10px 12px; border-radius: 28px; background: var(--nest); border: 1.5px solid var(--nest-b); animation: veil-in .18s ease-out; }
+.knowledge-ask .k-say { height: auto; min-height: 26px; padding: 3px 12px; border-radius: 13px; background: var(--paper); color: var(--ink); border: 1.5px solid var(--nest-b); font: 600 14px Inter, system-ui, sans-serif; text-align: center; white-space: normal; }
+.knowledge-ask .k-in { width: 100%; box-sizing: border-box; height: 40px; padding: 0 16px; border-radius: 20px; border: 1.5px solid color-mix(in srgb, var(--nest-b) 70%, var(--nest)); background: color-mix(in srgb, var(--nest) 72%, #e3c98a); color: var(--ink); font: 600 16px Inter, system-ui, sans-serif; text-align: center; outline: none; }
+.knowledge-ask .k-in:focus { border-color: var(--nest-b); }
+.rail-step { position: absolute; z-index: 4; height: 20px; padding: 0 8px; border-radius: 10px; display: flex; align-items: center; background: var(--sc); border: 1.5px solid var(--sc-stroke); color: #0C447C; font: 600 11px Inter, system-ui, sans-serif; white-space: nowrap; pointer-events: none; animation: veil-in .18s ease-out; transform: translateY(-50%); } .rail-step.date { transform: translate(-100%, -50%); } /* the step the lagoon is bundled by, beside the rail's sign, towards the middle (10.12.) */

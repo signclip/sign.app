@@ -1,11 +1,12 @@
 // graph-hand.js — the graph turned without touching it (28.11., user: "oder durch anderes wie Audio oder visuell –
 //            Hand, Hände, die eine Drehung aufzeigen").
 //
-// Purpose:   two ways, both only while the graph is shown:
+// Purpose:   three ways, all only while the graph is shown:
+//              two hands  (10.12.) apart / together = zoom · the line between them turned = turn · both moved = move
 //              a hand    the camera sees a hand (MediaPipe Holistic, 6-compute/holistic.js, the same engine as for the
 //                        landmarks of a take): turning the hand like a knob turns the graph round the line of sight
 //                        (roll); turning the palm to the left or right turns it round the upright (yaw); a hand moved
-//                        fast to one side = the next face. Switched with ✋ in the graph's corner; about 6 pictures a
+//                        fast to one side = the next face. On the whole time the visual strand is on (10.12.); about 6 pictures a
 //                        second, so the phone keeps cool.
 //              a word    held on the empty graph: 2.5 s of sound, Whisper (5-take) – "Zeit", "Ort", "wer",
 //                        "Buchstaben", "Reihenfolge" bring that axis to the front, "links", "rechts", "oben", "unten"
@@ -46,6 +47,30 @@ export function handTurn(before, now, turn) {
   return { ...turn, roll: (turn.roll ?? 0) - (Math.abs(dRoll) >= DEAD ? dRoll : 0), yaw: (turn.yaw ?? 0) + (Math.abs(dYaw) >= DEAD ? dYaw : 0) };
 }
 
+/** A hand's middle: the wrist and the four finger roots. → { x, y } in the picture (0…1) or null */
+const middle = (hand) => (hand?.length >= 63 ? [0, 5, 9, 13, 17].reduce((m, i) => ({ x: m.x + hand[i * 3] / 5, y: m.y + hand[i * 3 + 1] / 5 }), { x: 0, y: 0 }) : null);
+export const SPAN = 0.03, ROLL = 4, SHIFT = 0.01;
+/**
+ * Both hands (10.12., user: „um den Graph zu bewegen mit beiden Händen zoomen, drehen, schieben“), as two fingers on glass:
+ * apart / together = zoom · the line between them turned = the graph turns round the line of sight · both moved = it
+ * moves. The picture is unmirrored (29.11.: seen as by someone opposite), so the sideways part is turned over: my hand
+ * to my right moves the graph to the right. before, now: { left, right } · view { zoom, x, y } · turn · size { w, h } px
+ * → { view, turn } or null (below SPAN 3 %, ROLL 4°, SHIFT 1 %: nothing)
+ */
+export function twoHands(before, now, view = { zoom: 1, x: 0, y: 0 }, turn = { yaw: 0, pitch: 0, roll: 0 }, size = { w: 390, h: 400 }) {
+  const a = [middle(before?.left), middle(before?.right)], b = [middle(now?.left), middle(now?.right)];
+  if (a.some((p) => !p) || b.some((p) => !p)) return null;
+  const span = (p) => Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y), ang = (p) => deg(Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x));
+  const mid = (p) => ({ x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 });
+  const f = span(b) / Math.max(1e-6, span(a)), dRoll = wrap(ang(b) - ang(a)), m0 = mid(a), m1 = mid(b), dx = -(m1.x - m0.x), dy = m1.y - m0.y;
+  const zooms = Math.abs(f - 1) >= SPAN, turns = Math.abs(dRoll) >= ROLL, moves = Math.hypot(dx, dy) >= SHIFT;
+  if (!zooms && !turns && !moves) return null;
+  return {
+    view: { zoom: Math.max(0.4, Math.min(6, view.zoom * (zooms ? f : 1))), x: view.x + (moves ? dx * size.w : 0), y: view.y + (moves ? dy * size.h : 0) },
+    turn: turns ? { ...turn, roll: (turn.roll ?? 0) + dRoll } : turn,
+  };
+}
+
 const SAY = { date: ['zeit', 'datum', 'time', 'date'], dune: ['ort', 'karte', 'where'], who: ['wer', 'who', 'leute'], initial: ['buchstaben', 'buchstabe', 'anfang', 'letters'], template: ['reihenfolge', 'folge', 'order'] };
 const TURNS = { links: [-90, 0], left: [-90, 0], rechts: [90, 0], right: [90, 0], oben: [0, 90], up: [0, 90], unten: [0, -90], down: [0, -90] };
 /** What was said, as a turn: an axis to the front, a quarter turn, or back. axes: the graph's axes in their order. */
@@ -67,8 +92,8 @@ export function commandOf(words, axes = [], turn = { yaw: 0, pitch: 0, roll: 0 }
  * The live loop: every EVERY_MS a picture of the camera to the engine, the hand's change turns the graph.
  * video: the live camera element · load: loadHolistic · onTurn(turn) · now(): the graph's turn · on(): still wanted?
  */
-export function watchHand({ video, load, onTurn, now, on }) {
-  let engine = null, before = null, stopped = false, t0 = performance.now();
+export function watchHand({ video, load, onTurn, now, on, onView = null, view = () => ({ zoom: 1, x: 0, y: 0 }), size = () => ({ w: 390, h: 400 }) }) {
+  let engine = null, before = null, both = null, stopped = false, t0 = performance.now();
   (async () => {
     try { engine = await load(); await engine.begin(); } catch (err) { console.warn('hand', err); return; }
     while (!stopped && on()) {
@@ -76,9 +101,16 @@ export function watchHand({ video, load, onTurn, now, on }) {
       try {
         if (video?.videoWidth) {
           const frame = await engine.detect(await createImageBitmap(video), Math.round(performance.now() - t0));
-          const hand = frame?.right ?? frame?.left ?? null;
-          if (hand && before) { const t = handTurn(before, hand, now()); if (t) onTurn(t); }
-          before = hand;
+          const two = frame?.right && frame?.left ? { left: frame.left, right: frame.right } : null;
+          if (two) { // both hands: zoom, turn, move (10.12.)
+            const r = both ? twoHands(both, two, view(), now(), size()) : null;
+            if (r) { onView?.(r.view); onTurn(r.turn); }
+            both = two; before = null;
+          } else {
+            const hand = frame?.right ?? frame?.left ?? null;
+            if (hand && before) { const t = handTurn(before, hand, now()); if (t) onTurn(t); }
+            before = hand; both = null;
+          }
         }
       } catch (err) { console.warn('hand', err); }
       await new Promise((ok) => setTimeout(ok, Math.max(0, EVERY_MS - (performance.now() - began))));

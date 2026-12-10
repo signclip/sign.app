@@ -95,5 +95,5 @@ export function cutsMusicOf(A, { grays = grayFrames, sound = soundFrom, table = 
     return A.data.sound;
   }
 
-  return { fill, near, focus, get state() { return { cuts: s.cuts.size, music: s.music.size, failed: s.failed.size, left: s.budget }; } };
+  return { fill, near, focus, musicOf: (key) => s.music.get(key) ?? null, get state() { return { cuts: s.cuts.size, music: s.music.size, failed: s.failed.size, left: s.budget }; } };
 }

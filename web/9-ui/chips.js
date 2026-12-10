@@ -40,10 +40,11 @@ const TONES = ['now', 'next'];
 
 /**
  * The series as a row. text: written context (gestures in our notation) · sticky: words held for the whole series.
- * → [node]: { bubble: true, depth, at, nest, head: [{ text, tone }], children: [node] }
+ * → [node]: { bubble: true, depth, at, nest, list?, head: [{ text, tone }], children: [node] }
  *         | { take: true, at, i (0 = now, 1 = next …), tone, nest?, words: [{ text, tone }] }
  * at = the path of the element in contextTree(text) (for writing at a tapped point); nest = its edge colour (nestColor:
- * the main nesting's colour, darker inside).
+ * the main nesting's colour, darker inside); list = the edge of the bracket behind a prefix when it holds several – drawn as a
+ * bubble of its own inside the prefix's bubble (10.12.).
  */
 export function seriesRow(text, sticky = '') {
   let tree = [];
@@ -67,7 +68,8 @@ export function seriesRow(text, sticky = '') {
       const me = nestColor(main, depth);
       const children = node.items.map((x, j) => build(x, [...at, j], depth + 1, main));
       const first = Math.min(...children.map((c) => c.i ?? c.first ?? Infinity));
-      return { bubble: true, depth, at, nest: me, first, head: node.head.map((w) => ({ text: w, tone: toneOf(w, first) })), children };
+      const list = children.length > 1 ? { list: nestColor(main, depth + 1) } : {}; // its bracket of several (10.12., user: a(b c) = a pastel round all of it and one round b c): a bubble of its own inside
+      return { bubble: true, depth, at, nest: me, first, ...list, head: node.head.map((w) => ({ text: w, tone: toneOf(w, first) })), children };
     }
     const i = index.get(at.join('.')), words = node.items ? node.items.flatMap((x) => split(x.text)) : split(node.text);
     const inBracket = words.length > 1 && (depth > 1 || Boolean(node.items)); // a bracket inside a bracket, or one typed with nothing before it (22.11.): one take, its own bubble

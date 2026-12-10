@@ -17,8 +17,8 @@
 
 import { lagoonPoints, lagoonParts, fadeOf, planePoints, panWithin, seenOn } from './similar-view.js';
 import { ageInk } from './age.js';
-import { LADDERS, railValues, periodLabel, inSpan, shortLabel, railsOpen, periodRange } from './similar-zoom.js';
-import { arrange, layoutOf } from './similar-arrange.js';
+import { LADDERS, railValues, periodLabel, inSpan, shortLabel, railsOpen, periodRange, levelOf } from './similar-zoom.js';
+import { arrange, layoutOf, strandLines } from './similar-arrange.js';
 import { duneMapSvg, quickHtml, noDuneHex, noDuneCount, NO_DUNE_STRIP, shapesNow, nowIn, writeField, SIGN } from './paint-over.js';
 import { NO_DUNE } from './dune-map.js';
 import { outline, curve, pathOf } from './form.js';
@@ -49,7 +49,7 @@ export function cardForm(s, L) {
 const fitFont = (word, w) => Math.max(9.5, Math.min(11.5, w / (0.66 * Math.max(1, word.length)))).toFixed(1);
 const wordsOf = (list) => (list ?? []).flatMap((w) => String(w).split(/\s+/)).filter((w, i, ws) => w && ws.indexOf(w) === i);
 
-export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindLagoon = null, searches = 0, asks = 0, duneMap = null, duneBase = null, dunes = [], here = null, marks = [], opened = null, looks = {}, marked: markedList = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, lagoon = null, pan = null, scene = null, reads = false, now = Date.now() } = {}) {
+export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindLagoon = null, searches = 0, asks = 0, duneMap = null, duneBase = null, dunes = [], here = null, marks = [], opened = null, looks = {}, marked: markedList = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, vecOf = null, soundOf = null, lagoon = null, pan = null, scene = null, reads = false, now = Date.now() } = {}) {
   if (st.similar === 'closed' || !L.similarBox) return '';
   const box = L.similarBox, f = lagoon?.of === st.filters ? lagoon.eff : st.filters, extra = lagoon?.of === st.filters ? lagoon.extra : null, /* all takes (29.11.): bundled by date when more than fit (similar-zoom.js autoGroup) */ out = [], k = L.k, single = st.similar === 'single' && L.singleBox;
   const lay = single ? { parts: lagoonParts(box, [], k), rails: [] } : layoutOf(box, f, k, duneMap, L.bottom), rails = lay.rails; // several rails at once (28.11.); the map that fills the lagoon is not drawn a second time as a band
@@ -66,7 +66,7 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
     const marked = new Set(markedList); // marked by a finger drawn over them (30.11.): grey behind them
     const heapTone = new Map(); // a card in a heap: the heap's tone as its ground (02.12., similar-alike.js)
     const cardAt = (e, i, x, y, s) => { const t = cardForm(s, L); return `<div class="card${s < 60 * k ? ' small' : ''}${e.key === st.pick ? ' picked' : ''}${marked.has(e.key) ? ' marked' : ''}${e.kind ? ` chain-${e.kind}` : ''}" data-key="card:${esc(e.key)}" data-role="card:${i}" style="left:${px(x - t.w / 2)};top:${px(y - t.h / 2)};width:${px(t.w)};height:${px(t.h)};clip-path:path('${t.d}');--r:${(L.round ?? 1).toFixed(2)};opacity:${fadeOf(e.near).toFixed(2)};--age:${ageInk(e.t, now)}${heapTone.has(e.key) ? `;--heap:${heapTone.get(e.key)}` : ''}">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}${e.kind ? `<em class="sign">${KIND_SIGN[e.kind] ?? ''}</em>` : ''}<div class="tags">${wordsOf(e.words).slice(0, s < 60 * k ? 1 : 4).map((w) => `<span class="chip tag" data-role="tword:${i}" style="font-size:${fitFont(w, s < 60 * k ? t.w - 4 : t.w * (1 - 0.28 * (L.round ?? 0)) - 18)}px">${esc(w)}</span>`).join('')}${(e.words?.length ? [] : e.heard ?? []).slice(0, 3).map((w) => `<span class="chip tag heard">${esc(w)}</span>`).join('')}</div><svg class="card-edge" viewBox="0 0 ${t.w.toFixed(1)} ${t.h.toFixed(1)}"><path d="${t.d}"/></svg></div>`; }; // a take's card in the window's form (21.11.): its aspect and its corners
-    const arr = arranged ?? arrange(entries, f, inner, { k, shapes: duneMap, near, turn: st.turn3 ?? null, linksOf, extra }), step = f.group ? LADDERS[f.group.by]?.[f.group.level] : null;
+    const arr = arranged ?? arrange(entries, { ...f, lines: strandLines(st.strands, st.chosenLine != null) }, inner, { k, shapes: duneMap, near, turn: st.turn3 ?? null, view: st.view3 ?? null, linksOf, vecOf, soundOf, extra }), step = f.group ? LADDERS[f.group.by]?.[f.group.level] : null;
     const title = (g) => (f.group?.by === 'date' ? periodLabel(g.key, lang, { year: step !== 'day' }) + (step === 'day' ? ` ${periodLabel(g.key.slice(0, 7), lang)}` : '') : g.label);
     const named = (part, key, prev = null) => (key === '…' || key === '–' ? key : part.by === 'date' ? shortLabel(key, lang) + (part.step === 'month' && prev?.slice(0, 4) !== key.slice(0, 4) ? ` ’${key.slice(2, 4)}` : '') : part.by === 'dune' ? '◎' : key === 'own' ? me || '●' : key); // own = my own takes: my name
     if (arr.kind === 'bundles') for (const sp of arr.points) { // bundled (21.11.): a pastel bubble, up to four pictures, how many – its size says how many too (28.11., user)
@@ -91,9 +91,7 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
         const rows = Math.max(0, Math.min(names.length, Math.floor((sp.s - 13 * k) / (10.5 * k)))); // as many names as fit above the number; a node too small for both says its first name (its size says how many)
         out.push(`<div class="node" data-key="node:${esc(g.key)}" data-role="node:${sp.i}" style="left:${px(sp.x - sp.s / 2)};top:${px(sp.y - sp.s / 2)};width:${px(sp.s)};height:${px(sp.s)};opacity:${(0.55 + 0.45 * Math.min(1, (sp.z + 1.2) / 2.4)).toFixed(2)}">${names.slice(0, Math.max(1, rows)).map((x) => `<b>${esc(x)}</b>`).join('')}${rows ? `<i>${g.n}</i>` : ''}</div>`);
       }
-      const LS = { terms: 'Aa', model: '≈', links: '↗' }, d = 28 * k; // the three kinds of line, each on and off; ✋ = the camera watches a hand
-      ['terms', 'model', 'links'].forEach((kind, j) => out.push(`<span class="line-kind ${kind}${arr.kinds.includes(kind) ? ' on' : ''}" data-key="lines:${kind}" data-role="lines:${kind}" style="left:${px(inner.x + inner.w - (4 - j) * (d + 4 * k))};top:${px(inner.y + 2 * k)};width:${px(d)};height:${px(d)}">${LS[kind]}</span>`));
-      out.push(`<span class="line-kind hand${st.handWatch ? ' on' : ''}" data-key="graph:hand" data-role="graph:hand" style="left:${px(inner.x + inner.w - (d + 4 * k))};top:${px(inner.y + 2 * k)};width:${px(d)};height:${px(d)}">✋</span>`);
+      // 10.12. (user: „die Zeichen weg“): which lines show is said by the strands that are on (similar-arrange.js strandLines)
     }
     else if (arr.kind === 'map') { // the dune arranges (28.11.): the map fills the lagoon, every area a bubble where it lies; a second sense as small bubbles round it
       const M = arr.map;
@@ -150,7 +148,36 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
 }
 
 const ARROW = { down: '↓', up: '↑', right: '→', left: '←' };
-const ALPHABET = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+/**
+ * The letters a rail always shows (10.12., user: „wie machen wir das … bei anderen Sprachen“): the alphabet of the app's
+ * language – Latin for de, en and the other Latin-script languages, Cyrillic, Greek, Hebrew, Arabic for theirs. Letters of
+ * takes in another script (Ä, Я, #) come in where there are takes. → [letter]
+ */
+const SCRIPTS = { latin: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', cyrillic: 'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЭЮЯ', greek: 'ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ', hebrew: 'אבגדהוזחטיכלמנסעפצקרשת', arabic: 'ابتثجحخدذرزسشصضطظعغفقكلمنهوي' };
+const SCRIPT_OF = { ru: 'cyrillic', uk: 'cyrillic', bg: 'cyrillic', sr: 'cyrillic', el: 'greek', he: 'hebrew', ar: 'arabic', fa: 'arabic' };
+export const alphabetOf = (lang = 'de') => [...SCRIPTS[SCRIPT_OF[String(lang).slice(0, 2).toLowerCase()] ?? 'latin']];
+/**
+ * The step a sense bundles the lagoon by, written beside its sign at the rail's top (10.12., user: „wenn die Date-Leiste auf
+ * ist, soll in der Metadatenauswahl Date dazukommen … leicht zusammenzoomen = Tag → Monat → Jahr, Similar danach
+ * geclustert“): date = Tag · Monat · Jahr in the app's language (Intl), letters = A · AB · ABC; one by one = nothing. → text
+ */
+export function stepLabel(z, f, lang = 'de') {
+  const level = levelOf(f, z);
+  if (level == null) return '';
+  if (z === 'date') { const step = LADDERS.date[level]; let name = step; try { name = new Intl.DisplayNames(lang, { type: 'dateTimeField' }).of(step) ?? step; } catch { /* an unknown language: the step's own word */ } return name.charAt(0).toLocaleUpperCase(lang) + name.slice(1); }
+  if (z === 'initial') return alphabetOf(lang).slice(0, level + 1).join('');
+  return '';
+}
+/**
+ * How the letters fit their rail (10.12., user: „so lang, dass alle Anfangsbuchstaben von A bis Z sichtbar sind“): one
+ * column while a row has ≥ 7.5 px, else two columns side by side (A–M · N–Z); every letter written while a row has
+ * ≥ 7 px, below that every second (third …) one and a dot. avail: px for the letters · n: how many · k: scale
+ * → { cols, rowH, every, font }
+ */
+export function lettersFit(avail, n, k = 1) {
+  const one = avail / Math.max(1, n), cols = one >= 7.5 * k ? 1 : 2, rowH = avail / Math.max(1, Math.ceil(n / cols));
+  return { cols, rowH, every: Math.max(1, Math.ceil((7 * k) / rowH)), font: Math.max(7 * k, Math.min(12 * k, rowH * 0.92, cols > 1 ? 10 * k : 12 * k)) };
+}
 /**
  * The rail of the open sense (26.11.). Upright bars: letters (left) and the calendar (right), the arrow on top;
  * lying: the dune's map (top), the arrow at the left end. What is chosen is filled. who has none (28.11.).
@@ -159,21 +186,24 @@ export function railHtml(z, r, f, all, { chosenTakes = [], k, lang, reach, duneM
   const mark = (n) => (n ? `<u class="mk">${n}</u>` : ''); // how many of what is marked in the lagoon lie here (04.12., cross-filter as in Embedding Atlas)
   const box = `left:${px(r.x)};top:${px(r.y)};width:${px(r.w)};height:${px(r.h)}`, turned = z === 'date' ? f.order.date === 'old' : (f.order[z] ?? 'az') === 'za';
   const upright = z === 'initial' || z === 'date';
+  const step = upright ? stepLabel(z, f, lang) : '', sy = r.y + 14 * k; // beside the sign (its middle 14 px under the rail's top), outside the rail: it clips
+  const stepHtml = step ? `<b class="rail-step ${z}" data-key="step:${z}" style="left:${px(z === 'date' ? r.x - 4 * k : r.x + r.w + 4 * k)};top:${px(sy)}">${esc(step)}</b>` : '';
   const order = `${upright ? `<span class="q open rail-sign" data-key="grip:${z}" data-role="grip:${z}"><i>${SIGN[z]}</i></span>` : ''}<em class="rail-order" data-role="order:${z}">${upright ? (turned ? ARROW.up : ARROW.down) : (turned ? ARROW.left : ARROW.right)}</em>`; // 30.11.: the sign at the rail's top, its arrow right under it, one background
   if (z === 'initial') {
     // all of A to Z, one under the other, fitted – no scrolling (28.11., user); a letter without takes pale, it cannot
     // be chosen; Ä, #, … where they have takes. Rows lower than 11 px: every second (third …) letter written, the others
     // a dot, each still a row. Tapped = that letter, drawn along = from … to (as on the date's rail).
     const { step, values } = railValues(all, f, 'initial'), on = f.value.initial ?? [], has = new Set(values.map((v) => v.key));
-    const keys = step === 'letter' ? [...new Set([...ALPHABET, ...has])].sort((a, b) => (turned ? -1 : 1) * a.localeCompare(b, 'de', { numeric: true })) : values.map((v) => v.key);
-    const rowH = Math.max(1, r.h - 66 * k) / keys.length, every = Math.max(1, Math.ceil((11 * k) / rowH)); // phone upright: ≈ 9.6 px a row → every second written
+    const keys = step === 'letter' ? [...new Set([...alphabetOf(lang), ...has])].sort((a, b) => (turned ? -1 : 1) * a.localeCompare(b, lang, { numeric: true })) : values.map((v) => v.key);
+    const { cols, rowH, every, font } = lettersFit(Math.max(1, r.h - 66 * k), keys.length, k); // phone upright (390 × 844): 249 px, 9.6 px a row → A to Z each written, one column; 360 × 640: two columns
     const mv = chosenTakes.length ? railValues(chosenTakes, f, 'initial') : null, mk = mv?.step === step ? new Map(mv.values.map((v) => [v.key, v.n])) : new Map();
     const row = (key, i) => {
       if (on.includes(key)) return `<span class="on" data-role="initial:${esc(key)}"><b>${esc(key)}</b></span>`; // chosen: a pill of 16 px over its row, as the ends on the date's rail
       const shown = i % every === 0 ? esc(key) : '·';
       return has.has(key) ? `<span data-role="initial:${esc(key)}">${shown}${mark(mk.get(key))}</span>` : `<span class="none">${shown}</span>`;
     };
-    return `<div class="rail upright span letters${rowH < 14 * k ? ' tight' : ''}" data-key="rail:initial" data-role="rail:initial" style="${box}">${order}<div class="rail-list">${keys.map(row).join('')}</div></div>`;
+    const grid = cols > 1 ? `;--rows:${Math.ceil(keys.length / cols)}` : '';
+    return `<div class="rail upright span letters${rowH < 14 * k ? ' tight' : ''}${cols > 1 ? ' dual' : ''}" data-key="rail:initial" data-role="rail:initial" style="${box};--lf:${f1(font)}px${grid}">${order}<div class="rail-list">${keys.map(row).join('')}</div></div>${stepHtml}`;
   }
   if (z === 'date') {
     // a narrow bar without numbers (28.11., user: "schmale Leiste"; only the first and last day of what is marked are
@@ -191,7 +221,7 @@ export function railHtml(z, r, f, all, { chosenTakes = [], k, lang, reach, duneM
       return `<span class="${inSpan(v.key, span) ? 'on' : ''}${ends.has(v.key) ? ' end' : ''}" data-role="period:${esc(v.key)}" style="top:${px(top - (h > Math.abs(yb - ya) ? (h - Math.abs(yb - ya)) / 2 : 0))};height:${px(h)}"><i${inSpan(v.key, span) ? '' : ` style="background:${ageInk(Math.min(b, now), now)}"`}></i>${mark(chosenTakes.filter((e) => e.t >= a && e.t < b).length)}${ends.has(v.key) ? `<b>${esc(shortLabel(v.key, lang))}</b>` : ''}</span>`; }).join('');
     const months = []; // a thin line where a month begins, when the bar shows days
     if (keys[0]?.key.split('.').length === 3 && Number.isFinite(t0)) for (let d = new Date(new Date(t0).getFullYear(), new Date(t0).getMonth() + 1, 1); d.getTime() < t1 && months.length < 40; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push(`<em class="month-at" style="top:${px(y(d.getTime()))}"></em>`);
-    return `<div class="rail upright span slim" data-key="rail:date" data-role="rail:date" style="${box}">${order}<div class="rail-list scaled">${months.join('')}${rows}</div></div>`;
+    return `<div class="rail upright span slim" data-key="rail:date" data-role="rail:date" style="${box}">${order}<div class="rail-list scaled">${months.join('')}${rows}</div></div>${stepHtml}`;
   }
   if (z === 'dune') {
     // free: the corner for the takes without a dune (always, 30.11.) and the room under ◎ and its sign

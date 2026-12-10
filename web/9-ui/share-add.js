@@ -75,12 +75,20 @@ export async function peek(s) {
   return usable(s, text) ? 'ready' : 'ghost';
 }
 
-export async function addNew(ctx, { person = true } = {}) {
+/** How long the + shows the clipboard's sign after a tap with nothing fitting there (10.12.): 1.4 s. */
+export const HINT_MS = 1400;
+export async function addNew(ctx) {
   let text = '';
-  try { text = (await clipboard()) ?? ''; } catch { /* no permission: then a folder */ }
+  try { text = (await clipboard()) ?? ''; } catch { /* no permission: the same as empty */ }
   if (usable(ctx.s, text)) return bringIn(ctx);
-  if (!person) { ctx.s.clip = 'ghost'; ctx.s.shake = 'add:new'; ctx.draw(); setTimeout(() => { ctx.s.shake = null; ctx.draw(); }, 400); return null; } // held: only the clipboard counts, it shakes
-  return ctx.newPerson?.() ?? null; // 16.11. (user): nothing fitting on the clipboard = a new account (person) on this device: name, name sign, password gestures, hello
+  // nothing fitting on the clipboard (10.12., user: „kurze visuelle response und das abstrakte Icon für Zwischenablage“): the +
+  // shakes and turns into the clipboard's sign for 1.4 s – copy a link, a server, a paper, then + (before: silence, the new
+  // account of 16.11. was lost in the rewrite)
+  ctx.s.clip = 'ghost'; ctx.s.shake = 'add:new'; ctx.s.clipHint = true; ctx.draw();
+  navigator.vibrate?.([8, 60, 8]);
+  setTimeout(() => { ctx.s.shake = null; ctx.draw(); }, 400);
+  setTimeout(() => { ctx.s.clipHint = false; ctx.draw(); }, HINT_MS);
+  return null;
 }
 
 /** ← paste. ctx: { s, keychain, edit, load, say, t } (share-mount.js). */
