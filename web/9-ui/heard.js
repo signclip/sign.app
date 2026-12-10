@@ -16,6 +16,8 @@
 //            silent), nor what Whisper writes from its training credits (INVENTED).
 // In / out:  heardOf(A, { load }) → { on, toggle, state, begin(tap), cut(), finish(session, audio, out), listen(channels, rate), listenFor(stream, ms) (a word that turns the graph) }
 //            Commands (28.11.): a command said during the take (channels.js, A.data.said) is taken out of its words.
+//            „jipp“ (10.12.): said alone during the take = the word before it is taken; once said, only such words stay
+//            (chosenWords) – the others stand as offers in the window; no „jipp“ = all of them, as before.
 // Depends:   5-take (whisper, whisper-native → whisper-engine, resample), 4-save/add-echo, 1-model/file
 //            In the APK Whisper runs natively (whisper.cpp, 30.11.), in the browser as before (whisper-native.js loadSpeech).
 // Test:      tests/ui.test.mjs (with a fake engine: live pieces, the tail on keep, the echo on top)
@@ -33,6 +35,24 @@ import { apart } from '../5-take/voice.js';
 
 export const FLOW = 'a>x';
 const RATE = 16000, PIECE_MS = 8000, STEP_MS = 7000, LIVE_SHOWN = 4;
+
+/**
+ * Which heard words the take keeps (10.12., user: „Whisper läuft rein, und ich kann entweder einzeln ‚jipp' sagen – wie eine
+ * Vorlage aktivieren – oder Standard: alles rein übernommen“): no „jipp“ said during the take = all of them; once one is
+ * said, only the word that ended right before each „jipp“ (the last one not chosen yet, ≤ 4 s before it). words: [{ text,
+ * from, to }] in ms of the take · jipps: ms of the take when „jipp“ began → the words kept, in order
+ */
+export const JIPP_BACK = 4000;
+export function chosenWords(words, jipps = []) {
+  if (!jipps?.length) return words;
+  const kept = new Set();
+  for (const j of [...jipps].sort((a, b) => a - b)) {
+    for (let i = words.length - 1; i >= 0; i--) { const w = words[i]; if (w.to <= j + 300 && j - w.to <= JIPP_BACK && !kept.has(i)) { kept.add(i); break; } }
+  }
+  return words.filter((_, i) => kept.has(i));
+}
+/** Is a short utterance a „jipp“? (and its kin: jip, jep, yep, yes) */
+export const isJipp = (words) => { const t = (words ?? []).map((w) => String(w.text ?? w).toLocaleLowerCase('de').replace(/[^\p{L}]/gu, '')).filter(Boolean); return t.length >= 1 && t.length <= 2 && t.every((x) => ['jipp', 'jip', 'jep', 'jepp', 'jup', 'jupp', 'yip', 'yep', 'yes', 'yup'].includes(x)); };
 
 export function heardOf(A, { load = (o) => loadSpeech(o, { onNative: (why) => logStep('whisper', 'native not taken', why) }) } = {}) {
   const s = { status: 'off', progress: 0, bytes: 0, engine: null, label: '', loading: null, queue: Promise.resolve() };
@@ -84,7 +104,7 @@ export function heardOf(A, { load = (o) => loadSpeech(o, { onNative: (why) => lo
   function begin(tap) {
     if (!on() || !tap || !A.st.strands.a) return;
     ensure();
-    live = { tap, words: [], fromMs: 0, busy: false, timer: null, startedAt: Date.now() }; // startedAt: to find commands said during it (channels.js)
+    live = { tap, words: [], fromMs: 0, busy: false, timer: null, startedAt: Date.now(), jipps: [] }; // startedAt: to find commands said during it (channels.js) · jipps: ms of the take a „jipp“ began (10.12.)
     const me = live;
     me.timer = setInterval(() => {
       if (me.busy || !s.engine || live !== me) return;
@@ -94,9 +114,24 @@ export function heardOf(A, { load = (o) => loadSpeech(o, { onNative: (why) => lo
       const from = me.fromMs, a = me.tap.range(Math.round((from * rate) / 1000), Math.round(((from + PIECE_MS) * rate) / 1000));
       inTurn(() => read(a.channels, a.sampleRate, from)).then((words) => {
         me.words = joinWords([...me.words, ...words]); me.fromMs = from + STEP_MS;
-        if (live === me) { A.data.heardNow = me.words.slice(-LIVE_SHOWN); A.paint(); }
+        if (live === me) shownNow(me);
       }, () => {}).finally(() => { me.busy = false; });
     }, 1000);
+  }
+  /** The words in the window while the take runs: after a „jipp“ the ones not chosen stand as offers (maybe). */
+  function shownNow(me) {
+    const kept = new Set(chosenWords(me.words, me.jipps));
+    A.data.heardNow = me.words.slice(-LIVE_SHOWN).map((w) => (kept.has(w) ? w : { ...w, maybe: true }));
+    A.paint();
+  }
+  /** „jipp“ heard at this moment (channels.js, absolute ms): the word before it is taken; from now on only chosen ones are. → true while a take runs */
+  function yes(at = Date.now()) {
+    const me = live;
+    if (!me) return false;
+    me.jipps.push(at - me.startedAt);
+    navigator.vibrate?.(6);
+    shownNow(me);
+    return true;
   }
   /** The take ends (kept or dropped): the live reading stops; what it read so far goes with the take. → session or null */
   function cut() {
@@ -117,7 +152,7 @@ export function heardOf(A, { load = (o) => loadSpeech(o, { onNative: (why) => lo
     const rate = audio.sampleRate, from = session.fromMs, start = Math.round((from * rate) / 1000);
     const rest = audio.channels.map((c) => c.subarray(Math.min(c.length, start)));
     const said = (A.data.said ?? []).map((c) => ({ from: c.from - (session.startedAt ?? 0), to: c.to - (session.startedAt ?? 0) })); // a command said aloud is no word of the take (28.11.)
-    const words = apart(joinWords([...session.words, ...(rest[0]?.length ? await inTurn(() => read(rest, rate, from)) : [])]), session.startedAt ? said : []);
+    const words = chosenWords(apart(joinWords([...session.words, ...(rest[0]?.length ? await inTurn(() => read(rest, rate, from)) : [])]), session.startedAt ? said : []), session.jipps ?? []); // „jipp“ said: only the chosen words stay (10.12.)
     if (!words.length) return null;
     const chainPath = out.saved.chain.path;
     try {
@@ -158,7 +193,7 @@ export function heardOf(A, { load = (o) => loadSpeech(o, { onNative: (why) => lo
   }
 
   return {
-    on, toggle, ensure, begin, cut, finish, listen, listenFor,
+    on, toggle, ensure, begin, cut, finish, listen, listenFor, yes,
     get state() { return { on: on(), status: s.status, progress: s.progress, bytes: s.bytes }; },
     /** For tests and the harness: a ready engine instead of the model. */
     useEngine(engine, label = 'whisper test 00000000') { s.engine = engine; s.label = label; s.status = 'ready'; },

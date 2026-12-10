@@ -321,11 +321,10 @@ let kept = null; // the last space: turning only projects it again
  * Three or four senses (28.11., user: graph in space): nodes laid on two or three axes of metadata, pulled
  * together by their lines (graph-lines.js), projected by the turn. Kept while nodes, lines and axes stay the same.
  */
-export function graphInSpace(entries, f, senses, box, { k = 1, turn = TURN, linksOf = null, vecOf = null, soundOf = null, view = null } = {}) {
+export function graphInSpace(entries, f, senses, box, { k = 1, turn = TURN, linksOf = null, vecOf = null, soundOf = null, view = null, vectorsAt = 0 } = {}) { // vectorsAt (10.12., review): how many vectors the device knows – more = the space laid anew; counted by the caller, not per card on every paint
   const graph = graphOf(entries, f, senses), kinds = (f.lines ?? LINES_FIRST).filter((x) => LINE_KINDS.includes(x));
   const order = (r) => (r.by === 'template' ? (f.value.template ?? []).map((t) => t.key ?? t) : null);
-  const known = (fn) => (fn ? graph.nodes.filter((x) => x.entries?.some?.((e) => fn(e))).length : 0); // vectors that came meanwhile lay the space anew
-  const id = [graph.nodes.map((x) => `${x.key}:${x.n}`).join(','), kinds.join(), kinds.includes('model') ? known(vecOf) : 0, kinds.includes('sound') ? known(soundOf) : 0, senses.map((r) => `${r.by}${r.level}${r.by !== 'date' && backwards(f, r.by) ? '-' : ''}`).join()].join('|');
+  const id = [graph.nodes.map((x) => `${x.key}:${x.n}`).join(','), kinds.join(), vectorsAt, senses.map((r) => `${r.by}${r.level}${r.by !== 'date' && backwards(f, r.by) ? '-' : ''}`).join()].join('|');
   if (kept?.id !== id) {
     const lines = linesOf(graph.nodes, { kinds, linksOf, vecOf, soundOf });
     const axes = axesOf(graph.nodes, senses, { backwards: (r) => (r.by === 'date' ? false : backwards(f, r.by)), order }); // time runs early → late, as in the grid
@@ -363,11 +362,11 @@ export function layoutOf(box, f, k = 1, shapes = null, bottom = null) { // botto
  *   { kind: 'graph', graph, points (far first), at (by node), lines, axes, turn } – in space (graph-space.js) –
  * each with across / upright. A map without shapes yet (h3 still loading, no take has a dune) = bundles by the first sense.
  */
-export function arrange(entries, f, box, { k = 1, shapes = null, near = null, turn = null, linksOf = null, vecOf = null, soundOf = null, view = null, extra = null } = {}) { // graph: in space (#173); bundles: a far sharing point counted in (extra, 29.11.)
+export function arrange(entries, f, box, { k = 1, shapes = null, near = null, turn = null, linksOf = null, vecOf = null, soundOf = null, view = null, vectorsAt = 0, extra = null } = {}) { // graph: in space (#173); bundles: a far sharing point counted in (extra, 29.11.)
   const a = arrangementOf(f);
   if (a.kind === 'cards') return a;
   if (a.kind === 'map' && shapes?.length && shapes[0].id !== NO_DUNE) return { ...a, map: areasOnMap(entries, f, a.dune, a.other, shapes, box, { k }) }; // NO_DUNE: no take carries a point, only the land is shown
-  if (a.kind === 'graph') return { ...a, ...graphInSpace(entries, f, a.by, box, { k, turn: turn ?? TURN, linksOf, vecOf, soundOf, view }) }; // the whole box (10.12.: the row of switches is gone, the strands say which lines)
+  if (a.kind === 'graph') return { ...a, ...graphInSpace(entries, f, a.by, box, { k, turn: turn ?? TURN, linksOf, vecOf, soundOf, view, vectorsAt }) }; // the whole box (10.12.: the row of switches is gone, the strands say which lines)
   if (a.kind === 'grid') {
     const rowLabel = ROW_LABEL[stepOf(a.rows)] ?? 30, fits = gridFits(box, k, rowLabel), grid = gridOf(entries, f, a.rows, a.cols, { maxRows: fits.rows, maxCols: fits.cols });
     return { ...a, grid, at: gridPoints(grid, box, { k, rowLabel }) };

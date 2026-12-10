@@ -77,10 +77,15 @@ export async function peek(s) {
 
 /** How long the + shows the clipboard's sign after a tap with nothing fitting there (10.12.): 1.4 s. */
 export const HINT_MS = 1400;
-export async function addNew(ctx) {
+/**
+ * server (10.12., review – the 14.11. way, lost in the rewrite of 16.11.): + held with nothing fitting on the clipboard =
+ * log in at the project's own Nextcloud (its tide's server, one click in the browser) – how a new moon device comes in.
+ */
+export async function addNew(ctx, { server = null } = {}) {
   let text = '';
   try { text = (await clipboard()) ?? ''; } catch { /* no permission: the same as empty */ }
   if (usable(ctx.s, text)) return bringIn(ctx);
+  if (server) return loginAt(ctx, server);
   // nothing fitting on the clipboard (10.12., user: „kurze visuelle response und das abstrakte Icon für Zwischenablage“): the +
   // shakes and turns into the clipboard's sign for 1.4 s – copy a link, a server, a paper, then + (before: silence, the new
   // account of 16.11. was lost in the rewrite)
@@ -133,10 +138,10 @@ export async function bringIn(ctx, given = null) { // given: a text instead of t
   if (s.giveTo) return giveOut(ctx, s.giveTo, text.trim());
   if (MOON_LINE.test(text.trim())) return addMoon(ctx, text.trim()); // moon: a device without a person that reads for the project (30.11.)
   if (PAPER.test(text.trim()) && ctx.withPaper) { // the paper password (01.12.): every ambered sharing point with a paper line opens
-    const { askKnowledge } = await import('./knowledge-ask.js'); // paper = view knot, it opens; with my knowledge its mark knot writes this phone in (09.12.); closed = open only
-    const knowledge = await askKnowledge({ say: { ask: t('knowledge.ask') } });
-    const r = await ctx.withPaper(text.trim(), knowledge);
-    const atTide = knowledge && ctx.moonStore?.() ? await addSigner(ctx, text.trim(), { quiet: true, knowledge }).catch(() => false) : false; // the moon's paper (08.12.): its mark knot certifies this device at the tide – it counts after 48 h, the moon phone can say no
+    const { askThoughts } = await import('./thoughts-ask.js'); // paper = view knot, it opens; with my thoughts its mark knot writes this phone in (09.12.); closed = open only
+    const thoughts = await askThoughts({ say: { ask: t('thoughts.ask') } });
+    const r = await ctx.withPaper(text.trim(), thoughts);
+    const atTide = thoughts && ctx.moonStore?.() ? await addSigner(ctx, text.trim(), { quiet: true, thoughts }).catch(() => false) : false; // the moon's paper (08.12.): its mark knot certifies this device at the tide – it counts after 48 h, the moon phone can say no
     if (r.added?.length || atTide) return say(t('amber.paperSigns', { n: r.opened.length }));
     return say(r.opened.length ? t('amber.paperIn', { n: r.opened.length }) : t(r.tried ? 'amber.paperNone' : 'amber.paperNothing'));
   }
@@ -252,21 +257,21 @@ async function finishLogin(ctx, got, id) {
 /**
  * Moon (14.11.): another signer for the tide, so a changed moon device needs no new app.
  *   "q_… z_…" on the clipboard (the check key of a second device) → this device certifies it.
- *   the paper password with my knowledge (its mark knot, 09.12.) → the paper certifies THIS device (the moon phone was
+ *   the paper password with my thoughts (its mark knot, 09.12.) → the paper certifies THIS device (the moon phone was
  *   lost); it counts after 48 h, the moon phone may object meanwhile (8-join/signers.js).
  * Needs the moon's own folder (hold + = log in). The certificate goes to join/signer/ of the tide.
  */
-export async function addSigner(ctx, text, { quiet = false, knowledge = null } = {}) {
+export async function addSigner(ctx, text, { quiet = false, thoughts = null } = {}) {
   const store = ctx.moonStore?.();
   if (!store) return quiet ? false : ctx.say(ctx.t('notReachable'));
   const { deviceKeys } = await import('./device-keys.js');
   const { certify, markKnot } = await import('../8-join/signers.js');
   const me = await deviceKeys();
   const self = { id: ctx.device, key: me.markKnot.public, label: ctx.person.label, privateKey: me.markKnot.privateKey };
-  const word = PAPER.test(text) && knowledge ? text : null;
-  if (PAPER.test(text) && !knowledge) return false; // the paper alone decides nothing (09.12.)
+  const word = PAPER.test(text) && thoughts ? text : null;
+  if (PAPER.test(text) && !thoughts) return false; // the paper alone decides nothing (09.12.)
   const [q, z] = text.split(/\s+/);
-  const cert = word ? await certify({ by: await markKnot(word, knowledge), signer: self, person: ctx.person })
+  const cert = word ? await certify({ by: await markKnot(word, thoughts), signer: self, person: ctx.person })
     : await certify({ by: self, signer: { id: q, key: z.slice(2), label: 'Gerät' }, person: ctx.person });
   await store.write(cert.path, new TextEncoder().encode(cert.text));
   return quiet ? true : ctx.say(ctx.t('copied')); // done: the card flashes

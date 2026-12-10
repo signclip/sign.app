@@ -286,7 +286,7 @@ export function takeFlow(A) {
   }
 
   async function save({ video = null, audio = null, picture = null, lengthMs, began, wake, fixed }) {
-    if (fixed.adding) return addStrandSave(fixed.adding, { video, audio, lengthMs });
+    if (fixed.adding) return addStrandSave(fixed.adding, { video, audio, lengthMs, wake });
     const on = fixed.strands, answering = fixed.answering, context = fixed.context;
     // strands taken over from a result (21.11.): each kept by reference, per strand; the text only while it was not changed
     const from = fixed.from;
@@ -472,26 +472,36 @@ export function takeFlow(A) {
     navigator.vibrate?.(12);
     return A.paint();
   }
-  /** A strand the earlier take lacks (21.11.): its arc tapped → the next take records only that, onto this take. */
+  /**
+   * A strand of the earlier take in the button (21.11.): its arc tapped → the next take records only that, onto this take.
+   * The take has it already (10.12., user: „renew visuell“): it is taken anew – a new chain on top, the new strand instead
+   * of the old one, the others by reference; the old wavelets stay (nautilus). Two joined takes: each keeps its own.
+   */
   function addStrand(kind) {
     const n = A.st.lines.length - 1, i = A.st.at, take = A.st.lines[n]?.takes[i];
-    if (!take || (take.kinds ?? []).includes(kind) || !['v', 'a'].includes(kind)) return false;
-    t.addTo = { n, i, kind };
-    navigator.vibrate?.(10);
+    if (!take || !['v', 'a'].includes(kind)) return false;
+    const renew = (take.kinds ?? []).includes(kind);
+    if (renew && (take.parts?.length ?? 0) > 1) return false;
+    t.addTo = { n, i, kind, renew };
+    navigator.vibrate?.(renew ? [10, 40, 10] : 10);
     start();
     return true;
   }
-  async function addStrandSave(add, { video, audio, lengthMs }) {
+  async function addStrandSave(add, { video, audio, lengthMs, wake = null }) {
     const take = A.st.lines[add.n]?.takes[add.i];
     if (!take) return null;
     const guest = A.data.guestAt?.[take.id], base = guest?.chainPath ?? take.parts?.[0]?.id ?? take.id;
+    const keep = add.renew ? (take.kinds ?? []).filter((k) => k !== add.kind) : take.kinds ?? []; // renewed: the old strand is not kept by reference
+    const alone = add.renew && !keep.some((k) => k !== 'x'); // the renewed strand is the take's only one in time: its length is the new one
+    const ms = alone ? lengthMs : take.ms || lengthMs;
     let saved;
     try {
-      saved = await saveTake({ device: A.device, person: A.person, store: A.store, now: Date.now(), lengthMs: take.ms || lengthMs, video: add.kind === 'v' ? video : null, audio: add.kind === 'a' ? audio : null,
-        onto: base, ontoStore: guest?.chainStore ?? null, keep: take.kinds ?? [], markKnot: await amberKey() });
+      saved = await saveTake({ device: A.device, person: A.person, store: A.store, now: Date.now(), lengthMs: ms, video: add.kind === 'v' ? video : null, audio: add.kind === 'a' ? audio : null,
+        wake: add.kind === 'v' && video ? wake : null, onto: base, ontoStore: guest?.chainStore ?? null, keep, markKnot: await amberKey() });
     } catch (err) { console.warn('add strand', err); return A.shake('button'); }
-    const id = saved.chain.path, next = { ...take, id, kinds: [...new Set([...(take.kinds ?? []), add.kind])], ...(take.parts ? { parts: [{ ...take.parts[0], id }] } : {}) };
-    if (A.data.thumbs[take.id]) A.data.thumbs[id] = A.data.thumbs[take.id];
+    const id = saved.chain.path, next = { ...take, id, ms, kinds: [...new Set([...(take.kinds ?? []), add.kind])], ...(take.parts ? { parts: [{ ...take.parts[0], id, ...(alone ? { from: 0, to: ms, len: ms } : {}) }] } : {}) };
+    if (add.kind === 'v' && wake) A.data.thumbs[id] = URL.createObjectURL(new Blob([wake], { type: 'image/jpeg' })); // the new picture's wake
+    else if (A.data.thumbs[take.id]) A.data.thumbs[id] = A.data.thumbs[take.id];
     A.dispatch({ type: 'lines', lines: A.st.lines.map((l, j) => (j === add.n ? { ...l, takes: l.takes.map((x, k) => (k === add.i ? next : x)) } : l)) });
     A.dispatch({ type: 'at', at: add.i });
     A.keepLines();

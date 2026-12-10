@@ -110,15 +110,15 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
     return at;
   }
   /**
-   * The paper's mark knot as a signer of a sharing point I sign (08.12., 09.12.): paper password and my knowledge together
+   * The paper's mark knot as a signer of a sharing point I sign (08.12., 09.12.): paper password and my thoughts together
    * waveletmark a new version of sharing-point.sign – one more line `:sharing-point.n^(Papier)!(q_… z_…)`; a mark knot of an
-   * earlier paper (or earlier knowledge) goes out. Without knowledge nothing is written: the paper alone only opens.
+   * earlier paper (or earlier thoughts) goes out. Without thoughts nothing is written: the paper alone only opens.
    * → true when a version was written
    */
-  async function paperSign(sp, word, knowledge) {
+  async function paperSign(sp, word, thoughts) {
     const d = sp?.description;
-    if (!word || !knowledge || !d?.signers || sp.store.readOnly || sp.store.dropOnly || !(await signs(sp))) return false;
-    const p = await markKnot(word, knowledge);
+    if (!word || !thoughts || !d?.signers || sp.store.readOnly || sp.store.dropOnly || !(await signs(sp))) return false;
+    const p = await markKnot(word, thoughts);
     if (d.signers.some((x) => x.id === p.id)) return false;
     const signers = [...d.signers.filter((x) => x.label !== PAPER_LABEL), { label: PAPER_LABEL, id: p.id, key: p.key }];
     const { text } = await newVersion({ store: backing(sp), signer: { ...(await signer()), label: ctx.person.label }, change: { signers }, now: now(), time: timeLabel(now()) });
@@ -224,7 +224,7 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
   /** A new paper sheet (01.12.: the backup is an ambered sharing point, its key note holds the paper like every other):
    *  every storage I amber and sign gets one key note more – its keys for the paper `word`. The paper before keeps opening
    *  what it opened until renew(n). → number of storages */
-  async function paperAll(word, knowledge = null) {
+  async function paperAll(word, thoughts = null) {
     let given = 0;
     for (const [n, sp] of s.open) {
       if (!amberedAt(sp) || sp.store.view || twinOf(n) || !(await signs(sp))) continue;
@@ -232,7 +232,7 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
       if (!list.length) continue;
       await giveKeys({ store: backing(sp), signer: await signer(), keys: list.map((k) => ({ key: k.key, at: k.at })), paper: word, now: now() }).then(() => given++, () => {});
     }
-    if (knowledge) for (const [n, sp] of s.open) if (!twinOf(n) && !sp?.store?.view) await paperSign(sp, word, knowledge).catch(() => false); // every sharing point I sign: the new mark knot signs, the earlier one goes (08.12., 09.12.)
+    if (thoughts) for (const [n, sp] of s.open) if (!twinOf(n) && !sp?.store?.view) await paperSign(sp, word, thoughts).catch(() => false); // every sharing point I sign: the new mark knot signs, the earlier one goes (08.12., 09.12.)
     return given;
   }
 
@@ -265,7 +265,7 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
    * The paper password (26 Base32 characters, groups and dashes as printed do not count) opens the key notes here.
    * → { opened: [n], kept: true when it is this device's paper password now, tried: sharing points with key notes }
    */
-  async function withPaper(word, knowledge = null) {
+  async function withPaper(word, thoughts = null) {
     const paperWord = String(word ?? '').toUpperCase().replace(/[\s-]+/g, '');
     const opened = [];
     let tried = 0;
@@ -286,7 +286,7 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
     const kept = opened.length > 0 && !(await paper());
     if (kept) await keychain.set(PAPER_ID, paperWord); // from now on a renewed key gets a paper line again, and the sheet printed here keeps this password
     const added = [];
-    if (knowledge) for (const [n, sp] of [...s.open]) if (!twinOf(n) && await byPaper(sp, paperWord, knowledge).catch(() => false)) added.push(n); // the view knot opened; with my knowledge the mark knot writes this phone in (09.12.)
+    if (thoughts) for (const [n, sp] of [...s.open]) if (!twinOf(n) && await byPaper(sp, paperWord, thoughts).catch(() => false)) added.push(n); // the view knot opened; with my thoughts the mark knot writes this phone in (09.12.)
     return { opened, kept, tried, added };
   }
   /**
@@ -295,10 +295,10 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
    * device with its view knot. It signs after ASK_MS (signs); my devices that signed before may say no meanwhile.
    * → true when a version was written
    */
-  async function byPaper(sp, word, knowledge) {
+  async function byPaper(sp, word, thoughts) {
     const d = sp?.description;
     if (!d?.signers || d.trusted !== true || sp.store.readOnly || sp.store.dropOnly) return false;
-    const p = await markKnot(word, knowledge);
+    const p = await markKnot(word, thoughts);
     if (!d.signers.some((x) => x.id === p.id && x.key === p.key) || d.signers.some((x) => x.id === ctx.device)) return false;
     const { markKnot: device, viewKnot } = await keys();
     const signers = [...d.signers, { label: ctx.person.label, id: ctx.device, key: device.public, viewKnot: viewKnot.public }];
@@ -308,19 +308,19 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
   }
 
   /**
-   * Is this my knowledge? (09.12., two things of mine for every widening: this phone + my knowledge.) The phone keeps the paper
-   * password; with the knowledge typed now it makes the mark knot and finds it among the signers of a sharing point I sign.
+   * Are these my thoughts? (09.12., two things of mine for every widening: this phone + my thoughts.) The phone keeps the paper
+   * password; with the thoughts typed now it makes the mark knot and finds it among the signers of a sharing point I sign.
    * → true · false (wrong) · null (nothing to check against yet: no paper here, or no mark knot written – the first sheet sets it)
    */
   const markLines = () => [...s.open].filter(([n]) => !twinOf(n)).flatMap(([, sp]) => (sp?.description?.signers ?? []).filter((x) => x.label === PAPER_LABEL));
-  /** Is there a mark knot to check my knowledge against (a paper kept here, its mark knot a signer somewhere)? */
+  /** Is there a mark knot to check my thoughts against (a paper kept here, its mark knot a signer somewhere)? */
   const markThere = async () => Boolean((await paper()) && markLines().length);
-  async function knows(knowledge) {
+  async function knows(thoughts) {
     const word = await paper();
-    if (!word || !knowledge) return null;
+    if (!word || !thoughts) return null;
     const lines = markLines();
     if (!lines.length) return null;
-    const p = await markKnot(word, knowledge);
+    const p = await markKnot(word, thoughts);
     return lines.some((x) => x.id === p.id && x.key === p.key);
   }
 

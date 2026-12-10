@@ -33,12 +33,13 @@ import { MAP_RES } from './dune-map.js';
 export const LADDERS = { date: ['year', 'month', 'day'], initial: ['letter', 'two', 'word'], who: ['sharing', 'person'], dune: ['cell', 'name'], template: ['element'] };
 export const ZONES = ['initial', 'date', 'dune', 'who']; // template: spread on a template card (its elements, value.template)
 
-/** Which zone of the lagoon a point is in (box: Similar's box): 15 % of each side, at least 44 / 36 px. → zone or null */
+/** Which zone of the lagoon a point is in (box: Similar's box): a band of 15 % at each edge, at least 44 / 36 px; the middle is the lagoon's. → zone or null */
 export function zoneOf(box, pt, k = 1) {
   if (!box || !pt) return null;
-  const x = pt.x - box.x, y = pt.y - box.y, side = Math.max(44 * k, box.w * 0.15), band = Math.max(36 * k, box.h * 0.15), top = Math.max(90 * k, box.h * 0.45);
+  const x = pt.x - box.x, y = pt.y - box.y, side = Math.max(44 * k, box.w * 0.15), band = Math.max(36 * k, box.h * 0.15);
   if (x < 0 || y < 0 || x > box.w || y > box.h) return null;
-  if (y < top && Math.abs(x - box.w / 2) < box.w * 0.3) return 'dune'; // the map: the upper third under ◎ (02.12., user: „die Karte lässt sich nicht aufzoomen“ – the band was 15 %, ≈ 60 px)
+  // the map: its band at the top edge, as the letters and the date have theirs (10.12., review: „simpel, eindeutig, wo wie Gesten“ –
+  // the upper 45 % of the middle was the map's since 02.12., when only a zoom opened it; ◎ tapped opens it now, the middle is the lagoon's)
   if (x < side) return 'initial';
   if (x > box.w - side) return 'date';
   if (y < band) return 'dune';
@@ -99,8 +100,7 @@ export const LIGHT = 0.05;
  */
 export const STRONG = 0.3;
 export const CLOSE = 0.5;
-/** keep: true (10.12.) = a zoom in the middle – it steps, below the coarsest it stays there (the rail stays open). */
-export function zoomZone(f, zone, scale, { keep = false } = {}) {
+export function zoomZone(f, zone, scale) {
   const ladder = LADDERS[zone], out = scale > 1 + LIGHT, inn = scale < 1 - LIGHT;
   if (!ladder || (!out && !inn)) return f;
   const value = { ...f.value }, g = f.group ?? null, c = f.cross ?? null, more = f.more ?? [];
@@ -110,20 +110,18 @@ export function zoomZone(f, zone, scale, { keep = false } = {}) {
   if (inn && value.bundle?.by === zone) { const level = ladder.indexOf(value.bundle.step); delete value.bundle; return { ...f, value, group: { by: zone, level }, ...rails }; } // out of the opened bundle: bundled again
   if (c?.by === zone) { // the second sense: finer, coarser, below its coarsest = gone
     const level = c.level + (out ? 1 : -1);
-    if (level < 0 && keep) return f; // in the middle: it stays at its coarsest (10.12.)
     if (level < 0) return { ...f, value, cross: more[0] ?? null, ...shifted, ...rails };
     return { ...f, value, cross: { by: zone, level: Math.min(ladder.length - 1, level) }, ...rails };
   }
   if (more.some((m) => m.by === zone)) { // a further sense of the graph: finer, coarser, below its coarsest = gone
     const level = more.find((m) => m.by === zone).level + (out ? 1 : -1);
-    if (level < 0 && keep) return f;
     return { ...f, value, more: level < 0 ? more.filter((m) => m.by !== zone) : more.map((m) => (m.by === zone ? { by: zone, level: Math.min(ladder.length - 1, level) } : m)), ...rails };
   }
   if (g && c && g.by !== zone && bundled(g) && zone !== 'template' && g.by !== 'template' && more.length < MORE) return { ...f, value, more: [...more, { by: zone, level: out ? ladder.length - 1 : 0 }], ...rails }; // a third, a fourth: the graph
   if (g && g.by !== zone && g.by !== 'template' && zone !== 'template' && bundled(g)) return { ...f, value, cross: { by: zone, level: out ? ladder.length - 1 : 0 }, ...rails }; // a second sense
   const own = g?.by === zone ? g : null;
   let level = own ? own.level + (out ? 1 : -1) : out ? ladder.length : 0;
-  if (level < 0 && (keep || scale > CLOSE)) level = 0; // only squeezed far (below 50 % in one go) on the rail itself does it close (02.12., user: „erst wenn ich ganz weit zusammenziehe“); in the middle never (10.12.)
+  if (level < 0 && scale > CLOSE) level = 0; // only squeezed far (below 50 % in one go) on the rail itself does it close (02.12., user: „erst wenn ich ganz weit zusammenziehe“)
   if (level < 0) { // below the coarsest: closed; the second sense, if any, is the first now
     const left = railsOpen(f).filter((z) => z !== zone);
     return { ...f, value, group: c, cross: more[0] ?? null, ...shifted, open: f.open === zone ? left.at(-1) ?? null : f.open, opened: left };
@@ -181,17 +179,18 @@ export function openBundle(f, key, entries = null) {
 
 /**
  * After a zoom in a zone (29.11.): a step at which the whole lagoon would be one bundle says nothing – finer goes on to
- * the next step that tells them apart (one year only: straight to its months), coarser goes on down and closes below
- * the coarsest; newly bundled = the coarsest step that tells them apart. before: the filters before the zoom. → filters
+ * the next step that tells them apart (one year only: straight to its months), coarser goes on down and stays where it
+ * was when none tells them apart (10.12.; before: it closed); newly bundled = the coarsest step that tells them apart.
+ * before: the filters before the zoom. → filters
  */
-export function passSingle(f, before, entries, { keep = false } = {}) {
+export function passSingle(f, before, entries) {
   const g = f.group, ladder = LADDERS[g?.by];
   if (!ladder || !entries?.length || g.by === 'template' || f.cross || f.value?.cell || f.value?.bundle) return f;
   const was = before?.group?.by === g.by ? before.group.level : null, finer = was == null || g.level > was; // newly bundled (squeezed from one by one): the coarsest step that tells them apart
   const one = (level) => level < ladder.length && new Set(entries.map((e) => bundleKey(e, g.by, ladder[level], f))).size === 1;
   let level = g.level;
   if (finer) while (one(level)) level++;
-  else { while (level >= 0 && one(level)) level--; if (level < 0) return keep ? { ...f, group: { ...g, level: 0 } } : closeZone(f, g.by); } // keep (10.12.): a zoom in the middle leaves the rail open
+  else { while (level >= 0 && one(level)) level--; if (level < 0) return { ...f, group: { ...g, level: was ?? 0 } }; } // nothing coarser tells them apart: it stays where it was – a rail shuts only squeezed far or tapped (10.12., review: all takes in one year, a light squeeze shut the date rail)
   return level === g.level ? f : { ...f, group: { ...g, level } };
 }
 

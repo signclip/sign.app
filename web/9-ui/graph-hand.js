@@ -39,14 +39,21 @@ export function angles(hand) {
 }
 
 /** From the hand before to the hand now: the turn follows (below DEAD degrees: nothing). → turn or null */
-export function handTurn(before, now, turn) {
-  const a = angles(before), b = angles(now);
+/** last: the picture just before (a fast move is judged from it, the turn from `before`) · dead: share of the dead zones (FOLLOW while a move goes on). */
+export function handTurn(before, now, turn, { last = before, dead = 1 } = {}) {
+  const a = angles(before), b = angles(now), l = angles(last) ?? a;
   if (!a || !b) return null;
-  const dRoll = wrap(b.roll - a.roll), dYaw = wrap(b.yaw - a.yaw), moved = b.at.x - a.at.x;
-  if (Math.abs(moved) > 0.18) return snap(turn, moved < 0 ? 1 : -1); // moved fast across a fifth of the picture: the next face
-  if (Math.abs(dRoll) < DEAD && Math.abs(dYaw) < DEAD) return null;
-  return { ...turn, roll: (turn.roll ?? 0) - (Math.abs(dRoll) >= DEAD ? dRoll : 0), yaw: (turn.yaw ?? 0) + (Math.abs(dYaw) >= DEAD ? dYaw : 0) };
+  const dRoll = wrap(b.roll - a.roll), dYaw = wrap(b.yaw - a.yaw), moved = b.at.x - l.at.x, D = DEAD * dead;
+  if (Math.abs(moved) > 0.18) return snap(turn, moved < 0 ? 1 : -1); // moved fast across a fifth of the picture between two pictures: the next face
+  if (Math.abs(dRoll) < D && Math.abs(dYaw) < D) return null;
+  return { ...turn, roll: (turn.roll ?? 0) - (Math.abs(dRoll) >= D ? dRoll : 0), yaw: (turn.yaw ?? 0) + (Math.abs(dYaw) >= D ? dYaw : 0) };
 }
+/**
+ * Smooth (10.12., review): a move is judged against where the hand was when the graph last followed it, not against the
+ * picture before – at 6 pictures a second a slow turn (< 8° per picture = 48°/s) was lost before. Once a move goes past
+ * the dead zone the graph follows closely (dead × FOLLOW) until the hand rests for STILL pictures.
+ */
+export const FOLLOW = 0.3, STILL = 3;
 
 /** A hand's middle: the wrist and the four finger roots. → { x, y } in the picture (0…1) or null */
 const middle = (hand) => (hand?.length >= 63 ? [0, 5, 9, 13, 17].reduce((m, i) => ({ x: m.x + hand[i * 3] / 5, y: m.y + hand[i * 3 + 1] / 5 }), { x: 0, y: 0 }) : null);
@@ -58,13 +65,13 @@ export const SPAN = 0.03, ROLL = 4, SHIFT = 0.01;
  * to my right moves the graph to the right. before, now: { left, right } · view { zoom, x, y } · turn · size { w, h } px
  * → { view, turn } or null (below SPAN 3 %, ROLL 4°, SHIFT 1 %: nothing)
  */
-export function twoHands(before, now, view = { zoom: 1, x: 0, y: 0 }, turn = { yaw: 0, pitch: 0, roll: 0 }, size = { w: 390, h: 400 }) {
+export function twoHands(before, now, view = { zoom: 1, x: 0, y: 0 }, turn = { yaw: 0, pitch: 0, roll: 0 }, size = { w: 390, h: 400 }, { dead = 1 } = {}) {
   const a = [middle(before?.left), middle(before?.right)], b = [middle(now?.left), middle(now?.right)];
   if (a.some((p) => !p) || b.some((p) => !p)) return null;
   const span = (p) => Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y), ang = (p) => deg(Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x));
   const mid = (p) => ({ x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 });
   const f = span(b) / Math.max(1e-6, span(a)), dRoll = wrap(ang(b) - ang(a)), m0 = mid(a), m1 = mid(b), dx = -(m1.x - m0.x), dy = m1.y - m0.y;
-  const zooms = Math.abs(f - 1) >= SPAN, turns = Math.abs(dRoll) >= ROLL, moves = Math.hypot(dx, dy) >= SHIFT;
+  const zooms = Math.abs(f - 1) >= SPAN * dead, turns = Math.abs(dRoll) >= ROLL * dead, moves = Math.hypot(dx, dy) >= SHIFT * dead;
   if (!zooms && !turns && !moves) return null;
   return {
     view: { zoom: Math.max(0.4, Math.min(6, view.zoom * (zooms ? f : 1))), x: view.x + (moves ? dx * size.w : 0), y: view.y + (moves ? dy * size.h : 0) },
@@ -81,13 +88,13 @@ export function twoHands(before, now, view = { zoom: 1, x: 0, y: 0 }, turn = { y
  */
 export const PINCH = 0.12, DEPTH_STEP = 0.04;
 const dist = (h, i, j) => Math.hypot(h[i * 3] - h[j * 3], h[i * 3 + 1] - h[j * 3 + 1]);
-export function oneHand(before, now, view = { zoom: 1, x: 0, y: 0 }, turn = { yaw: 0, pitch: 0, roll: 0 }) {
+export function oneHand(before, now, view = { zoom: 1, x: 0, y: 0 }, turn = { yaw: 0, pitch: 0, roll: 0 }, { last = before, dead = 1 } = {}) {
   if (!before || !now || before.length < 63 || now.length < 63) return null;
   const size0 = dist(before, 0, 9), size1 = dist(now, 0, 9);
   if (!size0 || !size1) return null;
   const open = (dist(now, 4, 8) / size1) / Math.max(1e-6, dist(before, 4, 8) / size0), back = size0 / size1;
-  const pinch = Math.abs(open - 1) >= PINCH ? open : 1, depth = Math.abs(back - 1) >= DEPTH_STEP ? back : 1;
-  const t = handTurn(before, now, turn);
+  const pinch = Math.abs(open - 1) >= PINCH * dead ? open : 1, depth = Math.abs(back - 1) >= DEPTH_STEP * dead ? back : 1;
+  const t = handTurn(before, now, turn, { last, dead });
   if (pinch === 1 && depth === 1 && !t) return null;
   return { view: { ...view, zoom: Math.max(0.4, Math.min(6, view.zoom * pinch * depth)) }, turn: t ?? turn };
 }
@@ -113,30 +120,35 @@ export function commandOf(words, axes = [], turn = { yaw: 0, pitch: 0, roll: 0 }
  * The live loop: every EVERY_MS a picture of the camera to the engine, the hand's change turns the graph.
  * video: the live camera element · load: loadHolistic · onTurn(turn) · now(): the graph's turn · on(): still wanted?
  */
-export function watchHand({ video, load, onTurn, now, on, onView = null, view = () => ({ zoom: 1, x: 0, y: 0 }), size = () => ({ w: 390, h: 400 }) }) {
-  let engine = null, before = null, both = null, stopped = false, t0 = performance.now();
+export function watchHand({ video, load, onTurn, now, on, onView = null, view = () => ({ zoom: 1, x: 0, y: 0 }), size = () => ({ w: 390, h: 400 }), onEnd = () => {} }) {
+  let engine = null, stopped = false, t0 = performance.now();
+  let anchor = null, last = null, pair = null, moving = false, still = 0; // anchor / pair: where the hand(s) were when the graph last followed
+  const followed = (r) => { onView?.(r.view); onTurn(r.turn); moving = true; still = 0; };
+  const rested = () => { if (++still >= STILL) moving = false; };
   (async () => {
-    try { engine = await load(); await engine.begin(); } catch (err) { console.warn('hand', err); return; }
+    try { engine = await load(); await engine.begin(); } catch (err) { console.warn('hand', err); onEnd(err); return; }
     while (!stopped && on()) {
       const began = performance.now();
       try {
         if (video?.videoWidth) {
           const frame = await engine.detect(await createImageBitmap(video), Math.round(performance.now() - t0));
-          const two = frame?.right && frame?.left ? { left: frame.left, right: frame.right } : null;
+          const two = frame?.right && frame?.left ? { left: frame.left, right: frame.right } : null, hand = two ? null : frame?.right ?? frame?.left ?? null;
+          const dead = moving ? FOLLOW : 1;
           if (two) { // both hands: zoom, turn, move (10.12.)
-            const r = both ? twoHands(both, two, view(), now(), size()) : null;
-            if (r) { onView?.(r.view); onTurn(r.turn); }
-            both = two; before = null;
-          } else {
-            const hand = frame?.right ?? frame?.left ?? null;
-            if (hand && before) { const r = oneHand(before, hand, view(), now()); if (r) { onView?.(r.view); onTurn(r.turn); } } // turns, and zooms by the fingers and by drawing it near (10.12.)
-            before = hand; both = null;
-          }
+            const r = pair ? twoHands(pair, two, view(), now(), size(), { dead }) : null;
+            if (r) { followed(r); pair = two; } else if (!pair) pair = two; else rested();
+            anchor = last = null;
+          } else if (hand) { // one hand: turns, zooms by the fingers and by drawing it near (10.12.)
+            const r = anchor ? oneHand(anchor, hand, view(), now(), { last, dead }) : null;
+            if (r) { followed(r); anchor = hand; } else if (!anchor) anchor = hand; else rested();
+            last = hand; pair = null;
+          } else { anchor = last = pair = null; moving = false; } // no hand: the next one starts afresh
         }
       } catch (err) { console.warn('hand', err); }
       await new Promise((ok) => setTimeout(ok, Math.max(0, EVERY_MS - (performance.now() - began))));
     }
     engine?.close?.();
+    onEnd(null);
   })();
   return { stop: () => { stopped = true; } };
 }
