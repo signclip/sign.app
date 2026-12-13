@@ -39,6 +39,8 @@ export function arcPath(cx, cy, r, a, b) {
 
 /** Is the screen wide enough to put Similar beside the take (tablet across, desktop)? */
 export const isWide = ({ w, h }) => w >= 700 && w > h * 1.15;
+/** A tablet: its short side at least this many px (an iPad mini upright 744, a phone across ≈ 390–430). */
+export const TABLET = 600;
 
 /** Similar's selection views at its top (paint-similar.js): px at k = 1. */
 export const HEAD = 12; // 21.11.: the row of signs went (zoom zones, similar-zoom.js); a grip is left at the top
@@ -179,32 +181,41 @@ const frameRun = (f, s0, s1, n) => Array.from({ length: n + 1 }, (_, i) => onFra
  * context arc lies straight under them; the picture and sound arcs stay as close to its ends as at the window and hug
  * the screen's edge – as far from it as the window's arcs are, so the sound level still shows; each arc as long as at
  * the window. Under the context arc the row, lifted above the keyboard while typing. Across (phone and tablet) the
- * lagoon lies beside, the take's things in a column on the right. t 0…1 = how far it slid from the layout `from`.
+ * lagoon lies beside, the take's things in a column on the right – on a phone. A tablet across (13.12., user: „Date Leiste
+ * ganz rechts … die Strand leisten ganz nach unten gebogen … visuell Strand Context Strand und audio Strand auf der
+ * horizontalen unten darüber noch Button auf Line“): the lagoon the full width above, so the date's rail stands at the
+ * screen's right edge; the three arcs lie straight in one row along the bottom – picture · context · sound, each as long
+ * as at the window, all shortened alike where the width is short – the words and the button on the line above them.
+ * t 0…1 = how far it slid from the layout `from`.
  */
 function fullOf(size, from, form, picture, t) {
   const { w, h, keyboard = 0 } = size, L0 = takeLayout(size, from, form, picture), k = L0.k, s0 = L0.scale || 1;
   const off = 7 * k * s0, base = keyboard ? h - keyboard + 6 * k : h;
   const arcs0 = Object.fromEntries(['v', 'x', 'a'].map((kd) => [kd, curve(L0, ARCS[kd][0] + GAP, ARCS[kd][1] - GAP, off, ARC_STEPS)]));
   const lx = lengthOf(arcs0.x), lv = lengthOf(arcs0.v), la = lengthOf(arcs0.a), g = lengthOf(curve(L0, ARCS.x[0] - GAP, ARCS.x[0] + GAP, off, 6));
-  const m = Math.max(10 * k, w - (L0.cx + L0.rx + off)), rc = 36 * k; // as far from the screen's edge as the window's arcs
-  const colW = L0.wide ? Math.min(w / 2, lx + 2 * g + 2 * rc + 2 * m + 24 * k) : w, colX = w - colW, cx = colX + colW / 2;
+  const flat = L0.wide && Math.min(w, h) >= TABLET; // a tablet across: everything of the take in one band at the bottom
+  const beside = L0.wide && !flat; // a phone across: the lagoon beside, the take's column on the right
+  const m = flat ? 16 * k : Math.max(10 * k, w - (L0.cx + L0.rx + off)), rc = flat ? 0 : 36 * k; // as far from the screen's edge as the window's arcs
+  const colW = beside ? Math.min(w / 2, lx + 2 * g + 2 * rc + 2 * m + 24 * k) : w, colX = w - colW, cx = colX + colW / 2;
   const rowY = base - 30 * k, xY = rowY - 30 * k, wordsY = xY - 26 * k, buttonY = wordsY - 58 * k; // the row's middle line, the context arc, the words, the button
   const frame = { left: colX + m, right: w - m, bottom: xY, rc };
+  const f = flat ? Math.min(1, (frame.right - frame.left) / (lv + lx + la + 2 * g) ) : 1; // flat: all three fit the width, shortened alike
+  const a0 = f * (lx / 2 + g), a1 = f * (lx / 2 + g + la), v0 = f * (lx / 2 + g), v1 = f * (lx / 2 + g + lv), x0 = f * (lx / 2);
   const target = {
-    a: frameRun(frame, lx / 2 + g + la, lx / 2 + g, ARC_STEPS), // 60° → 140°: from up the right side down to the bottom
-    x: frameRun(frame, lx / 2, -lx / 2, ARC_STEPS), // 140° → 220°: right to left
-    v: frameRun(frame, -(lx / 2 + g), -(lx / 2 + g + lv), ARC_STEPS), // 220° → 300°: from the bottom up the left side
+    a: frameRun(frame, a1, a0, ARC_STEPS), // 60° → 140°: from up the right side down to the bottom (flat: along it from the right)
+    x: frameRun(frame, x0, -x0, ARC_STEPS), // 140° → 220°: right to left
+    v: frameRun(frame, -v0, -v1, ARC_STEPS), // 220° → 300°: from the bottom up the left side (flat: along it to the left)
   };
   const arcs = Object.fromEntries(['v', 'x', 'a'].map((kd) => [kd, arcs0[kd].map(([x, y], i) => [lerp(x, target[kd][i][0], t), lerp(y, target[kd][i][1], t)])]));
   const ry1 = 30 * k, F1 = { cx, cy: wordsY - 6 * k, rx: colW / 2 - m, ry: ry1, n: 12 };
   const F = { cx: lerp(L0.cx, F1.cx, t), cy: lerp(L0.cy, F1.cy, t), rx: lerp(L0.rx, F1.rx, t), ry: lerp(L0.ry, F1.ry, t), n: lerp(L0.n, F1.n, t) };
   const lineOff = lerp(L0.lineOff, F1.cy - ry1 - buttonY, t); // = 22 px: the button on the flat window's top
   const [bx, by] = edge(F, 0, lineOff), r = lerp(L0.button.r, 31 * k, t);
-  const box1 = L0.wide ? { x: 12 * k, y: 10 * k, w: colX - 12 * k, h: h - 20 * k } : { x: 22 * k, y: 10 * k, w: w - 44 * k, h: Math.max(60 * k, buttonY - 42 * k - 18 * k) };
+  const box1 = beside ? { x: 12 * k, y: 10 * k, w: colX - 12 * k, h: h - 20 * k } : { x: 22 * k, y: 10 * k, w: w - 44 * k, h: Math.max(60 * k, buttonY - 42 * k - 18 * k) };
   const b0 = L0.similarBox ?? { x: box1.x, y: box1.y, w: box1.w, h: 0 };
   const similarBox = { x: lerp(b0.x, box1.x, t), y: lerp(b0.y, box1.y, t), w: lerp(b0.w, box1.w, t), h: lerp(b0.h, box1.h, t) };
   return { ...L0, ...F, R: F.ry, scale: s0, full: t, arcs, lineOff, button: { x: bx, y: by, r }, nowOff: lerp(L0.nowOff, -24 * k, t),
-    queueY: lerp(L0.queueY, rowY, t), row: L0.wide ? { x: colX, w: colW } : null, lift: 0, similarBox, singleBox: null, single: null, media: L0.media, w, h };
+    queueY: lerp(L0.queueY, rowY, t), row: beside ? { x: colX, w: colW } : null, lift: 0, similarBox, singleBox: null, single: null, media: L0.media, w, h };
 }
 
 /** A strand's arc as points: around the window, or (Similar full) on its way to the screen's edge. */

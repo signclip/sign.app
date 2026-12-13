@@ -8,7 +8,7 @@
 //            same point shows three more ways once each, the first time they are possible – write under the take ·
 //            spread above it = Similar · spread the button upright = wer (firstHint). Done once = never again (kept in
 //            LocalStorage, sign.seen).
-// Limits:    one hint at a time; travel distance 70 px × k.
+// Limits:    one hint at a time; travel distance 70 px × k; the point 8 px × k, shown 3 times, then the ring alone (13.12.).
 
 /** The ways shown once after the onboarding, in this order. */
 export const FIRST_WAYS = ['write', 'similar', 'who'];
@@ -38,9 +38,9 @@ export function hintSvg(h, { L, sharing = null }) {
   const move = { 'swipe-left': [-d, 0], 'swipe-up': [0, -d], 'drag-down': [0, d * 0.8] }[h.gesture] ?? [0, 0];
   const r = (h.role === 'button' ? L.button.r : 22 * L.k) + 10 * L.k;
   if (h.gesture === 'spread') { // two fingers moving apart, upright
-    const g = 34 * L.k, dot = (11 * L.k).toFixed(1), at = (dy, to) => `<circle class="hint spread" style="--dx:0px;--dy:${to.toFixed(0)}px" cx="${x.toFixed(1)}" cy="${(y + dy).toFixed(1)}" r="${dot}"/>`;
+    const g = 34 * L.k, dot = (8 * L.k).toFixed(1), at = (dy, to) => `<circle class="hint spread" style="--dx:0px;--dy:${to.toFixed(0)}px" cx="${x.toFixed(1)}" cy="${(y + dy).toFixed(1)}" r="${dot}"/>`;
     return (h.role === 'button' ? `<circle class="hint-ring" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}"/>` : '') + at(-g / 3, -g) + at(g / 3, g);
   }
   return `<circle class="hint-ring" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}"/>`
-    + `<circle class="hint ${h.gesture ?? 'tap'}" style="--dx:${move[0].toFixed(0)}px;--dy:${move[1].toFixed(0)}px" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(11 * L.k).toFixed(1)}"/>`;
+    + `<circle class="hint ${h.gesture ?? 'tap'}" style="--dx:${move[0].toFixed(0)}px;--dy:${move[1].toFixed(0)}px" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(8 * L.k).toFixed(1)}"/>`;
 }

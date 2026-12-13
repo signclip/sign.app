@@ -256,12 +256,15 @@ export function globeTurn(c, dx, dy, R) {
  * room: every middle keeps that many px free round it (the lagoon's own map, 28.11.: a bubble lies on each area).
  */
 export function mapView(shapes, box, pad = 14, min = 17, room = 0, look = null, clear = []) { // clear (30.11.): [{ x, y, r }] – dunes no area may cover (the map's arrow under ◎) // look (30.11., user: „Karte mit zwei Fingern ziehen“): { zoom, dx, dy } – the fitted view enlarged round the box's middle and moved by px // room (28.11.): px kept free round every middle (a bubble lies there), without drawing the area larger
-  const pts = shapes.flatMap((s) => s.poly);
+  // 13.12. (user: „wenn ich auf der Karte eine Auswahl habe und dann bewege dann bewegt sich die Karte unter den kacheln“):
+  // an area that is only chosen (exact: marked by a finger or pushed there, no take in it) is drawn, but the view is fitted
+  // to the others – the map stays where it is while the choice moves over it
+  const fitted = shapes.filter((s) => !s.exact), pts = (fitted.length ? fitted : shapes).flatMap((s) => s.poly);
   if (!pts.length) return { hexes: [], at: null, view: null, scale: 0 };
   const lat0 = pts.reduce((a, p) => a + p[0], 0) / pts.length, kx = Math.cos((lat0 * Math.PI) / 180);
   const xs = pts.map((p) => p[1] * kx), ys = pts.map((p) => -p[0]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const w = Math.max(x1 - x0, 1e-6), h = Math.max(y1 - y0, 1e-6), single = shapes.length === 1;
+  const w = Math.max(x1 - x0, 1e-6), h = Math.max(y1 - y0, 1e-6), single = (fitted.length || shapes.length) === 1;
   const rim = Math.max(pad, min, room); // an enlarged area at the rim still lies inside
   let scale = Math.min((box.w - 2 * rim) / w, (box.h - 2 * rim) / h, (Math.min(box.w, box.h) - 2 * rim) / MIN_SPAN) * (single ? 0.45 : 1);
   let ox = box.x + box.w / 2 - ((x0 + x1) / 2) * scale, oy = box.y + box.h / 2 - ((y0 + y1) / 2) * scale;
