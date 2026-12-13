@@ -192,10 +192,18 @@ export function takeSvg(st, L, data = {}) {
   // chosen = a slightly tinted ground, one colour for all (22.11., user): a band behind the line, as wide as its takes
   const bands = [], band = (d, w) => bands.push(`<path class="chosen-band" d="${d}" stroke-width="${f1(w)}"/>`); // behind the arcs, never over them (02.12., user)
   const sc = L.scale || 1, at0 = out.length;
+  // the line chosen, no take in the button (13.12., user: „Wenn bei ausgewählter Line kein Take ausgewählt sollen ja Strands
+  // auf alle angewendet und aus allen entfernt werden können, d.h. Button andere Farbe … welche Strands … bei allen
+  // hinzufügen und bei allen entfernen“): the button turns pastel yellow (what belongs together) and each arc carries in
+  // yellow how many of the line's takes hold that strand – along its whole length = all (↓ takes it out of all),
+  // a part = some (← adds it where it is missing), nothing = none
+  const toAll = st.chosenLine === older && st.rec === 'idle' && st.at >= (line?.takes.length ?? 0) && (line?.takes.length ?? 0) > 0 && !L.full;
+  const held = (kind) => (line?.takes ?? []).filter((t) => (t.kinds ?? []).includes(kind)).length / Math.max(1, line?.takes.length ?? 0);
   for (const a of arcsOf(L, older)) {
     if (a.kind) {
       const on = st.strands[a.kind];
       out.push(`<path class="strand ${on ? 'on' : 'off'}${st.rec === 'recording' && on ? ' live' : ''}" d="${a.d}"/><path class="hit" data-role="${a.id}" d="${a.d}"/>`);
+      if (toAll && held(a.kind) > 0) out.push(`<path class="strand-all${held(a.kind) >= 1 ? ' every' : ''}" d="${pathOf(pieceOfPoints(strandPoints(L, a.kind), 0, held(a.kind)))}"/>`);
     } else if (a.id === 'line') {
       if (st.chosenLine === older) band(a.d, (2 * 15 * L.k + 18) * sc); // shrinks with the window (02.12.)
       out.push(`<path class="line" d="${a.d}"/><path class="hit" data-role="line" d="${a.d}"/>`);
@@ -249,10 +257,11 @@ export function takeSvg(st, L, data = {}) {
   } else {
     if (data.calm) out.push(calmSvg(data.calm, L));
     const who = st.filters?.on?.sharing !== false && (st.filters?.value?.sharing ?? []).length && st.similar !== 'closed' ? ' who' : ''; // who is chosen in Similar: the button carries it (28.11., user: the button is who)
-    out.push(`<g data-role="button" class="button-g ${st.rec}${data.auto && live ? ' auto' : ''}${data.autoWaits && live ? ' waits' : ''}${who}"><circle class="button" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r)}"/>`);
+    out.push(`<g data-role="button" class="button-g ${st.rec}${data.auto && live ? ' auto' : ''}${data.autoWaits && live ? ' waits' : ''}${who}${toAll ? ' all' : ''}"><circle class="button" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r)}"/>`);
     if (pic && (st.rec !== 'idle' || !live)) out.push(`<image href="${esc(pic)}" x="${f1(b.x - b.r)}" y="${f1(b.y - b.r)}" width="${f1(2 * b.r)}" height="${f1(2 * b.r)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#cb)" class="button-pic"/>`);
     if (data.meter && live) out.push(`<circle class="motion" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r - 4 * L.k)}"/>`); // motion now, set by calm.js every 0.1 s
-    out.push(`${symbol(st, b.x, b.y, b.r, live, data.playing)}<circle class="button-ring" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r + 5 * L.k)}"/></g>`);
+    const still = !live && st.chosenLine == null && line?.takes[st.at]?.ms === 0 && st.rec === 'idle'; // a picture in the button (13.12., user: „Bei einem Bild soll der Button kein Playsymbol anzeigen“): it plays nothing – only the picture
+    out.push(`${still ? '' : symbol(st, b.x, b.y, b.r, live, data.playing)}<circle class="button-ring" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r + 5 * L.k)}"/></g>`);
   }
   if (data.ranging && st.similar !== 'closed') out.push(rangeSvg(data.range, L)); // the rings with sectors, over the take (21.11.)
   if (L.stackRows && st.lines.length > 1) out.push(stackSvg(st, L, data)); // the older lines between the button and the window (27.11.)

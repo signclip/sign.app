@@ -41,6 +41,11 @@ export function arcPath(cx, cy, r, a, b) {
 export const isWide = ({ w, h }) => w >= 700 && w > h * 1.15;
 /** A tablet: its short side at least this many px (an iPad mini upright 744, a phone across ≈ 390–430). */
 export const TABLET = 600;
+/**
+ * The button's radius (13.12., user: „Maybee auch den Button auf Tablet etwas kleiner“): 31 px × k on a phone; above
+ * k = 1.2 it grows at half the pace – a tablet upright (k ≈ 1.55) 43 px instead of 48, across (k ≈ 1.8) 47 instead of 56.
+ */
+export const buttonR = (k) => 31 * (k <= 1.2 ? k : 1.2 + (k - 1.2) * 0.55);
 
 /** Similar's selection views at its top (paint-similar.js): px at k = 1. */
 export const HEAD = 12; // 21.11.: the row of signs went (zoom zones, similar-zoom.js); a grip is left at the top
@@ -153,12 +158,17 @@ function takeLayoutOf(size, similar = 'closed', form = { round: 1, aspect: 1 }, 
   const [bx, by] = edge(F, 0, lineOff);
   // the lagoon ends above the button (02.12., user: with Similar open and the keyboard up the lagoon lay on the take): its box
   // never reaches below the button's top less 6 px, whatever the keyboard and the rails did to the take
-  if (similar === 'many' && !wide && similarBox) similarBox = { ...similarBox, h: Math.max(40 * k, Math.min(similarBox.h, by - stack - 31 * k * s - 6 * k - similarBox.y)) };
+  if (similar === 'many' && !wide && similarBox) similarBox = { ...similarBox, h: Math.max(40 * k, Math.min(similarBox.h, by - stack - buttonR(k) * s - 6 * k - similarBox.y)) };
   return { k, cx, cy: F.cy, rx, ry, R: ry, n, aspect: clampAspect(form.aspect), round: form.round ?? 1, ring: ring * s, scale, wide, lift,
-    button: { x: bx, y: by - stack, r: 31 * k * s }, lineOff, stack, stackRows, lineDy: -stack,
-    nowOff: -24 * k * s, queueY: queueY0 - lift, media: cover(F, picture), similarBox, singleBox, single };
+    button: { x: bx, y: by - stack, r: buttonR(k) * s }, lineOff, stack, stackRows, lineDy: -stack,
+    nowOff: -24 * k * s, queueY: queueY0 - lift, media: cover(F, picture), similarBox, singleBox, single,
+    // Similar beside the take (13.12., user: „Querformat achte darauf das Context der geschrieben wird unterhalb des
+    // take-fensters sichtbar ist gerade mittig des gesamten Bildschirm positioniert“): the row under the take's column only
+    row: wide && similarBox && (similar === 'many' || similar === 'single') ? rowUnder(cx, similarBox.x + similarBox.w + 8 * k, w, k) : null };
 }
 
+/** The row centred under the take's middle cx, from x0 (where Similar ends) to the screen's edge w at the most: { x, w }. */
+const rowUnder = (cx, x0, w, k) => { const half = Math.max(60 * k, Math.min(cx - x0, w - cx)); return { x: cx - half, w: 2 * half }; };
 const lerp = (a, b, t) => a + (b - a) * t;
 const lengthOf = (pts) => pts.slice(1).reduce((n, p, i) => n + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
 const segment = ([x0, y0], [x1, y1], n) => Array.from({ length: n + 1 }, (_, i) => [lerp(x0, x1, i / n), lerp(y0, y1, i / n)]);
@@ -197,7 +207,7 @@ function fullOf(size, from, form, picture, t) {
   const beside = L0.wide && !flat; // a phone across: the lagoon beside, the take's column on the right
   const m = flat ? 16 * k : Math.max(10 * k, w - (L0.cx + L0.rx + off)), rc = flat ? 0 : 36 * k; // as far from the screen's edge as the window's arcs
   const colW = beside ? Math.min(w / 2, lx + 2 * g + 2 * rc + 2 * m + 24 * k) : w, colX = w - colW, cx = colX + colW / 2;
-  const rowY = base - 30 * k, xY = rowY - 30 * k, wordsY = xY - 26 * k, buttonY = wordsY - 58 * k; // the row's middle line, the context arc, the words, the button
+  const rowY = base - 30 * k, xY = rowY - 30 * k, wordsY = xY - 26 * k, buttonY = wordsY - 46 * k; // the row's middle line, the context arc, the words, the button – nearer the strands (13.12., user: „In similar vollbild soll der Button mit Line näher unten an den Strands sein“; before 58 px)
   const frame = { left: colX + m, right: w - m, bottom: xY, rc };
   const f = flat ? Math.min(1, (frame.right - frame.left) / (lv + lx + la + 2 * g) ) : 1; // flat: all three fit the width, shortened alike
   const a0 = f * (lx / 2 + g), a1 = f * (lx / 2 + g + la), v0 = f * (lx / 2 + g), v1 = f * (lx / 2 + g + lv), x0 = f * (lx / 2);
@@ -210,7 +220,7 @@ function fullOf(size, from, form, picture, t) {
   const ry1 = 30 * k, F1 = { cx, cy: wordsY - 6 * k, rx: colW / 2 - m, ry: ry1, n: 12 };
   const F = { cx: lerp(L0.cx, F1.cx, t), cy: lerp(L0.cy, F1.cy, t), rx: lerp(L0.rx, F1.rx, t), ry: lerp(L0.ry, F1.ry, t), n: lerp(L0.n, F1.n, t) };
   const lineOff = lerp(L0.lineOff, F1.cy - ry1 - buttonY, t); // = 22 px: the button on the flat window's top
-  const [bx, by] = edge(F, 0, lineOff), r = lerp(L0.button.r, 31 * k, t);
+  const [bx, by] = edge(F, 0, lineOff), r = lerp(L0.button.r, buttonR(k), t);
   const box1 = beside ? { x: 12 * k, y: 10 * k, w: colX - 12 * k, h: h - 20 * k } : { x: 22 * k, y: 10 * k, w: w - 44 * k, h: Math.max(60 * k, buttonY - 42 * k - 18 * k) };
   const b0 = L0.similarBox ?? { x: box1.x, y: box1.y, w: box1.w, h: 0 };
   const similarBox = { x: lerp(b0.x, box1.x, t), y: lerp(b0.y, box1.y, t), w: lerp(b0.w, box1.w, t), h: lerp(b0.h, box1.h, t) };
@@ -267,6 +277,17 @@ export function chosenRun(L) {
 }
 
 export function lineSlots(L, count, at, shift = 0) {
+  // a line chosen, on the way (13.12., user: „Smoother Wechsel von der Button ist am Ende zum der Button ist bei dem
+  // ausgewählten Take … indem bei ausgewähltem wieder groß wird (Grade rutscht rattert das komisch durch)“): every take
+  // glides from where it lies round the take in the button to where it lies left of the moved button, by mark 0…1 –
+  // a take only in one of the two fades in at its half
+  if (L.home && (L.mark ?? 1) < 1) {
+    const t = L.mark ?? 0, plain = lineSlots({ ...L, home: null, button: L.home, mark: 0 }, count, at, shift), far = lineSlots({ ...L, mark: 1, button: { ...L.button, x: L.markTo ?? L.button.x } }, count, at, shift);
+    const byI = new Map(plain.map((p) => [p.i, p])), out = [];
+    for (const q of far) { const p = byI.get(q.i); byI.delete(q.i); if (p) out.push({ ...q, x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t, r: p.r + (q.r - p.r) * t, off: p.off + (q.off - p.off) * t }); else if (t >= 0.5) out.push(q); }
+    if (t < 0.5) for (const p of byI.values()) out.push(p);
+    return out.sort((a, b) => a.i - b.i);
+  }
   const s = L.scale || 1, step = slotPx(L), out = [], run = curve(L, -90, 90, L.lineOff, 120);
   if (L.home) { // a line chosen (30.11.): every take left of the button, along its whole way back to the window's left side
     const way = chosenRun(L), len = way.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - way[i][0], p[1] - way[i][1]), 0);
@@ -326,7 +347,7 @@ export function timeline(L, take, ms, zoom = 1) {
  */
 export function markedButton(L, w, t = 1) {
   const to = Math.max(L.button.x, Math.min(L.cx + L.rx - L.ring, w - L.ring - 6 * L.k));
-  return { ...L, button: { ...L.button, x: L.button.x + (to - L.button.x) * t }, home: L.button, mark: t };
+  return { ...L, button: { ...L.button, x: L.button.x + (to - L.button.x) * t }, home: L.button, mark: t, markTo: to };
 }
 
 /** The shortest stillness after which a take ends (26.11., user: at least 1 s). */
