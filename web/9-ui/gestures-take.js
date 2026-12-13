@@ -42,7 +42,7 @@ import { SPACE, shownView, mapHexes, mapGlobe } from './paint-over.js';
 import { globeTurn } from './dune-map.js';
 import { showWave, stopWave } from './map-wave.js';
 import { MAP_RES, resSeen } from './dune-map.js';
-import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, edgeOf, railsOpen, openRail, closeZone, openCell, LADDERS, LIGHT, STRONG, movedLetters } from './similar-zoom.js';
+import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, edgeOf, railsOpen, openRail, closeZone, openCell, LADDERS, LIGHT, STRONG, CLOSE, movedLetters } from './similar-zoom.js';
 import { arrange, layoutOf, arrangementOf, TURN, strandLines, withLantern } from './similar-arrange.js';
 import { dragTurn, snap as snapFace, twistOf } from './graph-space.js';
 import { watchHand, commandOf } from './graph-hand.js';
@@ -85,10 +85,20 @@ export function gesturesOf(A) {
     if (!text) return el.blur();
     Promise.resolve(A.similar.chooseWritten?.(text)).then((ok) => { if (ok) { el.value = ''; el.blur(); navigator.vibrate?.(8); } else A.shake?.('context'); });
   });
+  // the capsule of the button spread upright (who-peek.js) while it grows; any other touch, or the pinch going elsewhere,
+  // takes it away – before 13.12. it stayed, dashed, when its end came to another branch or the touch was cancelled
+  let peeking = false;
+  const unpeek = () => { peeking = false; peekEnd(document.querySelector('#fly'), false); };
   let shutByPinch = false;
   const SHUT = 0.75; // a squeeze below this in one go closes the sharing menu
   const MAP_SHUT = 0.4; // the map: only a squeeze this far in one go closes it, less zooms (02.12., user: „die Spanne größer … erst wenn ich ganz weit zusammenzoome“)
   function onEvent(ev, e) {
+    if (peeking && ev.type !== 'pinch') unpeek();
+    const r = route(ev, e);
+    if (peeking && ev.type === 'pinch' && ev.phase === 'end') unpeek(); // its end went to another branch
+    return r;
+  }
+  function route(ev, e) {
     if (/^(direct|dword|dsign):/.test(ev.role ?? '')) return A.direct?.gesture(ev) ?? null; // a bubble of a direct connection at the top, or one of her words (30.11.)
     if (shutByPinch) { if (ev.type === 'pinch') { if (ev.phase === 'end') shutByPinch = false; return null; } shutByPinch = false; } // the rest of the squeeze that closed the menu zooms nothing behind it
     if (A.st.share && !(A.data.overShare && A.st.filters.full)) return sharing(ev, e); // the map opened from the row in the menu (08.12.): its own gestures
@@ -128,7 +138,7 @@ export function gesturesOf(A) {
     if (panning(ev)) return panBy(ev, 'drag');
     if (onLine(r) && (ev.type === 'drag' || ev.type === 'swipe' || ev.type === 'drag-end')) return pull(ev); // the line follows the finger (17.11.)
     const endsTyping = A.st.typing && ev.type === 'tap' && !inRow(r);
-    if (endsTyping) say.blur(); // a tap anywhere else takes over what is written (blur commits), then does what it does
+    if (endsTyping) A.endTyping(); // a tap anywhere else takes over what is written (blur commits), then does what it does
     if (r === 'strand:a' && (ev.type === 'drag' || ev.type === 'swipe' || ev.type === 'drag-end')) return flowDrag(ev); // the audio arc dragged onto the context arc = Whisper on/off (26.11.)
     if (r === 'button') return button(ev);
     if (ev.type === 'double' && r === 'single' && A.notePage?.shown()) return A.notePage.turn(); // a note shown single, tapped twice: its outline ↔ as written (05.12.)
@@ -579,6 +589,7 @@ export function gesturesOf(A) {
       if (ev.phase !== 'end') return null;
       const f = A.st.filters;
       const isOpen = railsOpen(f).includes(outer); // 10.12. (user: „spezifischer öffnen und schließen“): shut = a strong spread opens it · open = a light zoom steps it
+      if (isOpen && ev.scale < CLOSE) return closeRail(outer); // 13.12. (user: „durch starkes zusammenzommen der Leisten … die leisten schließen“): squeezed below half in one go = shut, from any step
       if (isOpen ? Math.abs(ev.scale - 1) > LIGHT : ev.scale > 1 + STRONG) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, outer, ev.scale), f, A.data.entries ?? []) }); }
       return null;
     }
@@ -604,6 +615,7 @@ export function gesturesOf(A) {
         if (held && ev.scale > 1.12) return openPart(held); // spread on a cell or an area = only what is in it (28.11.)
         const f = A.st.filters, rails = railsOpen(f), active = f.open && f.open !== 'template' ? f.open : null;
         const onRail = [a, b].map((x) => railOf(x ?? '')).find((z) => z && rails.includes(z));
+        if (onRail && ev.scale < CLOSE) return closeRail(onRail); // squeezed strongly on an open rail (13.12.): it shuts, whatever step it showed
         if (onRail && !spreadAcross(ev.at, ev.now) && (ev.scale > 1 + LIGHT || ev.scale < 1 - LIGHT)) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, onRail, ev.scale), f, A.data.entries ?? []) }); } // on an open rail (06.12., user: „auf der datumsliste leicht zusammenzoome … zusammenclustert … auseinander wieder auseinander“): squeezed = coarser, spread = finer; over everything: spread across, or held
         const sb = L.similarBox, sideW = Math.max(44 * L.k, sb.w * 0.15), lowSide = ev.centre.y > sb.y + sb.h && ev.centre.y < (L.bottom ?? innerHeight) ? (ev.centre.x < sb.x + sideW ? 'initial' : ev.centre.x > sb.x + sb.w - sideW ? 'date' : null) : null;
         const edge = zoneOf(sb, ev.centre, L.k) ?? lowSide; // at the outer edge further down too, beside the take (02.12., user: „auch wenn ich weiter unten aufzoome“)
@@ -636,7 +648,8 @@ export function gesturesOf(A) {
     // Across stays what it was: a take opens as its clip, the empty button shows its two times.
     if ((onButton || emptyButton || whoInFull) && A.st.rec === 'idle' && upright && !wide && !zooming && !A.calm?.setting && A.st.wide < 0.02 && !A.st.share) {
       const fly = document.querySelector('#fly');
-      if (ev.phase !== 'end') { peek(fly, L, ev.scale); return null; } // the button stretches along the fingers, what opens shows (30.11.)
+      if (ev.phase !== 'end') { peeking = true; peek(fly, L, ev.scale); return null; } // the button stretches along the fingers, what opens shows (30.11.)
+      peeking = false;
       const opens = ev.scale > OPEN_AT;
       if (opens) openFrom(document.querySelector('#sharing'), L); // before it shows: one movement out of the button, not its rise and then this (01.12.); from the capsule's size, so it is read before the capsule goes (02.12.)
       peekEnd(fly, opens);
@@ -644,6 +657,7 @@ export function gesturesOf(A) {
       return openWho(whoMeaning());
       return r;
     }
+    if (peeking) unpeek(); // the pinch turned into something else on the way (13.12., user: „auf dem Button noch eine vertikale Öffnung gestrichelt … Weg“): the capsule goes
     if (A.calm && (A.calm.setting || (emptyButton && !wide && !zooming && A.st.wide < 0.02)) && A.calm.pinch(ev)) return null; // the empty button: its two times (calm.js)
     if (onButton && count(A.st) && !live(A.st)) { // the button holds a take: it opens as its clip
       // open, both fingers on one side of the mark (20.11.): finer or coarser in time; on both sides: cut or close
@@ -832,8 +846,9 @@ export function gesturesOf(A) {
     say.dataset.sel = String(1 + Math.max(0, Math.min(word.length, at)));
     say.setSelectionRange?.(Number(say.dataset.sel), Number(say.dataset.sel));
   }
-  function openTyping(role, ev = null) {
+  function openTyping(role, ev = null, at = undefined) {
     const o = A.st.onboard;
+    A.data.openedAt = performance.now(); // a blur within FRESH_MS of this is the browser's, not mine (app.js)
     if (o.on && !o.dropped && !o.name) A.dispatch({ type: 'onboard', patch: { dropped: true } });
     if (A.st.typing && say.value.replace(ZW, '').trim()) commit(); // a second tap while writing: what is written stays where it was, the caret moves on
     const take = !live(A.st) && !o.on ? A.st.lines.at(-1)?.takes[A.st.at] : null; // an earlier take in the button: its own context is written (21.11.)
@@ -841,11 +856,15 @@ export function gesturesOf(A) {
     if (!take) A.data.edit = null;
     A.data.join = null; // a tap: the next word is a take of its own
     const open = !take && !A.data.edit && openAt(A.st.context); // a bracket left open in front (26.11.): writing goes on inside it
-    A.dispatch({ type: 'caret', at: caretOf(role) ?? (open ? { how: 'in', at: open } : null) });
+    A.dispatch({ type: 'caret', at: at !== undefined ? at : caretOf(role) ?? (open ? { how: 'in', at: open } : null) });
     A.dispatch({ type: 'typing', on: true });
     say.value = ZW; A.data.typing = ''; delete say.dataset.sel; // the mark lets an empty field still feel Backspace (Android keyboards send no key there)
-    if (document.activeElement !== say) say.focus({ preventScroll: true });
-    if (document.activeElement !== say) say.dataset.want = '1'; // iOS (30.11.): no keyboard from pointerup – app.js tries again at touchend and click
+    // iOS (13.12., user: „Die Tastatur öffnet sich nicht … erscheint kurz das grüne Chip und wieder weg“): focused at pointerup
+    // the keyboard stayed away and the touch's own click took the focus again – during a touch the focus waits for its end
+    // (app.js wanted: touchend, click); a key of a keyboard of its own focuses at once
+    const wait = A.data.touching && A.ios;
+    if (!wait && document.activeElement !== say) say.focus({ preventScroll: true });
+    if (document.activeElement !== say) say.dataset.want = '1';
     say.setSelectionRange?.(1, 1);
     // a word tapped (06.12.): it goes into the field, the caret at the letter under the finger – changed there, it comes back
     const slot = o.on ? typingSlot(o) : null, mine = slot === 'name' ? o.name : slot === 'own' ? o.own : '';
@@ -854,7 +873,27 @@ export function gesturesOf(A) {
       const r = pickUp(textNow(), pathOf(role));
       if (r) { setText(r.text); A.dispatch({ type: 'caret', at: r.caret }); A.data.join = r.join ? r.caret : null; intoField(r.word, tapOffset(ev, r.word)); }
     }
+    const keys = A.data.keyBuffer; // letters typed on a keyboard of its own before the field was open (keyed below)
+    if (keys) { A.data.keyBuffer = ''; const sel = Number(say.dataset.sel ?? say.value.length); say.value = say.value.slice(0, sel) + keys + say.value.slice(sel); say.dataset.sel = String(sel + keys.length); say.setSelectionRange?.(sel + keys.length, sel + keys.length); say.dispatchEvent(new Event('input')); }
     if (o.on) A.syncOnboard();
+  }
+  /**
+   * A key on a keyboard of its own (13.12., user: „Bei iPadOS oder generell wenn Tastatur soll sobald geschrieben wird in den
+   * Context Strand geschrieben werden wo gerade aktiv … wo der Cursor in der Schachtelung im Takefenster oder in similar
+   * (Double view)“): a letter typed while nothing is written opens the writing where it last stood – the same bracket,
+   * the same point in it, when the context is still as it was then (A.data.lastCaret, app.js); else where a tap on the
+   * row writes. The single view shows one of my own takes: its context is written (as a tap on its words). The letter is
+   * the first one in the field. → true when the key was taken.
+   */
+  function keyed(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || [...(e.key ?? '')].length !== 1) return false; // only a letter, a digit, a sign, a space
+    if (A.st.typing || A.st.share || A.st.rec === 'recording' || A.open?.asking) return false;
+    e.preventDefault();
+    A.data.keyBuffer = (A.data.keyBuffer ?? '') + e.key;
+    if (A.st.similar === 'single' && isOwn(picked())) { say.focus({ preventScroll: true }); changeOwn(picked()).then(() => { if (!A.st.typing) { A.data.keyBuffer = ''; say.blur(); } }); return true; } // focused in the key's own moment: after the await the browser may refuse it
+    const c = A.data.lastCaret, still = c && !c.edit && c.text === A.st.context && live(A.st) && !A.st.onboard.on;
+    openTyping('context', null, still ? c.at : undefined);
+    return true;
   }
   /** Backspace with nothing typed (21.11.): the last word before the caret goes. */
   function backspace() {
@@ -1717,5 +1756,5 @@ export function gesturesOf(A) {
     return null;
   }
 
-  return { onEvent, commit, backspace, finish, typed, handFollow };
+  return { onEvent, commit, backspace, finish, typed, handFollow, keyed };
 }

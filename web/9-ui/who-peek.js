@@ -32,7 +32,7 @@ export function peek(root, L, scale) {
     el.className = 'who-peek';
     root.appendChild(el);
   }
-  const d = 2 * b.r, w = d + (Math.max(d, 104 * (L.k ?? 1)) - d) * Math.min(1, 2 * p), h = d * (1 + 2.2 * p); // wider first, then taller
+  const e = 1 - (1 - p) ** 2, d = 2 * b.r, w = d + (Math.max(d, 104 * (L.k ?? 1)) - d) * e, h = d * (1 + 2.2 * e); // 13.12. (user: „smooth sowohl nach oben und unten gleichzeitig weiten ohne gestrichelte Umrandung“): wider and taller together, up and down from the button's middle, easing out
   Object.assign(el.style, { left: `${b.x - w / 2}px`, top: `${b.y - h / 2}px`, width: `${w}px`, height: `${h}px`, borderRadius: `${w / 2}px` });
   el.classList.toggle('ready', ready);
 }

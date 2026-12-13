@@ -438,12 +438,13 @@ video::-webkit-media-controls { display: none !important; }
 .menu-note { left: 0; right: 0; bottom: 92px; color: var(--mut); font-size: 13px; text-align: center; }
 
 /* onboarding: the next thing pulses, a pale point shows the gesture */
-.hint-ring { fill: none; stroke: var(--rc-stroke); stroke-width: 3; animation: breathe 1.6s ease-in-out infinite; }
+.hint-ring { fill: none; stroke: var(--rc-stroke); stroke-width: 1.5; opacity: .35; animation: hint-breathe 4s ease-in-out infinite; } /* 13.12. (user: „Der blinkende onboarding Punkt geht mir auf Keks dezenter“): a thin ring breathing slowly, the point shows its gesture three times, then the ring alone */
 .hint { fill: var(--rc-stroke); opacity: 0; transform-box: fill-box; transform-origin: center; }
-.hint.tap { animation: hint-tap 1.6s ease-out infinite; }
-.hint.swipe-left, .hint.swipe-up, .hint.drag-down, .hint.spread { animation: hint-move 1.8s ease-in-out infinite; }
-@keyframes hint-tap { 0% { opacity: 0; transform: scale(1.6); } 30% { opacity: .6; transform: scale(1); } 100% { opacity: 0; transform: scale(1); } }
-@keyframes hint-move { 0% { opacity: 0; transform: none; } 20% { opacity: .6; transform: none; } 80% { opacity: .6; transform: translate(var(--dx), var(--dy)); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
+.hint.tap { animation: hint-tap 3.2s ease-out 3; }
+.hint.swipe-left, .hint.swipe-up, .hint.drag-down, .hint.spread { animation: hint-move 3.6s ease-in-out 3; }
+@keyframes hint-breathe { 50% { opacity: .15; } }
+@keyframes hint-tap { 0% { opacity: 0; transform: scale(1.3); } 30% { opacity: .3; transform: scale(1); } 100% { opacity: 0; transform: scale(1); } }
+@keyframes hint-move { 0% { opacity: 0; transform: none; } 20% { opacity: .3; transform: none; } 80% { opacity: .3; transform: translate(var(--dx), var(--dy)); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
 @keyframes appear { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes sheet-up { from { transform: translateY(20%); opacity: 0; } to { transform: none; opacity: 1; } }
 .shake { animation: shake .35s ease-in-out; } @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
@@ -518,8 +519,8 @@ video::-webkit-media-controls { display: none !important; }
 .fly-chip { position: absolute; pointer-events: none; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
 .fly-ring { position: absolute; border-radius: 50%; border: 3px solid var(--b-next); pointer-events: none; opacity: 0; }
 /* the button spread upright (who-peek.js, 30.11.): a capsule along the fingers, then wer grows out of the button */
-.who-peek { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: 18% 0; border: 2.5px dashed var(--rc-stroke); background: color-mix(in srgb, var(--paper) 88%, transparent); pointer-events: none; overflow: hidden; }
-.who-peek.ready { border-style: solid; border-color: var(--b-next); box-shadow: 0 0 0 4px color-mix(in srgb, var(--rc-stroke) 30%, transparent); }
+.who-peek { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: 18% 0; border: 0; background: color-mix(in srgb, var(--rc) 55%, transparent); pointer-events: none; overflow: hidden; transition: left .08s linear, top .08s linear, width .08s linear, height .08s linear, background-color .2s; } /* 13.12.: no edge, a soft coral that widens up and down at once */
+.who-peek.ready { background: color-mix(in srgb, var(--rc) 85%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--rc-stroke) 22%, transparent); }
 #sharing.from-button { animation: who-open .36s cubic-bezier(.25,.7,.35,1); }
 @keyframes who-open { from { clip-path: circle(var(--or, 0px) at var(--ox, 50%) var(--oy, 50%)); opacity: .9; } to { clip-path: circle(var(--rr, 150vmax) at var(--ox, 50%) var(--oy, 50%)); opacity: 1; } }
 /* a direct connection (direct.js, 30.11.): one bubble per device at the left edge – the swarm's bubble (.sw below): her name in it, her picture live, her last words beside it */

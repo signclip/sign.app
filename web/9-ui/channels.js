@@ -8,7 +8,7 @@
 //                      a short utterance that stands alone and begins with the call word („Sign links“, „Sign
 //                      speichern“; 5-take/voice.js) – also while a take records. What was said as a command is kept in
 //                      A.data.said and taken out of the take's words (heard.js finish).
-//              hands   while nothing records and the picture is live: each hand a finger in the air where it points –
+//              hands   (off since 13.12., A.settings.hands = true turns them on) while nothing records and the picture is live: each hand a finger in the air where it points –
 //                      a cursor shows; thumb and index together and resting = down, moved = dragged, let go = up; two
 //                      hands = two fingers (6-compute/air.js AirPointer → swipe.js → A.touch, the finger's own handler).
 //                      So Similar, its rails, the lagoon arranged in one to four senses, its cells and the sharing
@@ -156,7 +156,9 @@ export function channelsOf(A, {
   // down; moved = dragged; let go = lifted; two hands = two fingers. The finger's own classifier (swipe.js) says tap,
   // hold, swipe, drag or pinch, and the same handler as for a finger acts (A.touch) – on the button, the rails, the
   // lagoon and its zones, the sharing menu, everywhere.
-  const handsWanted = () => !s.handsFailed && A.st.rec === 'idle' && A.st.strands.v && visible() && Boolean(A.take?.camera) && A.computed?.state?.status !== 'computing';
+  // 13.12. (user: „Die erkennung der Finger mit blauem Punkt entfernen als Option in todo legen“): off – on only with
+  // A.settings.hands === true (TODO take · hands); the hand that turns the graph (graph-hand.js) stays
+  const handsWanted = () => A.settings?.hands === true && !s.handsFailed && A.st.rec === 'idle' && A.st.strands.v && visible() && Boolean(A.take?.camera) && A.computed?.state?.status !== 'computing';
   async function handsOn() {
     const mirrored = (A.settings.facing ?? 'user') === 'user';
     if (s.hands) { // loaded before: a fresh task (its clock starts anew), nothing of before follows

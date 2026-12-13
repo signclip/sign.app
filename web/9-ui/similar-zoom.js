@@ -96,7 +96,8 @@ export const LIGHT = 0.05;
 /**
  * Opening a rail by zooming wants a strong spread at its edge (10.12., user: „die Metadatenauswahl soll sich spezifischer
  * öffnen und schließen lassen“ → „Tippen + kräftiger Zoom am Rand“): ≥ 30 % apart. A light zoom only steps a rail that
- * is open; shut it goes by a tap on its sign or squeezed far on the rail itself (CLOSE).
+ * is open; shut it goes by a tap on its sign or squeezed far on the rail itself (CLOSE: below 50 % in one go – since 13.12.
+ * from any step, user: „durch starkes zusammenzommen der Leisten … die leisten schließen“; gestures-take.js closeRail).
  */
 export const STRONG = 0.3;
 export const CLOSE = 0.5;
@@ -130,10 +131,21 @@ export function zoomZone(f, zone, scale) {
   return { ...f, value, group: { by: zone, level }, cross: level < ladder.length ? c : null, ...(f.more && level >= ladder.length ? { more: [] } : {}), ...rails };
 }
 
-/** A sense's sign tapped while its rail is shut (28.11.): the rail opens beside the others. The lagoon bundled by another sense stays as it is; else it lies one by one, sorted by this one (as before). → filters */
+/**
+ * A sense's sign tapped while its rail is shut (28.11.): the rail opens beside the others. 13.12. (user: „Bei geöffneten
+ * leisten/metadatenauswahl … genau diese für die Lagoon nutzen“): the lagoon is arranged by exactly the rails that are
+ * open – the first alone = one by one, sorted by it (as before); each further one joins as the next sense at its finest
+ * step (the first is bundled at its finest then, so both can arrange), up to four (2 + MORE). A sense of a rail that is
+ * shut (the date bundling all takes by itself) leaves; who (from the button) stays. → filters
+ */
 export function openRail(f, zone) {
-  if (!bundled(f.group) || f.group.by === zone) return zoomZone(f.group?.by === zone ? { ...f, group: null } : f, zone, 1.2);
-  return { ...f, open: zone, opened: [...railsOpen(f).filter((z) => z !== zone), zone] };
+  const opened = [...railsOpen(f).filter((z) => z !== zone), zone];
+  const senses = [f.group, f.cross, ...(f.more ?? [])].filter((x) => x && LADDERS[x.by] && x.by !== 'template' && (!RAILED.includes(x.by) || opened.includes(x.by)));
+  if (senses.some((x) => x.by === zone)) return { ...f, open: zone, opened };
+  if (!senses.length) return zoomZone({ ...f, group: null, cross: null, ...(f.more ? { more: [] } : {}) }, zone, 1.2);
+  const finest = (by) => LADDERS[by].length - 1;
+  const [group, cross = null, ...more] = [bundled(senses[0]) ? senses[0] : { by: senses[0].by, level: finest(senses[0].by) }, ...senses.slice(1), { by: zone, level: finest(zone) }].slice(0, 2 + MORE);
+  return { ...f, group, cross, more, open: zone, opened };
 }
 
 /** A sense's rail shut: what was chosen on it stays chosen; the lagoon is no longer arranged by it (the second sense becomes the first). → filters */

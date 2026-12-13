@@ -410,14 +410,21 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     if (full.w !== innerWidth) { full.w = innerWidth; full.h = 0; } // turned: measured anew
     const vv = globalThis.visualViewport, seen = Math.min(innerHeight, vv ? vv.height + vv.offsetTop : innerHeight);
     const typing = document.activeElement === $('#say');
-    if (!typing || seen > full.h) full.h = Math.max(full.h, innerHeight);
-    return Math.max(0, Math.round(full.h - seen), typing ? A.data.nativeKeyboard ?? 0 : 0);
+    // 13.12. (user: tablet upright, Similar open: „das takefenster so weit nach unten wie möglich · Nur wenn Tastatur offen die
+    // darunter“): nothing written = no keyboard – a browser bar that came or went no longer lifts the take as if one were up
+    if (!typing) { full.h = innerHeight; return 0; }
+    if (seen > full.h) full.h = Math.max(full.h, innerHeight);
+    return Math.max(0, Math.round(full.h - seen), A.data.nativeKeyboard ?? 0);
   };
   // The APK (20.11.): with the margins for edge to edge the web view never shrinks for the keyboard; Capacitor's Keyboard
   // plugin says how tall it is (CSS px, with the navigation bar below it: the row sits a little higher, never covered).
   const nativeKeyboard = (px) => { A.data.nativeKeyboard = px; keyboardNow(); };
-  globalThis.Capacitor?.Plugins?.Keyboard?.addListener?.('keyboardWillShow', (e) => nativeKeyboard(e?.keyboardHeight ?? 0));
-  globalThis.Capacitor?.Plugins?.Keyboard?.addListener?.('keyboardWillHide', () => { nativeKeyboard(0); if (A.st.typing) $('#say').blur(); }); // closed by Android (back, swipe): done writing
+  // closed by the system (back, swipe): done writing – only a keyboard that was really there (13.12.: an iPad with a keyboard
+  // of its own shows and hides only its short bar, and a hide followed at once by a show is the keyboard changing)
+  const SOFT_KEYBOARD_PX = 150; // below this it is the bar above a keyboard of its own, above it a keyboard on the screen
+  let hideSoon = 0;
+  globalThis.Capacitor?.Plugins?.Keyboard?.addListener?.('keyboardWillShow', (e) => { clearTimeout(hideSoon); const px = e?.keyboardHeight ?? 0; if (px > SOFT_KEYBOARD_PX) A.data.softShown = true; nativeKeyboard(px); });
+  globalThis.Capacitor?.Plugins?.Keyboard?.addListener?.('keyboardWillHide', () => { nativeKeyboard(0); clearTimeout(hideSoon); if (A.data.softShown) hideSoon = setTimeout(() => { A.data.softShown = false; if (A.st.typing && !(A.data.nativeKeyboard > 0)) A.endTyping(); }, 300); });
   const size = () => { if (A.st.keyboard) A.data.keyboardSeen = A.st.keyboard; return within({ w: innerWidth, h: full.h || innerHeight, keyboard: A.st.keyboard, keyboardSeen: A.data.keyboardSeen ?? 0 }, edges); }; // above the home bar, clear of the notch (safe.js, 28.11.); the keyboard as last seen: where the rails end (layout.js takeLayout, 02.12.)
   /** A take's own context in the row: every word in the colour of the take now (it is one take, 21.11.). */
   const asNow = (n) => (n.take ? { ...n, tone: 'now', words: n.words.map((w) => ({ ...w, tone: 'now' })) } : { ...n, head: (n.head ?? []).map((w) => ({ ...w, tone: 'now' })), children: n.children.map(asNow) });
@@ -656,20 +663,41 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     if (!A.st.onboard.on && /[\s()]/.test(now)) { now = g.typed(now); say.value = ZW + now; say.setSelectionRange?.(say.value.length, say.value.length); } // a word ends at a space or bracket: a chip at once (22.11.)
     A.data.typing = now; A.similar.refresh(); A.paint();
   });
-  say.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); say.blur(); } }); // Enter = done: the keyboard goes, blur commits
+  say.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); A.endTyping(); } }); // Enter (and Escape on a keyboard of its own) = done: the keyboard goes, blur commits
+  // a keyboard of its own (iPad, a laptop; 13.12.): a letter typed while nothing has the focus is written into the context
+  // where the caret last stood (gestures-take.js keyed); a field of its own (thoughts, the map's line) keeps its keys
+  document.addEventListener('keydown', (e) => { const el = document.activeElement; if (el && el !== document.body && el !== say && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return; if (el?.isContentEditable) return; if (el !== say && g.keyed(e)) A.calm.poke(); });
   // iOS Safari (30.11., user: "die Tastatur erscheint im Browser nicht direkt"): the keyboard only comes from a focus inside the
-  // touch's own end or its click; openTyping marks the wish when its focus did not take, this keeps it.
-  const wanted = () => { if (say.dataset.want && document.activeElement !== say) { say.focus({ preventScroll: true }); const at = Number(say.dataset.sel ?? say.value.length); say.setSelectionRange?.(at, at); } if (document.activeElement === say) delete say.dataset.want; };
+  // touch's own end or its click; openTyping waits for it during a touch on iOS (13.12.) and marks the wish, this keeps it.
+  A.ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); // iPadOS says Mac
+  let untouch = 0;
+  document.addEventListener('touchstart', () => { clearTimeout(untouch); A.data.touching = true; }, true); // early: before the touch's own handlers
+  const wanted = (e) => {
+    if (e?.type === 'touchend') { clearTimeout(untouch); untouch = setTimeout(() => { A.data.touching = false; }, 60); } // pointerup may come right after touchend: it still waits
+    if (say.dataset.want && A.st.typing && document.activeElement !== say) { say.focus({ preventScroll: true }); const at = Number(say.dataset.sel ?? say.value.length); say.setSelectionRange?.(at, at); }
+    if (document.activeElement === say || !A.st.typing) delete say.dataset.want;
+  };
   for (const t of ['touchend', 'click']) document.addEventListener(t, wanted, true);
-  say.addEventListener('blur', () => delete say.dataset.want);
+  // a blur within FRESH_MS of opening is the browser's (13.12.: iOS gave the focus away again with the touch's own click,
+  // the green chip came and went): writing stays open, the next touch's end focuses again. Mine go through A.endTyping.
+  const FRESH_MS = 800;
+  let ending = false, wordsBefore = null; // wordsBefore: what the take now held when writing began: what is new goes to everyone connected directly (30.11.)
+  /** Writing done: what is written is kept (as the blur always did), the keyboard goes. Also when the field lost its focus already. */
+  const doneTyping = () => {
+    g.commit(); A.data.lastCaret = { at: A.st.caret, text: A.st.context, edit: Boolean(A.data.edit) }; // where a keyboard of its own writes on (keyed)
+    A.dispatch({ type: 'typing', on: false }); g.finish();
+    if (A.direct?.open().length && wordsBefore && !A.st.onboard.on) A.direct.words(nowWords(A.st.context, A.st.sticky).map((w) => w.text).filter((w) => !wordsBefore.has(w)));
+    wordsBefore = null; delete say.dataset.want;
+  };
+  A.endTyping = () => { if (!A.st.typing && document.activeElement !== say) return; ending = true; if (document.activeElement === say) say.blur(); ending = false; if (A.st.typing) doneTyping(); };
   // no zoom of the whole view in the browser (30.11., user: on iOS everything moved): Safari ignores user-scalable=no for pinches
   for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
   document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 || (e.scale ?? 1) !== 1) e.preventDefault(); }, { passive: false });
-  let wordsBefore = null; // what the take now held when writing began: what is new goes to everyone connected directly (30.11.)
-  say.addEventListener('focus', () => { wordsBefore = new Set(nowWords(A.st.context, A.st.sticky).map((w) => w.text)); });
-  say.addEventListener('blur', () => { g.commit(); A.dispatch({ type: 'typing', on: false }); g.finish();
-    if (A.direct?.open().length && wordsBefore && !A.st.onboard.on) A.direct.words(nowWords(A.st.context, A.st.sticky).map((w) => w.text).filter((w) => !wordsBefore.has(w)));
-    wordsBefore = null; });
+  say.addEventListener('focus', () => { wordsBefore ??= new Set(nowWords(A.st.context, A.st.sticky).map((w) => w.text)); });
+  say.addEventListener('blur', () => {
+    if (!ending && A.st.typing && performance.now() - (A.data.openedAt ?? 0) < FRESH_MS && document.visibilityState === 'visible') { say.dataset.want = '1'; return; }
+    if (A.st.typing) doneTyping(); else wordsBefore = null;
+  });
   const keyboardNow = () => { const px = measure(); if (px !== A.st.keyboard) A.dispatch({ type: 'keyboard', px }); else A.paint(); };
   globalThis.visualViewport?.addEventListener('resize', keyboardNow);
   globalThis.visualViewport?.addEventListener('scroll', keyboardNow);
@@ -677,7 +705,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   addEventListener('resize', () => { edges = insets(); keyboardNow(); paintSharing(); });
   // Android's back button (native app; also lost in the rewrite): one step back — typing, the sharing menu's lists, the menu, Similar — then the app goes to the background
   globalThis.Capacitor?.Plugins?.App?.addListener?.('backButton', () => {
-    if (A.st.typing) return say.blur();
+    if (A.st.typing) return A.endTyping();
     if (A.st.share) return A.engine?.back?.() ? null : A.engine?.show(false);
     if (A.st.filters.full) return A.dispatch({ type: 'filters', filters: { ...A.st.filters, full: null } }); // a sense over everything: back to its rail (26.11.)
     if (A.st.similar !== 'closed' && A.st.similar !== 'single' && A.st.filters.open) return A.dispatch({ type: 'filters', filters: { ...A.st.filters, open: null, group: null, value: { ...A.st.filters.value, bundle: undefined } } }); // an open rail first (26.11.)
