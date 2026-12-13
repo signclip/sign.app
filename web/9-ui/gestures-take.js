@@ -42,7 +42,7 @@ import { SPACE, shownView, mapHexes, mapGlobe } from './paint-over.js';
 import { globeTurn } from './dune-map.js';
 import { showWave, stopWave } from './map-wave.js';
 import { MAP_RES, resSeen } from './dune-map.js';
-import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, edgeOf, railsOpen, openRail, closeZone, openCell, LADDERS, LIGHT, STRONG, CLOSE, movedLetters } from './similar-zoom.js';
+import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, edgeOf, railsOpen, openRail, closeZone, openCell, LADDERS, LIGHT, STRONG, CLOSE, zoomFar, movedLetters } from './similar-zoom.js';
 import { arrange, layoutOf, arrangementOf, TURN, strandLines, withLantern } from './similar-arrange.js';
 import { dragTurn, snap as snapFace, twistOf } from './graph-space.js';
 import { watchHand, commandOf } from './graph-hand.js';
@@ -101,7 +101,7 @@ export function gesturesOf(A) {
   function route(ev, e) {
     if (/^(direct|dword|dsign):/.test(ev.role ?? '')) return A.direct?.gesture(ev) ?? null; // a bubble of a direct connection at the top, or one of her words (30.11.)
     if (shutByPinch) { if (ev.type === 'pinch') { if (ev.phase === 'end') shutByPinch = false; return null; } shutByPinch = false; } // the rest of the squeeze that closed the menu zooms nothing behind it
-    if (A.st.share && !(A.data.overShare && A.st.filters.full)) return sharing(ev, e); // the map opened from the row in the menu (08.12.): its own gestures
+    if (A.st.share && !(A.data.overShare && A.st.filters.full) && !onShareRail(ev)) return sharing(ev, e); // the map opened from the row in the menu (08.12.): its own gestures · the letters' and the date's rail beside the menu (13.12.): theirs, as in Similar
     if (A.cove?.owns(ev) && !(ev.type === 'pinch' && edgeOf(ev.at, innerWidth, A.L?.k ?? 1))) return A.cove.gesture(ev); // cove (05.12.): scroll, zoom across, the overview, a card = its takes; two fingers upright at the screen's edge = the letters' or the date's rail (06.12.)
     if (ev.type === 'drag' && inRow(ev.role ?? '')) rowAt = { x: ev.x, y: ev.y }; else if (ev.type === 'tap' || ev.type === 'drag-end') rowAt = null;
     if (inGraph(ev)) { const done = graphTurn(ev); if (done !== undefined) return done; } // the graph in space turned (28.11.)
@@ -590,7 +590,7 @@ export function gesturesOf(A) {
       const f = A.st.filters;
       const isOpen = railsOpen(f).includes(outer); // 10.12. (user: „spezifischer öffnen und schließen“): shut = a strong spread opens it · open = a light zoom steps it
       if (isOpen && ev.scale < CLOSE) return closeRail(outer); // 13.12. (user: „durch starkes zusammenzommen der Leisten … die leisten schließen“): squeezed below half in one go = shut, from any step
-      if (isOpen ? Math.abs(ev.scale - 1) > LIGHT : ev.scale > 1 + STRONG) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, outer, ev.scale), f, A.data.entries ?? []) }); }
+      if (isOpen ? Math.abs(ev.scale - 1) > LIGHT : ev.scale > 1 + STRONG) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: zoomFar(f, outer, ev.scale, A.data.entries ?? []) }); }
       return null;
     }
     const arcRole = [a, b].find((x) => x?.startsWith('strand:'));
@@ -616,7 +616,7 @@ export function gesturesOf(A) {
         const f = A.st.filters, rails = railsOpen(f), active = f.open && f.open !== 'template' ? f.open : null;
         const onRail = [a, b].map((x) => railOf(x ?? '')).find((z) => z && rails.includes(z));
         if (onRail && ev.scale < CLOSE) return closeRail(onRail); // squeezed strongly on an open rail (13.12.): it shuts, whatever step it showed
-        if (onRail && !spreadAcross(ev.at, ev.now) && (ev.scale > 1 + LIGHT || ev.scale < 1 - LIGHT)) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, onRail, ev.scale), f, A.data.entries ?? []) }); } // on an open rail (06.12., user: „auf der datumsliste leicht zusammenzoome … zusammenclustert … auseinander wieder auseinander“): squeezed = coarser, spread = finer; over everything: spread across, or held
+        if (onRail && !spreadAcross(ev.at, ev.now) && (ev.scale > 1 + LIGHT || ev.scale < 1 - LIGHT)) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: zoomFar(f, onRail, ev.scale, A.data.entries ?? []) }); } // on an open rail (06.12., user: „auf der datumsliste leicht zusammenzoome … zusammenclustert … auseinander wieder auseinander“): squeezed = coarser, spread = finer; over everything: spread across, or held
         const sb = L.similarBox, sideW = Math.max(44 * L.k, sb.w * 0.15), lowSide = ev.centre.y > sb.y + sb.h && ev.centre.y < (L.bottom ?? innerHeight) ? (ev.centre.x < sb.x + sideW ? 'initial' : ev.centre.x > sb.x + sb.w - sideW ? 'date' : null) : null;
         const edge = zoneOf(sb, ev.centre, L.k) ?? lowSide; // at the outer edge further down too, beside the take (02.12., user: „auch wenn ich weiter unten aufzoome“)
         if (ev.scale > 1.12 && spreadAcross(ev.at, ev.now)) { // spread with a part across = the sense over everything; upright = its rail, as before (27.11.)
@@ -636,6 +636,14 @@ export function gesturesOf(A) {
         const zone = opens ?? (edge && rails.includes(edge) ? edge : null) ?? (edge === 'who' && ev.scale < 1 ? edge : null) ?? back;
         if (zone === 'who' && ev.scale > 1) return null; // who only at the button (28.11., user); squeezed at the lower edge = the lagoon bundled by who, as before
         if (zone) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, zone, ev.scale), f, A.data.entries ?? []) }); } // a step with everything in one bundle is passed over (29.11.)
+      }
+      // 13.12. (user: „In similar zoomen die Lagoon zoomen mit schachtelung“): a light zoom in the middle steps the lagoon's
+      // nesting – the rail touched last, else the sense it is bundled by – as far as the fingers went; a strong one
+      // (below 50 % or above 130 %), or one past the ladder's end, opens Similar full or closes it, as before
+      const fs = A.st.filters, sense = (A.st.similar === 'many' || A.st.similar === 'full') ? (railsOpen(fs).includes(fs.open) ? fs.open : fs.group?.by ?? null) : null;
+      if (sense && LADDERS[sense] && sense !== 'template' && Math.abs(ev.scale - 1) > LIGHT && ev.scale > CLOSE && ev.scale < 1 + STRONG) {
+        const g2 = zoomFar(fs, sense, ev.scale, A.data.entries ?? []), arr = (x) => JSON.stringify([x.group, x.cross ?? null, x.more ?? [], x.value?.bundle ?? null, x.value?.cell ?? null]);
+        if (arr(g2) !== arr(fs)) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: g2 }); }
       }
       const level = zoomed(A.st.similar, ev.scale);
       if (level !== A.st.similar) { navigator.vibrate?.(8); if (level !== 'closed') location.hash = level; } // Android back = closes (hashchange in app.js)
@@ -1683,13 +1691,19 @@ export function gesturesOf(A) {
     const { openChips } = await import('./open-ask.js');
     return openChips(A.open, { at: c ? { x: c.left + c.width / 2, y: c.top } : { x: innerWidth / 2, y: innerHeight / 2 }, say: A.t });
   }
+  /** A touch on the letters' or the date's rail while the sharing menu lies open (13.12.): the rails stay beside it, left and right (app.js shareRails). */
+  function onShareRail(ev) {
+    const rails = railsOpen(A.st.filters), roles = [ev.role, ...(ev.roles ?? [])].filter(Boolean);
+    return Boolean(A.L?.similarBox) && roles.some((x) => (/^(initial:|order:initial$|grip:initial$)/.test(x) && rails.includes('initial')) || (/^(period:|order:date$|grip:date$)/.test(x) && rails.includes('date'))) && !roles.some((x) => /^(sp:|card|hello|join|swarm:|way|dev:|add:)/.test(x));
+  }
   function sharing(ev, e) {
     const H = A.engine?.handlers, r = ev.role ?? ev.roles?.[0] ?? null;
     if (!H) return null;
     const on = (role) => H.down(fake(role));
     const deviceRole = (x) => (x?.startsWith('dev:') ? 'sp:0' : x);
     if (ev.type === 'tap' && r?.startsWith('duneto:')) return null; // the small ◎: it is drawn, not tapped (08.12.)
-    if (ev.type === 'tap' && r?.startsWith('grip:')) { A.data.overShare = true; return gripFull(r.slice(5)); } // the row of the senses in the menu (08.12.): as in Similar – ◎ = the map, over the swarm
+    if (ev.type === 'tap' && /^grip:(initial|date)$/.test(r ?? '')) return A.L?.similarBox ? grip(r.slice(5)) : (A.data.overShare = true, gripFull(r.slice(5))); // 13.12. (user: „Metadatenauswahl bei geöffnetem sharingpoint Anfangsbuchstaben Leiste und Dateleiste sollen links und rechts bleiben“): A and ▮ open and shut their rail beside the menu, as in Similar; Similar shut = over everything, as before
+    if (ev.type === 'tap' && r?.startsWith('grip:')) { A.data.overShare = true; return gripFull(r.slice(5)); } // the row of the senses in the menu (08.12.): as in Similar – ◎ = the map, over the swarm („Map kann sich darüber einblenden so wie Sharingpoint auch darüber kann“, 13.12.)
     if (ev.type === 'drag' && /^(grip:dune$|duneto:)/.test(r ?? '')) { A.data.drag = { from: r, x0: ev.x - ev.dx, y0: ev.y - ev.dy, x: ev.x, y: ev.y }; return A.paintSharing(); } // ◎ carried in an open swarm (08.12.)
     if ((ev.type === 'swipe' || ev.type === 'drag-end') && /^(grip:dune$|duneto:)/.test(A.data.drag?.from ?? r ?? '')) {
       const from = A.data.drag?.from ?? r; A.data.drag = null; A.paintSharing();

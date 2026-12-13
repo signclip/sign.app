@@ -67,6 +67,7 @@ export const LEVELS = ['closed', 'many', 'single', 'full'];
 export const MANY = 40;
 import { inArea, NO_DUNE } from './dune-map.js';
 import { parentCell } from './similar-range.js';
+import { fitsInitial } from './similar-zoom.js'; // 13.12.: the letters' runs, the leading word, the context
 
 export const FILTERS = ['v', 'x', 'a', 'date', 'initial', 'sharing', 'dune']; // who = sharing (27.11.): persons are sharing points
 export const ORDERED = ['date', 'initial', 'who', 'dune']; // each view has its arrow (22.11., user: sorting direction everywhere)
@@ -110,7 +111,7 @@ export const initialOf = (word) => { const c = String(word ?? '').trim().charAt(
 export function passes(entry, f) {
   const v = f.value;
   if (f.on.date && v.date && (entry.t < v.date[0] || entry.t > v.date[1])) return false;
-  if (f.on.initial && v.initial?.length && !(entry.words ?? []).flatMap((w) => String(w).split(/\s+/)).some((w) => v.initial.some((key) => (key === '#' ? /^\d/.test(w) : w.toLocaleUpperCase('de').startsWith(String(key).toLocaleUpperCase('de')))))) return false; // a letter or the first two (the rail's step, 26.11.), any word of the take
+  if (f.on.initial && v.initial?.length && !v.initial.some((key) => fitsInitial(entry.words, key))) return false; // a letter or the first two (the rail's step, 26.11.), any word of the take; a run A–C, a leading word, a whole context (13.12.)
   // who and sharing point are one (27.11., user): a person is a sharing point too. Chosen = takes made by a chosen
   // person, or lying at a chosen sharing point, or made by one of its persons (a group tapped = all of it, abstract);
   // an older choice by name alone counts the same

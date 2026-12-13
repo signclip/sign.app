@@ -30,7 +30,43 @@ import { initialOf, MANY } from './similar-view.js';
 import { parentCell } from './similar-range.js';
 import { MAP_RES } from './dune-map.js';
 
-export const LADDERS = { date: ['year', 'month', 'day'], initial: ['letter', 'two', 'word'], who: ['sharing', 'person'], dune: ['cell', 'name'], template: ['element'] };
+// 13.12. (user: „Leisten sollen bei leicht zusammenzoomen wie bei map in der Leiste zoomen/Schachtelung Sekunde Stunde Tag Monat
+// Jahr Jahrzehnt (flexible Schachtelung so weit wie Zoom) … Bei Anfangsbuchstaben … die range vergrößern von Früchte Banane,
+// Früchte Apfel zu Früchte“): the date from the decade to the second; the letters from runs of nine letters (A–I) and of
+// three (A–C) over the letter and the first two to the word that leads the nesting (Früchte) and the whole context
+// (Früchte Banane). A step where everything lies in one bundle is passed over (passSingle): the nesting is as deep as the takes are.
+export const LADDERS = { date: ['decade', 'year', 'month', 'day', 'hour', 'minute', 'second'], initial: ['ranges', 'range', 'letter', 'two', 'word', 'context'], who: ['sharing', 'person'], dune: ['cell', 'name'], template: ['element'] };
+/** A run of letters (13.12.): ranges = nine (A–I · J–R · S–Z), range = three (A–C …). */
+export const RANGE = Object.freeze({ ranges: 9, range: 3 });
+/** Where a sense squeezed for the first time begins (13.12.): the step everybody knows. */
+export const START = Object.freeze({ date: 'year', initial: 'letter' });
+/** Where a sense stands that joins the lagoon as its second, third or fourth (openRail, 13.12.). */
+export const JOINS = Object.freeze({ date: 'day', initial: 'word' });
+const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+/** The run a letter lies in: 'Ä' → 'A–C' at 3; '#' (a digit) stays '#'; a letter beyond A–Z stays itself. */
+export function rangeOf(letter, size) {
+  const b = String(letter ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleUpperCase('de'), i = ABC.indexOf(b);
+  if (i < 0) return String(letter ?? '');
+  const a = Math.floor(i / size) * size;
+  return `${ABC[a]}–${ABC[Math.min(ABC.length - 1, a + size - 1)]}`;
+}
+/** The keys of an entry on the letters' ladder: every word at the letter steps (they are equal, on one level); the leading word; the whole context. */
+export function initialKeys(e, step) {
+  const all = (e.words ?? []).map(String).join(' ').replace(/\s+/g, ' ').trim(), words = all ? all.split(' ') : [];
+  if (step === 'context') return [all || '–'];
+  if (step === 'word') return [words[0] || '–'];
+  const key = (w) => (/^\d/.test(w) ? '#' : step === 'two' ? w.slice(0, 2).toLocaleUpperCase('de') : RANGE[step] ? rangeOf(initialOf(w), RANGE[step]) : initialOf(w));
+  const out = [...new Set(words.map(key).filter(Boolean))];
+  return out.length ? out : ['–'];
+}
+/** Does a take fit a key of the letters (13.12.)? a run 'A–C' = a word begins in it · a key with a space = the context begins so · else a word begins so ('#' = a digit). */
+export function fitsInitial(words, key) {
+  const all = (words ?? []).map(String).join(' ').replace(/\s+/g, ' ').trim(), list = all ? all.split(' ') : [], k = String(key ?? '');
+  const run = /^(.)–(.)$/u.exec(k);
+  if (run) return list.some((w) => { const r = rangeOf(initialOf(w), ABC.indexOf(run[2]) - ABC.indexOf(run[1]) + 1); return r === k; });
+  if (k.includes(' ')) return all.toLocaleUpperCase('de').startsWith(k.toLocaleUpperCase('de'));
+  return list.some((w) => (k === '#' ? /^\d/.test(w) : w.toLocaleUpperCase('de').startsWith(k.toLocaleUpperCase('de'))));
+}
 export const ZONES = ['initial', 'date', 'dune', 'who']; // template: spread on a template card (its elements, value.template)
 
 /** Which zone of the lagoon a point is in (box: Similar's box): a band of 15 % at each edge, at least 44 / 36 px; the middle is the lagoon's. → zone or null */
@@ -79,7 +115,7 @@ export function autoGroup(f, entries, { many = MANY, extra = null } = {}) {
   const count = (step) => { const keys = new Set(entries.map((e) => bundleKey(e, 'date', step))); for (const k of extra?.(step)?.keys() ?? []) keys.add(k); return keys.size; };
   if (entries.length + [...(extra?.('year')?.values() ?? [])].reduce((a, n) => a + n, 0) <= many) return f;
   const farAt = (step) => [...(extra?.(step)?.values() ?? [])].reduce((a, n) => a + n, 0), farAll = farAt('year');
-  const ladder = LADDERS.date, level = [2, 1].find((l) => count(ladder[l]) <= many && farAt(ladder[l]) === farAll) ?? 0; // a step where far takes cannot be told yet (a month counted whole, not by day) is too fine
+  const ladder = LADDERS.date, at = (step) => ladder.indexOf(step), level = [at('day'), at('month')].find((l) => count(ladder[l]) <= many && farAt(ladder[l]) === farAll) ?? at('year'); // a step where far takes cannot be told yet (a month counted whole, not by day) is too fine
   return { ...f, group: { by: 'date', level, auto: true } };
 }
 
@@ -101,6 +137,14 @@ export const LIGHT = 0.05;
  */
 export const STRONG = 0.3;
 export const CLOSE = 0.5;
+/** How many steps one zoom goes (13.12., user: „flexible Schachtelung so weit wie Zoom“): one per 25 % of spread or squeeze, at least one. */
+export const zoomSteps = (scale) => Math.max(1, Math.round(Math.abs(Math.log(scale)) / Math.log(1.25)));
+/** A zoom on a sense, as far as the fingers went: zoomSteps steps, each one that tells something apart (passSingle). → filters */
+export function zoomFar(f, zone, scale, entries) {
+  let g = f;
+  for (let i = 0; i < zoomSteps(scale); i++) { const next = passSingle(zoomZone(g, zone, scale), g, entries); if (next === g || (!next.group && i)) break; g = next; if (!railsOpen(g).includes(zone) && RAILED.includes(zone)) break; }
+  return g;
+}
 export function zoomZone(f, zone, scale) {
   const ladder = LADDERS[zone], out = scale > 1 + LIGHT, inn = scale < 1 - LIGHT;
   if (!ladder || (!out && !inn)) return f;
@@ -118,10 +162,11 @@ export function zoomZone(f, zone, scale) {
     const level = more.find((m) => m.by === zone).level + (out ? 1 : -1);
     return { ...f, value, more: level < 0 ? more.filter((m) => m.by !== zone) : more.map((m) => (m.by === zone ? { by: zone, level: Math.min(ladder.length - 1, level) } : m)), ...rails };
   }
-  if (g && c && g.by !== zone && bundled(g) && zone !== 'template' && g.by !== 'template' && more.length < MORE) return { ...f, value, more: [...more, { by: zone, level: out ? ladder.length - 1 : 0 }], ...rails }; // a third, a fourth: the graph
-  if (g && g.by !== zone && g.by !== 'template' && zone !== 'template' && bundled(g)) return { ...f, value, cross: { by: zone, level: out ? ladder.length - 1 : 0 }, ...rails }; // a second sense
+  const start = Math.max(0, ladder.indexOf(START[zone])); // squeezed first: the step everybody knows – the year, the letter (13.12.: the ladders reach further)
+  if (g && c && g.by !== zone && bundled(g) && zone !== 'template' && g.by !== 'template' && more.length < MORE) return { ...f, value, more: [...more, { by: zone, level: out ? ladder.length - 1 : start }], ...rails }; // a third, a fourth: the graph
+  if (g && g.by !== zone && g.by !== 'template' && zone !== 'template' && bundled(g)) return { ...f, value, cross: { by: zone, level: out ? ladder.length - 1 : start }, ...rails }; // a second sense
   const own = g?.by === zone ? g : null;
-  let level = own ? own.level + (out ? 1 : -1) : out ? ladder.length : 0;
+  let level = own ? own.level + (out ? 1 : -1) : out ? ladder.length : start;
   if (level < 0 && scale > CLOSE) level = 0; // only squeezed far (below 50 % in one go) on the rail itself does it close (02.12., user: „erst wenn ich ganz weit zusammenziehe“)
   if (level < 0) { // below the coarsest: closed; the second sense, if any, is the first now
     const left = railsOpen(f).filter((z) => z !== zone);
@@ -143,7 +188,7 @@ export function openRail(f, zone) {
   const senses = [f.group, f.cross, ...(f.more ?? [])].filter((x) => x && LADDERS[x.by] && x.by !== 'template' && (!RAILED.includes(x.by) || opened.includes(x.by)));
   if (senses.some((x) => x.by === zone)) return { ...f, open: zone, opened };
   if (!senses.length) return zoomZone({ ...f, group: null, cross: null, ...(f.more ? { more: [] } : {}) }, zone, 1.2);
-  const finest = (by) => LADDERS[by].length - 1;
+  const finest = (by) => (JOINS[by] ? LADDERS[by].indexOf(JOINS[by]) : LADDERS[by].length - 1); // where a joining sense stands: the day, the leading word (13.12.: below them the ladders reach further)
   const [group, cross = null, ...more] = [bundled(senses[0]) ? senses[0] : { by: senses[0].by, level: finest(senses[0].by) }, ...senses.slice(1), { by: zone, level: finest(zone) }].slice(0, 2 + MORE);
   return { ...f, group, cross, more, open: zone, opened };
 }
@@ -199,18 +244,26 @@ export function passSingle(f, before, entries) {
   const g = f.group, ladder = LADDERS[g?.by];
   if (!ladder || !entries?.length || g.by === 'template' || f.cross || f.value?.cell || f.value?.bundle) return f;
   const was = before?.group?.by === g.by ? before.group.level : null, finer = was == null || g.level > was; // newly bundled (squeezed from one by one): the coarsest step that tells them apart
-  const one = (level) => level < ladder.length && new Set(entries.map((e) => bundleKey(e, g.by, ladder[level], f))).size === 1;
+  // 13.12. (the ladders reach from the decade to the second): a step says nothing when it is one bundle, or when it bundles
+  // exactly as the step it came from (the seconds of takes made minutes apart) – the zoom goes on to the next that does
+  const count = (level) => (level >= ladder.length ? entries.length : new Set(entries.map((e) => bundleKey(e, g.by, ladder[level], f))).size);
+  const from = was == null ? null : count(was), says = (level) => { const n = count(level); return n > 1 && n !== from; };
   let level = g.level;
-  if (finer) while (one(level)) level++;
-  else { while (level >= 0 && one(level)) level--; if (level < 0) return { ...f, group: { ...g, level: was ?? 0 } }; } // nothing coarser tells them apart: it stays where it was – a rail shuts only squeezed far or tapped (10.12., review: all takes in one year, a light squeeze shut the date rail)
+  if (finer) while (level < ladder.length && !says(level)) level++;
+  else { while (level >= 0 && !says(level)) level--; if (level < 0) return { ...f, group: { ...g, level: was ?? g.level } }; } // nothing coarser tells them apart: it stays where it was – a rail shuts only squeezed far or tapped (10.12., review: all takes in one year, a light squeeze shut the date rail)
   return level === g.level ? f : { ...f, group: { ...g, level } };
 }
 
 const two = (n) => String(n).padStart(2, '0');
 /** The bundle an entry belongs to at one step. → key (also its label) */
+const DATE_PARTS = { year: 1, month: 2, day: 3, hour: 4, minute: 5, second: 6 };
 export function bundleKey(e, by, step, f = null) {
-  if (by === 'date') { const d = new Date(e.t || 0); return step === 'year' ? `${d.getFullYear()}` : step === 'month' ? `${d.getFullYear()}.${two(d.getMonth() + 1)}` : `${d.getFullYear()}.${two(d.getMonth() + 1)}.${two(d.getDate())}`; }
-  if (by === 'initial') { const w = String(e.words?.[0] ?? '').trim(); return step === 'letter' ? initialOf(w) || '–' : step === 'two' ? w.slice(0, 2).toLocaleUpperCase('de') || '–' : w || '–'; }
+  if (by === 'date') { // '2020s' · '2026' · '2026.11' · '2026.11.29' · '2026.11.29.14' · …14.05 · …14.05.09 (13.12.: decade to second)
+    const d = new Date(e.t || 0), y = d.getFullYear();
+    if (step === 'decade') return `${Math.floor(y / 10) * 10}s`;
+    return [`${y}`, two(d.getMonth() + 1), two(d.getDate()), two(d.getHours()), two(d.getMinutes()), two(d.getSeconds())].slice(0, DATE_PARTS[step] ?? 3).join('.');
+  }
+  if (by === 'initial') return initialKeys(e, step)[0];
   if (by === 'who') return (step === 'sharing' ? e.sharing?.[0] : e.person) || '–';
   if (by === 'dune' && /^area\d$/.test(step)) { const id = e.dune ? parentCell(e.dune, MAP_RES[Number(step.slice(4))]) : null; return id ? `o_${id}` : '–'; } // the map's areas (28.11.): region (area0), surroundings (area1), the cell (area2)
   if (by === 'dune') return (step === 'cell' ? e.dune : e.where ?? e.dune) || '–';
@@ -263,8 +316,8 @@ export function sortedBy(entries, f, { near = null } = {}) {
 
 // ---------- the rails (26.11.) ----------
 
-/** What a rail can list: the calendar down to days; letters never whole words (too long for a bar of 40 px). */
-export const RAIL_STEPS = Object.freeze({ date: ['year', 'month', 'day'], initial: ['letter', 'two'] });
+/** What a rail can list (13.12.): its whole ladder – the calendar from the decade to the second, the letters from the runs to the context (a long word is cut by the rail's width). */
+export const RAIL_STEPS = Object.freeze({ date: LADDERS.date, initial: LADDERS.initial });
 export const RAIL_MAX = 24;
 
 /** Does a word begin with a rail's key ('A', 'AP', '#' = a digit)? */
@@ -273,7 +326,7 @@ export const beginsWith = (word, key) => { const w = String(word ?? '').trim().t
 /** Every key of an entry at a step: its day, month or year; for letters every one of its words (they are equal, on one level). */
 export function keysOf(e, by, step) {
   if (by !== 'initial') return [bundleKey(e, by, step)];
-  return [...new Set((e.words ?? []).flatMap((x) => String(x).split(/\s+/)).map((w) => (step === 'letter' || /^\d/.test(w) ? initialOf(w) : w.slice(0, 2).toLocaleUpperCase('de'))).filter(Boolean))]; // a number is '#' at both steps
+  return initialKeys(e, step);
 }
 
 /**
@@ -282,23 +335,32 @@ export function keysOf(e, by, step) {
  */
 export function railStep(entries, f, by, max = RAIL_MAX) {
   const steps = RAIL_STEPS[by] ?? [], g = f.group?.by === by ? f.group : null;
-  if (by === 'initial') return g?.level === 1 ? 'two' : 'letter';
-  if (g && g.level < LADDERS[by].length) return steps[Math.min(g.level, steps.length - 1)];
-  for (let i = steps.length - 1; i > 0; i--) if (new Set(entries.flatMap((e) => keysOf(e, by, steps[i]))).size <= max) return steps[i];
-  return steps[0];
+  if (g && g.level < LADDERS[by].length) return LADDERS[by][g.level]; // the step the lagoon is bundled by (13.12.: any of the ladder)
+  if (by === 'initial') return 'letter';
+  const auto = ['year', 'month', 'day']; // one by one: the finest calendar step that fits the bar – the hours and the decade only by zooming (13.12.)
+  for (let i = auto.length - 1; i > 0; i--) if (new Set(entries.flatMap((e) => keysOf(e, by, auto[i]))).size <= max) return auto[i];
+  return auto[0];
 }
 
 /** The span of a calendar key in ms (local time): '2026' · '2026.11' · '2026.11.26' → [from, to]. */
 export function periodRange(key) {
-  const [y, m, d] = String(key).split('.').map(Number);
-  if (!Number.isFinite(y)) return null;
-  const from = new Date(y, (m || 1) - 1, d || 1), to = d ? new Date(y, m - 1, d + 1) : m ? new Date(y, m, 1) : new Date(y + 1, 0, 1);
+  const dec = /^(\d{4})s$/.exec(String(key));
+  if (dec) return [new Date(Number(dec[1]), 0, 1).getTime(), new Date(Number(dec[1]) + 10, 0, 1).getTime() - 1]; // a decade (13.12.)
+  const p = String(key).split('.').map(Number), [y, m = 1, d = 1, h = 0, mi = 0, sec = 0] = p, n = p.length;
+  if (!Number.isFinite(y) || p.some((x) => !Number.isFinite(x))) return null;
+  const from = new Date(y, m - 1, d, h, mi, sec);
+  const to = n === 1 ? new Date(y + 1, 0, 1) : n === 2 ? new Date(y, m, 1) : n === 3 ? new Date(y, m - 1, d + 1) : n === 4 ? new Date(y, m - 1, d, h + 1) : n === 5 ? new Date(y, m - 1, d, h, mi + 1) : new Date(y, m - 1, d, h, mi, sec + 1);
   return [from.getTime(), to.getTime() - 1];
 }
 
 /** A calendar key as it is read: '2026' · 'Nov' (with '26 when years differ) · '26.' */
 export function periodLabel(key, lang = 'de', { year = false } = {}) {
-  const [y, m, d] = String(key).split('.');
+  const dec = /^(\d{4})s$/.exec(String(key));
+  if (dec) return lang === 'de' ? `${dec[1]}er` : `${dec[1]}s`; // a decade (13.12.)
+  const [y, m, d, h, mi, sec] = String(key).split('.');
+  if (sec != null) return `${h}:${mi}:${sec}`;
+  if (mi != null) return `${h}:${mi}`;
+  if (h != null) return `${Number(h)} h`;
   if (d) return `${Number(d)}.`;
   if (!m) return y;
   let name = m;
@@ -317,7 +379,7 @@ export function railValues(entries, f, by, max = RAIL_MAX) {
   const step = railStep(entries, f, by, max), count = new Map();
   for (const e of entries) for (const k of keysOf(e, by, step)) if (k && k !== '–') count.set(k, (count.get(k) ?? 0) + 1);
   const down = backwards(f, by), keys = [...count.keys()].sort((a, b) => (down ? -1 : 1) * a.localeCompare(b, 'de', { numeric: true }));
-  if (by !== 'date' || step === 'year') return { step, values: keys.map((key) => ({ key, n: count.get(key), head: false })) };
+  if (by !== 'date' || step === 'year' || step === 'decade') return { step, values: keys.map((key) => ({ key, n: count.get(key), head: false })) };
   const values = [];
   let over = null;
   for (const key of keys) {
@@ -348,8 +410,11 @@ export function spanBetween(a, b) {
  * span: [from, to] ms · from, to: keys of the same step ('2026' · '2026.11' · '2026.11.29') · → [from, to] ms, or null
  */
 export function movedSpan(span, from, to) {
+  const da = /^(\d{4})s$/.exec(String(from)), db = /^(\d{4})s$/.exec(String(to));
+  if (da && db) return movedSpan(span, da[1], db[1]); // a decade: by as many years (13.12.)
   const a = String(from).split('.').map(Number), b = String(to).split('.').map(Number), unit = a.length;
-  if (!span || unit !== b.length || unit > 3 || [...a, ...b].some((x) => !Number.isFinite(x))) return null;
+  if (!span || unit !== b.length || unit > 6 || [...a, ...b].some((x) => !Number.isFinite(x))) return null;
+  if (unit > 3) { const ms = periodRange(to)[0] - periodRange(from)[0]; return ms ? [span[0] + ms, span[1] + ms] : span; } // an hour, a minute, a second: by the time between them
   const delta = unit === 1 ? b[0] - a[0] : unit === 2 ? (b[0] - a[0]) * 12 + b[1] - a[1] : Math.round((Date.UTC(b[0], b[1] - 1, b[2]) - Date.UTC(a[0], a[1] - 1, a[2])) / 864e5);
   if (!delta) return span;
   const add = (ms) => { const d = new Date(ms); return (unit === 1 ? new Date(d.getFullYear() + delta, d.getMonth(), d.getDate(), d.getHours()) : unit === 2 ? new Date(d.getFullYear(), d.getMonth() + delta, d.getDate(), d.getHours()) : new Date(d.getFullYear(), d.getMonth(), d.getDate() + delta, d.getHours())).getTime(); };

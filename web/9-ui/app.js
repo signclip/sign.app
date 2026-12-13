@@ -35,6 +35,7 @@ import { tideMoves, flyTide } from './tide-motion.js';
 import { similarHtml, railHtml } from './paint-similar.js';
 import { morph } from './morph.js';
 import { arrangementOf, turnOf, layoutOf } from './similar-arrange.js';
+import { railsOpen } from './similar-zoom.js';
 import { leaving, turn } from './turn.js';
 import { overHtml, quickHtml, personMarks } from './paint-over.js';
 import { sharingView } from './paint-sharing.js';
@@ -570,10 +571,15 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     }
     A.data.lastLevel = st.similar;
     A.cove?.paint(L); // cove where similar lies, the rails above it (05.12.)
-    const over = overHtml(st, { w: innerWidth, h: innerHeight }, { ...(A.data.similarLists ?? {}), duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, me: A.person?.label ?? '', lang, k: L.k, here: hereNow(), looks: A.data.looks ?? {}, space: A.st.space ?? null, marks: [...(A.data.similarLists?.marks ?? []), ...personMarks(A.direct?.dunes?.() ?? [], Date.now())], rail: (z, r) => railHtml(z, r, st.filters, A.data.similarLists?.all ?? [], { k: L.k, lang, reach: A.data.similarLists?.reach ?? [] }) }); // a sense over everything (26.11.); the letters and the date beside the large map (06.12.)
+    let over = overHtml(st, { w: innerWidth, h: innerHeight }, { ...(A.data.similarLists ?? {}), duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, me: A.person?.label ?? '', lang, k: L.k, here: hereNow(), looks: A.data.looks ?? {}, space: A.st.space ?? null, marks: [...(A.data.similarLists?.marks ?? []), ...personMarks(A.direct?.dunes?.() ?? [], Date.now())], rail: (z, r) => railHtml(z, r, st.filters, A.data.similarLists?.all ?? [], { k: L.k, lang, reach: A.data.similarLists?.reach ?? [] }) }); // a sense over everything (26.11.); the letters and the date beside the large map (06.12.)
+    // the sharing menu open (13.12., user: „Metadatenauswahl bei geöffnetem sharingpoint Anfangsbuchstaben Leiste und Dateleiste
+    // sollen links und rechts bleiben · Map kann sich darüber einblenden so wie Sharingpoint auch darüber kann“): the open rails
+    // of letters and date stay where they stand in Similar, over the menu; the map over everything as before
+    const shareRails = st.share && !over && L.similarBox ? railsOpen(st.filters).filter((z) => z === 'initial' || z === 'date') : [];
+    if (shareRails.length) { const rs = layoutOf(L.similarBox, st.filters, L.k, A.data.duneMap ?? null, L.bottom).parts.rails; over = shareRails.filter((z) => rs[z]).map((z) => railHtml(z, rs[z], st.filters, A.data.similarLists?.all ?? [], { k: L.k, lang, reach: A.data.similarLists?.reach ?? [] })).join(''); }
     if ($('#over').dataset.text !== over) { morph($('#over'), over); $('#over').dataset.text = over; }
     if (!st.filters.full) A.data.overShare = false;
-    $('#over').classList.toggle('on-share', Boolean(A.data.overShare && st.share)); // opened from the row in the sharing menu (08.12.): the map over the swarm, closed = the swarm again
+    $('#over').classList.toggle('on-share', Boolean((A.data.overShare || shareRails.length) && st.share)); // opened from the row in the sharing menu (08.12.): the map over the swarm, closed = the swarm again
     const cg = $('#carry'), c = A.data.carry; // what is carried follows the finger
     cg.hidden = !c;
     if (c) Object.assign(cg.style, { left: `${c.x - 34}px`, top: `${c.y - 34}px`, backgroundImage: c.pic ? `url("${c.pic}")` : 'none' });
