@@ -19,7 +19,7 @@
 
 import { mapView, NO_DUNE, countedIn } from './dune-map.js';
 import { baseSvg } from './basemap.js';
-import { railValues, periodLabel, inSpan, railsOpen, periodRange } from './similar-zoom.js';
+import { railValues, periodLabel, inSpan, railsOpen, periodRange, LADDERS } from './similar-zoom.js';
 import { parentCell } from './similar-range.js';
 import { ring } from './connections.js';
 import { passes } from './similar-view.js';
@@ -336,7 +336,7 @@ function dateOver(f, box, { all, lang, k }) {
 
 /** Every letter a key: dark = takes begin with it (how many), pale = none. */
 function lettersOver(f, box, { all, k }) {
-  const have = new Map(railValues(all, { ...f, group: { by: 'initial', level: 0 } }, 'initial').values.map((v) => [v.key, v.n]));
+  const have = new Map(railValues(all, { ...f, group: { by: 'initial', level: LADDERS.initial.indexOf('letter') } }, 'initial').values.map((v) => [v.key, v.n]));
   const keys = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'Ä', 'Ö', 'Ü', '#', ...[...have.keys()].filter((x) => !/^[A-ZÄÖÜ#]$/.test(x))];
   const on = f.value.initial ?? [];
   return `<div class="letters-over">${keys.map((c) => (have.has(c) ? `<span class="key${on.includes(c) ? ' on' : ''}" data-role="initial:${esc(c)}">${esc(c)}<i>${have.get(c)}</i></span>` : `<span class="key none">${esc(c)}</span>`)).join('')}</div>`;

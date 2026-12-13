@@ -162,11 +162,12 @@ export const alphabetOf = (lang = 'de') => [...SCRIPTS[SCRIPT_OF[String(lang).sl
  * ist, soll in der Metadatenauswahl Date dazukommen … leicht zusammenzoomen = Tag → Monat → Jahr, Similar danach
  * geclustert“): date = Tag · Monat · Jahr in the app's language (Intl), letters = A · AB · ABC; one by one = nothing. → text
  */
+const DECADE = { de: 'Jahrzehnt', en: 'decade', fr: 'décennie', es: 'década', it: 'decennio', nl: 'decennium' };
 export function stepLabel(z, f, lang = 'de') {
   const level = levelOf(f, z);
   if (level == null) return '';
-  if (z === 'date') { const step = LADDERS.date[level]; let name = step; try { name = new Intl.DisplayNames(lang, { type: 'dateTimeField' }).of(step) ?? step; } catch { /* an unknown language: the step's own word */ } return name.charAt(0).toLocaleUpperCase(lang) + name.slice(1); }
-  if (z === 'initial') return alphabetOf(lang).slice(0, level + 1).join('');
+  if (z === 'date') { const step = LADDERS.date[level]; let name = step === 'decade' ? DECADE[lang] ?? 'decade' : step; try { if (step !== 'decade') name = new Intl.DisplayNames(lang, { type: 'dateTimeField' }).of(step) ?? step; } catch { /* an unknown language: the step's own word */ } return name.charAt(0).toLocaleUpperCase(lang) + name.slice(1); } // the decade (13.12.) has no field of Intl
+  if (z === 'initial') { const a = alphabetOf(lang), step = LADDERS.initial[level]; return { ranges: `${a[0]}–${a[8]}`, range: `${a[0]}–${a[2]}`, letter: a[0], two: `${a[0]}${a[1]}`, word: `${a[0]}${a[1].toLocaleLowerCase(lang)}…`, context: `${a[0]}… (…)` }[step] ?? ''; } // 13.12.: from the runs to the context
   return '';
 }
 /**
