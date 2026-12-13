@@ -255,6 +255,16 @@ export function gesturesOf(A) {
   }
 
   // ---------- the button ----------
+  /** The words of the take (#now) and the row move a step the finger's way, ≈ 0.26 s (look.css .flick-*). dir 'left' | 'down' · far: further */
+  function flick(dir, far = false) {
+    for (const id of ['now', 'row']) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      el.classList.remove('flick-left', 'flick-down', 'far'); void el.offsetWidth;
+      el.classList.add(`flick-${dir}`); if (far) el.classList.add('far');
+      setTimeout(() => el.classList.remove('flick-left', 'flick-down', 'far'), 300);
+    }
+  }
   function button(ev) {
     const st = A.st;
     if (st.wide > 0.02) {
@@ -279,6 +289,12 @@ export function gesturesOf(A) {
     // the start by itself (29.11., user): a tap on the button while it counts down = stopped, it waits; stopped, a tap or ← on the button = it counts again
     if (m?.do === 'start' && ev.type === 'tap' && A.calm) { if (A.calm.stopped) { A.calm.go(); return null; } if (A.calm.counting && A.calm.stop()) return null; }
     if (A.calm?.stopped && st.rec === 'idle' && (ev.type === 'swipe' || ev.type === 'drag-end') && (ev.dir === 'left' || (ev.dx ?? 0) < -10)) A.calm.go();
+    // 13.12. (user: „Dezente Animation für nächste take Schachtelung kurz und weit nach links · Und kurz und weit nach unten
+    // entfernen“): the words in the window and the row move a little the way the finger went – ← a little: the next take
+    // of the nesting comes in from the right; far: the whole nesting, further · ↓ a little / far: the take, or all of it,
+    // drops away and what stays settles from above
+    const flickOf = { keep: 'left', photo: 'left', 'next': 'left', anew: 'down', 'anew-all': 'down', 'clear-context': 'down' }[m?.do];
+    if (flickOf && (ev.type === 'swipe' || ev.type === 'drag-end')) flick(flickOf, m.step === 'whole' || m.do === 'anew-all' || Boolean(ev.far));
     switch (m?.do) {
       case 'start': A.similar.dropGuest(); return A.take.start();
       case 'pause': return A.take.pause();
@@ -637,13 +653,22 @@ export function gesturesOf(A) {
         if (zone === 'who' && ev.scale > 1) return null; // who only at the button (28.11., user); squeezed at the lower edge = the lagoon bundled by who, as before
         if (zone) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: passSingle(zoomZone(f, zone, ev.scale), f, A.data.entries ?? []) }); } // a step with everything in one bundle is passed over (29.11.)
       }
-      // 13.12. (user: „In similar zoomen die Lagoon zoomen mit schachtelung“): a light zoom in the middle steps the lagoon's
-      // nesting – the rail touched last, else the sense it is bundled by – as far as the fingers went; a strong one
-      // (below 50 % or above 130 %), or one past the ladder's end, opens Similar full or closes it, as before
-      const fs = A.st.filters, sense = (A.st.similar === 'many' || A.st.similar === 'full') ? (railsOpen(fs).includes(fs.open) ? fs.open : fs.group?.by ?? null) : null;
-      if (sense && LADDERS[sense] && sense !== 'template' && Math.abs(ev.scale - 1) > LIGHT && ev.scale > CLOSE && ev.scale < 1 + STRONG) {
+      // 13.12. (user: „In similar zoomen die Lagoon zoomen mit schachtelung“ · „Woher weiß ich ob in Lagoon suchen detaillierter
+      // oder alles anzeigen oder ob von similar Vollbild in similar mit Takefenster · Stattdessen Takefenster klein Zoomen um in
+      // similar Vollbild zu kommen · So wie ich auch similar kleinzoome um in Takefenster Vollbild zu kommen“): in the lagoon a
+      // zoom is its nesting only – the rail touched last, else the sense it is bundled by, as far as the fingers went;
+      // squeezed below half = Similar shuts, the take alone. Similar full comes by squeezing the take window (shape), and
+      // goes back to the take window by spreading the take's band at the bottom.
+      const fs = A.st.filters, sb = L?.similarBox;
+      if (A.st.similar === 'full' && sb && ev.scale > 1 + STRONG / 2 && ev.centre.y > sb.y + sb.h) { navigator.vibrate?.(8); location.hash = 'many'; return A.dispatch({ type: 'similar', level: 'many' }); }
+      if (A.st.similar === 'many' || A.st.similar === 'full') {
+        if (ev.scale < CLOSE) { navigator.vibrate?.(8); return A.dispatch({ type: 'similar', level: 'closed' }); }
+        const sense = railsOpen(fs).includes(fs.open) ? fs.open : fs.group?.by ?? null;
+        if (!sense || !LADDERS[sense] || sense === 'template' || Math.abs(ev.scale - 1) <= LIGHT) return null;
         const g2 = zoomFar(fs, sense, ev.scale, A.data.entries ?? []), arr = (x) => JSON.stringify([x.group, x.cross ?? null, x.more ?? [], x.value?.bundle ?? null, x.value?.cell ?? null]);
-        if (arr(g2) !== arr(fs)) { navigator.vibrate?.(6); return A.dispatch({ type: 'filters', filters: g2 }); }
+        if (arr(g2) === arr(fs)) return null;
+        navigator.vibrate?.(6);
+        return A.dispatch({ type: 'filters', filters: g2 });
       }
       const level = zoomed(A.st.similar, ev.scale);
       if (level !== A.st.similar) { navigator.vibrate?.(8); if (level !== 'closed') location.hash = level; } // Android back = closes (hashchange in app.js)
@@ -704,7 +729,12 @@ export function gesturesOf(A) {
    */
   function shape(ev) {
     document.body.classList.toggle('shaping', ev.phase !== 'end');
-    if (ev.phase === 'end') { shaping = null; return null; }
+    if (ev.phase === 'end') {
+      const was = shaping; shaping = null;
+      // squeezed far (below half, 13.12., user: „Takefenster klein Zoomen um in similar Vollbild zu kommen“): the form as it was, Similar full
+      if (was && ev.scale < CLOSE && A.st.similar !== 'full') { A.dispatch({ type: 'form', round: was.round, aspect: was.aspect }); navigator.vibrate?.(8); location.hash = 'full'; return A.dispatch({ type: 'similar', level: 'full' }); }
+      return null;
+    }
     shaping ??= { ...A.st.form };
     const f = formBy(shaping, ev.scale, ev), aspect = snap(f.aspect, A.pictureAspect());
     if (Math.abs(aspect - A.st.form.aspect) < 0.004 && Math.abs(f.round - A.st.form.round) < 0.01) return null;
@@ -1696,6 +1726,20 @@ export function gesturesOf(A) {
     const rails = railsOpen(A.st.filters), roles = [ev.role, ...(ev.roles ?? [])].filter(Boolean);
     return Boolean(A.L?.similarBox) && roles.some((x) => (/^(initial:|order:initial$|grip:initial$)/.test(x) && rails.includes('initial')) || (/^(period:|order:date$|grip:date$)/.test(x) && rails.includes('date'))) && !roles.some((x) => /^(sp:|card|hello|join|swarm:|way|dev:|add:)/.test(x));
   }
+  /**
+   * ↓ on a card of the sharing menu (13.12., user: „löschen aus sharingpoint? animation“): a copy of the card drops away
+   * and fades (≈ 0.28 s; far: further) over the menu while the menu redraws without it – what goes is seen going.
+   */
+  function dropAway(role, far = false) {
+    const el = document.querySelector(`#sharing-html [data-role="${CSS.escape(role)}"]`), fly = document.querySelector('#fly');
+    if (!el || !fly || matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const r = el.getBoundingClientRect(), ghost = el.cloneNode(true);
+    ghost.removeAttribute('data-role'); ghost.querySelectorAll('[data-role]').forEach((x) => x.removeAttribute('data-role'));
+    Object.assign(ghost.style, { position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: '0', pointerEvents: 'none', zIndex: '9' });
+    fly.append(ghost);
+    const a = ghost.animate?.([{ transform: 'none', opacity: 1 }, { transform: `translateY(${far ? 64 : 28}px) scale(.9)`, opacity: 0 }], { duration: 280, easing: 'ease-in', fill: 'forwards' });
+    if (a) a.onfinish = () => ghost.remove(); else ghost.remove();
+  }
   function sharing(ev, e) {
     const H = A.engine?.handlers, r = ev.role ?? ev.roles?.[0] ?? null;
     if (!H) return null;
@@ -1746,7 +1790,7 @@ export function gesturesOf(A) {
       A.paintSharing();
       if (ev.type === 'swipe' && r === 'sp:0' && ev.dir === 'up' && rises(ev.x - (ev.dx ?? 0), ev.y - (ev.dy ?? -40), ev.dx ?? 0, ev.dy ?? -40)) return paperRises(); // a quick ↑ too (05.12.)
       if (ev.type === 'swipe' && r === 'sp:0' && ['down', 'left', 'right'].includes(ev.dir)) return openOwn(ev.dir); // ↓ = Sign closes · ← → = what it asks to open (09.12.)
-      if (ev.type === 'swipe' && r) { on(deviceRole(r)); return H.swipe(ev.dir === 'down' && ev.far ? 'down-out' : ev.dir); }
+      if (ev.type === 'swipe' && r) { if (ev.dir === 'down' && r !== 'sp:0') dropAway(r, ev.far); on(deviceRole(r)); return H.swipe(ev.dir === 'down' && ev.far ? 'down-out' : ev.dir); }
       return null;
     }
     if (ev.type === 'release' && r) { heldSelf = false; on(deviceRole(r)); return H.dragEnd(e && document.elementFromPoint(e.clientX, e.clientY), false); }

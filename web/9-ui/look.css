@@ -55,6 +55,8 @@ video::-webkit-media-controls { display: none !important; }
 
 /* the button */
 .button { fill: var(--card); stroke: var(--rc-stroke); stroke-width: 3; }
+.button-g.all .button { fill: var(--nest); stroke: var(--nest-b); } .button-g.all .sym { fill: var(--nest-b); } /* the line chosen, the button free (13.12.): what is taken goes to all its takes – pastel yellow, as everything that belongs together */
+.strand-all { fill: none; stroke: var(--nest-b); stroke-width: 3; stroke-linecap: round; opacity: .55; pointer-events: none; } .strand-all.every { opacity: .85; } /* how many takes of the line hold this strand: the share of the arc */
 .button-ring { fill: none; stroke: var(--rc-stroke); stroke-width: 1.5; opacity: .5; }
 .calm-base, .calm-goal { fill: var(--card); pointer-events: none; } .calm { stroke-width: 3; pointer-events: none; fill-opacity: .3; } /* the series (21.11.): countdown narrows onto the button, stillness grows to its mark */
 .calm.start { fill: var(--hold); stroke: var(--hold); } .calm.stop { fill: var(--b-now); stroke: var(--b-now); } .calm-goal { stroke: var(--b-now); stroke-width: 1.5; stroke-dasharray: 4 4; } .calm-end { fill: none; stroke: var(--b-now); stroke-width: 4; stroke-linecap: round; pointer-events: none; } /* the end: round like the button (21.11.) */ .timer-tick.start { stroke: var(--hold); }
@@ -73,6 +75,13 @@ video::-webkit-media-controls { display: none !important; }
 @keyframes run { to { stroke-dashoffset: -22; } }
 #take.fresh, #row.fresh { animation: fresh .32s ease-out; } /* ↓ on the button, not recording (09.12.): dropped a little and back, new */
 @keyframes fresh { 40% { transform: translateY(14px); opacity: .35; } 100% { transform: none; opacity: 1; } }
+#now.flick-left, #row.flick-left { animation: flick-left .26s ease-out; } #now.flick-left.far, #row.flick-left.far { animation-name: flick-left-far; } /* ← on the button (13.12.): the next of the nesting comes in from the right – a little, or the whole nesting further */
+#now.flick-down, #row.flick-down { animation: flick-down .26s ease-out; } #now.flick-down.far, #row.flick-down.far { animation-name: flick-down-far; } /* ↓ on the button (13.12.): it drops away, what stays settles from above */
+@keyframes flick-left { from { translate: 14px 0; opacity: .5; } to { translate: 0 0; opacity: 1; } } /* translate, not transform: #row keeps its own translateY(-50%) */
+@keyframes flick-left-far { from { translate: 36px 0; opacity: .3; } to { translate: 0 0; opacity: 1; } }
+@keyframes flick-down { from { translate: 0 -8px; opacity: .5; } to { translate: 0 0; opacity: 1; } }
+@keyframes flick-down-far { from { translate: 0 -20px; opacity: .25; } to { translate: 0 0; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #now[class*="flick-"], #row[class*="flick-"] { animation: none; } }
 
 /* chips (20.11.): background = when (the take now and sticky: the window's colour · next lighter · later lighter still),
    edge = which nesting (--nc, set on each bubble; loose words: the edge of their tone) · brackets = pastel-yellow bubbles */
@@ -519,7 +528,7 @@ video::-webkit-media-controls { display: none !important; }
 .fly-chip { position: absolute; pointer-events: none; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
 .fly-ring { position: absolute; border-radius: 50%; border: 3px solid var(--b-next); pointer-events: none; opacity: 0; }
 /* the button spread upright (who-peek.js, 30.11.): a capsule along the fingers, then wer grows out of the button */
-.who-peek { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: 18% 0; border: 0; background: color-mix(in srgb, var(--rc) 55%, transparent); pointer-events: none; overflow: hidden; transition: left .08s linear, top .08s linear, width .08s linear, height .08s linear, background-color .2s; } /* 13.12.: no edge, a soft coral that widens up and down at once */
+.who-peek { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: 0; border: 0; background: color-mix(in srgb, var(--rc) 55%, transparent); pointer-events: none; overflow: hidden; transition: left .08s linear, top .08s linear, width .08s linear, height .08s linear, background-color .2s; } /* 13.12.: no edge, a soft coral that widens up and down at once */
 .who-peek.ready { background: color-mix(in srgb, var(--rc) 85%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--rc-stroke) 22%, transparent); }
 #sharing.from-button { animation: who-open .36s cubic-bezier(.25,.7,.35,1); }
 @keyframes who-open { from { clip-path: circle(var(--or, 0px) at var(--ox, 50%) var(--oy, 50%)); opacity: .9; } to { clip-path: circle(var(--rr, 150vmax) at var(--ox, 50%) var(--oy, 50%)); opacity: 1; } }

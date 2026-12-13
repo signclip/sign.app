@@ -504,7 +504,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
         L0 = takeLayout({ ...S0, between }, st.similar, st.form, A.data.picture ?? 1, A.data.fullT);
       }
     }
-    const mark = markStep(st.chosenLine != null && st.similar !== 'full' && st.wide < 0.02 ? 1 : 0);
+    const mark = markStep(st.chosenLine != null && st.similar !== 'full' && st.wide < 0.02 && st.at >= (st.lines.at(-1)?.takes.length ?? 0) ? 1 : 0); // a take of the line in the button or playing (13.12.): the button stays at it, big there – it moves right only while it is free
     const L = mark > 0 ? markedButton(L0, innerWidth, ease(mark)) : L0; // a line chosen: the button to the right (26.11.)
     A.L = L;
     A.direct?.layout(); // her big picture lies over the take window: it moves with it (30.11.)
@@ -536,7 +536,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     if ($('#now').dataset.html !== nowText) { $('#now').innerHTML = nowText; $('#now').dataset.html = nowText; } // written only when it changed: the button's arc repaints often (calm.js)
     const rowEl = $('#row');
     rowEl.style.top = `${L.queueY}px`;
-    Object.assign(rowEl.style, L.row ? { left: `${L.row.x}px`, right: 'auto', width: `${L.row.w}px`, padding: `0 ${Math.round(L.row.w * 0.4)}px` } : { left: '', right: '', width: '', padding: '' }); // Similar full across: the row under the take's column
+    Object.assign(rowEl.style, L.row ? { left: `${L.row.x}px`, right: 'auto', width: `${L.row.w}px`, padding: `0 ${Math.round(L.row.w * 0.4)}px` } : { left: '', right: '', width: '', padding: '' }); // Similar full across, and beside the take across (13.12.): the row under the take's column
     rowEl.classList.toggle('typing', st.typing);
     rowEl.classList.toggle('gone', !st.strands.x);
     const rowText = rowHtml(row, { waiting: false, // one's own word: its empty chip stands in the nest from the start (onboardingRow, 02.12.; before: only while the keyboard was open, outside the nest)
@@ -611,7 +611,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     A.data.wasTyping = st.typing;
     if (st.typing) { // the caret stays in sight in a long row (17.11.)
       const c = rowEl.querySelector('.gap.caret') ?? rowEl.querySelector('.chip.typing'); // the caret, behind the word being typed (22.11.)
-      if (c) { const a = c.getBoundingClientRect(), mid = a.left + a.width / 2; if (mid < 40 || mid > innerWidth - 40) rowEl.scrollLeft += mid - innerWidth / 2; }
+      if (c) { const a = c.getBoundingClientRect(), box = rowEl.getBoundingClientRect(), mid = a.left + a.width / 2; if (mid < box.left + 40 || mid > box.right - 40) rowEl.scrollLeft += mid - (box.left + box.width / 2); } // within the row's own width (13.12.: beside Similar it lies under the take only)
     }
   }
   /** The row glides back to its beginning (≈ 450 ms, slowing down); a finger on it stops the glide. */
