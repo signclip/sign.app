@@ -30,6 +30,9 @@ import { contextForTake } from './chips.js';
 import { leadOf } from '../1-model/context.js';
 import { count } from './take-state.js';
 import { withContext } from './line.js';
+import { addStrand as strandBeside, withTake, lengthOf } from './strands.js';
+import { FREE_MS } from './lines-full.js';
+import { lineTake, takesBack } from './line-clip.js';
 
 const amberKey = async () => (await deviceKeys().catch(() => null))?.markKnot ?? null;
 
@@ -166,6 +169,27 @@ export function takeFlow(A) {
   let busy = null;
   const once = (fn) => (...args) => busy ?? (busy = Promise.resolve().then(() => fn(...args)).finally(() => { busy = null; }));
   const start = once(startNow);
+  /**
+   * The next take, taken out of the clip's lines (15.12., user: „neue Takes … dazu“ · „Takes strands laufen wie in der Line
+   * durch“): it is taken in the large window like every take; kept, it lies at the end of that line – however long the
+   * line lay still (line.js SERIES_GAP_MS counts here no longer) – and the lines fill the screen again, the whole line in
+   * them, the mark where the new take begins. Dropped (↓): the lines again, as they were.
+   * back: { by, zoom, line, at, ms } – how the lines lay (gestures-take.js takeAfter).
+   */
+  function startAfter(back) { t.backTo = back; return start(); }
+  function linesAgain(back, took) {
+    if (!back || A.st.rec !== 'idle' || A.st.share) return null; // the next take runs already, or who is open: nothing opens over it
+    const n = A.st.lines.length - 1, line = A.st.lines[n];
+    if (!line?.takes.length) return null;
+    const whole = took || back.line;
+    if (whole && A.st.chosenLine !== n) A.dispatch({ type: 'select-line', n });
+    A.dispatch({ type: 'at', at: whole ? line.takes.length : Math.min(back.at, line.takes.length - 1) });
+    const clip = whole ? lineTake(A.st.lines[n]) : A.st.lines[n].takes[A.st.at], ms = took ? clip.bounds?.at(-2) ?? 0 : back.ms ?? 0;
+    A.dispatch({ type: 'wide', spread: 1, ms, zoom: back.zoom, ...(whole ? { line: true } : {}) });
+    A.dispatch({ type: 'full', on: true, by: back.by });
+    if (ms >= lengthOf(clip) - FREE_MS) { A.player.stop(); return liveAgain(); } // the mark at the end of all: the button free, the window shows the camera
+    return A.player.show(clip, ms);
+  }
   const anew = once(anewNow);
   async function startNow() {
     if (A.st.rec !== 'idle') return; // already recording (a second start arriving late)
@@ -199,9 +223,11 @@ export function takeFlow(A) {
     A.heard?.cut(); // what was read of it goes too
     if (t.recorder) await t.recorder.stop().catch(() => null);
     t.recorder = null; A.data.buttonPic = null;
+    const back = t.backTo; t.backTo = null;
     navigator.vibrate?.(all ? [12, 50, 12, 50, 12] : [12, 50, 12]);
     A.dispatch({ type: 'discard' });
     if (all) A.dispatch({ type: 'clear-context' });
+    if (back) linesAgain(back, false); // taken out of the clip's lines: they fill the screen again, as they were
   }
 
   /**
@@ -222,6 +248,7 @@ export function takeFlow(A) {
     const run = saving.then(async () => {
       const r = rec ? await rec.stop() : { video: null, audio: null, lengthMs: Date.now() - began };
       const out = await save({ video: r.video, audio: r.audio, lengthMs: r.lengthMs, began, wake, fixed });
+      if (fixed.back && out?.take) { await A.reindex?.().catch(() => {}); linesAgain(fixed.back, true); } // taken out of the clip's lines: written, they fill the screen again
       if (heard && r.audio && fixed.strands.a) A.heard.finish(heard, r.audio, out); // the rest of its words, then the echo – the next take need not wait
       A.computed?.after(out); // its landmarks and mask, once nothing records (computed.js)
       A.likeness?.after(out); // its faces (likeness-flow.js)
@@ -239,15 +266,15 @@ export function takeFlow(A) {
    * → what save() needs
    */
   function fix(step, began, ms, auto = false) {
-    const st = A.st, adding = t.addTo, from = A.data.takeFrom, pic = A.data.buttonPic;
-    t.addTo = null; A.data.takeFrom = null; A.data.buttonPic = null; // the button is free: its picture went with the take
-    const fixed = { step, adding, from, typed: st.context, strands: { ...st.strands }, pending: null,
+    const st = A.st, adding = t.addTo, from = A.data.takeFrom, pic = A.data.buttonPic, back = t.backTo;
+    t.addTo = null; t.backTo = null; A.data.takeFrom = null; A.data.buttonPic = null; // the button is free: its picture went with the take
+    const fixed = { step, adding, from, back: adding ? null : back, typed: st.context, strands: { ...st.strands }, pending: null,
       context: st.strands.x ? contextForTake(st.context, st.sticky) : '',
       answering: st.similar === 'single' ? A.data.picked ?? (A.data.entries ?? []).find((x) => x.key === st.pick) ?? null : null };
     if (adding) return fixed; // a strand onto a take that lies on the line already: nothing new on it
     fixed.pending = `saving:${began}`;
     if (pic) A.data.thumbs[fixed.pending] = pic;
-    A.dispatch({ type: 'kept', take: { id: fixed.pending, ms, t: began, context: fixed.context, kinds: Object.keys(st.strands).filter((k) => st.strands[k]), thumb: pic }, step });
+    A.dispatch({ type: 'kept', take: { id: fixed.pending, ms, t: began, context: fixed.context, kinds: Object.keys(st.strands).filter((k) => st.strands[k]), thumb: pic }, step, onto: Boolean(back) }); // onto: taken out of the clip's lines – onto that line
     const n = A.st.lines.length - 1;
     Object.assign(fixed, { n, first: A.st.lines[n].takes.length === 1, after: A.st.context }); // first of its line: its own chain, else onto the line's (save) · after: the series moved on to
     // a stop on the way (27.11., user): ← left a nesting – the next take has other prefixes – so the start by itself waits
@@ -333,11 +360,19 @@ export function takeFlow(A) {
       return t.lineChain;
     } catch (err) { console.warn('line', err); return null; }
   }
-  /** Every take of a line as an element (a cut: its part '(from_to)). */
+  /** Every take of a line as an element (a cut: its part '(from_to); its strands free in time, 15.12.: each strand with its parts – add-line.js). */
   async function elementsOf(line) {
-    const elements = [];
-    for (const take of line.takes) for (const p of (take.parts ?? [{ id: take.id, from: 0, to: take.ms, len: take.ms }])) {
-      elements.push({ bytes: await A.store.read(p.id), ...(p.from > 0 || p.to < (p.len ?? p.to) ? { part: [p.from, p.to] } : {}) });
+    const elements = [], read = new Map(), bytesOf = (id) => read.get(id) ?? read.set(id, A.store.read(id)).get(id); // a take chain read once
+    for (const take of line.takes) {
+      if (take.strands) {
+        const strands = [];
+        for (const x of take.strands) { const parts = []; for (const p of x.parts) parts.push({ bytes: await bytesOf(p.id), from: p.from, to: p.to, at: p.at }); strands.push({ kind: x.kind, parts }); }
+        elements.push({ strands });
+        continue;
+      }
+      for (const p of (take.parts ?? [{ id: take.id, from: 0, to: take.ms, len: take.ms }])) {
+        elements.push({ bytes: await bytesOf(p.id), ...(p.from > 0 || p.to < (p.len ?? p.to) ? { part: [p.from, p.to] } : {}) });
+      }
     }
     return elements;
   }
@@ -430,6 +465,7 @@ export function takeFlow(A) {
     const g = A.data.guestAt?.[take.id];
     try {
       if (g?.chainPath) { const line = await addLine({ own: A.store, elements: [{ bytes: await g.chainStore.read(g.chainPath) }], device: A.device, person: A.person, markKnot: await amberKey() }); A.data.shareChain = line.chain; }
+      else if (take.strands) { const line = await addLine({ own: A.store, elements: await elementsOf({ takes: [take] }), device: A.device, person: A.person, markKnot: await amberKey() }); A.data.shareChain = line.chain; } // its strands free in time (15.12.): a line of its own that says how they lie
       else A.data.shareChain = take.parts?.[0]?.id ?? take.id;
       A.reindex();
       return A.data.shareChain;
@@ -477,9 +513,17 @@ export function takeFlow(A) {
    * The take has it already (10.12., user: „renew visuell“): it is taken anew – a new chain on top, the new strand instead
    * of the old one, the others by reference; the old wavelets stay (nautilus). Two joined takes: each keeps its own.
    */
-  function addStrand(kind) {
-    const n = A.st.lines.length - 1, i = A.st.at, take = A.st.lines[n]?.takes[i];
+  function addStrand(kind, beside = null) {
+    const n = A.st.lines.length - 1, i = A.st.at, whole = Boolean(A.st.wideLine && beside), take = whole ? lineTake(A.st.lines[n]) : A.st.lines[n]?.takes[i]; // the whole line in the clip (15.12., line-clip.js): beside all of it
     if (!take || !['v', 'a'].includes(kind)) return false;
+    // the clip open (15.12., user: „Strands ergänzen“): that strand is taken from the mark on and lies beside what is there –
+    // a further strand of the take, a take of its own in the chain; a sound taken so sees the take's picture run from the mark
+    if (beside) {
+      t.addTo = { n, i, kind, beside: true, at: Math.max(0, beside.at ?? 0), line: whole, full: A.st.full ? A.st.fullBy ?? 'time' : null, zoom: A.st.wideZoom ?? 1 }; // full: the lines filled the screen – they do again when it is kept
+      navigator.vibrate?.(10);
+      start().then(() => { if (kind === 'a' && t.addTo?.beside && A.st.rec === 'recording') A.player.show(take, t.addTo.at, { play: true, muted: true }); });
+      return true;
+    }
     const renew = (take.kinds ?? []).includes(kind);
     if (renew && (take.parts?.length ?? 0) > 1) return false;
     t.addTo = { n, i, kind, renew };
@@ -488,8 +532,53 @@ export function takeFlow(A) {
     return true;
   }
   async function addStrandSave(add, { video, audio, lengthMs, wake = null }) {
+    if (add.beside && add.line) { // beside the whole line (15.12.): the new strand is a take of its own; every take of the line names of it what lies in its span
+      A.player.stop();
+      const line = A.st.lines[add.n];
+      if (!line) return null;
+      let own;
+      try {
+        own = await saveTake({ device: A.device, person: A.person, store: A.store, cell: here.now?.() ?? null, now: Date.now(), lengthMs, video: add.kind === 'v' ? video : null, audio: add.kind === 'a' ? audio : null,
+          wake: add.kind === 'v' && video ? wake : null, markKnot: await amberKey() });
+      } catch (err) { console.warn('strand beside the line', err); return A.shake('button'); }
+      const part = own.chain.path, clip = lineTake(A.st.lines[add.n] ?? line);
+      if (add.kind === 'v' && wake) A.data.thumbs[part] = URL.createObjectURL(new Blob([wake], { type: 'image/jpeg' }));
+      const next = strandBeside(clip, add.kind, { id: part, from: 0, to: lengthMs, len: lengthMs }, add.at);
+      if (next === clip) return A.shake('button');
+      const takes = takesBack(A.st.lines[add.n], next);
+      A.dispatch({ type: 'lines', lines: A.st.lines.map((l, j) => (j === add.n ? { ...l, takes } : l)) });
+      A.dispatch({ type: 'at', at: takes.length }); // the button free: the line lies whole in the clip
+      A.dispatch({ type: 'wide', spread: 1, ms: add.at, line: true, zoom: add.zoom });
+      if (add.full) A.dispatch({ type: 'full', on: true, by: add.full });
+      A.keepLines();
+      await A.reindex?.();
+      if (add.n === A.st.lines.length - 1 && !A.st.lines[add.n].guest) await saveLine();
+      A.player.show(lineTake(A.st.lines[add.n]), add.at);
+      return part;
+    }
     const take = A.st.lines[add.n]?.takes[add.i];
     if (!take) return null;
+    if (add.beside) { // beside what is there (15.12.): the new strand is a take of its own; the take in the button names it from the mark on
+      A.player.stop();
+      let own;
+      try {
+        own = await saveTake({ device: A.device, person: A.person, store: A.store, cell: here.now?.() ?? null, now: Date.now(), lengthMs, video: add.kind === 'v' ? video : null, audio: add.kind === 'a' ? audio : null,
+          wake: add.kind === 'v' && video ? wake : null, markKnot: await amberKey() });
+      } catch (err) { console.warn('strand beside', err); return A.shake('button'); }
+      const part = own.chain.path, now = A.st.lines[add.n]?.takes[add.i] ?? take;
+      if (add.kind === 'v' && wake) A.data.thumbs[part] = URL.createObjectURL(new Blob([wake], { type: 'image/jpeg' }));
+      const next = strandBeside(now, add.kind, { id: part, from: 0, to: lengthMs, len: lengthMs }, add.at);
+      if (next === now) return A.shake('button'); // nothing came of it (no length)
+      A.dispatch({ type: 'lines', lines: withTake(A.st.lines, add.n, add.i, next) });
+      A.dispatch({ type: 'at', at: add.i });
+      A.dispatch({ type: 'wide', spread: 1, ms: Math.min(add.at, next.ms ?? add.at), zoom: add.zoom }); // the clip open again where it was taken from
+      if (add.full) A.dispatch({ type: 'full', on: true, by: add.full }); // its lines filled the screen: they do again
+      A.keepLines();
+      await A.reindex?.(); // the new take's chain is in the index: the player finds its wavelet
+      if (add.n === A.st.lines.length - 1 && !A.st.lines[add.n].guest) await saveLine();
+      A.showAt(false);
+      return part;
+    }
     const guest = A.data.guestAt?.[take.id], base = guest?.chainPath ?? take.parts?.[0]?.id ?? take.id;
     const keep = add.renew ? (take.kinds ?? []).filter((k) => k !== add.kind) : take.kinds ?? []; // renewed: the old strand is not kept by reference
     const alone = add.renew && !keep.some((k) => k !== 'x'); // the renewed strand is the take's only one in time: its length is the new one
@@ -537,5 +626,5 @@ export function takeFlow(A) {
   /** The chain of the line in force (↑ on the button shares it). */
   const lastChain = async () => A.data.shareChain ?? (await chosenChain()) ?? t.lineChain; // what was just made to share (a search, an answer, a template), else a chosen line (20.11.)
 
-  return { get busy() { return Boolean(busy); }, here: () => here.now?.() ?? null, herePoint: () => here.point?.() ?? null, hereAgain: () => here.refresh?.(), saveLine, lineWith, retext, addStrand, takeStrand, shareTake, shareElement, showLine, saveTemplate, setCamera: (stream, facing) => { t.camera = stream; if (facing) t.facing = facing; }, openCamera, liveAgain, start, pause, resume, keep, keepAndPlay, anew, photo, wordsOnElement, lastChain, get camera() { return t.camera; } };
+  return { get busy() { return Boolean(busy); }, here: () => here.now?.() ?? null, herePoint: () => here.point?.() ?? null, hereAgain: () => here.refresh?.(), saveLine, lineWith, retext, addStrand, takeStrand, shareTake, shareElement, showLine, saveTemplate, setCamera: (stream, facing) => { t.camera = stream; if (facing) t.facing = facing; }, openCamera, liveAgain, start, startAfter, pause, resume, keep, keepAndPlay, anew, photo, wordsOnElement, lastChain, get camera() { return t.camera; } };
 }

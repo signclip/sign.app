@@ -1,0 +1,376 @@
+// strands.js — the strands of a take, each free in time: cut, moved, trimmed, taken out, laid beside, brought to the front (15.12.).
+//
+// Purpose:   until 15.12. a cut or a join divided every strand of a take at the same moment (line.js parts). A film
+//            needs each strand on its own (user 13.12.: „Strands ergänzen und verschieben“, 15.12.: „Strands beliebig wie
+//            in Premiere Pro“): the picture changes while the sound runs on, a sound lies later than its picture, a
+//            second picture lies behind the first. So a take may carry
+//              strands = [{ kind: 'v' | 'a', parts: [{ id, from, to, at, len }] }]
+//            id = the take chain a part comes from · from…to = ms inside that take's strand · at = ms inside this take
+//            where the part begins · len = the whole length there (how far its edges can be drawn open again).
+//            The order says who is in front: of two pictures at one moment the first strand shows; sounds sound
+//            together. A take without strands is what it was: every strand the same parts, one after another (line.js
+//            partsOf) – and a take whose strands lie so again is written so again (one meaning, one spelling).
+//            No wavelet is rewritten: all of this is references, as a cut is. The context stays the take's own: a word
+//            with a time of its own (Whisper) goes with the sound part it was said in (wordsIn).
+//              strandsOf · lengthOf · nowOf            what a take holds, how long it is, what shows and sounds at a moment
+//              cutStrand · moveStrand · edgeTo · slipPart · dropPart · addStrand · frontFrom   one strand changed
+//              cutTakeAt · joinTakesAt                  the whole take cut or joined (free strands or not)
+//              withStrands                              a take holding given strands, in the one spelling
+//              partUnder                                what of a strand lies under a finger: an edge, a part, nothing
+//              marksOf · snapTo · catchMove             where the mark and a moved part catch: edges, words, rests
+//              restsOf · restsOfSound · restsIn        rest in a sound: where a cut falls between two words
+// In / out:  every change takes a take and gives a take (the same object when nothing changed); laterBy(take) = by how
+//            many ms everything moved later, because a strand was moved before the take's beginning.
+// Depends:   line.js (partsOf, cutTake, joinTakes, contextTimes), level.js (levelOf: loudness on a dB scale)
+// Test:      tests/strands.test.mjs
+//            A take with free strands keeps `of`: the kinds it held before – plain again only with all of them.
+// Limits:    any number of strands and parts · a part is ≥ MIN_PART_MS (200 ms) · times in whole ms (a frame at 60
+//            pictures a second = 16.7 ms) · a picture without length (a photo) has no part: it stays a take of its own.
+
+import { partsOf, cutTake, joinTakes, contextTimes, MIN_PART_MS } from './line.js';
+import { levelOf } from './level.js';
+
+/** The kinds that run in time. The context's words carry their own times. */
+export const TIMED = Object.freeze(['v', 'a']);
+const ORDER = ['v', 'a', 'x'];
+const lenOf = (p) => p.to - p.from;
+/** Where a part ends inside the take. */
+export const endOf = (p) => p.at + lenOf(p);
+
+/** The strands a take stands for: its own, or every timed kind with the take's parts one after another. */
+export function strandsOf(take) {
+  if (!take) return [];
+  if (take.strands) return take.strands;
+  let at = 0;
+  const laid = partsOf(take).filter((p) => p.to > p.from).map((p) => { const q = { id: p.id, from: p.from, to: p.to, at, len: p.len ?? p.to }; at += lenOf(p); return q; });
+  if (!laid.length) return [];
+  return TIMED.filter((k) => (take.kinds ?? TIMED).includes(k)).map((kind) => ({ kind, parts: laid.map((p) => ({ ...p })) }));
+}
+
+/** How long a take is: to the end of its last part. */
+export const lengthOf = (take) => (take?.strands ? Math.max(0, ...take.strands.flatMap((s) => s.parts.map(endOf))) : take?.ms ?? 0);
+
+/** The index of the part of a strand under the moment ms, or -1 (nothing lies there). */
+export const partAt = (strand, ms) => (strand?.parts ?? []).findIndex((p) => ms >= p.at && ms < endOf(p));
+/**
+ * What of a strand lies under a finger at the moment ms: an edge no farther than `near` ms (the nearest; where two parts
+ * meet, the edge of the part the finger lies on), else the part there, else nothing. → { j, edge: 'from' | 'to' | null }
+ * (j = −1: no part there – the whole strand is meant)
+ */
+export function partUnder(strand, ms, near = 0) {
+  const parts = strand?.parts ?? [], on = partAt(strand, ms);
+  let best = null;
+  parts.forEach((p, j) => {
+    for (const [edge, at] of [['from', p.at], ['to', endOf(p)]]) {
+      const d = Math.abs(ms - at);
+      if (d <= near && (!best || d < best.d || (d === best.d && j === on))) best = { j, edge, d };
+    }
+  });
+  return best ? { j: best.j, edge: best.edge } : { j: on, edge: null };
+}
+
+const LEAD = new WeakMap();
+/** By how many ms the change that gave this take moved everything later (a strand went before the beginning). */
+export const laterBy = (take) => LEAD.get(take) ?? 0;
+
+/** The parts when every strand holds the same ones, one after another from the beginning, each kind once – else null. */
+function plainOf(strands) {
+  if (!strands.length) return [];
+  if (new Set(strands.map((s) => s.kind)).size !== strands.length) return null;
+  const key = (s) => s.parts.map((p) => `${p.id}|${p.from}|${p.to}|${p.at}`).join(',');
+  if (strands.some((s) => key(s) !== key(strands[0]))) return null;
+  let at = 0;
+  for (const p of strands[0].parts) { if (p.at !== at) return null; at += lenOf(p); }
+  return strands[0].parts.map(({ at: _at, ...p }) => p);
+}
+
+/** One spelling: parts in order, whole ms, nothing empty, pictures before sounds, the first part at the beginning; plain again = written plain. */
+function settle(take, strands) {
+  let tidy = strands
+    .map((s) => ({ kind: s.kind, parts: s.parts.filter((p) => lenOf(p) >= 1).map((p) => ({ id: p.id, from: Math.round(p.from), to: Math.round(p.to), at: Math.round(p.at), ...(p.len != null ? { len: p.len } : {}) })).sort((a, b) => a.at - b.at) }))
+    .filter((s) => s.parts.length)
+    .map((s, n) => ({ s, n })).sort((a, b) => ORDER.indexOf(a.s.kind) - ORDER.indexOf(b.s.kind) || a.n - b.n).map((x) => x.s); // pictures first, then sounds; among one kind as they were
+  const first = Math.min(...tidy.flatMap((s) => s.parts.map((p) => p.at)));
+  const lead = Number.isFinite(first) ? -first : 0;
+  if (lead) tidy = tidy.map((s) => ({ kind: s.kind, parts: s.parts.map((p) => ({ ...p, at: p.at + lead })) }));
+  const ms = Math.max(0, ...tidy.flatMap((s) => s.parts.map(endOf)));
+  const others = (take.kinds ?? ['x']).filter((k) => !TIMED.includes(k));
+  const kinds = ORDER.filter((k) => tidy.some((s) => s.kind === k) || others.includes(k));
+  const { strands: _s, parts: _p, of: _o, ...rest } = take;
+  // written plain only when it holds every strand it held before its strands were free (`of`: those kinds) – a take whose
+  // picture was taken out stays free, so its line names the sound alone and the picture is gone from the chain too
+  const of = take.of ?? TIMED.filter((k) => (take.kinds ?? TIMED).includes(k));
+  const all = tidy.length === of.length && of.every((k) => tidy.some((x) => x.kind === k));
+  const plain = all || !tidy.length ? plainOf(tidy) : null;
+  const whole = plain?.length === 1 && plain[0].id === take.id && plain[0].from === 0 && plain[0].to === (plain[0].len ?? plain[0].to);
+  const out = plain ? { ...rest, ms, kinds, ...(whole || !plain.length ? {} : { parts: plain }) } : { ...rest, ms, kinds, of, strands: tidy };
+  if (lead) LEAD.set(out, lead);
+  return out;
+}
+
+const copyOf = (take) => strandsOf(take).map((s) => ({ kind: s.kind, parts: s.parts.map((p) => ({ ...p })) }));
+const keyOf = (take) => JSON.stringify(strandsOf(take).map((s) => [s.kind, s.parts.map((p) => [p.id, Math.round(p.from), Math.round(p.to), Math.round(p.at)])]));
+/** The take holding these strands ([{ kind, parts }]) in the one spelling; the take itself when they are what it holds already. */
+export function withStrands(take, strands) {
+  const out = settle(take, strands.map((s) => ({ kind: s.kind, parts: s.parts.map((p) => ({ ...p })) })));
+  return keyOf(out) === keyOf(take) ? take : out;
+}
+/** A change of the strands: fn works on a copy and returns false when nothing changes. */
+function edit(take, fn) {
+  const strands = copyOf(take);
+  return fn(strands) === false ? take : settle(take, strands);
+}
+const divide = (s, j, ms) => { const p = s.parts[j], d = ms - p.at; s.parts.splice(j, 1, { ...p, to: p.from + d }, { ...p, from: p.from + d, at: ms }); };
+
+/** Strand i cut at ms: the part there becomes two, every other strand stays whole. Too near an edge (< 200 ms): nothing. */
+export function cutStrand(take, i, ms) {
+  return edit(take, (strands) => {
+    const s = strands[i], j = partAt(s, ms);
+    if (j < 0 || ms - s.parts[j].at < MIN_PART_MS || endOf(s.parts[j]) - ms < MIN_PART_MS) return false;
+    divide(s, j, ms);
+    return true;
+  });
+}
+
+/**
+ * Strand i moved by `by` ms against the others (+ = later). ms given: only its part under that moment, as far as its
+ * neighbours in the strand let it; no ms: the whole strand. Moved before the beginning, everything else lies later
+ * instead (laterBy says by how much).
+ */
+export function moveStrand(take, i, by, ms = null) {
+  return edit(take, (strands) => {
+    const s = strands[i], j = ms == null ? -1 : partAt(s, ms);
+    if (!s || (ms != null && j < 0)) return false;
+    let d = Math.round(by);
+    if (j >= 0) {
+      const p = s.parts[j], before = s.parts[j - 1], after = s.parts[j + 1];
+      if (before) d = Math.max(d, endOf(before) - p.at);
+      if (after) d = Math.min(d, after.at - endOf(p));
+    }
+    if (!d) return false;
+    for (const p of j >= 0 ? [s.parts[j]] : s.parts) p.at += d;
+    return true;
+  });
+}
+
+/**
+ * An edge of part j of strand i drawn to the moment `to`: side 'from' = its beginning, 'to' = its end. As far as the
+ * wavelet reaches (0 … len), its neighbours let it, and it keeps 200 ms.
+ */
+export function edgeTo(take, i, j, side, to) {
+  return edit(take, (strands) => {
+    const s = strands[i], p = s?.parts[j];
+    if (!p) return false;
+    const before = s.parts[j - 1], after = s.parts[j + 1];
+    if (side === 'from') {
+      const least = Math.max(p.at - p.from, before ? endOf(before) : -Infinity), most = endOf(p) - MIN_PART_MS;
+      const at = Math.round(Math.max(least, Math.min(most, to)));
+      if (at === p.at) return false;
+      p.from += at - p.at; p.at = at;
+    } else {
+      const most = Math.min(p.len != null ? p.at + (p.len - p.from) : Infinity, after ? after.at : Infinity), least = p.at + MIN_PART_MS;
+      const end = Math.round(Math.max(least, Math.min(most, to)));
+      if (end === endOf(p)) return false;
+      p.to = p.from + (end - p.at);
+    }
+    return true;
+  });
+}
+
+/** The part of strand i under ms keeps where it lies and shows `by` ms later of its wavelet (as far as that reaches). */
+export function slipPart(take, i, ms, by) {
+  return edit(take, (strands) => {
+    const s = strands[i], j = partAt(s, ms), p = s?.parts[j];
+    if (!p) return false;
+    const d = Math.round(Math.max(-p.from, Math.min(p.len != null ? p.len - p.to : 0, by)));
+    if (!d) return false;
+    p.from += d; p.to += d;
+    return true;
+  });
+}
+
+/** The part of strand i under ms goes. close: what follows in that strand moves up by its length. The last part = the strand goes. */
+export function dropPart(take, i, ms, { close = false } = {}) {
+  return edit(take, (strands) => {
+    const s = strands[i], j = partAt(s, ms);
+    if (j < 0) return false;
+    const [gone] = s.parts.splice(j, 1);
+    if (close) for (const p of s.parts.slice(j)) p.at -= lenOf(gone);
+    return true;
+  });
+}
+
+/** A further strand of a kind, behind those that are there: one part { id, from, to, len } lying at `at`. */
+export function addStrand(take, kind, part, at = 0) {
+  if (!TIMED.includes(kind) || !(part?.to > part?.from)) return take;
+  return edit(take, (strands) => { strands.push({ kind, parts: [{ id: part.id, from: part.from, to: part.to, at: Math.max(0, at), len: part.len ?? part.to }] }); return true; });
+}
+
+/**
+ * Strand i shows from ms on (a second picture behind the first): it and the first strand of its kind exchange what
+ * lies from ms on, both cut there. Tapped again further on, they exchange back. An edge nearer than 200 ms is the moment.
+ */
+export function frontFrom(take, i, ms) {
+  return edit(take, (strands) => {
+    const s = strands[i], f = strands.findIndex((x) => x.kind === s?.kind);
+    if (!s || f < 0 || f === i) return false;
+    const edges = [strands[f], s].flatMap((x) => x.parts.flatMap((p) => [p.at, endOf(p)])).filter((e) => Math.abs(e - ms) < MIN_PART_MS).sort((a, b) => Math.abs(a - ms) - Math.abs(b - ms));
+    const at = edges[0] ?? ms;
+    for (const x of [strands[f], s]) { const j = partAt(x, at); if (j >= 0 && at > x.parts[j].at) divide(x, j, at); }
+    const head = (x) => x.parts.filter((p) => p.at < at), tail = (x) => x.parts.filter((p) => p.at >= at);
+    if (!tail(s).length && !tail(strands[f]).length) return false;
+    [strands[f].parts, s.parts] = [[...head(strands[f]), ...tail(s)], [...head(s), ...tail(strands[f])]];
+    return true;
+  });
+}
+
+/**
+ * What shows and sounds at ms: v = the first strand of pictures with a part there · a = every sound part there · each
+ * { i, j, id, at (ms inside its wavelet), until } · until = the moment anything begins or ends next (≤ the take's length).
+ */
+export function nowOf(take, ms) {
+  let v = null, until = lengthOf(take);
+  const a = [];
+  strandsOf(take).forEach((s, i) => s.parts.forEach((p, j) => {
+    if (ms >= p.at && ms < endOf(p)) {
+      const hit = { i, j, id: p.id, at: p.from + (ms - p.at), until: endOf(p) };
+      if (s.kind === 'v') v ??= hit; else a.push(hit);
+      until = Math.min(until, endOf(p));
+    } else if (p.at > ms) until = Math.min(until, p.at);
+  }));
+  return { v, a, until: Math.max(ms, until) };
+}
+
+/** A free take divided at ms into two, every strand at that moment (the cut of the whole take). → [left, right] or null */
+function cutFree(take, ms) {
+  const L = lengthOf(take);
+  if (ms < MIN_PART_MS || L - ms < MIN_PART_MS) return null;
+  const strands = copyOf(take);
+  for (const s of strands) { const j = partAt(s, ms); if (j >= 0 && ms > s.parts[j].at) divide(s, j, ms); }
+  const side = (keep, shift) => strands.map((s) => ({ kind: s.kind, parts: s.parts.filter(keep).map((p) => ({ ...p, at: p.at - shift })) }));
+  return [settle({ ...take, id: `${take.id}<` }, side((p) => p.at < ms, 0)), settle({ ...take, id: `${take.id}>`, thumb: null }, side((p) => p.at >= ms, ms))];
+}
+
+/** Two takes as one, b after a: the first strand of each kind goes on in b's first of that kind, the next in the next. */
+function joinFree(a, b) {
+  const out = copyOf(a), L = lengthOf(a), met = new Set();
+  for (const s of copyOf(b)) {
+    const later = s.parts.map((p) => ({ ...p, at: p.at + L }));
+    const k = out.findIndex((x, n) => x.kind === s.kind && !met.has(n));
+    if (k >= 0) { out[k].parts.push(...later); met.add(k); } else { out.push({ kind: s.kind, parts: later }); met.add(out.length - 1); }
+  }
+  const heard = [a.heard, b.heard].filter(Boolean).join(' ') || undefined;
+  return settle({ ...a, id: `${a.id}+${b.id}`, kinds: [...new Set([...(a.kinds ?? []), ...(b.kinds ?? [])])], context: [a.context, b.context].filter(Boolean).join(' '), heard }, out);
+}
+
+/** Cut take i of line n at ms, whatever its strands are (line.js cutTake for a take without free strands). → lines */
+export function cutTakeAt(lines, n, i, ms) {
+  const take = lines[n]?.takes[i];
+  if (!take?.strands) return cutTake(lines, n, i, ms);
+  const halves = cutFree(take, ms);
+  return halves ? lines.map((l, j) => (j !== n ? l : { ...l, takes: [...l.takes.slice(0, i), ...halves, ...l.takes.slice(i + 1)] })) : lines;
+}
+
+/** Join take i with take i + 1 of line n, whatever their strands are (line.js joinTakes for two takes without free strands). → lines */
+export function joinTakesAt(lines, n, i) {
+  const a = lines[n]?.takes[i], b = lines[n]?.takes[i + 1];
+  if (!a || !b) return lines;
+  if (!a.strands && !b.strands) return joinTakes(lines, n, i);
+  const one = joinFree(a, b);
+  return lines.map((l, j) => (j !== n ? l : { ...l, takes: [...l.takes.slice(0, i), one, ...l.takes.slice(i + 2)] }));
+}
+
+/** Take i of line n as it is now. → lines */
+export const withTake = (lines, n, i, take) => (lines[n]?.takes[i] === take ? lines : lines.map((l, j) => (j !== n ? l : { ...l, takes: l.takes.map((x, k) => (k === i ? take : x)) })));
+
+/**
+ * The words of a take in its own time: [{ text, from, to }] (from null = the whole take). A word with a time (said
+ * into the sound, heard by Whisper) lies where the sound part it was said in lies; its sound cut away, it is gone.
+ */
+export function wordsIn(take) {
+  if (take?.words) return take.words; // a line as one clip (line-clip.js) brings the words of its takes, each where its take lies
+  const all = [...contextTimes(take?.context ?? ''), ...contextTimes(take?.heard ?? '')];
+  if (!take?.strands) return all; // every strand the same parts: the words stand as they were written
+  const sound = strandsOf(take).filter((s) => s.kind === 'a').flatMap((s) => s.parts);
+  return all.flatMap((w) => {
+    if (w.from == null) return [w];
+    const p = sound.find((q) => w.from >= q.from && w.from < q.to);
+    return p ? [{ text: w.text, from: p.at + (w.from - p.from), to: Math.min(endOf(p), p.at + ((w.to ?? w.from) - p.from)) }] : [];
+  });
+}
+
+/** Where the mark catches: the beginning, the end, every edge of a part, every word's beginning and end, every rest given. → ms, in order */
+export function marksOf(take, { rests = [] } = {}) {
+  const L = lengthOf(take), out = new Set([0, L]);
+  for (const s of strandsOf(take)) for (const p of s.parts) { out.add(p.at); out.add(endOf(p)); }
+  for (const w of wordsIn(take)) if (w.from != null) { out.add(Math.round(w.from)); out.add(Math.round(w.to ?? w.from)); }
+  for (const r of rests) out.add(Math.round(r));
+  return [...out].filter((x) => x >= 0 && x <= L).sort((a, b) => a - b);
+}
+
+/**
+ * A move that catches: `by`, or – no farther than `within` ms from it – the move that lets an edge of what moves meet
+ * an edge of another strand or the take's beginning, or brings it back where it lay (0). ms as in moveStrand.
+ */
+export function catchMove(take, i, by, ms = null, within = 0) {
+  const strands = strandsOf(take), s = strands[i];
+  if (!s || !(within > 0)) return by;
+  const j = ms == null ? -1 : partAt(s, ms);
+  const edges = (j >= 0 ? [s.parts[j]] : s.parts).flatMap((p) => [p.at, endOf(p)]);
+  const marks = [0, ...strands.flatMap((x, n) => (n === i ? [] : x.parts.flatMap((p) => [p.at, endOf(p)])))];
+  let best = by, far = within;
+  for (const to of [0, ...edges.flatMap((e) => marks.map((m) => m - e))]) { const d = Math.abs(to - by); if (d <= far) { far = d; best = to; } }
+  return best;
+}
+
+/** The nearest mark no farther than `within` ms, else ms itself. */
+export function snapTo(ms, marks, within) {
+  let best = ms, far = within;
+  for (const m of marks) { const d = Math.abs(m - ms); if (d <= far) { far = d; best = m; } }
+  return best;
+}
+
+/**
+ * Rest in a sound: levels = its loudness 0…1, one value every `step` ms. A stretch quieter than `floor` for at least
+ * `least` ms is a rest; its middle is where a cut falls between two words or two signs. → ms, in order
+ */
+export function restsOf(levels, { step = 20, floor = 0.05, least = 200 } = {}) {
+  const out = [];
+  let from = -1;
+  for (let k = 0; k <= levels.length; k++) {
+    const quiet = k < levels.length && levels[k] < floor;
+    if (quiet && from < 0) from = k;
+    if (!quiet && from >= 0) { if ((k - from) * step >= least && from > 0 && k < levels.length) out.push(Math.round(((from + k) / 2) * step)); from = -1; }
+  }
+  return out;
+}
+
+/** The loudness of a sound, one value 0…1 every `step` ms (level.js: −60 dB = 0, −12 dB = 1). samples: one channel, −1…1. */
+export function levelsOf(samples, rate, step = 20) {
+  const n = Math.max(1, Math.round((rate * step) / 1000)), out = [];
+  for (let o = 0; o + n <= samples.length; o += n) {
+    let sum = 0;
+    for (let k = o; k < o + n; k++) sum += samples[k] * samples[k];
+    out.push(levelOf(Math.sqrt(sum / n)));
+  }
+  return out;
+}
+
+/**
+ * The rests of a sound, by its own loud and quiet: its quiet = the level 10 % of it lie under, its loud = the level
+ * 90 % lie under; quieter than 30 % of the way from quiet to loud for ≥ 200 ms = a rest. A sound that is even all
+ * through (loud − quiet < 0.15) has none. → ms inside the sound, in order
+ */
+export function restsOfSound(samples, rate) {
+  const levels = levelsOf(samples, rate), sorted = [...levels].sort((a, b) => a - b);
+  if (!sorted.length) return [];
+  const lo = sorted[Math.floor(sorted.length * 0.1)], hi = sorted[Math.floor(sorted.length * 0.9)];
+  return hi - lo < 0.15 ? [] : restsOf(levels, { step: 20, floor: lo + 0.3 * (hi - lo), least: 200 });
+}
+
+/** The rests of a take: those of its sound wavelets (bySource: { take chain: [ms] }), each where its sound part lies. → ms, in order */
+export function restsIn(take, bySource = {}) {
+  return strandsOf(take).filter((s) => s.kind === 'a')
+    .flatMap((s) => s.parts.flatMap((p) => (bySource[p.id] ?? []).filter((r) => r > p.from && r < p.to).map((r) => p.at + (r - p.from))))
+    .sort((a, b) => a - b);
+}

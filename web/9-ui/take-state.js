@@ -18,6 +18,12 @@
 //              select-line {n}      tap the line or an older line's arc: chosen (outlined) / not chosen
 //              lines {lines}        joined, cut, put on, taken off (line.js)
 //              wide {spread, ms}    the button spread across: a window into the take, ms = the moment in its middle
+//              grab {i}             a strand's arc held (15.12.): strand i of the take in the button is grabbed – what
+//                                   is done on the open clip is done to it alone; held again, or the clip closed = let go
+//              wide {…, line}       line true (15.12.): the clip holds the whole chosen line (line-clip.js), until it closes
+//                                   or the line is chosen no longer
+//              full {on, by}        the open clip spread upright (15.12.): its lines over the whole screen (lines-full.js),
+//                                   by = the sense that lays them ('time' | 'context'); squeezed upright, or the clip closed = off
 //              context {text}  sticky {text}  typing {on}  caret {at}  keyboard {px}
 //              similar {level}  pick {key}  filters {filters}       share {open}       onboard {patch}
 //              show-line {n}        an older line to the button (the fan, 22.11.)
@@ -37,7 +43,8 @@ export const initial = () => Object.freeze({
   strands: { v: true, a: true, x: true },
   dstrands: { v: true, x: true, a: false }, // what the single view shows and plays (20.11.): picture, context; sound only when chosen (two pictures at once)
   lines: noLines(), at: 0, chosenLine: null,
-  wide: 0, wideMs: 0,
+  wide: 0, wideMs: 0, grab: null, // grab: the strand of the take in the button that is held (strands.js strandsOf index)
+  wideLine: false, full: false, fullBy: 'time', // the clip holds the whole chosen line · its lines fill the screen · the sense that lays them (15.12.)
   context: '', sticky: '', typing: false, caret: null, keyboard: 0,
   similar: 'closed', pick: null, filters: noFilters(), sel: null, // sel: Similar's side chosen (choose)
   share: false,
@@ -50,14 +57,29 @@ export const count = (s) => openLine(s).takes.length;
 /** Is the button on the live take (not looking at an earlier one)? */
 export const live = (s) => s.at >= count(s);
 
+/** Is the line at the button chosen while nothing records – what the wide button then holds whole (15.12.)? */
+export const lineChosen = (s) => s.rec === 'idle' && s.chosenLine != null && s.chosenLine === s.lines.length - 1 && count(s) > 0;
+
+/**
+ * state + event → next state. What belongs to the open clip lasts only while it is open (15.12.): a grabbed strand, the
+ * whole line in it (and only while that line stays chosen), its lines over the whole screen.
+ */
 export function next(s, e) {
+  let o = step(s, e);
+  if (o.wideLine && !lineChosen(o)) o = { ...o, wideLine: false, wide: 0 }; // the line is chosen no longer: its clip closes
+  if (!(o.wide > 0) && (o.grab != null || o.wideLine || o.full)) o = { ...o, grab: null, wideLine: false, full: false };
+  return o;
+}
+
+function step(s, e) {
   switch (e.type) {
     case 'strand': return { ...s, strands: { ...s.strands, [e.kind]: !s.strands[e.kind] } };
     case 'dstrand': return { ...s, dstrands: { ...s.dstrands, [e.kind]: !s.dstrands[e.kind] } };
     case 'form': return { ...s, form: { round: e.round ?? s.form.round, aspect: e.aspect ?? s.form.aspect } };
-    case 'rec': return { ...s, rec: e.to, ...(e.to === 'recording' ? { at: count(s), wide: 0, sel: null } : {}) };
+    case 'rec': return { ...s, rec: e.to, ...(e.to === 'recording' ? { at: count(s), wide: 0, sel: null, grab: null } : {}) };
     case 'kept': { // ← on the button (27.11.): the take lies on the line at once and the series moves on; its wavelets are written behind
-      const lines = addTake(s.lines, { ...e.take, saving: true }, s.sticky);
+      const open = s.lines.at(-1), kept = { ...e.take, saving: true }; // onto (15.12.): taken out of the clip's lines – it lies on that line, however long the line lay still
+      const lines = e.onto && open?.takes.length ? [...s.lines.slice(0, -1), { ...open, takes: [...open.takes, kept] }] : addTake(s.lines, kept, s.sticky);
       return { ...s, lines, at: s.rec === 'idle' ? lines.at(-1).takes.length : s.at, context: stepAfter(s.context, e.step ?? 'inner'), wide: 0, caret: null };
     }
     case 'unkept': { // its wavelets could not be written: it leaves the line again
@@ -75,23 +97,25 @@ export function next(s, e) {
     }
     case 'discard': return { ...s, rec: 'idle', wide: 0 };
     case 'clear-context': return { ...s, context: '', caret: null };
-    case 'fresh': return { ...s, context: '', caret: null, chosenLine: null, sel: null, at: count(s), wide: 0 }; // ↓ on the button, not recording (09.12.)
+    case 'fresh': return { ...s, context: '', caret: null, chosenLine: null, sel: null, at: count(s), wide: 0, grab: null }; // ↓ on the button, not recording (09.12.)
     case 'step': {
       const n = count(s), at = e.to != null ? Math.max(0, Math.min(n, e.to)) : e.dir === 'left' ? Math.min(n, s.at + 1) : e.dir === 'right' ? Math.max(0, s.at - 1) : s.at; // to: a nesting's start (26.11.)
-      return { ...s, at, wide: 0, sel: null };
+      return { ...s, at, wide: 0, sel: null, grab: null };
     }
-    case 'at': return { ...s, at: Math.max(0, Math.min(count(s), e.at)), wide: 0, sel: null };
-    case 'wide-at': return { ...s, at: Math.max(0, Math.min(count(s) - 1, e.at)), wideMs: e.ms ?? 0, sel: null }; // the open clip pulled past its end (28.11.): the neighbour, still open
+    case 'at': return { ...s, at: Math.max(0, Math.min(count(s), e.at)), wide: 0, sel: null, grab: null };
+    case 'wide-at': return { ...s, at: Math.max(0, Math.min(count(s) - 1, e.at)), wideMs: e.ms ?? 0, sel: null, grab: null }; // the open clip pulled past its end (28.11.): the neighbour, still open
     case 'select-line': return { ...s, chosenLine: s.chosenLine === e.n ? null : e.n, sel: null };
     case 'show-line': { // an older line chosen in the fan (22.11., user): it comes to the button – nothing written until it changes
       if (!(e.n >= 0 && e.n < s.lines.length - 1)) return s;
       const lines = [...s.lines], [l] = lines.splice(e.n, 1);
       lines.push(l);
-      return { ...s, lines, at: l.takes.length, chosenLine: null, sel: null, wide: 0 };
+      return { ...s, lines, at: l.takes.length, chosenLine: null, sel: null, wide: 0, grab: null };
     }
     case 'choose': return { ...s, sel: e.what ?? null, ...(e.what ? { chosenLine: null } : {}) }; // one thing chosen at a time: Similar's side or the take's
-    case 'lines': return { ...s, lines: e.lines, at: Math.min(s.at, e.lines.at(-1).takes.length) };
-    case 'wide': return { ...s, wide: Math.max(0, e.spread), wideMs: e.ms ?? s.wideMs, wideZoom: e.spread > 0 ? e.zoom ?? s.wideZoom ?? 1 : 1 }; // zoom: finer in time (20.11.), back to 1 when closed
+    case 'lines': return { ...s, lines: e.lines, at: s.wideLine ? e.lines.at(-1).takes.length : Math.min(s.at, e.lines.at(-1).takes.length) }; // the whole line in the clip (15.12.): the button stays free, also when a take of it parts
+    case 'wide': return { ...s, wide: Math.max(0, e.spread), wideMs: e.ms ?? s.wideMs, wideZoom: e.spread > 0 ? e.zoom ?? s.wideZoom ?? 1 : 1, ...(e.spread > 0 ? {} : { grab: null }), ...(e.line != null ? { wideLine: Boolean(e.line) && lineChosen(s) } : {}) }; // zoom: finer in time (20.11.), back to 1 when closed; closed = the grabbed strand let go (15.12.)
+    case 'grab': return { ...s, grab: e.i == null || s.grab === e.i ? null : e.i }; // a strand's arc held: grabbed; held again: let go (15.12.)
+    case 'full': return s.wide > 0 ? { ...s, full: Boolean(e.on), fullBy: e.by ?? (e.on ? s.fullBy ?? 'time' : 'time') } : s; // only the open clip grows (15.12.)
     case 'context': return { ...s, context: e.text ?? '' };
     case 'sticky': return { ...s, sticky: e.text ?? '' };
     case 'typing': return { ...s, typing: Boolean(e.on), ...(e.on ? {} : { caret: null }) };

@@ -9,11 +9,12 @@
 // Limits:    one SVG of ≈ 40 shapes per paint (< 1 ms); the SVG is only replaced when its text changed, so running
 //            CSS animations (pulse, dots) keep their phase.
 
-import { timerPill, arcsOf, lineSlots, wideButton, nowChipDune, timeline, polar, strandPoints, pieceOfPoints, flowPoints, stackRows, STACK } from './layout.js';
+import { timerPill, arcsOf, lineSlots, wideButton, nowChipDune, timeline, polar, strandPoints, pieceOfPoints, flowPoints, stackRows, STACK, clipRows, strandPieces } from './layout.js';
 import { PIECES } from './level.js';
 import { SECTORS, STEPS, READY, SIGN, wideOpen } from './similar-range.js';
 import { edge, curve, outline, pathOf } from './form.js';
-import { partsOf, contextTimes } from './line.js';
+import { partsOf } from './line.js';
+import { strandsOf, endOf, wordsIn, restsIn } from './strands.js';
 import { chipWidth } from './chips.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -35,40 +36,56 @@ function symbol(st, x, y, r, live, playing = false) {
 
 /**
  * The timeline of a take inside the spread button (17.11.): the moment ms stands at the mark in the middle, the take runs
- * through it. Three rows, as the strands lie around the window: the picture (its still, side by side), the sound (a bar),
- * the context (a word with its own time where it was said; a word without one along the whole take). Marks every half
- * second, a longer one every second; where two joined takes meet, a line through all rows. A strand the take does not
- * have is a thin grey line: seen at the mark, which rows a cut divides.
+ * through it. Its rows are its strands, as they lie around the window (15.12., layout.js clipRows): every picture strand
+ * (the one in front on top; each part its own still, side by side), every sound strand (a bar per part), the context (a
+ * word with its own time where it was said; a word without one along the whole take). A part lies where it lies in the
+ * take: a strand moved, cut or with a gap shows so. Marks every half second, a longer one every second; where two joined
+ * takes meet, a line through all rows. A strand the take does not have is a thin grey line: seen at the mark, which rows
+ * a cut divides. opt: { grab: the strand that is grabbed (green edge), picOf(part) → the still of a part, rests: [ms] the rests of its sound,
+ * rows: its rows given (the full screen, lines-full.js) · tl: { x(ms) } where a moment lies (laid by another sense than
+ * time) · sides: false = nothing in the ends · bounds: [ms] where the takes of a line meet (line-clip.js) }
  */
-export function timelineSvg(take, ms, L, w, pic, zoom = 1, side = {}) {
+export function timelineSvg(take, ms, L, w, pic, zoom = 1, side = {}, opt = {}) {
   if (!take) return '';
-  const tl = timeline(L, take, ms, zoom), len = take.ms ?? 0, out = [];
+  const tl = opt.tl ?? timeline(L, take, ms, zoom), len = take.ms ?? 0, out = [];
   const x0 = tl.x(0), x1 = tl.x(len), has = (k) => !take.kinds || take.kinds.includes(k);
   // the round ends (28.11., user: "warum so leer"): the take before in the left one, the take after in the right one –
   // pulled on past them, the clip goes over to that take (gestures-take.js scrub). No neighbour: the take's own still, fainter.
-  for (const [a, b, p, own] of [[w.x, x0, side.before, !side.before], [x1, w.x + w.w, side.after, !side.after]]) {
+  for (const [a, b, p, own] of opt.sides === false ? [] : [[w.x, x0, side.before, !side.before], [x1, w.x + w.w, side.after, !side.after]]) {
     const pp = p ?? pic;
     if (b - a < 1 || !pp) continue;
     out.push(`<image class="tl-side${own ? ' own' : ''}" href="${esc(pp)}" x="${f1(a)}" y="${f1(w.y)}" width="${f1(b - a)}" height="${f1(w.h)}" preserveAspectRatio="xMidYMid slice"/>`);
   }
-  const row = { v: [w.y, w.h * 0.5], a: [w.y + w.h * 0.5, w.h * 0.2], x: [w.y + w.h * 0.7, w.h * 0.3] };
+  const strands = strandsOf(take), rows = opt.rows ?? clipRows(strands, w.y, w.h), free = Boolean(take.strands);
   out.push(`<rect class="tl-band" x="${f1(x0)}" y="${f1(w.y)}" width="${f1(Math.max(1, x1 - x0))}" height="${f1(w.h)}"/>`);
-  if (has('v') && pic) { // the still side by side, only as far as the take reaches
-    const side = row.v[1], from = Math.max(x0, w.x - side), to = Math.min(x1, w.x + w.w);
-    out.push(`<clipPath id="cband"><rect x="${f1(x0)}" y="${f1(w.y)}" width="${f1(Math.max(1, x1 - x0))}" height="${f1(w.h)}"/></clipPath><g clip-path="url(#cband)">`);
-    for (let x = x0 + Math.floor((from - x0) / side) * side, n = 0; x < to && n < 24; x += side, n++) out.push(`<image class="tl-pic" href="${esc(pic)}" x="${f1(x)}" y="${f1(row.v[0])}" width="${f1(side)}" height="${f1(side)}" preserveAspectRatio="xMidYMid slice"/>`);
-    out.push('</g>');
+  const off = (k, r) => `<rect class="tl-row ${k} off" x="${f1(x0)}" y="${f1(r.y + r.h / 2 - 0.75)}" width="${f1(Math.max(1, x1 - x0))}" height="1.5"/>`;
+  let tiles = 0;
+  for (const r of rows.rows) {
+    const grab = opt.grab === r.i ? ' grab' : '';
+    strands[r.i].parts.forEach((p, j) => {
+      const gap = free ? 0.75 : 0, a = tl.x(p.at) + gap, b = tl.x(endOf(p)) - gap; // free strands: a hair between two parts, so a cut shows
+      if (b < w.x - 2 || a > w.x + w.w + 2 || b - a < 0.5) return; // outside the pill
+      const pp = r.kind === 'v' ? opt.picOf?.(p) ?? pic : null;
+      if (pp) { // its still side by side, only as far as the part reaches
+        const id = `cp${r.i}_${j}`, from = Math.max(a, w.x - r.h), to = Math.min(b, w.x + w.w);
+        out.push(`<clipPath id="${id}"><rect x="${f1(a)}" y="${f1(r.y)}" width="${f1(b - a)}" height="${f1(r.h)}"/></clipPath><g clip-path="url(#${id})">`);
+        for (let x = a + Math.floor((from - a) / r.h) * r.h; x < to && tiles < 48; x += r.h, tiles++) out.push(`<image class="tl-pic" href="${esc(pp)}" x="${f1(x)}" y="${f1(r.y)}" width="${f1(r.h)}" height="${f1(r.h)}" preserveAspectRatio="xMidYMid slice"/>`);
+        out.push('</g>');
+        if (grab) out.push(`<rect class="tl-part grab" x="${f1(a)}" y="${f1(r.y + 1)}" width="${f1(b - a)}" height="${f1(Math.max(0, r.h - 2))}" rx="2"/>`);
+      } else out.push(`<rect class="tl-row ${r.kind}${grab}" x="${f1(a)}" y="${f1(r.y + 1.5)}" width="${f1(Math.max(1, b - a))}" height="${f1(Math.max(0, r.h - 3))}"${free ? ' rx="2"' : ''}/>`);
+    });
   }
-  const bar = (k) => `<rect class="tl-row ${k}${has(k) ? '' : ' off'}" x="${f1(x0)}" y="${f1(row[k][0] + (has(k) ? 1.5 : row[k][1] / 2 - 0.75))}" width="${f1(Math.max(1, x1 - x0))}" height="${f1(has(k) ? Math.max(0, row[k][1] - 3) : 1.5)}"/>`;
-  out.push(has('v') && pic ? '' : bar('v'), bar('a'));
-  const words = has('x') ? contextTimes(take.context) : [];
+  for (const k of ['v', 'a']) if (!rows.rows.some((r) => r.kind === k)) out.push(off(k, rows[k]));
+  for (const r of opt.rests ?? []) { const x = tl.x(r); if (x > w.x && x < w.x + w.w) out.push(`<line class="tl-rest" x1="${f1(x)}" x2="${f1(x)}" y1="${f1(rows.a.y + 1.5)}" y2="${f1(rows.a.y + rows.a.h - 1.5)}"/>`); } // a rest in the sound: the mark catches there (15.12.)
+  const words = has('x') ? wordsIn(take) : [], row = rows.x;
   const whole = words.filter((x) => x.from == null), timed = words.filter((x) => x.from != null);
-  out.push(`<rect class="tl-row x${has('x') && whole.length ? '' : ' off'}" x="${f1(x0)}" y="${f1(row.x[0] + (whole.length ? 1.5 : row.x[1] / 2 - 0.75))}" width="${f1(Math.max(1, x1 - x0))}" height="${f1(whole.length ? Math.max(0, row.x[1] - 3) : 1.5)}"/>`);
-  if (whole.length) out.push(`<text class="tl-word" x="${f1(Math.max(x0, w.x + w.h * 0.3) + 4)}" y="${f1(row.x[0] + row.x[1] * 0.68)}">${esc(whole.map((x) => x.text).join(' ').slice(0, 28))}</text>`);
-  for (const t of timed) out.push(`<rect class="tl-said" x="${f1(tl.x(t.from))}" y="${f1(row.x[0] + 1.5)}" width="${f1(Math.max(3, (t.to - t.from) * tl.px))}" height="${f1(Math.max(0, row.x[1] - 3))}" rx="3"/><text class="tl-word said" x="${f1(tl.x(t.from) + 3)}" y="${f1(row.x[0] + row.x[1] * 0.68)}">${esc(t.text.slice(0, 12))}</text>`);
+  out.push(`<rect class="tl-row x${has('x') && whole.length ? '' : ' off'}" x="${f1(x0)}" y="${f1(row.y + (whole.length ? 1.5 : row.h / 2 - 0.75))}" width="${f1(Math.max(1, x1 - x0))}" height="${f1(whole.length ? Math.max(0, row.h - 3) : 1.5)}"/>`);
+  if (whole.length) out.push(`<text class="tl-word" x="${f1(Math.max(x0, w.x + w.h * 0.3) + 4)}" y="${f1(row.y + row.h * 0.68)}">${esc(whole.map((x) => x.text).join(' ').slice(0, 28))}</text>`);
+  for (const t of timed) { const a = tl.x(t.from), b = tl.x(t.to ?? t.from); if (b < w.x - 2 || a > w.x + w.w + 2) continue; out.push(`<rect class="tl-said" x="${f1(a)}" y="${f1(row.y + 1.5)}" width="${f1(Math.max(3, b - a))}" height="${f1(Math.max(0, row.h - 3))}" rx="3"/><text class="tl-word said" x="${f1(Math.max(a, w.x) + 3)}" y="${f1(row.y + row.h * 0.68)}">${esc(t.text.slice(0, Math.max(3, Math.min(28, Math.floor((b - Math.max(a, w.x)) / 6)))))}</text>`); }
   for (let t = 0; t <= len; t += 500) { const x = tl.x(t); if (x > w.x - 2 && x < w.x + w.w + 2) out.push(`<line class="tick${t % 1000 ? '' : ' full'}" x1="${f1(x)}" x2="${f1(x)}" y1="${f1(w.y)}" y2="${f1(w.y + (t % 1000 ? 5 : 9) * L.k)}"/>`); }
   let at = 0;
-  for (const p of partsOf(take).slice(0, -1)) { at += p.to - p.from; out.push(`<line class="tl-join" x1="${f1(tl.x(at))}" x2="${f1(tl.x(at))}" y1="${f1(w.y)}" y2="${f1(w.y + w.h)}"/>`); }
+  if (!free) for (const p of partsOf(take).slice(0, -1)) { at += p.to - p.from; out.push(`<line class="tl-join" x1="${f1(tl.x(at))}" x2="${f1(tl.x(at))}" y1="${f1(w.y)}" y2="${f1(w.y + w.h)}"/>`); }
+  for (const b of (opt.bounds ?? []).slice(1, -1)) { const x = tl.x(b); if (x > w.x && x < w.x + w.w) out.push(`<line class="tl-join take" x1="${f1(x)}" x2="${f1(x)}" y1="${f1(w.y)}" y2="${f1(w.y + w.h)}"/>`); } // a line as one clip: where two of its takes meet (15.12.)
   return out.join('');
 }
 
@@ -173,7 +190,7 @@ export function rangeSvg(range, L) {
   return out.join('');
 }
 
-/** The SVG text of the take. data: { thumbs: { id: url }, thumbOf(take) → url (app.js: cut and joined takes too), buttonPic, cut (0…1 past the widest), split, calm, timers, auto (calm.js: it starts anew by itself), autoWaits (it waits for a touch or motion: the ring dashed, 28.11.), meter (calm.js: a ring inside the button shows motion now) } */
+/** The SVG text of the take. data: { thumbs: { id: url }, thumbOf(take) → url (app.js: cut and joined takes too), buttonPic, cut (0…1 past the widest), cutRow (the same with a strand grabbed, 15.12.), split, calm, timers, auto (calm.js: it starts anew by itself), autoWaits (it waits for a touch or motion: the ring dashed, 28.11.), meter (calm.js: a ring inside the button shows motion now) } */
 export function takeSvg(st, L, data = {}) {
   const out = [];
   const line = st.lines.at(-1), older = st.lines.length - 1;
@@ -199,10 +216,15 @@ export function takeSvg(st, L, data = {}) {
   // a part = some (← adds it where it is missing), nothing = none
   const toAll = st.chosenLine === older && st.rec === 'idle' && st.at >= (line?.takes.length ?? 0) && (line?.takes.length ?? 0) > 0 && !L.full;
   const held = (kind) => (line?.takes ?? []).filter((t) => (t.kinds ?? []).includes(kind)).length / Math.max(1, line?.takes.length ?? 0);
+  // the take in the button (15.12., strands.js): the strand that is grabbed shows green on its arc; several strands of a
+  // kind – a second picture, a second sound – divide the kind's arc, a piece each, the one in front nearest the line
+  const inButton = st.rec === 'idle' && st.wideLine && data.clip ? data.clip : st.rec === 'idle' && st.at < (line?.takes.length ?? 0) && st.chosenLine == null ? line.takes[st.at] : null; // the whole line in the clip (15.12.): its rows as one take's
+  const mine = inButton ? strandsOf(inButton).map((x, i) => ({ kind: x.kind, i })) : [];
   for (const a of arcsOf(L, older)) {
     if (a.kind) {
-      const on = st.strands[a.kind];
-      out.push(`<path class="strand ${on ? 'on' : 'off'}${st.rec === 'recording' && on ? ' live' : ''}" d="${a.d}"/><path class="hit" data-role="${a.id}" d="${a.d}"/>`);
+      const on = st.strands[a.kind], of = mine.filter((x) => x.kind === a.kind), cls = `strand ${on ? 'on' : 'off'}${st.rec === 'recording' && on ? ' live' : ''}`;
+      if (of.length > 1) strandPieces(L, a.kind, of.length).forEach((pts, n) => { const d = pathOf(pts); out.push(`<path class="${cls}${st.grab === of[n].i ? ' grab' : ''}" d="${d}"/><path class="hit" data-role="${n ? `behind:${of[n].i}` : a.id}" d="${d}"/>`); });
+      else out.push(`<path class="${cls}${of.length && st.grab === of[0].i ? ' grab' : ''}" d="${a.d}"/><path class="hit" data-role="${a.id}" d="${a.d}"/>`);
       if (toAll && held(a.kind) > 0) out.push(`<path class="strand-all${held(a.kind) >= 1 ? ' every' : ''}" d="${pathOf(pieceOfPoints(strandPoints(L, a.kind), 0, held(a.kind)))}"/>`);
     } else if (a.id === 'line') {
       if (st.chosenLine === older) band(a.d, (2 * 15 * L.k + 18) * sc); // shrinks with the window (02.12.)
@@ -233,10 +255,11 @@ export function takeSvg(st, L, data = {}) {
   const near = Math.max(0, Math.min(line.takes.length, Math.round(st.at - (data.lineShift ?? 0)))); // the take the pulled line would rest on
   const b = L.button, pic = (data.lineShift ? near >= line.takes.length : live) ? data.buttonPic : picOf(line.takes[data.lineShift ? near : st.at]);
   if (st.wide > 0.02) {
-    const w = wideButton(L, st.wide, line.takes[st.at], st.wideMs, st.wideZoom ?? 1), r = w.h / 2;
+    const tk = data.clip ?? line.takes[st.at]; // what the clip holds: the take in the button, or the whole chosen line as one take (15.12., line-clip.js)
+    const w = wideButton(L, st.wide, tk, st.wideMs, st.wideZoom ?? 1), r = w.h / 2;
     const d = `M${f1(w.x + r)} ${f1(w.y)}H${f1(w.x + w.w - r)}A${f1(r)} ${f1(r)} 0 0 1 ${f1(w.x + w.w - r)} ${f1(w.y + w.h)}H${f1(w.x + r)}A${f1(r)} ${f1(r)} 0 0 1 ${f1(w.x + r)} ${f1(w.y)}Z`;
-    const side = { before: picOf(line.takes[st.at - 1]), after: picOf(line.takes[st.at + 1]) }; // the neighbours in the round ends (28.11.)
-    const tk = line.takes[st.at], c = Math.max(0, Math.min(1, data.cut ?? 0)), tl = timelineSvg(tk?.heard ? { ...tk, context: [tk.context, tk.heard].filter(Boolean).join(' ') } : tk, st.wideMs, L, w, pic, st.wideZoom ?? 1, side); // the words from the sound where they were said (26.11.)
+    const side = tk?.line ? {} : { before: picOf(line.takes[st.at - 1]), after: picOf(line.takes[st.at + 1]) }; // the neighbours in the round ends (28.11.); a whole line has none
+    const c = Math.max(0, Math.min(1, data.cut ?? 0)), tl = timelineSvg(tk, st.wideMs, L, w, tk?.line ? picOf(line.takes[0]) : pic, st.wideZoom ?? 1, side, { grab: st.grab, rests: tk ? restsIn(tk, data.rests ?? {}) : [], bounds: tk?.bounds, picOf: (p) => data.thumbOf?.({ id: p.id, ms: p.to - p.from, parts: [{ id: p.id, from: p.from, to: p.to }] }) ?? null }); // the words from the sound where they were said (26.11., strands.js wordsIn) · every strand a row, each part its own still (15.12.)
     if (c > 0) { // spread past the widest (21.11.): the mark bends – its left side into the round end of the left half, its right side into the right half's – and the halves draw apart, on into two bubbles
       const g = c * BOW * r, bow = c * r, m = b.x;
       const left = pieceOf(w.x - g, m - g, w.y, w.h, r, bow), right = pieceOf(m + g, w.x + w.w + g, w.y, w.h, bow, r);
@@ -248,6 +271,11 @@ export function takeSvg(st, L, data = {}) {
     } else {
       out.push(`<clipPath id="cw"><path d="${d}"/></clipPath><path class="button wide" d="${d}"/><g clip-path="url(#cw)">${tl}</g>`);
       out.push(`<line class="playhead" x1="${f1(b.x)}" x2="${f1(b.x)}" y1="${f1(w.y - 4)}" y2="${f1(w.y + w.h + 4)}"/>`);
+      const gr = (data.cutRow ?? 0) > 0 && st.grab != null ? clipRows(strandsOf(tk), w.y, w.h).rows.find((x) => x.i === st.grab) : null;
+      if (gr) { // a strand grabbed, spread past the widest (15.12.): the mark bends in its row only – this strand alone is cut
+        const bow = Math.min(1, data.cutRow) * (gr.h / 2);
+        out.push(`<path class="cut-bow row" d="M${f1(b.x - bow)} ${f1(gr.y)}A${f1(bow)} ${f1(gr.h / 2)} 0 0 1 ${f1(b.x - bow)} ${f1(gr.y + gr.h)}M${f1(b.x + bow)} ${f1(gr.y + gr.h)}A${f1(bow)} ${f1(gr.h / 2)} 0 0 1 ${f1(b.x + bow)} ${f1(gr.y)}"/>`);
+      }
       out.push(`<path class="button wide-edge" d="${d}"/><path class="hit" data-role="button" d="${d}"/>`);
     }
   } else if (data.split) {
