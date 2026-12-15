@@ -14,6 +14,8 @@
 //            side its beginning lies on; a word without a time belongs to the whole take and stays on both sides.
 //            The small picture of a take (26.11.): the frame its first part begins with – thumbKey says which wavelet
 //            and which moment, so a cut's right half shows the picture at the cut and a join the first take's.
+//            15.12.: a take may carry strands that are free in time (strands.js: cut, moved, laid beside each on its
+//            own); cutTake and joinTakes here stay the cut and the join of every strand at once.
 // Depends:   1-model/notation.js (the context's words and their times)
 // Test:      tests/ui.test.mjs
 // Limits:    any number of takes per line (29.11.); a cut needs ≥ MIN_PART_MS on both sides.
@@ -41,7 +43,9 @@ export function addTake(lines, take, sticky = '') {
 }
 
 /** The parts a take stands for: itself whole, or what it was joined or cut from. */
-export const partsOf = (take) => take.parts ?? [{ id: take.id, from: 0, to: take.ms ?? 0, len: take.ms ?? 0 }]; // len: the whole wavelet's length (a part that covers it needs no '( ))
+export const partsOf = (take) => take.parts ?? frontParts(take) ?? [{ id: take.id, from: 0, to: take.ms ?? 0, len: take.ms ?? 0 }]; // len: the whole wavelet's length (a part that covers it needs no '( ))
+/** A take whose strands are free (15.12., strands.js): the parts of the picture in front, one after another – what it shows where one reading is asked for. */
+const frontParts = (take) => { const s = take.strands?.find((x) => x.kind === 'v') ?? take.strands?.[0]; return s ? s.parts.map(({ at: _at, ...p }) => p) : null; };
 
 /**
  * Which small picture a take shows (26.11.): the wavelet of its first part and the moment it begins there.

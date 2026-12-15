@@ -47,7 +47,9 @@ import { limit, LIMITS } from '../1-model/limits.js';
 
 const dec = new TextDecoder();
 /** A chain that only adds something computed on top of the chain below (an echo: Whisper, later landmarks), no take of its own. */
-export const isEcho = (c) => Boolean(c?.defs?.has('chain.1')) && [...c.defs.values()].every((d) => d.kind === 'chain' || d.echo) && [...c.defs.values()].some((d) => d.kind !== 'chain' && d.echo && d.echo !== ':chain.1');
+export const isEcho = (c) => Boolean(c?.defs?.has('chain.1')) && [...c.defs.values()].every((d) => d.kind === 'chain' || d.echo) && [...c.defs.values()].some((d) => d.kind !== 'chain' && computed(d.echo));
+/** Does ~( ) name a method (whisper …, wake …)? A bare reference – ~(:chain.2), where a strand of a free take comes from (15.12., add-line.js) – is nothing computed. */
+const computed = (echo) => String(echo ?? '').split(' ').some((w) => w && !w.startsWith(':'));
 const LIST_AGAIN_MS = 30_000;
 export const WAKE_FIRST = 3 * 512 * 1024;
 export const KEPT = LIMITS['far.kept'].value; // the preselection, 96 MiB; what counts: limit('far.kept')

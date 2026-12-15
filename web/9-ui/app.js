@@ -28,7 +28,9 @@ import { deviceKeys } from './device-keys.js';
 import { keychain } from './keychain.js';
 import { installDebug, note as debugNote } from './debug.js';
 import { initial, next } from './take-state.js';
-import { takeLayout, markedButton } from './layout.js';
+import { takeLayout, markedButton, wideButton } from './layout.js';
+import { linesLayout, linesSvg } from './lines-full.js';
+import { lineTake, takeAt } from './line-clip.js';
 import { outline } from './form.js';
 import { takeSvg, nowHtml, rowHtml, typingTone } from './paint.js';
 import { tideMoves, flyTide } from './tide-motion.js';
@@ -480,6 +482,17 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     if (stackT === want) stackAt = 0;
     return stackT;
   }
+  // the clip's lines growing over the whole screen (15.12., lines-full.js): 0.3 s; while two fingers pull it open, as far as they say
+  let linesT = 0, linesAt = 0, linesFrame = 0;
+  function linesStep(want, least = 0) {
+    const now = performance.now(), dt = linesAt ? Math.min(100, now - linesAt) : 0;
+    linesAt = now;
+    if (matchMedia?.('(prefers-reduced-motion: reduce)').matches) linesT = want;
+    else linesT = want > linesT ? Math.min(want, linesT + dt / 300) : Math.max(want, linesT - dt / 300);
+    if (linesT !== want && !linesFrame) linesFrame = requestAnimationFrame(() => { linesFrame = 0; paint(); });
+    if (linesT === want) linesAt = 0;
+    return Math.max(linesT, least);
+  }
   function markStep(want) {
     const now = performance.now(), dt = markAt ? Math.min(100, now - markAt) : 0;
     markAt = now;
@@ -505,7 +518,12 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
       }
     }
     const mark = markStep(st.chosenLine != null && st.similar !== 'full' && st.wide < 0.02 && st.at >= (st.lines.at(-1)?.takes.length ?? 0) ? 1 : 0); // a take of the line in the button or playing (13.12.): the button stays at it, big there – it moves right only while it is free
-    const L = mark > 0 ? markedButton(L0, innerWidth, ease(mark)) : L0; // a line chosen: the button to the right (26.11.)
+    const Lm = mark > 0 ? markedButton(L0, innerWidth, ease(mark)) : L0; // a line chosen: the button to the right (26.11.)
+    // the open clip (15.12.): what it holds – the take in the button, or the whole chosen line as one take (line-clip.js) – and,
+    // spread upright, its lines over the whole screen (lines-full.js): a row per strand, the window small under them
+    const clip = st.wide > 0.02 ? (st.wideLine ? lineTake(st.lines.at(-1)) : st.lines.at(-1)?.takes[st.at] ?? null) : null;
+    const grown = clip ? linesStep(st.full ? 1 : 0, A.data.growing ?? 0) : linesStep(0) * 0;
+    const L = grown > 0 ? linesLayout(Lm, size(), clip, ease(Math.min(1, grown))) : Lm; // size(): above the home bar, clear of the notch (safe.js)
     A.L = L;
     A.direct?.layout(); // her big picture lies over the take window: it moves with it (30.11.)
     const win = $('#window'), m = L.media, focus = $('#focus'); // the picture covers the window (form.js cover); only what lies inside the window is seen (20.11., user)
@@ -516,7 +534,10 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     win.classList.toggle('gone', st.similar === 'full');
     A.data.fanRows = L.stackRows ?? 0; // how many older lines stand between button and window at once (27.11.)
     A.data.stackOrder = L.stackRows ? stackOrder(st.lines, st.filters, (t) => ({ t: t.t ?? 0, words: chipTexts(t.context ?? '').flat(), person: A.person?.id ?? A.person?.label ?? '', sharing: ['own'], dune: t.dune ?? t.o ?? null })) : null; // chosen and ordered by the same rails as the lagoon // Similar full glides by itself (glideFull)
-    const svg = takeSvg(st, L, { w: innerWidth, fan: A.data.fan, fanOff: A.data.fanOff, fanShift: A.data.fanShift, stackDrag: A.data.stackDrag, stackOrder: A.data.stackOrder, /* the stacked lines follow the finger and the rails (27.11.) */ playing: Boolean(A.player?.playing), thumbs: A.data.thumbs, thumbOf: A.thumbOf, buttonPic: A.data.buttonPic, cut: A.data.cut, lineShift: A.data.lineShift, split: A.data.split, calm: A.data.calm, timers: A.data.timers, flow: A.heard?.state, auto: A.settings.restartMs != null, autoWaits: A.settings.restartMs != null && Boolean(A.calm?.waiting), meter: A.settings.restartMs != null || A.settings.stillEndMs > 0, range: st.filters.range ?? {}, ranging: A.data.ranging, series: isLive(st) && !st.typing ? A.data.kindCounts?.series ?? 0 : 0, linesN: isLive(st) && !st.typing && st.rec === 'idle' ? st.lines.filter((l) => l.takes?.length).length : 0 });
+    const takeData = { clip, w: innerWidth, fan: A.data.fan, fanOff: A.data.fanOff, fanShift: A.data.fanShift, stackDrag: A.data.stackDrag, stackOrder: A.data.stackOrder, /* the stacked lines follow the finger and the rails (27.11.) */ playing: Boolean(A.player?.playing), thumbs: A.data.thumbs, thumbOf: A.thumbOf, buttonPic: A.data.buttonPic, cut: A.data.cut, cutRow: A.data.cutRow, rests: A.data.rests, lineShift: A.data.lineShift, split: A.data.split, calm: A.data.calm, timers: A.data.timers, flow: A.heard?.state, auto: A.settings.restartMs != null, autoWaits: A.settings.restartMs != null && Boolean(A.calm?.waiting), meter: A.settings.restartMs != null || A.settings.stillEndMs > 0, range: st.filters.range ?? {}, ranging: A.data.ranging, series: isLive(st) && !st.typing ? A.data.kindCounts?.series ?? 0 : 0, linesN: isLive(st) && !st.typing && st.rec === 'idle' ? st.lines.filter((l) => l.takes?.length).length : 0 };
+    const svg = (L.lines?.t >= 1 ? '' : takeSvg(st, L, takeData)) // grown whole, the frame covers the take: only the lines are drawn
+      + (L.lines ? linesSvg(st, L, clip, { pill: wideButton(Lm, st.wide, clip, st.wideMs, st.wideZoom ?? 1), pic: A.thumbOf?.(clip) ?? null, thumbOf: A.thumbOf, rests: A.data.rests, cut: A.data.cut, cutRow: A.data.cutRow,
+        takes: st.wideLine ? st.lines.at(-1).takes : null, playing: Boolean(A.player?.playing), picAt: A.thumbOf?.(st.wideLine ? st.lines.at(-1).takes[takeAt(st.lines.at(-1), st.wideMs).i] ?? clip : clip) ?? null }) : '');
     if ($('#take').dataset.svg !== svg) { $('#take').innerHTML = svg; $('#take').dataset.svg = svg; const ring = $('#take .motion'); if (ring) ring.style.opacity = (A.data.motionSeen ?? 0).toFixed(2); } // the motion ring as bright as it was (28.11.: it flickered)
     slide(L); // the picture, the drawing, the words and the row: one way, one clock (26.11.)
     const ob = st.onboard.on ? onboardingView(st.onboard, st.typing ? A.data.typing ?? '' : '') : null; // onboarding: typed into its green chip (21.11.)
@@ -538,7 +559,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     rowEl.style.top = `${L.queueY}px`;
     Object.assign(rowEl.style, L.row ? { left: `${L.row.x}px`, right: 'auto', width: `${L.row.w}px`, padding: `0 ${Math.round(L.row.w * 0.4)}px` } : { left: '', right: '', width: '', padding: '' }); // Similar full across, and beside the take across (13.12.): the row under the take's column
     rowEl.classList.toggle('typing', st.typing);
-    rowEl.classList.toggle('gone', !st.strands.x);
+    rowEl.classList.toggle('gone', !st.strands.x || Boolean(L.lines)); // the lines fill the screen (15.12.): the context lies there as a row
+    $('#now').classList.toggle('gone', Boolean(L.lines));
     const rowText = rowHtml(row, { waiting: false, // one's own word: its empty chip stands in the nest from the start (onboardingRow, 02.12.; before: only while the keyboard was open, outside the nest)
       all: st.typing, on: st.typing && !ob?.series, caret: st.caret, typing: st.typing && !ob?.series ? A.data.typing : '', offers: ob?.green ?? [], owned: ob?.owned ?? [], open: A.data.open ?? undefined, join: Boolean(A.data.join), known: A.index ? (w) => A.index.tables.context.has(w.normalize('NFC').toLowerCase()) : null });
     const nTemplates = A.data.kindCounts?.template ?? 0; // the templates' bubble at the end of the row (21.11.): spread or tap = their lagoon
@@ -605,7 +627,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
       if (done.length) { done.forEach((w) => seen.add(w)); keep('sign.seen', [...seen]); }
       h = h ?? firstHint(st, seen, st.lines.reduce((n, l) => n + l.takes.length, 0));
     }
-    const hint = hintSvg(h, { L, sharing: A.data.sharing?.layout ?? null, w: innerWidth, h: innerHeight });
+    const hint = L.lines ? '' : hintSvg(h, { L, sharing: A.data.sharing?.layout ?? null, w: innerWidth, h: innerHeight }); // the lines fill the screen (15.12.): nothing of the take pulses through them
     if ($('#hint').dataset.svg !== hint) { $('#hint').innerHTML = hint; $('#hint').dataset.svg = hint; }
     if (!st.typing && A.data.wasTyping) toStart(rowEl); // done writing: a long row glides back to its start, the next words in sight (20.11.)
     A.data.wasTyping = st.typing;

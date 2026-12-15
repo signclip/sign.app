@@ -30,7 +30,7 @@ body.ready #take, body.ready #now, body.ready #row, body.ready #window, body.rea
 /* the take window */
 #focus { background: var(--bg); } /* the empty window, before a picture: its form is a clip path (form.js outline) */
 #window { overflow: hidden; } /* the picture, as large as it covers the window, clipped to the window's form: around it nothing is seen (20.11., user) */
-#replay { background: #000; transition: filter .25s ease; } #replay.waking { filter: blur(6px) saturate(.9); } /* a take of the line: its small picture as poster, black at most – never the WebView's grey placeholder (20.11.) */
+#replay { background: #000; transition: filter .25s ease; } #replay.waking { filter: blur(6px) saturate(.9); } #replay.gap { filter: brightness(0); transition: none; } /* no picture lies at this moment of the take (15.12., strands.js): dark */ /* a take of the line: its small picture as poster, black at most – never the WebView's grey placeholder (20.11.) */
 .focus-edge { fill: none; stroke: var(--line); stroke-width: 1; pointer-events: none; }
 #window video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity .4s ease, transform .5s ease; }
 /* #live is not mirrored (29.11., user): while taking I see myself as someone sitting opposite sees me – as the take is kept and played; front and back camera alike, tap-to-focus hits where it is tapped */
@@ -42,6 +42,7 @@ video::-webkit-media-controls { display: none !important; }
 .strand.on { stroke: var(--rc-stroke); }
 .strand.off { stroke: var(--mut); stroke-width: 3; opacity: .5; }
 .strand.live { stroke: var(--b-now); }
+.strand.grab { stroke: var(--hold); stroke-width: 9; } /* the strand that is grabbed: green, as everything held (15.12., strands.js) */
 .flow-wave { fill: none; stroke: var(--b-next); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; } .flow.loading .flow-wave { stroke-dasharray: 3 4; opacity: .55; } .flow.loading .flow-wave.done { stroke-dasharray: none; opacity: 1; } .flow.ready .flow-wave { stroke: var(--b-now); } .flow.failed .flow-wave { stroke: var(--mut); stroke-dasharray: 2 5; } /* sound → context by Whisper (26.11.) */
 .chip.heard { text-decoration: underline wavy var(--b-now) 1.2px; text-underline-offset: 1px; text-decoration-skip-ink: none; } /* a word Whisper read from the sound */
 .chip.in.maybe { background: var(--paper); border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); font-weight: 500; opacity: .85; } /* a word Whisper offers after a „jipp“ was said: taken only when chosen (10.12.) */
@@ -71,7 +72,7 @@ video::-webkit-media-controls { display: none !important; }
 .button.wide { fill: var(--card); stroke: var(--rc-stroke); stroke-width: 3; }
 .wide-pic { opacity: .55; } .tick { stroke: var(--rc-stroke); stroke-width: 1.5; }
 .playhead { stroke: var(--b-now); stroke-width: 3; stroke-linecap: round; }
-.cut-bow { fill: none; stroke: var(--b-now); stroke-width: 3; stroke-linecap: round; } /* the mark bending into the two round ends (21.11.) */
+.cut-bow { fill: none; stroke: var(--b-now); stroke-width: 3; stroke-linecap: round; } .cut-bow.row { stroke: var(--hold); } /* the mark bending into the two round ends (21.11.) */
 @keyframes run { to { stroke-dashoffset: -22; } }
 #take.fresh, #row.fresh { animation: fresh .32s ease-out; } /* ↓ on the button, not recording (09.12.): dropped a little and back, new */
 @keyframes fresh { 40% { transform: translateY(14px); opacity: .35; } 100% { transform: none; opacity: 1; } }
@@ -503,10 +504,20 @@ video::-webkit-media-controls { display: none !important; }
 /* the timeline in the spread button (17.11.) */
 .button.wide { fill: var(--rest); } .button.wide-edge { fill: none; stroke: var(--rc-stroke); stroke-width: 3; }
 .tl-band { fill: var(--card); } .tl-pic { opacity: .9; } .tl-side { opacity: .6; } .tl-side.own { opacity: .3; } /* the round ends: the neighbour, else its own still (28.11.) */
-.tl-row.v { fill: var(--c-later); } .tl-row.a { fill: var(--c-next); } .tl-row.x { fill: var(--nest-paper); } .tl-row.off { fill: var(--mut); opacity: .5; }
+.tl-row.v { fill: var(--c-later); } .tl-row.a { fill: var(--c-next); } .tl-row.x { fill: var(--nest-paper); } .tl-row.off { fill: var(--mut); opacity: .5; } .tl-row.grab { stroke: var(--hold); stroke-width: 2.5; } .tl-part.grab { fill: none; stroke: var(--hold); stroke-width: 2.5; } /* the grabbed strand's row in the open clip (15.12.) */
 .tl-said { fill: var(--c-now); stroke: var(--b-now); stroke-width: 1; }
 .tl-word { font: 600 11px Inter, system-ui, sans-serif; fill: var(--ink); pointer-events: none; } .tick.full { stroke-width: 2; }
 .tl-join { stroke: var(--fg); stroke-width: 2; stroke-dasharray: 2 3; }
+.tl-rest { stroke: var(--card); stroke-width: 1.5; } /* a rest in the sound: a notch in its bar (15.12.) */
+.tl-join.take { stroke: var(--nest-b); stroke-dasharray: none; stroke-width: 2; } /* a line as one clip (15.12., line-clip.js): where two of its takes meet – yellow, as what belongs together */
+/* the clip's lines over the whole screen (15.12., lines-full.js): the frame is the button grown – its ground, its coral edge; the senses as in Similar (sand) */
+.lines-frame { fill: var(--bg); stroke: var(--rc-stroke); stroke-width: 3; }
+.ln-track { fill: var(--line); } .ln-track.ruler { fill: transparent; } .ln-track.grab { stroke: var(--hold); stroke-width: 2.5; }
+.ln-name { font: 600 12px Inter, system-ui, sans-serif; fill: var(--mut); text-anchor: middle; pointer-events: none; } .ln-name.sign { fill: var(--meta-ink); }
+.sense circle:first-child { fill: var(--meta); stroke: var(--meta-b); stroke-width: 2; } .sense.open circle:first-child { fill: var(--meta-open); stroke: var(--meta-ink); }
+.sense text { font: 600 13px Inter, system-ui, sans-serif; fill: var(--meta-ink); text-anchor: middle; pointer-events: none; } .sense.off { opacity: .45; }
+.lines-in .playhead, .ln-line, .ln-take { pointer-events: none; } .ln-button .button { stroke-width: 2.5; } .ln-button .button-pic { opacity: .85; } /* the button stays inside the full screen (15.12.): on the mark, the takes run through it */
+.lines-on .tl-band { fill: var(--card); opacity: .0; } .lines-on .tl-row.v { fill: var(--video); } .lines-on .tl-word { font-size: 12px; }
 .playhead { stroke: var(--b-now); stroke-width: 3; stroke-linecap: round; }
 #carry { width: 68px; height: 68px; border-radius: 16px; background: var(--sc) center / cover; border: 0; box-shadow: 0 0 0 7px rgba(110, 110, 104, .38), 0 6px 18px rgba(0,0,0,.22); pointer-events: none; z-index: 8; } #carry[data-n]:not([data-n=""])::after { content: attr(data-n); position: absolute; right: -10px; top: -10px; min-width: 22px; height: 22px; border-radius: 11px; background: #6e6e68; color: #fff; font: 700 12px/22px Inter, system-ui, sans-serif; text-align: center; } /* 30.11. (user): no green edge – the grey of what is chosen */
 #similar .card.marked { box-shadow: none; outline: none; filter: none; } #similar .card.marked::before { content: ''; position: absolute; inset: 0; background: rgba(110, 110, 104, .42); z-index: 1; pointer-events: none; } #focus.drop { background: rgba(110, 110, 104, .32); } #window.drop::after { content: ''; position: absolute; inset: 0; background: rgba(110, 110, 104, .38); pointer-events: none; } /* what is chosen, and where it goes: grey behind it (30.11.) */

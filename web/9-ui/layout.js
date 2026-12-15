@@ -233,6 +233,45 @@ export function strandPoints(L, kind) {
   return L.full ? L.arcs[kind] : curve(L, ARCS[kind][0] + GAP, ARCS[kind][1] - GAP, 7 * L.k * (L.scale || 1));
 }
 
+/**
+ * Several strands of one kind in a take (15.12., strands.js: a second picture, a second sound): the kind's arc is
+ * divided along its length, a piece per strand, the first – the one in front – nearest the line and the button. So a
+ * strand is still told by where it lies around the window (14.11.), and each piece stays a target a finger meets:
+ * the picture's arc is 229 px long on a 390 × 844 phone, so 2 strands of a kind = 112 px each, 3 = 71, 4 = 52
+ * (≥ 48 dp), 5 = 40 – from the fifth on smaller than a finger's target. Beside the window there are only 25 px to the
+ * screen's edge – arcs one behind another would not fit there.
+ * n strands → [points, …] (n = 1: the whole arc), Similar full too (the arcs lie along the screen's edge).
+ */
+export function strandPieces(L, kind, n) {
+  const pts = strandPoints(L, kind);
+  if (!(n > 1)) return [pts];
+  const gap = 0.012, out = [];
+  for (let i = 0; i < n; i++) {
+    const f0 = i / n + (i ? gap : 0), f1 = (i + 1) / n - (i < n - 1 ? gap : 0);
+    out.push(kind === 'v' ? pieceOfPoints(pts, 1 - f1, 1 - f0) : pieceOfPoints(pts, f0, f1)); // the picture's arc runs upward (220° → 300°): its first piece is its upper end
+  }
+  return out;
+}
+
+/**
+ * The rows of the open clip (15.12.): every strand of the take a row, as the strands lie around the window – pictures
+ * on top (the one in front first), sounds under them, the context at the bottom. A picture counts 2.5, a sound 1, the
+ * context 1.5: one of each = 50 · 20 · 30 % of the height, as before. A kind the take lacks keeps its band (a thin line).
+ * strands: [{ kind }] · → { rows: [{ i, kind, y, h }], v: { y, h }, a: { y, h }, x: { y, h } }
+ */
+export function clipRows(strands, y, h) {
+  const of = (kind) => strands.map((x, i) => ({ kind: x.kind, i })).filter((x) => x.kind === kind);
+  const unit = h / (2.5 * Math.max(1, of('v').length) + Math.max(1, of('a').length) + 1.5), rows = [], band = {};
+  let at = y;
+  for (const kind of ['v', 'a']) {
+    const each = unit * (kind === 'v' ? 2.5 : 1), mine = of(kind);
+    band[kind] = { y: at, h: each * Math.max(1, mine.length) };
+    for (const { i } of mine) { rows.push({ i, kind, y: at, h: each }); at += each; }
+    if (!mine.length) at += each;
+  }
+  return { rows, v: band.v, a: band.a, x: { y: at, h: y + h - at } };
+}
+
 /** The piece of a run of points from f0 to f1 (0…1 of its length). */
 export function pieceOfPoints(pts, f0, f1) {
   const total = lengthOf(pts), out = [];
@@ -321,7 +360,7 @@ export const slotPx = (L) => ((L.ry + L.lineOff) * 13 * Math.PI) / 180;
  * widest button), px (per ms), x(t) }: a short take fills the button, a long one runs through it.
  */
 export function timeline(L, take, ms, zoom = 1) {
-  const len = take?.ms ?? 0, base = ((2 * L.rx) / PHI) / Math.max(1500, len); // the whole clip as wide as the window ÷ φ (a short one: less)
+  const len = take?.ms ?? 0, base = (L.span ?? (2 * L.rx) / PHI) / Math.max(1500, len); // the whole clip as wide as the window ÷ φ (a short one: less) · its lines over the whole screen (lines-full.js): as wide as L.span
   const px = base * Math.max(0.25, zoom);
   return { span: len, px, x: (t) => L.button.x + (t - ms) * px };
 }
@@ -377,7 +416,7 @@ export function nowChipDune(L, widths, i) {
 }
 
 /** What belongs to the take under a finger: the window, its strands, the line, the button, the context row (20.11.). */
-const TAKE_ROLES = /^(window|button|line|context|under|strand:|take:|old:|gap:|chip:|bubble:)/;
+const TAKE_ROLES = /^(window|button|line|context|under|strand:|behind:|take:|old:|gap:|chip:|bubble:)/;
 /**
  * Does a finger that went down at pt (role: what was under it) start on the take? The window and a band around it
  * (the strands, the line through the button: ring · 0.8 + 22 px), and the context row under it. Everything else —

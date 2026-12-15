@@ -27,10 +27,26 @@
 //            picture's format
 // Depends:   browser; take-state.js, line.js, similar-view.js, chips.js, 1-model/context.js, 4-save/add-line.js
 // Test:      the meanings in tests/ui.test.mjs (buttonMeaning, zoomed, filters); the wiring on a phone.
+//            15.12. (user: „Strands beliebig wie in Premiere Pro“; strands.js): the strands of the take in the button, each
+//            on its own. what = the strand: its arc held = grabbed (green), held again = let go; or one finger holds the
+//            arc while the other moves on the clip. do = what the open clip knew already, now for that strand alone:
+//            a finger along the clip = it moves against the others (begun at an edge of its part: that edge) · spread
+//            past the widest = it is cut at the mark · ↓ = its part at the mark goes, far = what follows moves up · tap =
+//            the take plays as it is, with its sound. An arc tapped while the clip is open = that strand taken from
+//            the mark on, beside what is there; an arc behind the first tapped = that picture shows from the mark on.
+//            15.12. (user: „wenn ich Line markiert habe und Button breit die gesamte Line darin … und dann vertikal
+//            aufziehen“): a line chosen, the button spread across = the whole line as one clip (line-clip.js) – what the
+//            clip does to a take it then does across the line, written back into its takes. The open clip spread upright
+//            = its lines over the whole screen (lines-full.js, lines() below): a finger on a row moves what lies under it,
+//            held = grabbed, pushed down = out, spread over the mark = parted; the ruler and the ground move the moment.
 // Limits:    the moment slides ± 3 s across the spread button; a cut needs ≥ 200 ms on both sides (line.js).
 
-import { buttonMeaning, live, count } from './take-state.js';
-import { joinTakes, cutTake, withContext, nestStep } from './line.js';
+import { buttonMeaning, live, count, lineChosen } from './take-state.js';
+import { withContext, nestStep } from './line.js';
+import { strandsOf, lengthOf, partAt, partUnder, endOf as partEnd, laterBy, cutStrand, moveStrand, edgeTo, dropPart, frontFrom, cutTakeAt, joinTakesAt, withTake, marksOf, snapTo, catchMove, restsOfSound, restsIn } from './strands.js';
+import { lineTake, takesBack, takeAt } from './line-clip.js';
+import { measure, senseOf, stepsOf, atEnd } from './lines-full.js';
+import { readWav } from '../1-model/wav.js';
 import { nowWords, stepAfter, nowAt } from './chips.js';
 import { flyPlan, flyWords } from './fly.js';
 import { peek, peekEnd, openFrom, OPEN_AT } from './who-peek.js';
@@ -60,6 +76,8 @@ import { inside, formBy, snap } from './form.js';
 import { pocket } from './pocket.js';
 
 const CUT = 1.15, RUN_RATE = 0.5; // past the widest by 15 % = cut · the timeline runs through at half speed
+const CATCH_PX = 7; // how near the mark, or a moved part, catches at an edge, a word or a rest (15.12.; at the clip's own scale 7 px ≈ 100 ms of a 3 s take, finer when zoomed)
+const REST_MOST = 24 * 2 ** 20; // a sound wavelet read for its rests: up to 24 MiB ≈ 2 min of one channel at 48,000 samples a second
 const onLine = (r) => r === 'line' || r.startsWith('take:') || r.startsWith('old:');
 const fake = (role) => ({ target: { closest: () => ({ dataset: { role } }) } });
 
@@ -101,6 +119,7 @@ export function gesturesOf(A) {
   function route(ev, e) {
     if (/^(direct|dword|dsign):/.test(ev.role ?? '')) return A.direct?.gesture(ev) ?? null; // a bubble of a direct connection at the top, or one of her words (30.11.)
     if (shutByPinch) { if (ev.type === 'pinch') { if (ev.phase === 'end') shutByPinch = false; return null; } shutByPinch = false; } // the rest of the squeeze that closed the menu zooms nothing behind it
+    if (A.st.full && A.L?.lines && !A.st.share) return lines(ev); // the clip's lines over the whole screen (15.12.): every touch is theirs – until who opens out of their button, then the menu's
     if (A.st.share && !(A.data.overShare && A.st.filters.full) && !onShareRail(ev)) return sharing(ev, e); // the map opened from the row in the menu (08.12.): its own gestures · the letters' and the date's rail beside the menu (13.12.): theirs, as in Similar
     if (A.cove?.owns(ev) && !(ev.type === 'pinch' && edgeOf(ev.at, innerWidth, A.L?.k ?? 1))) return A.cove.gesture(ev); // cove (05.12.): scroll, zoom across, the overview, a card = its takes; two fingers upright at the screen's edge = the letters' or the date's rail (06.12.)
     if (ev.type === 'drag' && inRow(ev.role ?? '')) rowAt = { x: ev.x, y: ev.y }; else if (ev.type === 'tap' || ev.type === 'drag-end') rowAt = null;
@@ -141,6 +160,7 @@ export function gesturesOf(A) {
     if (endsTyping) A.endTyping(); // a tap anywhere else takes over what is written (blur commits), then does what it does
     if (r === 'strand:a' && (ev.type === 'drag' || ev.type === 'swipe' || ev.type === 'drag-end')) return flowDrag(ev); // the audio arc dragged onto the context arc = Whisper on/off (26.11.)
     if (r === 'button') return button(ev);
+    if (ev.type === 'hold' && (r === 'strand:v' || r === 'strand:a' || r.startsWith('behind:')) && takeIn()) return grab(r); // a strand's arc held: grabbed (15.12.)
     if (ev.type === 'double' && r === 'single' && A.notePage?.shown()) return A.notePage.turn(); // a note shown single, tapped twice: its outline ↔ as written (05.12.)
     if (ev.type === 'tap') {
       if (r.startsWith('nlink:') || r.startsWith('nembed:')) return A.notePage?.tap(r); // inside a note (note-view.js, 05.12.): a page or tag = its words into the take · a link opens · an embedded take plays
@@ -149,7 +169,8 @@ export function gesturesOf(A) {
       // that take – the picture's or the sound's arc = that strand taken, anew if it has one; the context's arc = its context
       // written. With the button free, an arc switches its strand for the takes to come, as before.
       if (r === 'strand:x' && !live(A.st) && A.st.rec === 'idle' && A.st.at < (A.st.lines.at(-1)?.takes.length ?? 0)) return openTyping('context');
-      if (r.startsWith('strand:') && !live(A.st) && A.st.rec === 'idle' && A.take.addStrand(r.slice(7))) return null; // only this strand is taken, onto it (21.11.), or taken anew (10.12.)
+      if (r.startsWith('behind:') && takeIn()) return frontStrand(Number(r.slice(7))); // a second picture behind the first: it shows from the mark on (15.12.)
+      if (r.startsWith('strand:') && (!live(A.st) || A.st.wideLine) && A.st.rec === 'idle' && A.take.addStrand(r.slice(7), A.st.wide > 0.5 || takeNow()?.strands ? { at: A.st.wide > 0.5 ? A.st.wideMs : 0 } : null)) return null; // only this strand is taken, onto it (21.11.), or taken anew (10.12.); the clip open: from the mark on, beside what is there (15.12.)
       if (r.startsWith('strand:')) return A.dispatch({ type: 'strand', kind: r.slice(7) });
       if (r.startsWith('dstrand:') && isOwn(picked()) && !hasStrand(picked(), r.slice(8))) return changeOwn(picked(), r.slice(8)); // one's own result without that strand: only it is taken, onto it (27.11.)
       if (r.startsWith('dstrand:')) { navigator.vibrate?.(8); return A.dispatch({ type: 'dstrand', kind: r.slice(8) }); } // the single view: what one sees and hears (20.11.)
@@ -267,6 +288,16 @@ export function gesturesOf(A) {
   }
   function button(ev) {
     const st = A.st;
+    if (st.wide > 0.02 && st.grab != null) { // a strand is grabbed (15.12.): what the clip knows is done to it alone
+      if (ev.type === 'drag') return moveGrabbed(ev);
+      if (ev.type === 'tap') return A.player.playing ? A.player.pause() : runTrue(); // as it is, with its sound
+      if (ev.type === 'swipe' || ev.type === 'drag-end') {
+        if (moving) return moved();
+        moveWay = null;
+        return ev.type === 'swipe' && ev.dir === 'down' && Math.abs(ev.dy) > Math.abs(ev.dx) * 2 ? dropGrabbed(Boolean(ev.far)) : null;
+      }
+      return null;
+    }
     if (st.wide > 0.02) {
       if (ev.type === 'drag') return scrub(ev);
       if (ev.type === 'tap') return A.player.playing ? A.player.pause() : run(); // tap = it stops / runs on
@@ -325,7 +356,8 @@ export function gesturesOf(A) {
       default: return null;
     }
   }
-  const takeNow = () => A.st.lines.at(-1).takes[Math.min(A.st.at, count(A.st) - 1)];
+  /** The take in the button – or, while the clip holds the whole chosen line (15.12., line-clip.js), that line as one take. */
+  const takeNow = () => (A.st.wideLine ? lineTake(A.st.lines.at(-1)) : A.st.lines.at(-1).takes[Math.min(A.st.at, count(A.st) - 1)]);
   /**
    * A line chosen (20.11.): the words written now (the take that comes next, without the sticky words) onto every take
    * of it (←) or out of every take that has them (↓). Saved as a new line on top of its chain (add-line.js context /
@@ -588,7 +620,20 @@ export function gesturesOf(A) {
 
   function pinch(ev) {
     const L = A.L, [a, b] = ev.roles ?? [];
+    const heldArc = [a, b].find((x) => x === 'strand:v' || x === 'strand:a' || x?.startsWith('behind:'));
+    if (heldArc && [a, b].includes('button') && A.st.wide > 0.5 && takeIn()) return moveHeld(ev, heldArc); // one finger holds a strand's arc, the other moves on the open clip (15.12.)
     const upright = ev.at?.length === 2 && Math.abs(ev.at[0].y - ev.at[1].y) > Math.abs(ev.at[0].x - ev.at[1].x);
+    // the open clip spread upright (15.12., user: „den Button breit ziehen und dann vertikal aufziehen“): its lines over the
+    // whole screen – the same move that opens who out of the round button. While the fingers part it grows a third of the
+    // way; before everything else that two fingers upright mean near the line (the fan, the rails).
+    if (growing != null || (A.st.wide > 0.5 && upright && !wide && !zooming && A.st.rec === 'idle' && !A.st.share && (a === 'button' || b === 'button' || onClip(ev.centre)))) {
+      if (ev.phase !== 'end') { growing = Math.max(0, Math.min(1, (ev.scale - 1) / (OPEN_AT - 1))); A.data.growing = 0.35 * growing; return A.paint(); }
+      const opens = ev.scale > OPEN_AT;
+      growing = null; A.data.growing = 0;
+      if (!opens) return A.paint();
+      navigator.vibrate?.(10); A.player.pause();
+      return A.dispatch({ type: 'full', on: true });
+    }
     const byLine = L && Math.abs(ev.centre.y - L.button.y) < 50 * L.k && !inside(L, ev.centre.x, ev.centre.y);
     const atButton = L && (a === 'button' || b === 'button' || Math.hypot(ev.centre.x - L.button.x, ev.centre.y - L.button.y) < 90 * L.k); // round the button: free for wer (02.12., user: „um den Button soll der Bereich frei bleiben“)
     if (A.st.lines.length > 1 && A.st.rec === 'idle' && upright && !(atButton && !A.data.fan) && (A.data.fan || byLine || [a, b].some((x) => x && onLine(x)))) { // the lines fanned out, or folded again (22.11.)
@@ -691,10 +736,11 @@ export function gesturesOf(A) {
       return r;
     }
     if (peeking) unpeek(); // the pinch turned into something else on the way (13.12., user: „auf dem Button noch eine vertikale Öffnung gestrichelt … Weg“): the capsule goes
-    if (A.calm && (A.calm.setting || (emptyButton && !wide && !zooming && A.st.wide < 0.02)) && A.calm.pinch(ev)) return null; // the empty button: its two times (calm.js)
-    if (onButton && count(A.st) && !live(A.st)) { // the button holds a take: it opens as its clip
+    const lineOn = lineChosen(A.st) || A.st.wideLine; // a line chosen (15.12.): the button spread across holds the whole line; its two times rest meanwhile (calm.js)
+    if (A.calm && (A.calm.setting || (emptyButton && !lineOn && !wide && !zooming && A.st.wide < 0.02)) && A.calm.pinch(ev)) return null; // the empty button: its two times (calm.js)
+    if (onButton && count(A.st) && (!live(A.st) || lineOn)) { // the button holds a take: it opens as its clip · a line chosen: the line does
       // open, both fingers on one side of the mark (20.11.): finer or coarser in time; on both sides: cut or close
-      const at = ev.at ?? [], oneSide = A.st.wide > 0.5 && !wide?.parting && at.length === 2 && (at[0].x - L.button.x) * (at[1].x - L.button.x) > 0;
+      const at = ev.at ?? [], oneSide = A.st.wide > 0.5 && !wide?.parting && !wide?.fresh && at.length === 2 && (at[0].x - L.button.x) * (at[1].x - L.button.x) > 0; // while it opens it only opens (15.12.: a chosen line's button glides to the middle meanwhile, both fingers end on one side)
       if (oneSide || zooming) {
         if (ev.phase === 'move') { zooming ??= A.st.wideZoom ?? 1; return A.dispatch({ type: 'wide', spread: A.st.wide, zoom: Math.max(0.25, Math.min(40, zooming * ev.scale)) }); }
         zooming = null;
@@ -705,13 +751,14 @@ export function gesturesOf(A) {
       const squeeze = wide && !wide.fresh && !wide.parting && ev.scale < 1; // the open clip squeezed across (21.11.): it narrows back into the bubble
       const spread = squeeze ? base * ev.scale ** 1.6 : Math.max(0, Math.min(1.4, (ev.scale - 1) / 1.2 + base));
       if (ev.phase === 'move') {
-        if (wide.fresh && A.st.wide < 0.02) A.dispatch({ type: 'wide', spread, ms: 0 }); // it opens at the take's beginning: the whole take lies to the right
-        A.data.cut = spread > 1 ? Math.min(1, (spread - 1) / (CUT - 1)) : 0;
+        if (wide.fresh && A.st.wide < 0.02) A.dispatch({ type: 'wide', spread, ms: 0, line: lineOn }); // it opens at the take's beginning: the whole take lies to the right
+        const far = spread > 1 ? Math.min(1, (spread - 1) / (CUT - 1)) : 0;
+        A.data.cut = A.st.grab != null ? 0 : far; A.data.cutRow = A.st.grab != null ? far : 0; // a strand grabbed (15.12.): only its row bends
         if (spread > 1 && !wide.fresh) wide.parting = true; // it is a cut now, whatever the fingers do next
         return A.dispatch({ type: 'wide', spread });
       }
-      const was = wide; wide = null; A.data.cut = 0;
-      if (spread > CUT && was && !was.fresh) return cut(); // spread further on the open timeline: the take parts at the mark
+      const was = wide; wide = null; A.data.cut = 0; A.data.cutRow = 0;
+      if (spread > CUT && was && !was.fresh) return A.st.grab != null ? cutGrabbed() : cut(); // spread further on the open timeline: the take parts at the mark – or only the strand that is grabbed
       if (spread < (was && !was.fresh ? 0.7 : 0.1)) return closeWide(); // squeezed to less than 70 %: the bubble again
       A.dispatch({ type: 'wide', spread: 1 });
       if (was?.fresh) run(); // just opened: it runs through slowly, the picture in the window runs along
@@ -740,6 +787,14 @@ export function gesturesOf(A) {
     if (Math.abs(aspect - A.st.form.aspect) < 0.004 && Math.abs(f.round - A.st.form.round) < 0.01) return null;
     return A.dispatch({ type: 'form', round: f.round, aspect });
   }
+  let growing = null; // the open clip pulled open upright: how far (0…1), until the fingers lift
+  /** Is a point on the open clip (20 px round it)? */
+  function onClip(pt) {
+    const take = takeNow();
+    if (!take || !pt) return false;
+    const w = wideButton(A.L, 1, take, A.st.wideMs, A.st.wideZoom ?? 1);
+    return pt.x > w.x - 20 && pt.x < w.x + w.w + 20 && pt.y > w.y - 70 * A.L.k && pt.y < w.y + w.h + 70 * A.L.k;
+  }
   /** The timeline runs: the take plays in the window at half speed, the moment at the mark follows it. */
   function run() {
     const take = takeNow();
@@ -748,7 +803,7 @@ export function gesturesOf(A) {
     return A.player.show(take, from, { play: true, rate: RUN_RATE, muted: true, onTime: (ms) => { if (A.st.wide > 0.02) A.dispatch({ type: 'wide', spread: A.st.wide, ms }); }, onEnd: () => A.paint() });
   }
   function closeWide() {
-    wide = null; A.data.cut = 0; scrubFrom = null;
+    wide = null; A.data.cut = 0; A.data.cutRow = 0; scrubFrom = null; moving = null; moveWay = null;
     A.dispatch({ type: 'wide', spread: 0 });
     return A.showAt(false); // closed: it stands where it is, no new run
   }
@@ -762,7 +817,7 @@ export function gesturesOf(A) {
     const raw = scrubFrom - ev.dx / px, len = take.ms ?? 0, round = A.L.button.r / px; // a round end of the pill, in ms
     // pulled past a round end (28.11., user: "warum komme ich dann nicht zum nächsten take"): the neighbour that lies in
     // it opens, still across, at its beginning (from the left) or its end (from the right); the finger goes on from there
-    const i = Math.min(A.st.at, count(A.st) - 1), to = raw > len + round && i + 1 < count(A.st) ? i + 1 : raw < -round && i > 0 ? i - 1 : null;
+    const i = Math.min(A.st.at, count(A.st) - 1), to = A.st.wideLine ? null : raw > len + round && i + 1 < count(A.st) ? i + 1 : raw < -round && i > 0 ? i - 1 : null; // the whole line in the clip: it ends where the line ends
     if (to != null) {
       const next = A.st.lines.at(-1).takes[to], at = to > i ? 0 : next.ms ?? 0, npx = timeline(A.L, next, 0, A.st.wideZoom ?? 1).px;
       scrubFrom = at + ev.dx / npx; // so that raw is at now, and the finger goes on in the neighbour's own time scale
@@ -770,13 +825,320 @@ export function gesturesOf(A) {
       A.dispatch({ type: 'wide-at', at: to, ms: at });
       return A.player.show(next, at);
     }
-    const ms = Math.max(0, Math.min(len, raw));
+    const free = Math.max(0, Math.min(len, raw)), ms = snapTo(free, marksOf(take, { rests: restsFor(take) }), CATCH_PX / px); // the mark catches at an edge of a part, at a word and at a rest of the sound (15.12.)
+    if (ms !== free && ms !== caught) navigator.vibrate?.(4);
+    caught = ms !== free ? ms : null;
     A.player.show(take, ms);
     return A.dispatch({ type: 'wide', spread: A.st.wide, ms });
   }
+  let caught = null;
+
+  // ---------- the strands of the take in the button, each on its own (15.12., strands.js) ----------
+  const takeIn = () => A.st.rec === 'idle' && count(A.st) > 0 && A.st.similar !== 'full' && !A.st.onboard.on && (A.st.wideLine || (!live(A.st) && A.st.chosenLine == null));
+  /** Which strand of the take in the button an arc stands for: 'strand:v' = its first of that kind · 'behind:2' = strand 2. → index or -1 */
+  function strandFor(role) {
+    const list = strandsOf(takeNow());
+    if (role.startsWith('behind:')) { const i = Number(role.slice(7)); return list[i] ? i : -1; }
+    return list.findIndex((x) => x.kind === role.slice(7));
+  }
+  /** An arc held: its strand is grabbed (green) and the clip opens for it; held again: let go. */
+  function grab(role) {
+    const i = strandFor(role);
+    if (i < 0) return A.shake('button'); // the take has no such strand
+    navigator.vibrate?.(12);
+    if (A.st.wide < 0.5) { A.player.pause(); A.dispatch({ type: 'wide', spread: 1, ms: A.st.wide > 0.02 ? A.st.wideMs : 0 }); }
+    return A.dispatch({ type: 'grab', i });
+  }
+  /**
+   * The rests of a take's sound (strands.js restsOfSound), where its sound parts lie. Each sound wavelet of this device
+   * is read once for it (≤ REST_MOST); until then, and for a sound that lies elsewhere: none.
+   */
+  function restsFor(take) {
+    A.data.rests ??= {};
+    for (const x of strandsOf(take)) {
+      if (x.kind !== 'a') continue;
+      for (const p of x.parts) {
+        if (p.id in A.data.rests) continue;
+        A.data.rests[p.id] = [];
+        (async () => {
+          const chain = A.chainAt?.(p.id), at = chain && A.media.soundOf?.(chain);
+          const blob = at && typeof at.store.blob === 'function' ? await at.store.blob(at.path).catch(() => null) : null; // only where the wavelet lies on this device
+          if (!blob || blob.size > REST_MOST) return;
+          const wav = readWav(new Uint8Array(await blob.arrayBuffer()), { samples: true });
+          if (!wav.data?.[0]?.length) return;
+          A.data.rests[p.id] = restsOfSound(wav.data[0], wav.sampleRate);
+          if (A.data.rests[p.id].length) A.paint();
+        })().catch(() => {});
+      }
+    }
+    return restsIn(take, A.data.rests);
+  }
+  /** The take in the button as it is now: onto the line; ms = where the mark stands in it; zoom = the clip's scale; save = kept and written (the finger lifted). */
+  function setTake(take, { ms = null, zoom = null, save = false } = {}) {
+    const n = A.st.lines.length - 1, i = Math.min(A.st.at, count(A.st) - 1), had = strandsOf(takeNow()).length;
+    if (A.st.wideLine) { const back = takesBack(A.st.lines[n], take); A.dispatch({ type: 'lines', lines: A.st.lines.map((l, j) => (j === n ? { ...l, takes: back } : l)) }); } // the whole line in the clip: each of its takes holds what lies in its span
+    else A.dispatch({ type: 'lines', lines: withTake(A.st.lines, n, i, take) });
+    if (ms != null) A.dispatch({ type: 'wide', spread: A.st.wide, ms: Math.max(0, Math.min(lengthOf(take), ms)), ...(zoom ? { zoom } : {}) });
+    if (A.st.grab != null && strandsOf(take).length < had) A.dispatch({ type: 'grab', i: null }); // a strand went: nothing is grabbed
+    if (save) { A.keepLines(); A.take.saveLine(); }
+  }
+  /**
+   * A strand moves with a finger: `move` is kept from the first step (the take as it was, where the mark stood), dx = how
+   * far the finger went. What lies under the finger moves (strands.js partUnder): an edge of a part (± 2 × CATCH_PX = 14 px)
+   * = that edge · a part of a strand that holds several = that part · beside every part, or a strand of one part = the
+   * whole strand. downX unknown (the arc held, the other finger anywhere on the clip): the part under the mark. It
+   * catches at the edges of the other strands and where it lay. An edge that cannot go the finger's way (the wavelet
+   * ends there) gives way after 14 px: its part, or the strand, moves.
+   */
+  function startMove(i, downX) {
+    const take = takeNow(), s = strandsOf(take)[i];
+    if (!take || !s) return null;
+    const { px } = timeline(A.L, take, 0, A.st.wideZoom ?? 1);
+    const hit = downX == null ? { j: partAt(s, A.st.wideMs), edge: null } : partUnder(s, A.st.wideMs + (downX - A.L.button.x) / px, (2 * CATCH_PX) / px);
+    const p = hit.j >= 0 ? s.parts[hit.j] : null;
+    A.player.pause();
+    return { take, i, j: hit.j, px, ms: A.st.wideMs, edge: hit.edge, edgeAt: hit.edge === 'from' ? p.at : hit.edge === 'to' ? partEnd(p) : 0, part: p && s.parts.length > 1 ? (p.at + partEnd(p)) / 2 : null };
+  }
+  function moveBy(m, dx) {
+    const by = dx / m.px, within = CATCH_PX / m.px;
+    let next = m.edge ? edgeTo(m.take, m.i, m.j, m.edge, snapTo(m.edgeAt + by, marksOf(m.take, { rests: restsFor(m.take) }), within)) : moveStrand(m.take, m.i, catchMove(m.take, m.i, by, m.part, within), m.part);
+    if (m.edge && next === m.take && Math.abs(dx) > 2 * CATCH_PX) { // the edge cannot go that way (its wavelet ends there): what it belongs to moves instead, for the rest of this drag
+      const moved2 = moveStrand(m.take, m.i, catchMove(m.take, m.i, by, m.part, within), m.part);
+      if (moved2 !== m.take) { m.edge = null; next = moved2; }
+    }
+    if (next === takeNow()) return null;
+    // the clip keeps its scale while the strand moves (a take that grows longer would shrink under the finger): what the finger moves lies under the finger
+    setTake(next, { ms: m.ms + laterBy(next), zoom: Math.max(0.25, Math.min(40, m.px / timeline(A.L, next, 0, 1).px)) });
+    A.player.show(next, A.st.wideMs);
+    return null;
+  }
+  let moving = null, moveWay = null; // moveWay: what the finger means, decided once at 14 px – across = the strand moves, down = its part goes
+  function moveGrabbed(ev) {
+    if (!moving && !moveWay && Math.hypot(ev.dx, ev.dy) > 14) moveWay = Math.abs(ev.dy) > 1.5 * Math.abs(ev.dx) ? 'down' : 'across';
+    if (moveWay !== 'across') return null;
+    moving ??= startMove(A.st.grab, ev.x - ev.dx);
+    return moving ? moveBy(moving, ev.dx) : null;
+  }
+  /** The finger lifted: the take as it lies now is kept and written. */
+  function moved() {
+    const was = moving; moving = null; moveWay = null;
+    if (!was || takeNow() === was.take) return null;
+    navigator.vibrate?.(10);
+    A.keepLines(); A.take.saveLine();
+    return null;
+  }
+  /** One finger holds a strand's arc, the other moves on the open clip: that strand moves, as long as both are down. */
+  let heldMove = null;
+  function moveHeld(ev, role) {
+    const k = ev.roles[0] === 'button' ? 0 : 1, dx = (ev.now?.[k]?.x ?? ev.at[k].x) - ev.at[k].x;
+    if (ev.phase === 'end') { const was = heldMove; heldMove = null; if (was && takeNow() !== was.take) { navigator.vibrate?.(10); A.keepLines(); A.take.saveLine(); } return null; }
+    const i = strandFor(role);
+    if (i < 0) return null;
+    heldMove ??= startMove(i, null);
+    return heldMove ? moveBy(heldMove, dx) : null;
+  }
+  /** Spread past the widest with a strand grabbed: only it is cut at the mark. */
+  function cutGrabbed() {
+    const take = takeNow(), at = Math.round(A.st.wideMs), next = cutStrand(take, A.st.grab, at); // a whole ms: the mark then stands on the first moment of the part after the cut
+    A.dispatch({ type: 'wide', spread: 1 });
+    if (next === take) return A.shake('button'); // nothing of it lies there, or too near an edge (< 200 ms)
+    navigator.vibrate?.([10, 30, 10]);
+    setTake(next, { ms: at, save: true });
+    return null;
+  }
+  /** ↓ on the clip with a strand grabbed: its part at the mark goes; far = what follows in the strand moves up. */
+  function dropGrabbed(far) {
+    const take = takeNow(), next = dropPart(take, A.st.grab, A.st.wideMs, { close: far });
+    if (next === take) return A.shake('button');
+    navigator.vibrate?.(far ? [12, 50, 12] : 12);
+    setTake(next, { ms: A.st.wideMs + laterBy(next), save: true });
+    if (!strandsOf(next).length) return closeWide(); // nothing in time is left of it
+    return A.player.show(next, A.st.wideMs);
+  }
+  /** An arc behind the first tapped: that picture shows from the mark on (the clip closed: from the beginning). Sounds sound together. */
+  function frontStrand(i) {
+    const take = takeNow(), s = strandsOf(take)[i], at = A.st.wide > 0.5 ? A.st.wideMs : 0;
+    if (!s) return null;
+    const next = s.kind === 'v' ? frontFrom(take, i, at) : take;
+    if (next === take) return A.shake('button');
+    navigator.vibrate?.(10);
+    setTake(next, { save: true });
+    return A.player.show(next, at);
+  }
+  /** The take plays as it is from the mark, at its own speed, with its sound; the mark runs along. */
+  function runTrue() {
+    const take = takeNow();
+    if (!take) return null;
+    const from = A.st.wideMs >= lengthOf(take) - 60 ? 0 : A.st.wideMs;
+    return A.player.show(take, from, { play: true, onTime: (ms) => { if (A.st.wide > 0.02) A.dispatch({ type: 'wide', spread: A.st.wide, ms }); },
+      onEnd: () => { // it ran to its end: the mark stands there (a wavelet may end some ms before the length it names) – in the lines the button is free then, the window shows the camera
+        const now = takeNow() ?? take, end = lengthOf(now);
+        if (A.st.wide > 0.02) A.dispatch({ type: 'wide', spread: A.st.wide, ms: end });
+        if (A.st.full) showLines(now, end);
+        A.paint();
+      } });
+  }
+  // ---------- the clip's lines over the whole screen (15.12., lines-full.js) ----------
+  /**
+   * Every touch while the lines fill the screen. One finger: on a strand's row, begun on a part = that part moves (its
+   * edge = the edge; laid by time) · begun beside its parts, on the ruler, the context or the ground = the moment moves ·
+   * pushed down on a row = the part under the finger goes, far = what follows closes up · tap on the rows = that moment
+   * comes under the mark · tap on the window = it runs as it is, with its sound · a finger drawn across the window = the
+   * moment moves · held on a row = that strand grabbed.
+   * The arcs round the window do what they do at the clip: tapped = that strand taken from the mark on, beside; held =
+   * grabbed; a later picture's piece tapped = it shows from the mark on. A sense tapped = the lines are laid by it.
+   * Two fingers: upright, squeezed = the clip again · across on one side of the mark = finer, coarser · across over the
+   * mark, spread = parted there: the grabbed strand, else the row under a finger, else every row.
+   * The button stays (user 15.12.: „Und Button bleibt damit sharingpoint swarm sich öffnen lässt daraus“), on the mark
+   * between the rows and the window; it does what it does on the take's screen: tap = it runs, stops · at the end of all it
+   * is free: tap = the next take (taken in the large window; kept, the lines return with the whole line in them) · drawn
+   * across = the moment moves, the takes glide through it · ↑ = what it holds is shared (the take, the chosen line) · two
+   * fingers spread upright on it = who: sharing points, groups, the swarm · ↓ = the clip again.
+   */
+  let lineDrag = null, lineScrub = null; // what a finger on the rows does, decided once where and how it began · the measure a moving moment is read by
+  /** The window at the moment `ms` of the lines: the take as it is there – at the end of all the button is free and the window shows the camera, as after the last take on the line. */
+  const showLines = (take, ms) => (atEnd({ wideMs: ms }, take) ? (A.player.stop(), A.take.liveAgain?.()) : A.player.show(take, ms));
+  function lines(ev) {
+    const L = A.L, take = takeNow(), r = ev.role ?? '';
+    if (!take) return null;
+    if (ev.type === 'pinch') return linesPinch(ev, take);
+    if (r.startsWith('sense:')) return ev.type === 'tap' ? laidBy(r.slice(6), take) : null;
+    if (r === 'strand:v' || r === 'strand:a' || r.startsWith('behind:')) {
+      if (ev.type === 'hold') return grab(r);
+      if (ev.type !== 'tap') return null;
+      if (r.startsWith('behind:')) return frontStrand(Number(r.slice(7)));
+      return A.take.addStrand(r.slice(7), { at: A.st.wideMs }) ? null : A.shake('button');
+    }
+    if (r === 'strand:x') return ev.type === 'tap' ? (A.player.playing ? A.player.pause() : runTrue()) : null;
+    if (r === 'button') {
+      if (ev.type === 'tap') return atEnd(A.st, take) ? takeAfter() : A.player.playing ? A.player.pause() : runTrue();
+      if (ev.type === 'swipe' && (ev.dir === 'up' || ev.dir === 'down')) {
+        lineDrag = null; lineScrub = null;
+        A.player.pause();
+        if (ev.dir === 'down') { navigator.vibrate?.(8); return A.dispatch({ type: 'full', on: false }); }
+        return up(buttonMeaning(A.st, { type: 'swipe', dir: 'up', far: false })); // what ↑ shares on the take's screen
+      }
+    }
+    if (r === 'window' && ev.type === 'tap') return A.player.playing ? A.player.pause() : runTrue(); // a finger drawn across the window moves the moment, as on the ground
+    const row = /^row:\d+$/.test(r) ? Number(r.slice(4)) : null, by = senseOf(A.st, take), zoom = A.st.wideZoom ?? 1;
+    if (ev.type === 'hold' && row != null) { navigator.vibrate?.(12); return A.dispatch({ type: 'grab', i: row }); }
+    if (ev.type === 'tap') { // the tapped moment comes under the mark
+      if (!(row != null || r === 'row:x' || r === 'ruler')) return null;
+      const M = measure(L, take, A.st.wideMs, zoom, by), ms = caughtAt(M, take, M.ms(ev.x));
+      A.player.pause(); showLines(take, ms);
+      return A.dispatch({ type: 'wide', spread: A.st.wide, ms });
+    }
+    if (ev.type === 'drag') {
+      if (!lineDrag) {
+        if (Math.hypot(ev.dx, ev.dy) < 14) return null; // which way it goes is said once
+        const down = Math.abs(ev.dy) > 1.5 * Math.abs(ev.dx), x0 = ev.x - ev.dx;
+        const M = measure(L, take, A.st.wideMs, zoom, by), hit = row != null ? partUnder(strandsOf(take)[row], M.ms(x0), Math.abs(M.ms(x0 + 2 * CATCH_PX) - M.ms(x0))) : null;
+        lineDrag = down ? { how: 'down', row, ms: M.ms(x0) } : hit && (hit.j >= 0 || hit.edge) && by === 'time' ? { how: 'move', row, x0 } : { how: 'scrub' };
+      }
+      if (lineDrag.how === 'move') { moving ??= startMove(lineDrag.row, lineDrag.x0); return moving ? moveBy(moving, ev.dx) : null; }
+      if (lineDrag.how === 'scrub') {
+        if (!lineScrub) { lineScrub = measure(L, take, A.st.wideMs, zoom, by); A.player.pause(); }
+        const ms = caughtAt(lineScrub, take, lineScrub.ms(L.button.x - ev.dx)); // the rows move under the finger: a finger to the left = later
+        showLines(take, ms);
+        return A.dispatch({ type: 'wide', spread: A.st.wide, ms });
+      }
+      return null;
+    }
+    if (ev.type === 'swipe' || ev.type === 'drag-end') {
+      const d = lineDrag; lineDrag = null; lineScrub = null;
+      if (d?.how === 'move') return moved();
+      const down = d?.how === 'down' || (!d && ev.type === 'swipe' && ev.dir === 'down' && Math.abs(ev.dy) > 2 * Math.abs(ev.dx));
+      if (!down || moving) { moving = null; moveWay = null; return null; }
+      const i = d?.row ?? row;
+      if (i == null) return null;
+      const at = d?.ms ?? measure(L, take, A.st.wideMs, zoom, by).ms(ev.x - (ev.dx ?? 0)), next = dropPart(take, i, at, { close: Boolean(ev.far) });
+      if (next === take) return A.shake('button'); // none of it lies under the finger
+      navigator.vibrate?.(ev.far ? [12, 50, 12] : 12);
+      setTake(next, { ms: A.st.wideMs + laterBy(next), save: true });
+      if (!strandsOf(next).length) return closeWide();
+      return A.player.show(takeNow(), A.st.wideMs);
+    }
+    return null;
+  }
+  /** The moment `ms` of the take, or – no farther than CATCH_PX on the screen – where the mark catches (strands.js marksOf). */
+  function caughtAt(M, take, ms) {
+    const free = Math.max(0, Math.min(lengthOf(take), ms));
+    let best = free, far = CATCH_PX;
+    for (const m of marksOf(take, { rests: restsFor(take) })) { const d = Math.abs(M.x(m) - M.x(free)); if (d <= far) { far = d; best = m; } }
+    if (best !== free && best !== caught) navigator.vibrate?.(4);
+    caught = best !== free ? best : null;
+    return best;
+  }
+  /** A sense tapped: the lines are laid by it – time, or the context when a word of it has a time; dune and who are ahead. */
+  function laidBy(sense, take) {
+    if (sense === 'time' || (sense === 'context' && stepsOf(take, 'context'))) { navigator.vibrate?.(8); return A.dispatch({ type: 'full', on: true, by: sense === A.st.fullBy && sense !== 'time' ? 'time' : sense }); }
+    return A.shake('button');
+  }
+  /** The button free at the end of the clip's lines, tapped: the next take of the line (take-flow.js startAfter). */
+  function takeAfter() {
+    A.player.pause(); A.similar.dropGuest();
+    return A.take.startAfter({ by: A.st.fullBy ?? 'time', zoom: A.st.wideZoom ?? 1, line: Boolean(A.st.wideLine), at: A.st.at, ms: A.st.wideMs });
+  }
+  const PART_AT = 1.5; // two fingers over the mark spread this far: parted there
+  function linesPinch(ev, take) {
+    const L = A.L, at = ev.at ?? [], upright = at.length === 2 && Math.abs(at[0].y - at[1].y) > Math.abs(at[0].x - at[1].x);
+    if (upright) {
+      // spread upright on the button: who – sharing points, groups, the swarm – out of the button, as on the take's screen
+      const b = L.button, onIt = (ev.roles ?? []).includes('button') || Math.hypot((at[0].x + at[1].x) / 2 - b.x, (at[0].y + at[1].y) / 2 - b.y) <= 2.2 * b.r;
+      if (onIt && ev.scale >= 1) {
+        const fly = document.querySelector('#fly');
+        if (ev.phase !== 'end') { peeking = true; peek(fly, L, ev.scale); return null; }
+        peeking = false;
+        const opens = ev.scale > OPEN_AT;
+        if (opens) openFrom(document.querySelector('#sharing'), L);
+        peekEnd(fly, opens);
+        if (!opens) return null;
+        A.player.pause();
+        return openWho(whoMeaning());
+      }
+      if (peeking) unpeek();
+      // squeezed upright: the clip again
+      if (ev.phase !== 'end' || ev.scale > 0.8) return null;
+      navigator.vibrate?.(8);
+      return A.dispatch({ type: 'full', on: false });
+    }
+    const oneSide = at.length === 2 && (at[0].x - L.button.x) * (at[1].x - L.button.x) > 0;
+    if (oneSide || zooming != null) { // finer or coarser: what lies at the mark stays there
+      if (ev.phase === 'move') { zooming ??= A.st.wideZoom ?? 1; return A.dispatch({ type: 'wide', spread: A.st.wide, zoom: Math.max(0.25, Math.min(40, zooming * ev.scale)) }); }
+      zooming = null;
+      return null;
+    }
+    const rowRole = (ev.roles ?? []).find((x) => /^row:\d+$/.test(x ?? '')), i = A.st.grab ?? (rowRole ? Number(rowRole.slice(4)) : null);
+    const far = Math.max(0, Math.min(1, (ev.scale - 1.1) / (PART_AT - 1.1)));
+    if (ev.phase === 'move') {
+      if (i != null && A.st.grab == null && far > 0) A.dispatch({ type: 'grab', i }); // the row under a finger: grabbed while it parts
+      A.data.cut = i == null ? far : 0; A.data.cutRow = i != null ? far : 0;
+      return A.paint();
+    }
+    A.data.cut = 0; A.data.cutRow = 0;
+    if (ev.scale < 0.7) { navigator.vibrate?.(6); return A.dispatch({ type: 'wide', spread: A.st.wide, zoom: 1 }); } // squeezed over the mark: the whole clip in sight again
+    if (ev.scale < PART_AT) return A.paint();
+    const ms = Math.round(A.st.wideMs);
+    let next = take;
+    for (const k of i != null ? [i] : strandsOf(take).map((_, n) => n)) next = cutStrand(next, k, ms); // every row parts where it lies there; the take stays one
+    if (next === take) return A.shake('button'); // nothing lies there, or an edge is nearer than 200 ms
+    navigator.vibrate?.([10, 30, 10]);
+    setTake(next, { ms, save: true });
+    return A.player.show(takeNow(), A.st.wideMs);
+  }
+
   function cut() {
     const n = A.st.lines.length - 1, i = Math.min(A.st.at, count(A.st) - 1);
-    const lines = cutTake(A.st.lines, n, i, A.st.wideMs);
+    if (A.st.wideLine) { // the whole line in the clip (15.12.): the take under the mark parts into two, the clip stays open
+      const at = takeAt(A.st.lines[n], Math.round(A.st.wideMs)), cut2 = at.i < 0 ? A.st.lines : cutTakeAt(A.st.lines, n, at.i, at.ms);
+      A.dispatch({ type: 'wide', spread: 1 });
+      if (cut2 === A.st.lines) return A.shake('button');
+      navigator.vibrate?.([10, 30, 10]);
+      A.dispatch({ type: 'lines', lines: cut2 });
+      A.keepLines(); A.take.saveLine();
+      return A.player.show(takeNow(), A.st.wideMs);
+    }
+    const lines = cutTakeAt(A.st.lines, n, i, A.st.wideMs); // every strand at that moment, free or not (15.12., strands.js)
     if (lines === A.st.lines) { A.shake('button'); return A.dispatch({ type: 'wide', spread: 1 }); } // too near an end (< 200 ms): it stays open
     navigator.vibrate?.([10, 30, 10]);
     const w = wideButton(A.L, 1, takeNow(), A.st.wideMs, A.st.wideZoom ?? 1), mark = A.L.button.x; // the pill parts here into two bubbles (paint.js splitSvg)
@@ -793,7 +1155,7 @@ export function gesturesOf(A) {
     const lo = Math.min(i, j);
     if (Math.abs(i - j) !== 1) return A.shake(`take:${i}`);
     navigator.vibrate?.(20);
-    A.dispatch({ type: 'lines', lines: joinTakes(A.st.lines, A.st.lines.length - 1, lo) });
+    A.dispatch({ type: 'lines', lines: joinTakesAt(A.st.lines, A.st.lines.length - 1, lo) });
     A.keepLines(); A.take.saveLine();
     return A.showAt();
   }
