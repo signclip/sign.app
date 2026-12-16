@@ -38,15 +38,18 @@ export const TIMED = Object.freeze(['v', 'a']);
 const ORDER = ['v', 'a', 'x'];
 /**
  * What a part carries beside its time (16.12., user: „Alles aus SNAP und Premiere entwickeln“), each field only where it says something:
- *   rate   its tempo: 1 = as taken, 2 = twice as fast (half as long on the line), 0.5 = half as fast · RATE.least … RATE.most
- *   gain   how loud a sound part is: 1 = as taken, 0 = silent · 0 … 1
+ *   rate   its tempo: 1 = as taken, 2 = twice as fast (half as long on the line), 0.5 = half as fast · 1/16 … 16 (the browser's)
+ *   gain   how loud a sound part is: 1 = as taken, 0 = silent, 2 = twice as loud · 0 and up
  *   turn   quarter turns of a picture part: 1 = 90° to the right · 0 … 3
  *   fit    a picture part's size and spot in the take window: { s, x, y } – s = 1 fills it, 0.5 = half as wide (the picture
  *          behind shows around it), 2 = twice as large (the window crops it) · x, y = its middle off the window's middle,
  *          in window widths and heights · FIT.least … FIT.most, x and y −1 … 1
  */
-export const RATE = Object.freeze({ least: 0.25, most: 4 });
-export const FIT = Object.freeze({ least: 0.2, most: 4 });
+// 16.12. (user: „löse Beschränkungen“): only what the browser itself sets – a tempo of 1/16 … 16 (Chrome, Safari play it), a
+// gain as loud as wanted (it may clip), a picture as small as a pixel or as large as wanted
+export const RATE = Object.freeze({ least: 1 / 16, most: 16 });
+export const GAIN_MOST = Infinity;
+export const FIT = Object.freeze({ least: 0.01, most: Infinity });
 export const rateOf = (p) => p?.rate ?? 1;
 const lenOf = (p) => (p.to - p.from) / rateOf(p);
 /** A moment of the take inside the part's own wavelet (ms) · a moment of its wavelet inside the take. */
@@ -57,9 +60,9 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 /** The fields beside the time in the one spelling: none where the part is as it was taken. */
 function carried(p) {
   const out = {};
-  const rate = Math.round(clamp(rateOf(p), RATE.least, RATE.most) * 1000) / 1000;
+  const rate = Math.round(clamp(rateOf(p), RATE.least, RATE.most) * 10000) / 10000;
   if (rate !== 1) out.rate = rate;
-  if (p.gain != null && p.gain < 1) out.gain = Math.round(clamp(p.gain, 0, 1) * 100) / 100;
+  if (p.gain != null && p.gain !== 1) out.gain = Math.round(clamp(p.gain, 0, GAIN_MOST) * 100) / 100;
   const turn = (((p.turn ?? 0) % 4) + 4) % 4;
   if (turn) out.turn = turn;
   if (p.fit) {
@@ -243,6 +246,28 @@ function editFollowed(take, fn) {
 }
 
 /**
+ * The whole take shortened from one side, every strand alike (16.12., user: „Bei breitem Button halten und ziehen kann ich
+ * den gesamten Take mit allen Strands von beiden Seiten kürzen“): side 'from' = what lies before ms goes, 'to' = what lies
+ * after ms. A part reaching over ms keeps its piece on the staying side, hard there. At least MIN_PART_MS stays.
+ */
+export function trimTake(take, side, ms) {
+  const L = lengthOf(take), at = Math.round(side === 'from' ? clamp(ms, 0, L - MIN_PART_MS) : clamp(ms, MIN_PART_MS, L));
+  if ((side === 'from' && at <= 0) || (side === 'to' && at >= L)) return take;
+  return edit(take, (strands) => {
+    for (const s of strands) s.parts = s.parts.flatMap((p) => {
+      const a = p.at, b = endOf(p), soft = p.soft ?? null;
+      if (side === 'from') {
+        if (b <= at) return [];
+        return a >= at ? [p] : [{ ...p, from: within(p, at), at, ...(soft ? { soft: [0, soft[1]] } : {}) }];
+      }
+      if (a >= at) return [];
+      return b <= at ? [p] : [{ ...p, to: within(p, at), ...(soft ? { soft: [soft[0], 0] } : {}) }];
+    });
+    return true;
+  });
+}
+
+/**
  * The tempo of the part of strand i at ms: rate 1 = as taken, 2 = twice as fast, 0.5 = half as fast (RATE.least … RATE.most).
  * It keeps its beginning; what follows keeps together (follow).
  */
@@ -250,7 +275,7 @@ export function tempoPart(take, i, ms, rate) {
   return editFollowed(take, (strands) => {
     const s = strands[i], j = s ? partAt(s, ms) : -1, p = s?.parts[j];
     if (!p) return false;
-    const to = Math.round(clamp(rate, RATE.least, RATE.most) * 1000) / 1000, was = endOf(p);
+    const to = Math.round(clamp(rate, RATE.least, RATE.most) * 10000) / 10000, was = endOf(p);
     if (to === rateOf(p) || (p.to - p.from) / to < MIN_PART_MS) return false;
     s.parts[j] = { ...p, rate: to };
     return [i, j, was];
@@ -262,12 +287,12 @@ export function stretchPart(take, i, ms, len) {
   return p && len > 0 ? tempoPart(take, i, ms, (p.to - p.from) / len) : take;
 }
 
-/** How loud the sound part of strand i at ms is: 1 = as taken, 0 = silent. */
+/** How loud the sound part of strand i at ms is: 1 = as taken, 0 = silent, up to GAIN_MOST. */
 export function loudPart(take, i, ms, gain) {
   return edit(take, (strands) => {
     const s = strands[i], j = s ? partAt(s, ms) : -1, p = s?.parts[j];
     if (!p || s.kind !== 'a') return false;
-    const to = Math.round(clamp(gain, 0, 1) * 100) / 100;
+    const to = Math.round(clamp(gain, 0, GAIN_MOST) * 100) / 100;
     if (to === (p.gain ?? 1)) return false;
     s.parts[j] = { ...p, gain: to };
     return true;

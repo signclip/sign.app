@@ -75,6 +75,7 @@ export function timelineSvg(take, ms, L, w, pic, zoom = 1, side = {}, opt = {}) 
         if (grab) out.push(`<rect class="tl-part grab" x="${f1(a)}" y="${f1(r.y + 1)}" width="${f1(b - a)}" height="${f1(Math.max(0, r.h - 2))}" rx="2"/>`);
       } else out.push(`<rect class="tl-row ${r.kind}${grab}" x="${f1(a)}" y="${f1(r.y + 1.5)}" width="${f1(Math.max(1, b - a))}" height="${f1(Math.max(0, r.h - 3))}"${free ? ' rx="2"' : ''}/>`);
       // what the part carries (16.12.): quieter = lower · faster ›› or slower ‹‹ · its size and spot in the window as a small frame
+      if (p.gain > 1) out.push(`<rect class="tl-louder" x="${f1(a)}" y="${f1(r.y + 1.5)}" width="${f1(Math.max(1, b - a))}" height="${f1(Math.min(r.h - 3, (p.gain - 1) * (r.h - 3)))}"/>`); // louder than taken: a darker band from the top
       if (p.gain != null && p.gain < 1) out.push(`<rect class="tl-loud" x="${f1(a - 0.5)}" y="${f1(r.y)}" width="${f1(b - a + 1)}" height="${f1((1 - p.gain) * Math.max(0, r.h - 5))}"/>`);
       if (p.rate && p.rate !== 1 && b - a > 20) {
         const x = Math.max(a, w.x) + 7, y = r.y + 9, d = p.rate > 1 ? 1 : -1, n = p.rate >= 2 || p.rate <= 0.5 ? 2 : 1;
