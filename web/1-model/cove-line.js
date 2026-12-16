@@ -14,6 +14,7 @@
 //                       zoomed out the cards push together to thin slivers – nothing is joined into groups
 //            shownIn    which cards a window of the line shows: two binary searches
 //            stubsOf    the part of each stream that lies on one card: where it went, where it came from
+//            copiesOf   the copies between two cards, and what of each lies at both ends now (12.12.)
 //            wholeOf    zoomed together past the line: one card per cluster – by cove, or by what the rails chose
 //                       (letters, who, tags) – as long as all its fjord given, in as many pieces as it holds cards,
 //                       filled as high as they are used on average (06.12.)
@@ -74,7 +75,21 @@ export function stubsOf(id, entries, { from = -Infinity, to = Infinity, most = 4
   }
   return [...ends.values()].sort((a, b) => b.out + b.in - a.out - a.in).slice(0, most);
 }
-/** Which cove a card lies in: told by the card (cove), else the host of its address; I stay myself. */
+/**
+ * The copies between two cards in a span, each way once (12.12., user: „verbinde bei in und out oben und unten Sankey-Diagramme“):
+ * bytes = what was copied · both = what of it lies at both ends now. Estimated by shares – a copy names its two cards, a wavelet
+ * counted names none: of all the first card copied away the share still there × of all the second got as copies the share still
+ * there; every way of a card gets the same shares. A first card without its wavelets counted: nothing at both. → [{ from, to, bytes, both }]
+ */
+export function copiesOf(items, entries, { from = -Infinity, to = Infinity } = {}) {
+  const cells = new Map(items.map((x) => [x.id, x.touched?.cells ?? null])), ways = new Map();
+  for (const e of entries) if (e.kind === 'copy' && e.from !== e.to && !(e.t < from || e.t > to)) { const key = `${e.from}${SEP}${e.to}`; ways.set(key, (ways.get(key) ?? 0) + e.bytes); }
+  const still = (c, pick) => { let here = 0, all = 0; for (const [key, v] of Object.entries(c ?? {})) { const [origin, , away, gone] = key.split('.'); if (!pick(origin, away)) continue; all += v[0]; if (gone !== '1') here += v[0]; } return all > 0 ? here / all : null; };
+  return [...ways].map(([key, bytes]) => {
+    const [a, b] = key.split(SEP), sent = still(cells.get(a), (origin, away) => away === '1') ?? 0, got = still(cells.get(b), (origin) => origin === 'copied') ?? (cells.get(b) ? 0 : 1);
+    return { from: a, to: b, bytes, both: bytes * sent * got };
+  });
+}
 /** What a cluster leaves over: one card for the rest. */
 export const REST = '·';
 const inSpan = (e, from, to) => !(e.t < from || e.t > to);
@@ -175,7 +190,7 @@ export function wholeOf(items, entries, { keyOf = coveKey, end = Infinity, from 
   const moved = [];
   for (const e of entries) { // every stream of a member counts for its cluster, inside it too: in and out in all
     const a = clusters.get(of.get(e.from)), b = clusters.get(of.get(e.to));
-    if (e.kind === 'touched') { if (a) { for (const [k2, v2] of Object.entries(e)) if (typeof v2 === 'number' && !['t', 'bytes', 'n'].includes(k2)) a.sums[k2] = (a.sums[k2] ?? 0) + v2; for (const [k2, v2] of Object.entries(e.cells ?? {})) { const c2 = ((a.sums.cells ??= {})[k2] ??= [0, 0, 0]); v2.forEach((x, i) => { c2[i] += x; }); } a.told += 1; } continue; } // each wavelet once (07.12.) · the 24 cases summed
+    if (e.kind === 'touched') { if (a) { for (const [k2, v2] of Object.entries(e)) if (typeof v2 === 'number' && !['t', 'bytes', 'n'].includes(k2)) a.sums[k2] = (a.sums[k2] ?? 0) + v2; for (const [k2, v2] of Object.entries(e.cells ?? {})) { const c2 = ((a.sums.cells ??= {})[k2] ??= [0, 0, 0]); v2.forEach((x, i) => { c2[i] += x; }); } for (const [k2, v2] of Object.entries(e.over ?? {})) { const c2 = ((a.sums.over ??= {})[k2] ??= [0, 0]); v2.forEach((x, i) => { c2[i] += x; }); } a.told += 1; } continue; } // each wavelet once (07.12.) · the 24 cases summed
     if (e.t < from || e.t > end) continue;
     if (e.kind === 'copy') { if (e.from !== e.to) { if (a) a.copyOut += e.bytes; if (b) b.copyIn += e.bytes; } continue; } // a copy's bytes are in the reads and writes already: it only names them
     if (a) { a.out += e.bytes; if (e.kind === 'view') a.view += e.bytes; } if (b) b.in += e.bytes;

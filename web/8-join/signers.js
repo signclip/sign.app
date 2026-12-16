@@ -30,6 +30,7 @@ import { signed, checkWitness, newPassword, keyFromSeed } from '../1-model/crypt
 import { newId, writeId, uOf, toBase32 } from '../1-model/ids.js';
 import { headLine, defLine, waveletText, readWavelet } from '../1-model/wavelet.js';
 import { buildName, timeLabel } from '../1-model/wavelet-name.js';
+import { clean } from '../1-model/dolphin.js';
 
 export const FOLDER = 'join/signer/', MOST = 200, WAIT_MS = 48 * 3600 * 1000;
 const subtle = () => globalThis.crypto.subtle;
@@ -38,8 +39,8 @@ const enc = new TextEncoder();
 /** The paper's name as a signer: its mark knot (09.12.). */
 export const PAPER_LABEL = 'Papier';
 
-/** My thoughts as typed, made the same on any device: one form of letters, spaces as one, nothing around it. */
-export const cleanThoughts = (k) => String(k ?? '').normalize('NFC').trim().replace(/\s+/g, ' ');
+/** My thoughts as typed, made the same on any device: one form of letters, spaces as one, nothing around it (1-model/dolphin.js clean: one form for the paper's mark knot and a dolphin's). */
+export const cleanThoughts = clean;
 
 /**
  * The paper's two knots (09.12., user: „bei paper viewknot und markknot separat“ · „Setze um“):

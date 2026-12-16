@@ -14,7 +14,7 @@
 //            stepsOf(take, by) → [{ from, to, w }] or null (laid by time) · measure(L, take, ms, zoom, by) → { by, x(ms), ms(x) }
 //            rowAt(L, y) → the row under a finger or null · linesSvg(st, L, take, data) → SVG text · atEnd(st, take) →
 //            the mark stands at the end of all (its last FREE_MS = 30 ms) · L.button { x, y, r } = the button on the mark
-//            Roles: lines (the ground) · ruler · row:<strand> · row:x · button · sense:<time|context|dune|who> · strand:<kind> · behind:<i>
+//            Roles: lines (the ground) · ruler · row:<strand> · row:x · button · sense:<time|context|dune|who> · strand:<kind> · behind:<i> · tool:<tempo|loud|double|turn|fit|both>
 // Depends:   layout.js (timeline, arcs), form.js (outline), paint.js (timelineSvg), strands.js
 // Test:      tests/lines-full.test.mjs
 //            The button stays (user 15.12.: „Und Button bleibt damit sharingpoint swarm sich öffnen lässt daraus“): on the
@@ -46,6 +46,32 @@ export const ROW = Object.freeze({ ruler: 22, v: 64, a: 48, x: 48, gap: 8, least
 export const STEP_PX = 72, REST = 0.25;
 /** The button inside the full screen: its radius in px at k = 1 (40 px across, met within 48). */
 export const BUTTON_R = 20;
+/**
+ * The tools beside the take window (16.12., user: „Alles aus SNAP und Premiere entwickeln“): one is on at a time and says what
+ * a touch on a part does; none = it moves, as before. Left of the window, top to bottom: tempo · loud · double; right: turn ·
+ * fit · both. (A screen too low for three above each other lays them in a row outward.)
+ */
+export const TOOLS = Object.freeze(['tempo', 'loud', 'double', 'turn', 'fit', 'both']);
+const TOOL_SIGN = {
+  tempo: 'M-6 -5L-1 0L-6 5M0 -5L5 0L0 5',
+  loud: 'M-7 -2H-4L0 -6V6L-4 2H-7ZM3 -3Q5.500 0 3 3',
+  double: 'M-6 -2H2V6H-6ZM-2 -2V-6H6V2H2',
+  turn: 'M5 1A5 5 0 1 1 1 -5M1 -8.500L4.500 -5L1 -1.500',
+  fit: 'M-7 -6H7V6H-7ZM0 0H5V4H0Z',
+  both: 'M-7 -5H-1V5H-7ZM1 -5H7V5H1Z',
+};
+/** Where each tool lies: { name: { x, y, r } } beside the small window. */
+export function toolsAt(L) {
+  const k = L.k ?? 1, r = 15 * k, G = L.lines, out = {}, step = 40 * k;
+  const high = 2 * L.ry >= 3 * step - 10 * k; // room for three above each other
+  TOOLS.forEach((name, n) => {
+    const left = n < 3, i = n % 3;
+    const x = high ? (left ? Math.max(G.frame.x + r + 12 * k, L.cx - L.rx - 46 * k) : Math.min(G.frame.x + G.frame.w - r - 12 * k, L.cx + L.rx + 46 * k)) : L.cx + (left ? -1 : 1) * (L.rx + 40 * k + i * step);
+    const y = high ? L.cy + (i - 1) * step : L.cy;
+    out[name] = { x, y, r };
+  });
+  return out;
+}
 /** The senses in the row at the top, where each stands (paint-over.js quickHtml: letters far left · dune and who in the middle · date far right). */
 export const SENSES = Object.freeze(['context', 'dune', 'who', 'time']);
 const SIGN = { context: 'A', dune: '◎', who: '◯', time: '▮' }; // as in Similar (paint-over.js SIGN)
@@ -153,6 +179,12 @@ export function linesSvg(st, L, take, data = {}) {
   for (const s of SENSES) {
     const can = s === 'time' || (s === 'context' && Boolean(steps)); // what lays the lines here; dune and who are ahead
     out.push(`<g class="sense${by === s ? ' open' : ''}${can ? '' : ' off'}" data-role="sense:${s}"><circle cx="${f1(at[s])}" cy="${f1(hy)}" r="${f1(r)}"/><text x="${f1(at[s])}" y="${f1(hy + 4.5 * k)}">${SIGN[s]}</text><circle class="hit-dot" cx="${f1(at[s])}" cy="${f1(hy)}" r="${f1(22 * k)}"/></g>`);
+  }
+  // the tools beside the window: the one that is on says what a touch on a part does
+  const tools = toolsAt(L);
+  for (const name of TOOLS) {
+    const t = tools[name];
+    out.push(`<g class="sense tool${st.tool === name ? ' open' : ''}" data-role="tool:${name}"><circle cx="${f1(t.x)}" cy="${f1(t.y)}" r="${f1(t.r)}"/><path class="tool-sign" transform="translate(${f1(t.x)} ${f1(t.y)}) scale(${k.toFixed(3)})" d="${TOOL_SIGN[name]}"/><circle class="hit-dot" cx="${f1(t.x)}" cy="${f1(t.y)}" r="${f1(20 * k)}"/></g>`);
   }
   // the arcs round the small window, as round the large one: a strand is told by where it lies
   const mine = strandsOf(take).map((x, i) => ({ kind: x.kind, i }));

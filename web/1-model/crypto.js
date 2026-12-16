@@ -6,7 +6,8 @@
 //            (keyFromSeed: same code, same key). A key handle may be native (9-ui/native-keys.js):
 //            { sign(bytes) → raw r‖s } or { agree(peer65) → shared bits }, then the private half sits in the Keystore ·
 //            viewKnot (ECIES): the moon APK ambers a device app password so only the asking device
-//            can open it: ECDH P-256 → HKDF-SHA-256 → AES-256-GCM ·
+//            can open it: ECDH P-256 → HKDF-SHA-256 → AES-256-GCM · viewKnotFromSeed (11.12.): the same pair from
+//            given bytes, on every device that holds them (a dolphin's view knot, dolphin.js) ·
 //            secure randomness for codes and random draws (never Math.random).
 // Depends:   Web Crypto (every current browser, Node 20+). No library.
 // Test:      tests/model.test.mjs
@@ -59,14 +60,30 @@ function add(p, q) {
 const times = (k) => { let r = null; for (let p = G; k > 0n; k >>= 1n, p = add(p, p)) if (k & 1n) r = add(r, p); return r; };
 const url64 = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-/** A P-256 signing key from 32 bytes: same bytes, same key on every device → { privateKey (sign only), raw: 33 bytes, public: their Base32 }. */
-export async function keyFromSeed(seed) {
+/** 32 given bytes as a P-256 key: its number d and its public point, the same on every device. */
+function pointOf(seed) {
   const d = (big(seed) % (N - 1n)) + 1n; // 1 ≤ d < n; the remainder's bias ≈ 2⁻³²
   const [x, y] = times(d);
-  const jwk = { kty: 'EC', crv: 'P-256', d: url64(bytes32(d)), x: url64(bytes32(x)), y: url64(bytes32(y)) };
+  return { jwk: { kty: 'EC', crv: 'P-256', d: url64(bytes32(d)), x: url64(bytes32(x)), y: url64(bytes32(y)) }, whole: Uint8Array.from([4, ...bytes32(x), ...bytes32(y)]) };
+}
+
+/** A P-256 signing key from 32 bytes: same bytes, same key on every device → { privateKey (sign only), raw: 33 bytes, public: their Base32 }. */
+export async function keyFromSeed(seed) {
+  const { jwk, whole } = pointOf(seed);
   const privateKey = await subtle().importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
-  const raw = compressP256(Uint8Array.from([4, ...bytes32(x), ...bytes32(y)]));
+  const raw = compressP256(whole);
   return { privateKey, raw, public: b32(raw) };
+}
+
+/**
+ * A view knot from 32 bytes (11.12., a dolphin's: 1-model/dolphin.js): same bytes, same pair on every device that holds
+ * them → { privateKey (agree only), public: Base32 of the 65 raw bytes } – the form newViewKnot() gives, so amber() and
+ * unamber() take it as they take a device's. Never the bytes of a mark knot: one pair has one task.
+ */
+export async function viewKnotFromSeed(seed) {
+  const { jwk, whole } = pointOf(seed);
+  const privateKey = await subtle().importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  return { privateKey, public: b32(whole) };
 }
 
 /** Mark knot (also the line knot): { privateKey (handle, never leaves), publicKey, public: Base32 of 33 bytes }. */

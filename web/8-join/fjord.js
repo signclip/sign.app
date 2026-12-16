@@ -52,5 +52,8 @@ export const fjordHeld = (where, root) => ask(where, 'held', root);
  *  (in) and account → device (out). → { from, to, entries: [{ t, root, device, in, out, reads, writes }], total } */
 export const flowsThere = (where, from, to = from) => ask(where, 'flows', from, to);
 
+/** Each wavelet once, what happened to it in a span of days, any length (11.12., gateway touched op, 2-storage/touched.js sumsOf) → { from, to, touched: { root: sums | null } } */
+export const touchedThere = (where, from, to = from) => ask(where, 'touched', from, to);
+
 /** What the bucket gives: → { fjords (how many set), given (their bytes), quota (QUOTA_BYTES), total (TOTAL_BYTES, what is paid for) } */
 export const usageThere = (where) => ask(where, 'usage');

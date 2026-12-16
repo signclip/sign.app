@@ -14,7 +14,7 @@ import { PIECES } from './level.js';
 import { SECTORS, STEPS, READY, SIGN, wideOpen } from './similar-range.js';
 import { edge, curve, outline, pathOf } from './form.js';
 import { partsOf } from './line.js';
-import { strandsOf, endOf, wordsIn, restsIn } from './strands.js';
+import { strandsOf, endOf, wordsIn, restsIn, softOf } from './strands.js';
 import { chipWidth } from './chips.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -69,10 +69,25 @@ export function timelineSvg(take, ms, L, w, pic, zoom = 1, side = {}, opt = {}) 
       if (pp) { // its still side by side, only as far as the part reaches
         const id = `cp${r.i}_${j}`, from = Math.max(a, w.x - r.h), to = Math.min(b, w.x + w.w);
         out.push(`<clipPath id="${id}"><rect x="${f1(a)}" y="${f1(r.y)}" width="${f1(b - a)}" height="${f1(r.h)}"/></clipPath><g clip-path="url(#${id})">`);
-        for (let x = a + Math.floor((from - a) / r.h) * r.h; x < to && tiles < 48; x += r.h, tiles++) out.push(`<image class="tl-pic" href="${esc(pp)}" x="${f1(x)}" y="${f1(r.y)}" width="${f1(r.h)}" height="${f1(r.h)}" preserveAspectRatio="xMidYMid slice"/>`);
+        const turned = p.turn ? (x) => ` transform="rotate(${p.turn * 90} ${f1(x + r.h / 2)} ${f1(r.y + r.h / 2)})"` : () => ''; // a turned part: its small pictures turned (16.12.)
+        for (let x = a + Math.floor((from - a) / r.h) * r.h; x < to && tiles < 48; x += r.h, tiles++) out.push(`<image class="tl-pic" href="${esc(pp)}" x="${f1(x)}" y="${f1(r.y)}" width="${f1(r.h)}" height="${f1(r.h)}" preserveAspectRatio="xMidYMid slice"${turned(x)}/>`);
         out.push('</g>');
         if (grab) out.push(`<rect class="tl-part grab" x="${f1(a)}" y="${f1(r.y + 1)}" width="${f1(b - a)}" height="${f1(Math.max(0, r.h - 2))}" rx="2"/>`);
       } else out.push(`<rect class="tl-row ${r.kind}${grab}" x="${f1(a)}" y="${f1(r.y + 1.5)}" width="${f1(Math.max(1, b - a))}" height="${f1(Math.max(0, r.h - 3))}"${free ? ' rx="2"' : ''}/>`);
+      // what the part carries (16.12.): quieter = lower · faster ›› or slower ‹‹ · its size and spot in the window as a small frame
+      if (p.gain != null && p.gain < 1) out.push(`<rect class="tl-loud" x="${f1(a - 0.5)}" y="${f1(r.y)}" width="${f1(b - a + 1)}" height="${f1((1 - p.gain) * Math.max(0, r.h - 5))}"/>`);
+      if (p.rate && p.rate !== 1 && b - a > 20) {
+        const x = Math.max(a, w.x) + 7, y = r.y + 9, d = p.rate > 1 ? 1 : -1, n = p.rate >= 2 || p.rate <= 0.5 ? 2 : 1;
+        out.push(`<path class="tl-rate" d="${Array.from({ length: n }, (_, c) => `M${f1(x + c * 5 - d * 1.75)} ${f1(y - 3.5)}L${f1(x + c * 5 + d * 1.75)} ${f1(y)}L${f1(x + c * 5 - d * 1.75)} ${f1(y + 3.5)}`).join('')}"/>`);
+      }
+      if (p.fit && b - a > 20) {
+        const fx = Math.min(b, w.x + w.w) - 16, fy = r.y + 4, s = Math.max(0.3, Math.min(1, p.fit.s)), iw = 12 * s, ih = 9 * s;
+        out.push(`<rect class="tl-fit" x="${f1(fx)}" y="${f1(fy)}" width="12" height="9" rx="1.5"/><rect class="tl-fit in" x="${f1(fx + 6 - iw / 2 + Math.max(-1, Math.min(1, p.fit.x)) * (6 - iw / 2))}" y="${f1(fy + 4.5 - ih / 2 + Math.max(-1, Math.min(1, p.fit.y)) * (4.5 - ih / 2))}" width="${f1(iw)}" height="${f1(ih)}" rx="1"/>`);
+      }
+      // its soft edges (15.12.): the part rises from the ground where it comes in and sinks to it where it goes out
+      const [si, so] = softOf(p), wi = si > 0 ? tl.x(p.at + si) - tl.x(p.at) : 0, wo = so > 0 ? tl.x(endOf(p)) - tl.x(endOf(p) - so) : 0, y0 = f1(r.y), y1 = f1(r.y + r.h);
+      if (wi > 0.5) out.push(`<path class="tl-soft" d="M${f1(a - 0.5)} ${y0}H${f1(a + wi)}L${f1(a - 0.5)} ${y1}Z"/><line class="tl-soft-edge" x1="${f1(a)}" y1="${y1}" x2="${f1(a + wi)}" y2="${y0}"/>`);
+      if (wo > 0.5) out.push(`<path class="tl-soft" d="M${f1(b + 0.5)} ${y0}H${f1(b - wo)}L${f1(b + 0.5)} ${y1}Z"/><line class="tl-soft-edge" x1="${f1(b)}" y1="${y1}" x2="${f1(b - wo)}" y2="${y0}"/>`);
     });
   }
   for (const k of ['v', 'a']) if (!rows.rows.some((r) => r.kind === k)) out.push(off(k, rows[k]));
@@ -192,7 +207,7 @@ export function rangeSvg(range, L) {
 
 /** The SVG text of the take. data: { thumbs: { id: url }, thumbOf(take) → url (app.js: cut and joined takes too), buttonPic, cut (0…1 past the widest), cutRow (the same with a strand grabbed, 15.12.), split, calm, timers, auto (calm.js: it starts anew by itself), autoWaits (it waits for a touch or motion: the ring dashed, 28.11.), meter (calm.js: a ring inside the button shows motion now) } */
 export function takeSvg(st, L, data = {}) {
-  const out = [];
+  const out = [], dots = []; // dots: the yellow bubbles on the line – drawn last, over the line's own wide hit (13.12., user: „Die gelben bubbles … lassen sich nicht öffnen“: a tap on ≡ chose the line)
   const line = st.lines.at(-1), older = st.lines.length - 1;
   // the take in the button chosen (nothing else is): a tinted ring of 18 px around the window (22.11., user)
   if (L.scale && !L.full && st.rec === 'idle' && st.at < (line?.takes.length ?? 0) && st.chosenLine == null && !st.sel) out.push(`<path class="chosen-rim" fill-rule="evenodd" d="${outline(L, 18 * L.k)} ${outline(L, 0)}"/>`);
@@ -200,11 +215,11 @@ export function takeSvg(st, L, data = {}) {
   if (st.similar !== 'closed' && st.similar !== 'full' && !L.full && data.range) out.push(haloSvg(data.range, L)); // how far Similar looks, in each sense (21.11.)
   if (data.series && st.similar !== 'full' && !L.full) { // the series' bubble at the end of the line (21.11.): spread or tap = their lagoon
     const [x, y] = edge(L, 25, L.lineOff), rr = 15 * L.k; // on the line, right of the button (where no take lies yet)
-    out.push(`<g class="kind-dot" data-role="kinds:series"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(rr)}"/><text x="${f1(x)}" y="${f1(y - 3 * L.k)}">—</text><text class="n" x="${f1(x)}" y="${f1(y + 7 * L.k)}">${data.series}</text></g>`);
+    dots.push(`<g class="kind-dot" data-role="kinds:series"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(rr)}"/><text x="${f1(x)}" y="${f1(y - 3 * L.k)}">—</text><text class="n" x="${f1(x)}" y="${f1(y + 7 * L.k)}">${data.series}</text></g>`);
   }
   if (data.linesN > 1 && st.similar !== 'full' && !L.full) { // my lines' bubble beside it (10.12., user: „die gelben Bubbles für die lines“): tap or spread = all my lines as a lagoon, by date, to search
     const [x, y] = edge(L, 38, L.lineOff), rr = 15 * L.k;
-    out.push(`<g class="kind-dot lines" data-role="kinds:line"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(rr)}"/><text x="${f1(x)}" y="${f1(y - 3 * L.k)}">≡</text><text class="n" x="${f1(x)}" y="${f1(y + 7 * L.k)}">${data.linesN}</text></g>`);
+    dots.push(`<g class="kind-dot lines" data-role="kinds:line"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(rr)}"/><text x="${f1(x)}" y="${f1(y - 3 * L.k)}">≡</text><text class="n" x="${f1(x)}" y="${f1(y + 7 * L.k)}">${data.linesN}</text></g>`);
   } // only the inside is seen (20.11., user): the picture itself is clipped to the window (app.js)
   // chosen = a slightly tinted ground, one colour for all (22.11., user): a band behind the line, as wide as its takes
   const bands = [], band = (d, w) => bands.push(`<path class="chosen-band" d="${d}" stroke-width="${f1(w)}"/>`); // behind the arcs, never over them (02.12., user)
@@ -293,6 +308,7 @@ export function takeSvg(st, L, data = {}) {
   }
   if (data.ranging && st.similar !== 'closed') out.push(rangeSvg(data.range, L)); // the rings with sectors, over the take (21.11.)
   if (L.stackRows && st.lines.length > 1) out.push(stackSvg(st, L, data)); // the older lines between the button and the window (27.11.)
+  out.push(...dots);
   return out.join('');
 }
 

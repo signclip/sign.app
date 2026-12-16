@@ -26,7 +26,7 @@
 
 import { readName } from '../1-model/wavelet-name.js';
 import { ExistsError } from './memory.js';
-import { countCopy, whereOf } from './flow-count.js';
+import { countCopy, whereOf, tellerOf } from './flow-count.js';
 import { copyPieces } from './pieces.js';
 import { AmberedStore } from './amber-store.js';
 import { limit } from '../1-model/limits.js';
@@ -36,7 +36,7 @@ const kindOf = (path) => readName(path.slice(path.lastIndexOf('/') + 1))?.kind ?
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 /** Never copied: what is computed (index/) and what an ambered store keeps for itself (amber/: its wavelets come as paths). */
-const OWN = ['index/', 'amber/', '.flow/']; // .flow/: this sharing point's own counts (flow-count.js), never copied
+const OWN = ['index/', 'amber/', '.flow/', '.touched/']; // .flow/: this sharing point's own counts (flow-count.js), never copied
 
 /**
  * copy: kinds e.g. ['x', 'l'] ('chain' comes along so the strands keep their order), or null = every wavelet (a backup:
@@ -60,7 +60,9 @@ export async function copyRoute(from, to, { kinds, chains = true, skip = () => f
         if (!same(await to.read(path), bytes)) throw new Error('copy differs');
       }
       result.copied.push(path);
-      countCopy(whereOf(from), whereOf(to), size, Date.now(), path); // the way between two cards (05.12., flow-count.js) · the wavelet, each once (07.12.)
+      countCopy(whereOf(from), whereOf(to), size, Date.now(), path);
+      tellerOf(from)?.copied(path, 'away', size).catch(() => {}); tellerOf(to)?.copied(path, 'here', size).catch(() => {}); // a gateway learns the copy from me (11.12.): its moon sees it
+      // the way between two cards (05.12., flow-count.js) · the wavelet, each once (07.12.)
     } catch (err) {
       if (err instanceof ExistsError) result.kept.push(path); else result.failed.push([path, String(err.message ?? err)]);
     }

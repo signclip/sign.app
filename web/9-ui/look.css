@@ -35,6 +35,8 @@ body.ready #take, body.ready #now, body.ready #row, body.ready #window, body.rea
 #window video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity .4s ease, transform .5s ease; }
 /* #live is not mirrored (29.11., user): while taking I see myself as someone sitting opposite sees me – as the take is kept and played; front and back camera alike, tap-to-focus hits where it is tapped */
 #window.off video { opacity: 0; transform: scale(.35); } /* visual off: the picture fades out into the middle */
+#window video.free { transition: none; } #under { background: #000; } /* a take whose strands are free (16.12.): the picture follows the clock frame by frame; under the one in front lies the picture behind, or the dark */
+#window.both #under { width: 50%; } #window.both #replay { left: 50%; width: 50%; } /* both pictures of the moment side by side: the one behind left, the one in front right */
 video::-webkit-media-controls { display: none !important; }
 
 /* arcs: strands only differ by their dune around the window */
@@ -403,15 +405,10 @@ video::-webkit-media-controls { display: none !important; }
 .cv-card { box-sizing: border-box; border: 2px solid var(--sc-stroke); border-radius: 9px; background: var(--card); overflow: hidden; }
 .cv-card.me { border-color: var(--rc-stroke); }
 .cv-card.rests { opacity: .45; }
-.cv-fill { position: absolute; left: 2px; right: 2px; bottom: 2px; border-radius: 6px; background: var(--sc); }
+.cv-fill { position: absolute; left: 2px; right: 2px; top: 2px; border-radius: 6px; background: var(--sc); }
 .cv-name { position: absolute; left: 5px; right: 4px; top: 3px; font: 600 10.5px Inter, system-ui, sans-serif; color: var(--fg); white-space: nowrap; overflow: hidden; }
 .cv-sliver { fill: var(--card); stroke: var(--sc-stroke); stroke-width: .5; }
 .cv-sliver-used { fill: var(--sc); }
-.cv-out, .cv-in { fill: none; stroke-linecap: round; }
-.cv-out { stroke: var(--rc-stroke); }
-.cv-in { stroke: var(--mint-b); }
-.cv-out.none, .cv-in.none { stroke: var(--line); stroke-dasharray: 2 4; }
-.cv-out.cols, .cv-in.cols { stroke-width: 1; stroke-linecap: butt; }
 .cv-way { fill: none; stroke: var(--rc-stroke); stroke-linecap: round; opacity: .8; }
 .cv-way-end { fill: var(--rc-stroke); }
 .cv-end { fill: none; stroke-linecap: round; }
@@ -419,7 +416,8 @@ video::-webkit-media-controls { display: none !important; }
 .cv-end.in { stroke: var(--mint-b); stroke-dasharray: 1 0; }
 .cv-end-name { font: 600 10px Inter, system-ui, sans-serif; padding: 2px 7px; border-radius: 999px; background: var(--card); border: 1.5px solid var(--rc-stroke); white-space: nowrap; }
 .cv-end-name.in { border-color: var(--mint-b); }
-.cv-pieces { position: absolute; left: 0; top: 0; pointer-events: none; }
+.cv-pieces { position: absolute; left: 0; top: 0; pointer-events: none; } .cv-pieces [data-num] { pointer-events: auto; } /* hovered: its title (12.12.) */
+.cv-fill-step { fill: var(--sc); } .cv-more { fill: var(--fg); fill-opacity: .7; }
 .cv-avg { stroke: var(--sc-stroke); stroke-width: 3; stroke-linecap: round; }
 .cv-num.avg { fill: color-mix(in srgb, var(--sc-stroke) 35%, var(--fg)); } /* the average: dark blue, readable on the fill (06.12.) */
 .cv-avg-side { stroke: var(--sc-stroke); stroke-width: .5; opacity: .7; }
@@ -427,23 +425,29 @@ video::-webkit-media-controls { display: none !important; }
 .cv-dot-account { fill: var(--fg); }
 .cv-band { fill: var(--rc-stroke); opacity: .55; stroke: none; }
 .cv-band.in { fill: var(--mint-b); } .cv-band.copy { fill: var(--mut); opacity: .45; }
+.cv-band.copy.went { opacity: .22; } /* a copy that moved on: at one end only – paler (12.12.) */
+.cv-arc { fill: var(--card); stroke: var(--sc-stroke); stroke-width: 2; } .cv-arc.rests { opacity: .45; } .cv-arc-fill { fill: var(--sc); pointer-events: none; } /* the chord circle: a card bent, its top outwards (12.12.) */
 .cv-end-name.below { transform: translateX(-50%); }
 .cv-scrub { position: absolute; z-index: 5; max-width: 180px; padding: 4px 8px; border-radius: 8px; background: var(--fg); color: var(--card); font: 600 12px Inter, system-ui, sans-serif; pointer-events: none; white-space: normal; } /* the number under the finger (07.12.) */ /* what of the in lies there: unknown without atlas's days (07.12.) */
 /* the regions and colours (07.12., user: „es gibt die drei Farben in, out, bereits drin · nominal Strich, wie viel einzelne Dateien · wie viel Bewegung als Kreise“) */
-.cv-files.in { fill: var(--mint-b); } .cv-files.out { fill: var(--rc-stroke); } .cv-files.there { fill: var(--sc-stroke); }
-.cv-inner.out { fill: color-mix(in srgb, var(--rc-stroke) 70%, var(--fg)); } .cv-inner.there { fill: color-mix(in srgb, var(--sc-stroke) 70%, var(--fg)); } .cv-inner.in { fill: color-mix(in srgb, var(--mint-b) 70%, var(--fg)); } /* how much of a line lies in another (07.12.) */
-.cv-moved { stroke-width: 1.5px; fill-opacity: .4; } .cv-moved.in { fill: var(--mint-b); stroke: var(--mint-b); } .cv-moved.out { fill: var(--rc-stroke); stroke: var(--rc-stroke); }
-.cv-moved.in-white { stroke: var(--card); stroke-width: 2px; } .cv-moved.in-above, .cv-moved.in-below { stroke: var(--mut); stroke-width: 2px; } /* the rim tells the region (07.12.) */
-.cv-base { stroke: none; } .cv-base.out { fill: var(--rc-stroke); } .cv-base.in { fill: var(--mint-b); }
+.cv-files.in { fill: var(--mint-b); } .cv-files.there { fill: var(--sc-stroke); } /* a column's part: what came · what lay there (12.12.) */
+.cv-files.in.here, .cv-files.over.here { fill: color-mix(in srgb, var(--mint-b) 45%, var(--card)); fill-opacity: 1; } /* came as a copy from another sharing point: pale mint (12.12.) */
+.cv-files.over { fill: var(--mint-b); stroke: var(--sc-stroke); stroke-width: 1px; } /* lay there and came again: mint in a blue rim (12.12.) */
+.cv-files.copied, .cv-wing.copied, .cv-files.over.copied { stroke: var(--mut); stroke-width: 1px; } /* copied away to another sharing point: a grey rim (12.12.) */
+.cv-wing.out { fill: var(--rc-stroke); } .cv-wing.in { fill: var(--mint-b); fill-opacity: .55; } .cv-wing.in.here { fill: color-mix(in srgb, var(--mint-b) 45%, var(--card)); fill-opacity: .6; } /* a band: as long as its wavelets, as wide as its bytes moved (12.12.) */
+.cv-wing.in.over { fill-opacity: .6; } .cv-wing.rest { fill: var(--mut); fill-opacity: .5; } /* onto what lay there: over the out, both show · wavelets uncounted: grey */
+.cv-files.went, .cv-wing.went { fill-opacity: .4; stroke-opacity: .5; } /* gone in the span: paler (12.12.) */
+.cv-dot { fill: var(--fg); } /* a point = once over all its band stands on (12.12.) */
+.cv-notch { fill: var(--mut); } .cv-notch.step { fill: var(--fg); fill-opacity: .55; } .cv-notch.in { fill: var(--mint-b); } .cv-notch.out { fill: var(--rc-stroke); } .cv-notch.there { fill: var(--sc-stroke); } /* a notch = ten times smaller than drawn (11.12.) */
+.cv-base { stroke: none; } .cv-base.out { fill: var(--rc-stroke); } .cv-base.in { fill: var(--mint-b); } /* under a card: what moved in all; in over out = came onto what lay there (12.12.) */
+.cv-base.in.here { fill: color-mix(in srgb, var(--mint-b) 45%, var(--card)); } /* over a card: what came as a copy and is still here – there the flow diagram of what lies at both ends begins (12.12.) */
 .cv-hit { fill: transparent; }
-.cv-num.open { fill: var(--mut); }
 .cv-num { font: 600 10px Inter, system-ui, sans-serif; fill: var(--fg); paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
 .cv-num.on-out { fill: var(--rc-stroke); stroke: var(--card); stroke-width: 3px; }
 .cv-num.on-in { fill: var(--mint-b); stroke: var(--card); stroke-width: 3px; }
 .cv-range { fill: var(--rc); fill-opacity: .35; stroke: var(--rc-stroke); stroke-width: 1.5; }
 #cove .cv-top { pointer-events: none; }
 #cove text[data-role] { cursor: pointer; }
-.cv-span { fill: none; stroke: var(--sc-stroke); stroke-width: 2; stroke-linecap: round; }
 .cv-pending { font: 600 11px Inter, system-ui, sans-serif; padding: 3px 9px; border-radius: 999px; background: var(--hold); color: #fff; white-space: nowrap; }
 .menu-note { left: 0; right: 0; bottom: 92px; color: var(--mut); font-size: 13px; text-align: center; }
 
@@ -516,6 +520,9 @@ video::-webkit-media-controls { display: none !important; }
 .ln-name { font: 600 12px Inter, system-ui, sans-serif; fill: var(--mut); text-anchor: middle; pointer-events: none; } .ln-name.sign { fill: var(--meta-ink); }
 .sense circle:first-child { fill: var(--meta); stroke: var(--meta-b); stroke-width: 2; } .sense.open circle:first-child { fill: var(--meta-open); stroke: var(--meta-ink); }
 .sense text { font: 600 13px Inter, system-ui, sans-serif; fill: var(--meta-ink); text-anchor: middle; pointer-events: none; } .sense.off { opacity: .45; }
+.tool-sign { fill: none; stroke: var(--meta-ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; } /* a tool beside the window (16.12.) */
+.tl-rate { fill: none; stroke: var(--b-now); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; } .tl-loud { fill: var(--bg); opacity: .86; pointer-events: none; } .tl-fit { fill: none; stroke: var(--b-now); stroke-width: 1.5; pointer-events: none; } .tl-fit.in { fill: var(--b-now); stroke: none; } /* what a part carries: tempo as chevrons, loudness as its height, size and spot as a small frame */
+.tl-soft { fill: var(--bg); opacity: .86; pointer-events: none; } .tl-soft-edge { stroke: var(--b-now); stroke-width: 1.5; stroke-linecap: round; pointer-events: none; } /* a soft edge (15.12.): the part rises from the ground and sinks to it */
 .lines-in .playhead, .ln-line, .ln-take { pointer-events: none; } .ln-button .button { stroke-width: 2.5; } .ln-button .button-pic { opacity: .85; } /* the button stays inside the full screen (15.12.): on the mark, the takes run through it */
 .lines-on .tl-band { fill: var(--card); opacity: .0; } .lines-on .tl-row.v { fill: var(--video); } .lines-on .tl-word { font-size: 12px; }
 .playhead { stroke: var(--b-now); stroke-width: 3; stroke-linecap: round; }

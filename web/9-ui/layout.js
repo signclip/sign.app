@@ -292,6 +292,7 @@ export function arcsOf(L, olderLines = 0) {
   }
   let run = curve(L, ARCS.line[0], ARCS.line[1], L.lineOff);
   if (L.lineDy) run = run.map(([x, y]) => [x, y + L.lineDy]); // the lines stacked below it: the open line goes up with the button (27.11.)
+  if (L.stackRows && L.stack > 0) run = stackArc(L, L.lineDy ?? 0); // … in the same form as the rows under it (13.12.): one parallel above the other, nothing crosses
   if (L.home) run = chosenRun(L); // a line chosen: from the left over the top to the middle, then straight on at one height to the button (30.11.)
   out.push({ id: 'line', d: pathOf(run), mid: edge(L, 0, L.lineOff) });
   for (let i = 0; i < 0 * Math.min(olderLines, OLD_LINES); i++) { // no small arcs under the line any more (27.11., user): the older lines open between button and window
@@ -491,13 +492,18 @@ export function stackRows(L, lines, { off = 0, drag = 0, shift = {}, order: give
   return out;
 }
 /** A stacked line's arc: the open line's arc as far as it stays within 0.7 rows of its top (a round window bends early, a square one late) – so the rows do not reach down beside the window. */
-function stackArc(L) {
-  const run = curve(L, -88, 88, L.lineOff, 160), y0 = Math.min(...run.map(([, y]) => y)), lim = y0 + 0.7 * STACK.row * L.k;
+export function stackArc(L, dy = 0) {
+  // 13.12. (user: „die mehreren lines iwie links und rechts der Bogen komisch überlappt je nach Biegung“): 0.15 rows of
+  // bend at most (before 0.7) – the rows stay parallel, a round window's ends no longer reach into the row below
+  const run = curve(L, -88, 88, L.lineOff, 160).map(([x, y]) => [x, y + dy]), y0 = Math.min(...run.map(([, y]) => y)), lim = y0 + 0.15 * STACK.row * L.k;
   const mid = Math.floor(run.length / 2);
   let a = mid, b = mid;
   while (a > 0 && run[a - 1][1] <= lim) a--;
   while (b < run.length - 1 && run[b + 1][1] <= lim) b++;
-  return run.slice(a, b + 1);
+  // and on straight at that height, as far out as the window and its line reach: as many takes in sight as before
+  const reach = L.rx + L.lineOff, left = Math.max(8 * L.k, L.cx - reach), right = Math.min(2 * L.cx - 8 * L.k, L.cx + reach);
+  const head = run[a][0] > left + 1 ? [[left, run[a][1]]] : [], tail = run[b][0] < right - 1 ? [[right, run[b][1]]] : [];
+  return [...head, ...run.slice(a, b + 1), ...tail];
 }
 /** How far a stacked line's takes slide (27.11.): 0 … what does not fit on its arc. */
 export function stackReach(L, takes) {

@@ -33,6 +33,24 @@
 //                        renewed since replaces the one given.
 //              paperAll  a new paper sheet: one key note more in every storage I amber and sign (the backups too:
 //                        a backup is an ambered sharing point, 01.12.)
+//            My dolphin (11.12., user: „Dolphin ist eine Zusammenfassung von schlüsseln für jeden der zu“ · „Dolphin
+//            signieren“; 1-model/dolphin.js): 32 bytes in the keychain of each device of mine ('dolphin'), one after
+//            the other as view alls are – the newest is the one I amber for, the earlier ones only open.
+//              on(n)      makes it if this device keeps none, lays it into the storage for my devices and the paper,
+//                         and ambers the view all for its id too – outside one line, inside one per holder
+//              look(n)    opens with every dolphin kept: a storage where something was ambered for my dolphin opens on
+//                         this device with no line and no hello of its own; every dolphin a note that counts gives
+//                         this device is kept and opens. The one this device ambers for is the newest of its OWN:
+//                         made here, come by the paper, or handed on with ↑ by a device it trusts by its mark knot
+//                         – what the signers of a group give only ever opens
+//              giveDevice ↑ gives the new phone each dolphin of my own, one line more each; this device trusts it
+//                         from then on
+//              paperAll   the paper holds my own dolphins; with my thoughts the newest's mark knot stands among the
+//                         signers (`dolphin`), so whoever ambers for the signers of my sharing point ambers for it
+//              withPaper  paper → my dolphins: a new phone keeps them
+//              renew(n)   a device of mine is gone, and it keeps the dolphin it held: the renewal makes my dolphin
+//                         anew – it lies for the devices within now and the paper, the new view all is ambered for
+//                         its id, the signer line of the one before goes
 //            Never off: an ambered storage stays ambered (taking the key away would close its wavelets for good). A
 //            readable copy = the card drawn onto another one, as before.
 //            The signers a device accepts key notes from are those of the description it saw first, kept on the
@@ -41,6 +59,13 @@
 //            8-join/join.js (answerFor), share-swarm.js (hellosIn)
 // Test:      tests/gateway.test.mjs ("end to end at the surface …")
 // Limits:    on = 1 key note (324 B per device, ≤ 200 devices looked up from the hellos) + 1 listing of amber/knot/ ·
+//            my dolphin: on = 1 note more (324 B per device of mine, ≈ 235 B for the paper), its line for a view all
+//            324 B; opening with it ≈ 35 ms once per look and storage (server CPU; a phone 100–200 ms, estimate) · a
+//            device keeps the newest 8 of its own and the newest 8 that only open (DOLPHINS) · a dolphin dated more
+//            than 10 min ahead of this device's clock is left where it lies · a device with no dolphin of its own
+//            takes the first one a signer of a sharing point of my own hands it, unasked (the new phone shows no
+//            card for it yet: md/TODO.md) · a lost phone this device trusts hands on dolphins as my own for as long
+//            as its notes count: out of the signers first, then the renewal ·
 //            look = 1 listing of amber/knot/ per storage, ≤ 40 storages, when the list loads and on → · with no paper
 //            printed and no other device within, ONLY this device opens the storage: lost = unreadable for good
 //            (on() returns holders and paper so the surface can say it) · renew = 1 note + 1 tideline with every path
@@ -48,7 +73,7 @@
 
 import { AmberedStore, keyId } from '../2-storage/amber-store.js';
 import { keysOfText, textOfKeys } from '../2-storage/amber-beside.js';
-import { KEYS, giveKeys, openKeys, renewKey } from '../2-storage/amber-keys.js';
+import { KEYS, giveKeys, giveDolphin, openKeys, renewKey } from '../2-storage/amber-keys.js';
 import { signerKeys, readDescription } from '../2-storage/sharing-point.js';
 import { newVersion } from '../2-storage/signer.js';
 import { timeLabel, msOf } from '../1-model/time.js';
@@ -58,16 +83,23 @@ import { giveToMoons, takeBackAll, MOONS } from '../8-join/key-for.js';
 import { answerFor, sayHello, helloBack } from '../8-join/join.js';
 import { hellosIn } from './share-swarm.js';
 import { markKnot, PAPER_LABEL } from '../8-join/signers.js';
+import { dolphinKnots, dolphinId, holderOf, signerOf } from '../1-model/dolphin.js';
 
 export const TIDELINES = 64; // more tidelines than this at a look: the signer's device makes one of them
+export const DOLPHIN_ID = 'dolphin', DOLPHIN_LABEL = 'dolphin'; // my dolphins in the keychain ([{ key, at }], one after the other) · their name among the signers of a description
+export const DOLPHINS = 8; // dolphins a device keeps: the newest 8 (one more with each device of mine that is lost)
+const SKEW = 10 * 60e3; // a dolphin dated further ahead of this device's clock than 10 min is left where it lies
+const TRUST = 'sign.dolphin.trust'; // device-local { keys: [z_] }: the device whose ↑ gave this device its first dolphin, and each device this one gave its dolphins to
 const PINNED = 'sign.signers', GIVEN = 'sign.given'; // GIVEN: { storage id: { moon's view knot (26): name of the key given } } what this device gave to moons
 
 /**
  * ctx: { s (entries, open), keychain, device, person } · keys(): deviceKeys · kept/keep: device-local records ·
  * reopen(n): open that sharing point again · twins(n): [n] other entries that are the same folder (a group's links) ·
- * describe(n): make its sharing-point.sign with this device as signer, → description or null.
+ * describe(n): make its sharing-point.sign with this device as signer, → description or null ·
+ * personal(n): is that sharing point one of my own by my list (no group's, none under a group)? Only there a device
+ * that keeps no dolphin takes its first one as its own.
  */
-export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], describe = async () => null, now = () => Date.now() }) {
+export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], describe = async () => null, personal = () => true, now = () => Date.now() }) {
   const { s, keychain } = ctx;
   const ASK_MS = 48 * 3600e3; // a question of a new device, and a device the paper wrote in, wait this long (06.12., 08.12.)
   const locked = new Set(), readable = new Map(); // ids: key notes there, none for me · id → readable wavelets left
@@ -79,6 +111,69 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
   const kc = async (id) => keysOfText(await Promise.resolve(keychain.get(keyId(id))).catch(() => null)) ?? [];
   const signer = async () => ({ device: ctx.device, person: ctx.person, markKnot: (await keys()).markKnot });
   const paper = async () => { const word = await Promise.resolve(keychain.get(PAPER_ID)).catch(() => null); return typeof word === 'string' && word ? word : null; };
+  /**
+   * My dolphin (11.12., user: „Dolphin ist eine Zusammenfassung von schlüsseln für jeden der zu“): 32 bytes each device of
+   * mine keeps. What anyone ambers for its id opens on every device that keeps it – a phone that comes later too.
+   * One after the other, as view alls are: a device of mine that is lost keeps the dolphin it held, so a renewal makes
+   * a new one.
+   * Two kinds are kept apart. Every dolphin a note that counts gives this device OPENS here – that can only widen what
+   * this device reads. The one I AMBER FOR is narrower, because whoever holds it reads what I amber later: only a
+   * dolphin that is `own` – made on this device, come by my paper password, or handed on by a device this one trusts
+   * by its mark knot (the one whose ↑ gave this device its first dolphin at a sharing point of my own, and each device
+   * this one gave its dolphins to with ↑). The signers of some other sharing point – a group's – never decide it.
+   * → [{ key (bytes), at (ms: since when it swims, whole seconds), own }] oldest first
+   */
+  const dolphinsKept = async () => {
+    const text = await Promise.resolve(keychain.get(DOLPHIN_ID)).catch(() => null);
+    try { return (keysOfText(text) ?? []).map((k) => ({ key: keyBytes(k.key), at: k.at, own: k.own !== false })); } catch { return []; }
+  };
+  const keepDolphins = async (list) => {
+    const sorted = [...list].sort((a, b) => a.at - b.at || (keyText(a.key) < keyText(b.key) ? -1 : 1)); // the same order on every device: by its time, then by its text
+    const last = (own) => sorted.filter((k) => k.own === own).slice(-DOLPHINS), keepers = new Set([...last(true), ...last(false)]); // the newest 8 of each kind: dolphins that only open never push my own out
+    const out = sorted.filter((k) => keepers.has(k));
+    await keychain.set(DOLPHIN_ID, JSON.stringify(out.map((k) => ({ key: keyText(k.key), at: k.at, own: k.own }))));
+    return out;
+  };
+  /**
+   * The one I amber for: the newest own one – unless a newer one that only opens has come since. Then mine counts as
+   * gone by (a renewal happened somewhere I cannot check), and this device makes a new one when it next needs one.
+   * → { key, at, own } or null
+   */
+  const newest = async () => {
+    const list = await dolphinsKept(), own = list.filter((k) => k.own).at(-1) ?? null;
+    return own && !list.some((k) => !k.own && k.at > own.at) ? own : null;
+  };
+  const dolphin = async () => (await newest())?.key ?? null;
+  /** A new one from now on (the first amber of a device that has none to amber for; a renewal): later than every one kept, by a second at least. → { key, at, own } */
+  const newDolphin = async () => {
+    const have = await dolphinsKept(), made = { key: newKey(), at: Math.max(Math.floor(now() / 1000) * 1000, (have.at(-1)?.at ?? -1000) + 1000), own: true };
+    await keepDolphins([...have, made]);
+    return made;
+  };
+  /** Mine, made if this device has none to amber for. → { key, at, own } */
+  const ownDolphin = async () => (await newest()) ?? newDolphin();
+  const trusted = () => new Set(kept(TRUST)?.keys ?? []);
+  const trust = (z) => { if (z) keep(TRUST, { keys: [...new Set([...trusted(), z])].slice(-200) }); };
+  /**
+   * Dolphins the notes of sharing point n gave this device: each is kept and opens from now on. Its own it is only by
+   * the paper, or by a line for this device from a device it trusts; a device with no dolphin of its own yet trusts the
+   * one whose line brings its first – at a sharing point of my own (personal), never at a group's. A time further
+   * ahead than SKEW is never taken.
+   */
+  const adopt = async (got, n) => {
+    const given = (got?.gave ?? []).filter((g) => g.person === ctx.person.id && Number.isFinite(g.at) && g.at <= now() + SKEW);
+    if (!given.length) return;
+    const have = await dolphinsKept(), known = new Set(have.map((k) => keyText(k.key)));
+    if (!have.some((k) => k.own) && !trusted().size && personal(n)) trust(given.filter((g) => g.to === ctx.device && g.z).sort((a, b) => a.at - b.at)[0]?.z);
+    const by = trusted(), more = given.filter((g) => !known.has(keyText(g.key)));
+    if (more.length) await keepDolphins([...have, ...more.map((g) => ({ key: g.key, at: g.at, own: g.to === 'paper' || (g.to === ctx.device && by.has(g.z)) }))]);
+  };
+  /** The dolphins to open with: every one this device keeps. */
+  const myDolphins = async () => (await dolphinsKept()).map((k) => k.key);
+  /** My own dolphins (or `list`) as lines for these holders, each with its own time: whoever gets them may take them as own, so only own ones go. One note per dolphin (324 B per device, ≈ 235 B for the paper). */
+  const layDolphins = async (store, me, holders, list = null) => {
+    for (const k of list ?? (await dolphinsKept()).filter((x) => x.own)) await giveDolphin({ store, signer: me, dolphin: k.key, at: k.at, holders, now: now() });
+  };
 
   /**
    * Is this device a signer of that sharing point, by its description (waveletmarked by a signer)? A device the paper wrote in
@@ -154,7 +249,9 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
     const me = await signer(), { viewKnot } = await keys(), word = await paper();
     const devices = [{ id: ctx.device, viewKnot: viewKnot.public }, ...await within(sp.store, ctx.person.id)]; // mine only: others are given singly
     const key = newKey(), at = Math.floor(now() / 1000) * 1000;
-    await giveKeys({ store: sp.store, signer: me, keys: [{ key, at }], devices, paper: word, now: now() });
+    const mine = await ownDolphin(), knots = await dolphinKnots(mine.key); // 11.12.: my dolphin lies here for my devices and the paper; the view all is ambered for its id too
+    await layDolphins(sp.store, me, [...devices, ...(word ? [{ paper: word }] : [])], [mine]);
+    await giveKeys({ store: sp.store, signer: me, keys: [{ key, at }], devices: [...devices, holderOf(knots)], paper: word, now: now() });
     await take(n, [{ key, at }], signerKeys(sp.description));
     const first = await step(n).catch(() => null);
     return { state: 'on', holders: devices.length, paper: Boolean(word), left: first?.left ?? 0 };
@@ -171,7 +268,8 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
     const signers = pinned(id) ?? (sp.description?.trusted === true ? signerKeys(sp.description) : null);
     if (!signers) { locked.add(id); return 'locked'; } // notes, but nobody this device can check them against
     const { viewKnot } = await keys();
-    const got = await openKeys({ store, signers, device: ctx.device, viewKnotPrivate: viewKnot.privateKey, paper: word ?? await paper() }).catch(() => null);
+    const got = await openKeys({ store, signers, device: ctx.device, viewKnotPrivate: viewKnot.privateKey, paper: word ?? await paper(), dolphins: await myDolphins() }).catch(() => null);
+    await adopt(got, n); // my dolphin came with my line: this device keeps it, and opens with it wherever something was ambered for it
     const have = new Set((await kc(id)).map((k) => k.key)), fresh = (got?.keys ?? []).filter((k) => !have.has(keyText(k.key)));
     const views = (got?.views ?? []).filter((v) => v.by !== ctx.device && !have.has(keyText(v.key))); // shown to me by someone else
     if (!got?.keys.length && views.length && (!was || sp.store.view)) { // her view: I read what she shows me, nothing else
@@ -214,7 +312,13 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
     const store = backing(sp), me = await signer(), { viewKnot } = await keys();
     const signers = pinned(id) ?? signerKeys(sp.description);
     const devices = [{ id: ctx.device, viewKnot: viewKnot.public }, ...await within(store, ctx.person.id)];
-    const made = await renewKey({ store, signer: me, signers, devices, paper: await paper(), now: now() });
+    // 11.12.: a renewal shuts out a device of mine that is gone – and that device keeps the dolphin it held. So the
+    // dolphin is made anew here: it lies for the devices within now and the paper, the new view all is ambered for
+    // its id; the earlier one only opens what was ambered for it before, and its line among the signers goes.
+    const word = await paper(), earlier = (await dolphinsKept()).filter((k) => k.own), next = await newDolphin();
+    await layDolphins(store, me, [...devices, ...(word ? [{ paper: word }] : [])], [next]);
+    const made = await renewKey({ store, signer: me, signers, devices: [...devices, holderOf(await dolphinKnots(next.key))], paper: word, now: now() });
+    await dolphinLineOut(sp, earlier).catch((err) => console.warn('dolphin', err));
     const all = [...(await kc(id)).map((k) => ({ key: k.key, at: k.at })), { key: keyText(made.key), at: made.at }];
     for (const x of [n, ...twins(n)]) { const i = idOf(x); if (i) { await keychain.set(keyId(i), textOfKeys(all)); await reopen(x); } }
     await s.open.get(n)?.store?.compact?.().catch(() => {}); // one tideline under the new key closes the keys before it
@@ -231,10 +335,41 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
       const list = await kc(idOf(n));
       if (!list.length) continue;
       await giveKeys({ store: backing(sp), signer: await signer(), keys: list.map((k) => ({ key: k.key, at: k.at })), paper: word, now: now() }).then(() => given++, () => {});
+      await layDolphins(backing(sp), await signer(), [{ paper: word }]).catch(() => null); // the paper holds my dolphins too (11.12.): paper → dolphin → what was ambered for it, anywhere
     }
-    if (thoughts) for (const [n, sp] of s.open) if (!twinOf(n) && !sp?.store?.view) await paperSign(sp, word, thoughts).catch(() => false); // every sharing point I sign: the new mark knot signs, the earlier one goes (08.12., 09.12.)
+    if (thoughts) for (const [n, sp] of s.open) if (!twinOf(n) && !sp?.store?.view) { await paperSign(sp, word, thoughts).catch(() => false); await dolphinSign(sp, thoughts).catch(() => false); } // every sharing point I sign: the new mark knot signs, the earlier one goes (08.12., 09.12.); my dolphin's alike (11.12.)
     return given;
   }
+  /**
+   * My dolphin among the signers of a sharing point I sign (11.12., user: „Dolphin signieren“): its bytes and my thoughts
+   * together give its mark knot – one more line `:sharing-point.n^(dolphin)!(q_… z_…)` with its view knot. From then on
+   * whoever ambers for the signers of this sharing point ambers for my dolphin (a drop, a moon's line), and a phone of
+   * mine that keeps it waveletmarks as the dolphin once I type my thoughts. Other thoughts: the earlier line goes.
+   * → true when a version was written
+   */
+  async function dolphinSign(sp, thoughts) {
+    const d = sp?.description, mine = await dolphin();
+    if (!mine || !thoughts || !d?.signers || sp.store.readOnly || sp.store.dropOnly || !(await signs(sp))) return false;
+    const line = signerOf(await dolphinKnots(mine, { second: thoughts }), DOLPHIN_LABEL);
+    if (d.signers.some((x) => x.id === line.id && x.key === line.key)) return false;
+    const mineIds = await idsOf((await dolphinsKept()).filter((k) => k.own));
+    const signers = [...d.signers.filter((x) => x.label !== DOLPHIN_LABEL && !mineIds.has(x.id)), line];
+    const { text } = await newVersion({ store: backing(sp), signer: { ...(await signer()), label: ctx.person.label }, change: { signers }, now: now(), time: timeLabel(now()) });
+    sp.description = Object.assign(readDescription(text), { trusted: true }); stored.delete(sp);
+    return true;
+  }
+  /** The ids these dolphins go by (q_ + 16), as a description and a note name them. */
+  const idsOf = async (list) => new Set(await Promise.all(list.map(async (k) => dolphinId(await keyName(k.key)))));
+  /** After a renewal: the signer line of a dolphin before goes – nobody ambers for it by this description again. → true when a version was written */
+  async function dolphinLineOut(sp, earlier) {
+    const d = sp?.description, ids = await idsOf(earlier);
+    if (!ids.size || !d?.signers?.some((x) => ids.has(x.id)) || sp.store.readOnly || sp.store.dropOnly || !(await signs(sp))) return false;
+    const { text } = await newVersion({ store: backing(sp), signer: { ...(await signer()), label: ctx.person.label }, change: { signers: d.signers.filter((x) => !ids.has(x.id)) }, now: now(), time: timeLabel(now()) });
+    sp.description = Object.assign(readDescription(text), { trusted: true }); stored.delete(sp);
+    return true;
+  }
+  /** What others see of my dolphin: { id, viewKnot } – for a hello, a card, a sheet. → null when this device keeps none */
+  const dolphinHolder = async () => { const mine = await dolphin(); return mine ? holderOf(await dolphinKnots(mine)) : null; };
 
   /** The newest key of n (32 bytes) or null: for the hello back of whoever comes in. */
   async function keyOf(n) {
@@ -277,7 +412,8 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
       tried += 1;
       const signers = pinned(id) ?? (sp.description?.trusted === true ? signerKeys(sp.description) : null);
       if (!signers) continue; // notes, but no signer this device can check them against: nothing is believed
-      const got = await openKeys({ store, signers, paper: paperWord }).catch(() => null);
+      const got = await openKeys({ store, signers, paper: paperWord, dolphins: await myDolphins() }).catch(() => null);
+      await adopt(got, n); // the paper holds my dolphins: a new phone keeps them from here on
       if (!got?.keys.length) continue;
       const have = await kc(id), known = new Set(have.map((k) => k.key));
       await take(n, [...have.map((k) => ({ key: keyBytes(k.key), at: k.at })), ...got.keys.filter((k) => !known.has(keyText(k.key)))], signers);
@@ -381,7 +517,7 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
       if (twinOf(n) || d?.by !== PAPER_LABEL || d.trusted !== true || !before?.[ctx.device]) continue;
       const since = await storedAt(sp);
       if (now() - since >= ASK_MS) continue;
-      for (const x of d.signers.filter((y) => !before[y.id] && y.label !== PAPER_LABEL)) {
+      for (const x of d.signers.filter((y) => !before[y.id] && y.label !== PAPER_LABEL && y.label !== DOLPHIN_LABEL)) { // the paper's and the dolphin's own lines are no devices that came in
         const c = by.get(x.id) ?? { paper: true, id: x.id, label: x.label, key: x.key, code: x.viewKnot ? await codeOf(x.viewKnot) : '', until: since + ASK_MS, at: [] };
         c.at.push({ n }); by.set(x.id, c);
       }
@@ -412,6 +548,8 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
       if (!sp?.store || !list.length) continue;
       const store = backing(sp);
       await giveKeys({ store, signer: me, keys: list.map((k) => ({ key: keyBytes(k.key), at: k.at })), devices: [{ id: x.id, viewKnot: x.viewKnot }], now: now() });
+      await layDolphins(store, me, [{ id: x.id, viewKnot: x.viewKnot }]).catch((err) => console.warn('dolphin', err)); // 11.12.: one line more for each dolphin of my own – it joins them and opens what was ambered for them, here and at every other sharing point
+      trust(x.key); // I said yes to this device with its code before me: a dolphin it hands on later is one of my own
       await helloBack({ store, helloPath: path, secret: 'keys', signer: me, now: now() }).catch(() => null); // answered: within from now on, so a renewal gives to it as well
       await addSigner(sp, store, me, x).catch((err) => console.warn('signer', err));
       given += 1;
@@ -439,5 +577,5 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
     return { ambered: amberedAt(sp), view: Boolean(amberedAt(sp) && sp.store.view), closed: amberedAt(sp) ? sp.store.closed : 0, locked: locked.has(id), readable: readable.get(id) ?? null };
   };
 
-  return { on, look, lookAll, step, renew, paperAll, keyOf, marks, forMoons, given, withPaper, knows, markThere, askKeys, asked, giveDevice, quietDevice, objectPaper, agreePaper, codeOf, signs: (n) => signs(s.open.get(n)) };
+  return { on, look, lookAll, step, renew, paperAll, keyOf, marks, forMoons, given, withPaper, knows, markThere, askKeys, asked, giveDevice, quietDevice, objectPaper, agreePaper, codeOf, signs: (n) => signs(s.open.get(n)), dolphinHolder };
 }

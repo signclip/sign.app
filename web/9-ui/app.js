@@ -14,6 +14,7 @@ import './persons-boot.js';
 import { translator } from '../0-i18n/t.js';
 import { LocalStorage, lasting } from '../2-storage/local-storage.js';
 import { ownFolder } from '../2-storage/own-folder.js';
+import { keepTouchedIn } from '../2-storage/flow-count.js';
 import { folders, canPick, canReadOnce } from './folders.js';
 import { buildIndex, Index } from '../3-index/index.js';
 import { followIndex } from '../3-index/follow.js';
@@ -100,6 +101,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // storage, or in a folder I chose – then the folder holds everything and the private storage keeps the small things
   // too (chains, words, small pictures, a stub per large wavelet), for the index and the lagoon at the device's speed.
   const near = new LocalStorage(await navigator.storage.getDirectory());
+  keepTouchedIn(near); // the wavelets this device touched, each once: kept here, as many as it holds (11.12.)
   const chosen = settings.own?.folder ? await folders.open(settings.own.folder).catch(() => null) : null;
   // the folder away (06.12., user: „ohne Neustart und das hinüber kopieren im Background“): takes land whole on the
   // device; when it is back, attach() and fill() copy them over in the background – the screen stays as it is
@@ -458,7 +460,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   function slide(L) {
     const box = { x: L.cx, y: L.cy, s: L.rx, row: L.queueY, w: innerWidth }, was = flew, now = performance.now();
     flew = box;
-    const direct = !was || was.w !== box.w || A.data.gliding || L.full || document.body.classList.contains('shaping') || calmMotion?.matches;
+    const direct = !was || was.w !== box.w || A.data.gliding || L.full || document.body.classList.contains('shaping') || calmMotion?.matches || (stackT > 0 && stackT < 1) || (markT > 0 && markT < 1); // the lines stacked or the button marked are on their way frame by frame already (13.12., user: „Das öffnen der Line ist iwie langsam mit Bug“): a second glide on top let the window lag behind and come later
     if (direct) { fly = null; return carry(L, now); }
     const moved = Math.abs(was.x - box.x) >= 1 || Math.abs(was.y - box.y) >= 1 || Math.abs(was.s / box.s - 1) >= 0.005 || Math.abs(was.row - box.row) >= 1;
     if (!moved) return carry(L, now); // it stands where it stood: what still flies, flies on
@@ -506,7 +508,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   function paint() {
     const st = A.st, open = Boolean(A.data.fan) && (st.similar === 'closed' || st.similar === 'many') && st.lines.length > 1; // under the open lagoon too: its rails choose them (27.11.)
     const stackT = stackStep(open ? 1 : 0); // the lines stacked between button and window open and fold in 0.3 s (27.11.)
-    if (open) stackWant = st.lines.length - 1;
+    const stackEntry = (t) => ({ t: t.t ?? 0, words: chipTexts(t.context ?? '').flat(), person: A.person?.id ?? A.person?.label ?? '', sharing: ['own'], dune: t.dune ?? t.o ?? null });
+    if (open) stackWant = Math.max(1, stackOrder(st.lines, st.filters, stackEntry).length); // as many rows as lines are stacked: today's (13.12.)
     if (A.data.fullT == null) A.data.fullT = st.similar === 'full' ? 1 : 0; // known from the first paint on: going full starts from 0, no frame at the end first (27.11.)
     const S0 = { ...size(), stack: stackT > 0 ? { rows: stackWant, t: ease(stackT) } : null };
     let L0 = takeLayout(S0, st.similar, st.form, A.data.picture ?? 1, A.data.fullT);
@@ -533,7 +536,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     win.classList.toggle('off', !st.strands.v);
     win.classList.toggle('gone', st.similar === 'full');
     A.data.fanRows = L.stackRows ?? 0; // how many older lines stand between button and window at once (27.11.)
-    A.data.stackOrder = L.stackRows ? stackOrder(st.lines, st.filters, (t) => ({ t: t.t ?? 0, words: chipTexts(t.context ?? '').flat(), person: A.person?.id ?? A.person?.label ?? '', sharing: ['own'], dune: t.dune ?? t.o ?? null })) : null; // chosen and ordered by the same rails as the lagoon // Similar full glides by itself (glideFull)
+    A.data.stackOrder = L.stackRows ? stackOrder(st.lines, st.filters, stackEntry) : null; // chosen and ordered by the same rails as the lagoon // Similar full glides by itself (glideFull)
     const takeData = { clip, w: innerWidth, fan: A.data.fan, fanOff: A.data.fanOff, fanShift: A.data.fanShift, stackDrag: A.data.stackDrag, stackOrder: A.data.stackOrder, /* the stacked lines follow the finger and the rails (27.11.) */ playing: Boolean(A.player?.playing), thumbs: A.data.thumbs, thumbOf: A.thumbOf, buttonPic: A.data.buttonPic, cut: A.data.cut, cutRow: A.data.cutRow, rests: A.data.rests, lineShift: A.data.lineShift, split: A.data.split, calm: A.data.calm, timers: A.data.timers, flow: A.heard?.state, auto: A.settings.restartMs != null, autoWaits: A.settings.restartMs != null && Boolean(A.calm?.waiting), meter: A.settings.restartMs != null || A.settings.stillEndMs > 0, range: st.filters.range ?? {}, ranging: A.data.ranging, series: isLive(st) && !st.typing ? A.data.kindCounts?.series ?? 0 : 0, linesN: isLive(st) && !st.typing && st.rec === 'idle' ? st.lines.filter((l) => l.takes?.length).length : 0 };
     const svg = (L.lines?.t >= 1 ? '' : takeSvg(st, L, takeData)) // grown whole, the frame covers the take: only the lines are drawn
       + (L.lines ? linesSvg(st, L, clip, { pill: wideButton(Lm, st.wide, clip, st.wideMs, st.wideZoom ?? 1), pic: A.thumbOf?.(clip) ?? null, thumbOf: A.thumbOf, rests: A.data.rests, cut: A.data.cut, cutRow: A.data.cutRow,

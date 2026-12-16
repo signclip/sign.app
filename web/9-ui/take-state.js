@@ -45,6 +45,7 @@ export const initial = () => Object.freeze({
   lines: noLines(), at: 0, chosenLine: null,
   wide: 0, wideMs: 0, grab: null, // grab: the strand of the take in the button that is held (strands.js strandsOf index)
   wideLine: false, full: false, fullBy: 'time', // the clip holds the whole chosen line · its lines fill the screen · the sense that lays them (15.12.)
+  tool: null, // what a touch on a part does in the full screen (16.12.): null = it moves · 'tempo' · 'loud' · 'double' · 'turn' · 'fit' · 'both' (lines-full.js TOOLS)
   context: '', sticky: '', typing: false, caret: null, keyboard: 0,
   similar: 'closed', pick: null, filters: noFilters(), sel: null, // sel: Similar's side chosen (choose)
   share: false,
@@ -68,6 +69,7 @@ export function next(s, e) {
   let o = step(s, e);
   if (o.wideLine && !lineChosen(o)) o = { ...o, wideLine: false, wide: 0 }; // the line is chosen no longer: its clip closes
   if (!(o.wide > 0) && (o.grab != null || o.wideLine || o.full)) o = { ...o, grab: null, wideLine: false, full: false };
+  if (!o.full && o.tool) o = { ...o, tool: null }; // a tool is of the full screen: closed, a touch moves again
   return o;
 }
 
@@ -115,6 +117,7 @@ function step(s, e) {
     case 'lines': return { ...s, lines: e.lines, at: s.wideLine ? e.lines.at(-1).takes.length : Math.min(s.at, e.lines.at(-1).takes.length) }; // the whole line in the clip (15.12.): the button stays free, also when a take of it parts
     case 'wide': return { ...s, wide: Math.max(0, e.spread), wideMs: e.ms ?? s.wideMs, wideZoom: e.spread > 0 ? e.zoom ?? s.wideZoom ?? 1 : 1, ...(e.spread > 0 ? {} : { grab: null }), ...(e.line != null ? { wideLine: Boolean(e.line) && lineChosen(s) } : {}) }; // zoom: finer in time (20.11.), back to 1 when closed; closed = the grabbed strand let go (15.12.)
     case 'grab': return { ...s, grab: e.i == null || s.grab === e.i ? null : e.i }; // a strand's arc held: grabbed; held again: let go (15.12.)
+    case 'tool': return s.full ? { ...s, tool: s.tool === e.tool ? null : e.tool ?? null } : s; // tapped again: off (16.12.)
     case 'full': return s.wide > 0 ? { ...s, full: Boolean(e.on), fullBy: e.by ?? (e.on ? s.fullBy ?? 'time' : 'time') } : s; // only the open clip grows (15.12.)
     case 'context': return { ...s, context: e.text ?? '' };
     case 'sticky': return { ...s, sticky: e.text ?? '' };

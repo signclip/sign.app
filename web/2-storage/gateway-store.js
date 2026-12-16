@@ -156,6 +156,8 @@ export class GatewayStore {
   /** Owner (w): no grant inside prefix counts any more for what (a grant's id, a line knot, a device, a name). */
   revoke(what, prefix = this.prefix) { return this.ask('revoke', what, prefix); }
   async remove(path) { await this.ask('remove', this.prefix + path); untouch(this.where, path); }
+  /** A copy this device made (11.12.): which = here (the wavelet came as one) | away (it went as one) – the gateway notes it, so the moon sees it too. */
+  copied(path, which, size = 0) { return this.ask('copied', this.prefix + path, which, String(size)); }
   async move(from, to) {
     try { await this.ask('move', this.prefix + from, this.prefix + to); retouch(this.where, from, to); } catch (err) {
       if (err.status === 409) throw new ExistsError(to);

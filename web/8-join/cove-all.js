@@ -17,7 +17,7 @@
 //            as atlas's last count (≤ 1 h), only with an Atlas login on this device.
 
 import { listAccounts } from './accounts.js';
-import { flowsThere, usageThere } from './fjord.js';
+import { flowsThere, usageThere, touchedThere } from './fjord.js';
 import { serverFjord } from './provision.js';
 
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -67,9 +67,12 @@ export async function gatewayStreams(wheres, from, to) {
       try {
         const f = await flowsThere(where, dayOf(a), dayOf(b));
         out.push(...streamsOfGateway(f.entries ?? []));
-        if (a === from) for (const [root, v] of Object.entries(f.touched ?? {})) if (v) out.push({ t: from, from: idOfRoot(root), to: idOfRoot(root), bytes: 0, n: 0, kind: 'touched', ...v }); // each wavelet once, still there, since the span began (07.12.)
       } catch { break; } // not reachable now
     }
+    try { // each wavelet once, over the whole span, however long (07.12. · 11.12.)
+      const f = await touchedThere(where, dayOf(from), dayOf(to));
+      for (const [root, v] of Object.entries(f.touched ?? {})) if (v) out.push({ t: from, from: idOfRoot(root), to: idOfRoot(root), bytes: 0, n: 0, kind: 'touched', ...v });
+    } catch { /* not reachable now */ }
   }
   return out;
 }

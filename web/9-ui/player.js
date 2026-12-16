@@ -54,6 +54,55 @@ export function playerOf(A, video) {
     setTimeout(ok, 3000);
   });
 
+  // ---------- what a picture part carries, and the picture behind (16.12.) ----------
+  /** Both pictures of the moment side by side (the tool 'both' in the full screen, lines-full.js). */
+  const both = () => Boolean(A.st?.full && A.st?.tool === 'both');
+  /** A picture as its part says: as far as it shows (soft edge), turned by quarters, its size and spot in the window. */
+  function dress(el, hit, { dark = false } = {}) {
+    const box = el.parentElement, W = box?.clientWidth ?? 0, H = box?.clientHeight ?? 0, f = hit?.fit ?? null, turn = hit?.turn ?? 0;
+    const k = turn % 2 && W && H ? Math.max(W / H, H / W) : 1; // a quarter turn fills the window still
+    el.style.transform = hit && (f || turn) && !both() ? `translate(${((f?.x ?? 0) * 100).toFixed(2)}%, ${((f?.y ?? 0) * 100).toFixed(2)}%) scale(${((f?.s ?? 1) * k).toFixed(3)}) rotate(${turn * 90}deg)` : '';
+    const level = hit && hit.level < 1 && !both() ? hit.level : 1;
+    if (dark) { el.style.filter = level < 1 ? `brightness(${level.toFixed(3)})` : ''; el.style.opacity = ''; } // the one behind goes dark, it never lets the camera through
+    else el.style.opacity = level < 1 ? level.toFixed(3) : '';
+  }
+  /** Does the picture in front let the one behind show: where it is soft, smaller than the window or off its middle, or with both side by side. */
+  const letsThrough = (front) => Boolean(both()) || !front || front.level < 1 || Boolean(front.fit && (front.fit.s < 1 || front.fit.x || front.fit.y));
+  let under = null; // the <video> under the one in front: the picture behind, or the dark
+  const us = { file: null, key: '', busy: false };
+  const underEl = () => {
+    if (!under) {
+      under = document.createElement('video');
+      under.id = 'under'; under.className = 'free'; under.muted = true; under.hidden = true;
+      under.setAttribute('playsinline', ''); under.disableRemotePlayback = true; under.poster = BLACK;
+      video.parentElement.insertBefore(under, video);
+    }
+    return under;
+  };
+  const underOff = () => { if (under) { under.hidden = true; if (!under.paused) under.pause(); } video.classList.remove('free'); video.style.transform = ''; video.style.opacity = ''; video.parentElement?.classList.remove('both'); };
+  /** The layer under the front picture at this moment: the picture behind (hit) at its own moment, or only the dark. */
+  async function behind(me, hit, playing) {
+    const u = underEl();
+    u.hidden = false;
+    video.parentElement.classList.toggle('both', Boolean(both()));
+    if (!hit) { if (!u.paused) u.pause(); if (us.file) { u.removeAttribute('src'); u.poster = BLACK; u.load(); us.file = null; us.key = ''; } u.style.transform = ''; u.style.filter = ''; return; }
+    dress(u, hit, { dark: true });
+    if (us.file !== hit.id) {
+      if (us.busy) return;
+      us.busy = true;
+      const f = await waveletOf(hit.id).catch(() => null);
+      us.busy = false;
+      if (cur !== me || !f) return;
+      if (f.picture) { u.removeAttribute('src'); u.poster = f.url; u.load(); } else { u.poster = BLACK; u.src = f.url; }
+      us.file = hit.id; us.key = '';
+      u.addEventListener('loadedmetadata', () => { if (cur === me) { try { u.currentTime = hit.at / 1000; us.key = `${hit.i}.${hit.j}`; } catch { /* not seekable yet */ } } }, { once: true }); // standing still: it shows its own moment once it is here
+    }
+    const speed = me.rate * (hit.rate ?? 1), k = `${hit.i}.${hit.j}`;
+    if (u.playbackRate !== speed) u.playbackRate = speed;
+    if (u.readyState >= 1 && (us.key !== k || Math.abs(u.currentTime * 1000 - hit.at) > DRIFT * 1000 * Math.max(1, speed) * (playing ? 1 : 0.2))) { try { u.currentTime = hit.at / 1000; us.key = k; } catch { /* not seekable yet */ } }
+    if (playing) { if (u.paused && u.readyState >= 2) u.play().catch(() => {}); } else if (!u.paused) u.pause();
+  }
+
   // ---------- the sound strands (15.12.) ----------
   const ears = new Map(); // strand → the <audio> that plays its parts
   const earOf = (i) => {
@@ -85,9 +134,11 @@ export function playerOf(A, video) {
       }
       if (!url) continue;
       const ear = earOf(h.i), want = h.at / 1000;
+      ear.volume = Math.max(0, Math.min(1, (h.level ?? 1) * (h.gain ?? 1))); // its soft edge: louder as it comes in, quieter as it goes out (15.12.) · how loud the part is (16.12.)
       if (ear.dataset.id !== h.id) { ear.dataset.id = h.id; ear.src = url; }
+      if (ear.playbackRate !== (h.rate ?? 1)) ear.playbackRate = h.rate ?? 1; // the part's own tempo (16.12.); the browser keeps its pitch
       if (ear.paused) { try { ear.currentTime = want; } catch { /* not seekable yet */ } ear.play().catch(() => {}); }
-      else if (Math.abs(ear.currentTime - want) > DRIFT) { try { ear.currentTime = want; } catch { /* not seekable yet */ } }
+      else if (Math.abs(ear.currentTime - want) > DRIFT * Math.max(1, h.rate ?? 1)) { try { ear.currentTime = want; } catch { /* not seekable yet */ } }
     }
     for (const [i, a] of ears) if (!here.has(i) && !a.paused) a.pause();
   }
@@ -97,6 +148,7 @@ export function playerOf(A, video) {
     if (cur) cancelAnimationFrame(cur.raf);
     cur = null;
     quiet();
+    underOff();
     video.classList.remove('gap');
     video.onended = null;
     if (!video.paused) video.pause();
@@ -109,6 +161,7 @@ export function playerOf(A, video) {
    */
   async function show(take, ms = 0, { play = false, rate = 1, onTime = null, onEnd = null, muted = false } = {}) {
     if (take.strands) return showFree(take, ms, { play, rate, onTime, onEnd, muted }); // its strands are free in time: by the clock (15.12.)
+    underOff();
     if (cur) cancelAnimationFrame(cur.raf);
     video.classList.remove('gap');
     const open = !(take.ms > 0); // length not known (a guest from Similar): it plays to its own end
@@ -163,6 +216,7 @@ export function playerOf(A, video) {
     const L = lengthOf(take), from = Math.max(0, Math.min(L, ms));
     const me = cur = { take, raf: 0, onTime, onEnd, rate, playing: play, muted, free: true, seat: 0, now: from, sounds: cur?.take === take ? cur.sounds : new Map() };
     ready4sound(take, play && !muted && rate === 1);
+    video.classList.add('free'); // its opacity and form follow the clock frame by frame, with no glide of their own
     if (video.dataset.take !== take.id) { // another take: its small picture at once, never the grey placeholder
       video.poster = A.thumbOf?.(take) || A.data.thumbs?.[take.id] || BLACK;
       if (video.getAttribute('src')) { video.removeAttribute('src'); delete video.dataset.file; video.load(); }
@@ -171,15 +225,17 @@ export function playerOf(A, video) {
     }
     /** The picture of the moment t into the window: the part in front there, at its own moment. → false when another call came */
     const seat = async (t) => {
-      const hit = nowOf(take, t).v, mine = ++me.seat;
+      const all = nowOf(take, t), hit = all.v, mine = ++me.seat;
       video.classList.toggle('gap', !hit);
+      dress(video, hit); // standing in a soft edge: as far as it shows there · turned, small, off the middle as its part says
+      behind(me, letsThrough(hit) ? all.vs[1] ?? null : null, false);
       if (!hit) { if (!video.paused) video.pause(); return true; }
       const f = await waveletOf(hit.id);
       if (cur !== me || me.seat !== mine) return false;
       if (!f) return true; // its wavelet is not here: the others go on
       if (f.picture) { video.removeAttribute('src'); video.poster = f.url; video.dataset.file = ''; video.load(); return true; }
       if (video.dataset.file !== hit.id) { video.src = f.url; video.dataset.file = hit.id; await ready(); if (cur !== me || me.seat !== mine) return false; }
-      video.muted = muted; video.loop = false; video.playbackRate = rate;
+      video.muted = muted; video.loop = false; video.playbackRate = rate * (hit.rate ?? 1); // the part's own tempo (16.12.)
       const at = me.playing ? nowOf(take, me.now).v : hit; // it ran on while the wavelet came
       try { video.currentTime = (at?.id === hit.id ? at.at : hit.at) / 1000; } catch { /* not seekable yet */ }
       if (me.playing) { video.setAttribute('playsinline', ''); video.disableRemotePlayback = true; video.play().catch((err) => debugNote({ method: 'play', where: hit.id, error: String(err?.message ?? err).slice(0, 200), ms: 0 })); }
@@ -196,12 +252,15 @@ export function playerOf(A, video) {
       if (cur !== me) return;
       const t = Math.min(L, from + (performance.now() - began) * rate), now = nowOf(take, t);
       me.now = t;
+      dress(video, now.v); // a picture's soft edge: out of the dark or of the picture behind, into it
+      behind(me, letsThrough(now.v) ? now.vs[1] ?? null : null, true);
       me.onTime?.(t);
       if (t >= L - 1) { video.pause(); quiet(); me.playing = false; me.onEnd?.(); return; }
       if (key(now.v) !== seated) { seated = key(now.v); seat(t); } // another part in front, or a gap
       else if (now.v && video.dataset.file === now.v.id && !video.seeking && video.readyState >= 2) {
         if (video.paused) video.play().catch(() => {});
-        else if (Math.abs(video.currentTime * 1000 - now.v.at) > DRIFT * 1000 * Math.max(1, rate)) { try { video.currentTime = now.v.at / 1000; } catch { /* not seekable yet */ } }
+        else if (Math.abs(video.currentTime * 1000 - now.v.at) > DRIFT * 1000 * Math.max(1, rate * now.v.rate)) { try { video.currentTime = now.v.at / 1000; } catch { /* not seekable yet */ } }
+        if (video.playbackRate !== rate * now.v.rate) video.playbackRate = rate * now.v.rate;
       }
       sound(me, t);
       me.raf = requestAnimationFrame(step);
@@ -210,7 +269,7 @@ export function playerOf(A, video) {
     return true;
   }
 
-  const pause = () => { if (cur) { cancelAnimationFrame(cur.raf); cur.playing = false; } quiet(); if (!video.paused) video.pause(); };
+  const pause = () => { if (cur) { cancelAnimationFrame(cur.raf); cur.playing = false; } quiet(); if (!video.paused) video.pause(); if (under && !under.paused) under.pause(); };
 
-  return { show, stop, pause, get playing() { return Boolean(cur?.playing) && (!video.paused || Boolean(cur.free)); }, get take() { return cur?.take ?? null; }, get sounding() { return [...ears.values()].filter((a) => !a.paused).length; } }; // playing: a free take also runs through a gap (no picture) · sounding: how many sound strands sound now
+  return { show, stop, pause, get playing() { return Boolean(cur?.playing) && (!video.paused || Boolean(cur.free)); }, get take() { return cur?.take ?? null; }, get sounding() { return [...ears.values()].filter((a) => !a.paused).length; }, get loud() { return [...ears.values()].filter((a) => !a.paused).map((a) => a.volume); }, get under() { return under && !under.hidden && us.file ? { file: us.file, at: Math.round(under.currentTime * 1000), paused: under.paused } : null; } }; // playing: a free take also runs through a gap (no picture) · sounding: how many sound strands sound now
 }

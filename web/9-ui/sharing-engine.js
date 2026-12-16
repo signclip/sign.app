@@ -451,7 +451,8 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   // end to end of every storage one can choose (28.11., share-amber.js): double tap = on · → and every load = keys that lie there for me
   const reopenOne = async (n) => { const again = (await openAll([s.entries[n - 1]], { keychain, own, folders, lineKnot, wake: project?.wake ?? [] })).get(1); if (again && !again.error) s.open.set(n, again); };
   const twinsOf = (n) => { const label = s.entries[n - 1]?.label, g = label ? groupOf(ctx, label) : null; return [...new Set([g?.read?.n, g?.drop?.n, ctx.cardOf(n)?.drop])].filter((x) => x && x !== n); };
-  const amber = amberPart(ctx, { keys: deviceKeys, kept, keep, reopen: reopenOne, twins: twinsOf, describe: async (n) => ((await makeSharingPoint(ctx, s.entries[n - 1]?.id)) ? s.open.get(n)?.description ?? null : null) });
+  const amber = amberPart(ctx, { keys: deviceKeys, kept, keep, reopen: reopenOne, twins: twinsOf, describe: async (n) => ((await makeSharingPoint(ctx, s.entries[n - 1]?.id)) ? s.open.get(n)?.description ?? null : null),
+    personal: (n) => { const card = ctx.cardOf?.(n); return !card?.group && !card?.under; } }); // 11.12.: a group's sharing point never decides which dolphin is my own
   amberMarks = (n) => amber.marks(n);
   const ownAmbered = async () => { // my own ambered storage: my folder in the object storage, else an ambered one I sign that is no group
     const mineThere = await ownFolder(s.entries, keychain).catch(() => null), n = mineThere ? s.entries.indexOf(mineThere.entry) + 1 : 0;
