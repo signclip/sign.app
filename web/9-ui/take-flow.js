@@ -448,6 +448,42 @@ export function takeFlow(A) {
    * A take taken in the single view (21.11.): a line of one's own with both, the result first – one's own version of
    * it, by reference; the other person's wavelets stay where they are. → the line's chain (↑ then sends it to her)
    */
+  /**
+   * Results of Similar laid into my line (16.12., user: „Ich kann ja in Sharingpoints spezifisch auswählen · Entwickle wie dann
+   * aus similar einbinden“): chosen there by sharing point, date, dune, letters – each becomes a take of mine at the end of my
+   * line: a chain of my own on top of it, its picture and sound by reference, its context as it is written; the other's wavelets
+   * stay where they are (as retext). entries: Similar's entries · → how many lie in the line now
+   */
+  async function intoLine(entries) {
+    const n = A.st.lines.length - 1;
+    if (A.st.lines[n]?.guest) A.similar.dropGuest();
+    const made = [];
+    // its length as its wavelet is named ('t(… 0_4978)), its kinds as its chain names them (as Similar's guest line)
+    const msOf = (e) => e.ms ?? (() => { const m = /'t\([^)]*?(\d+)_(\d+)\)/.exec(e.at?.path ?? e.chain?.from?.path ?? ''); return m ? Number(m[2]) - Number(m[1]) : 0; })();
+    const kindsOf = (e) => e.kinds ?? (e.chain ? [...new Set([...e.chain.defs.values()].map((d) => d.kind).filter((k) => ['v', 'a', 'x'].includes(k)))] : ['v']);
+    for (const e0 of entries) {
+      const e = { ...e0, ms: msOf(e0), kinds: kindsOf(e0) };
+      const from = e?.chain?.from, store = (A.sources ?? []).find((x) => x.name === from?.store)?.store ?? null;
+      if (!store || !from?.path) continue;
+      const context = (await Promise.resolve(A.media.contextTextOf?.(e.chain)).catch(() => null)) ?? (e.words ?? []).map((w) => `(${w})`).join(' ');
+      try {
+        const saved = await saveTake({ device: A.device, person: A.person, store: A.store, now: Date.now(), lengthMs: e.ms ?? 0, context,
+          onto: from.path, ontoStore: store, keep: (e.kinds ?? ['v', 'a']).filter((k) => k !== 'x'), markKnot: await amberKey() });
+        const id = saved.chain.path;
+        if (e.thumb) A.data.thumbs[id] = e.thumb;
+        made.push({ id, ms: e.ms ?? 0, t: Date.now(), context, kinds: e.kinds ?? ['v', 'a', 'x'] });
+      } catch (err) { console.warn('into line', err); }
+    }
+    if (!made.length) { A.shake('button'); return 0; }
+    const last = A.st.lines.length - 1, lines = A.st.lines.map((l, j) => (j === last ? { ...l, takes: [...l.takes, ...made] } : l));
+    navigator.vibrate?.([12, 40, 12]);
+    A.dispatch({ type: 'lines', lines });
+    A.dispatch({ type: 'at', at: lines[last].takes.length });
+    A.keepLines();
+    await saveLine();
+    A.reindex();
+    return made.length;
+  }
   /** An older line tapped in the fan (22.11., user): it comes to the button; a change then writes a new line on top of it. */
   function showLine(n) {
     const line = A.st.lines[n];
@@ -626,5 +662,5 @@ export function takeFlow(A) {
   /** The chain of the line in force (↑ on the button shares it). */
   const lastChain = async () => A.data.shareChain ?? (await chosenChain()) ?? t.lineChain; // what was just made to share (a search, an answer, a template), else a chosen line (20.11.)
 
-  return { get busy() { return Boolean(busy); }, here: () => here.now?.() ?? null, herePoint: () => here.point?.() ?? null, hereAgain: () => here.refresh?.(), saveLine, lineWith, retext, addStrand, takeStrand, shareTake, shareElement, showLine, saveTemplate, setCamera: (stream, facing) => { t.camera = stream; if (facing) t.facing = facing; }, openCamera, liveAgain, start, startAfter, pause, resume, keep, keepAndPlay, anew, photo, wordsOnElement, lastChain, get camera() { return t.camera; } };
+  return { intoLine, get busy() { return Boolean(busy); }, here: () => here.now?.() ?? null, herePoint: () => here.point?.() ?? null, hereAgain: () => here.refresh?.(), saveLine, lineWith, retext, addStrand, takeStrand, shareTake, shareElement, showLine, saveTemplate, setCamera: (stream, facing) => { t.camera = stream; if (facing) t.facing = facing; }, openCamera, liveAgain, start, startAfter, pause, resume, keep, keepAndPlay, anew, photo, wordsOnElement, lastChain, get camera() { return t.camera; } };
 }

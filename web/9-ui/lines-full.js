@@ -14,7 +14,7 @@
 //            stepsOf(take, by) → [{ from, to, w }] or null (laid by time) · measure(L, take, ms, zoom, by) → { by, x(ms), ms(x) }
 //            rowAt(L, y) → the row under a finger or null · linesSvg(st, L, take, data) → SVG text · atEnd(st, take) →
 //            the mark stands at the end of all (its last FREE_MS = 30 ms) · L.button { x, y, r } = the button on the mark
-//            Roles: lines (the ground) · ruler · row:<strand> · row:x · button · sense:<time|context|dune|who> · strand:<kind> · behind:<i> · tool:<tempo|loud|double|turn|fit|both>
+//            Roles: lines (the ground) · ruler · row:<strand> · row:x · button · sense:<time|context|dune|who> · strand:<kind> · behind:<i>
 // Depends:   layout.js (timeline, arcs), form.js (outline), paint.js (timelineSvg), strands.js
 // Test:      tests/lines-full.test.mjs
 //            The button stays (user 15.12.: „Und Button bleibt damit sharingpoint swarm sich öffnen lässt daraus“): on the
@@ -38,6 +38,28 @@ const f1 = (n) => n.toFixed(1);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 /** The moment stands at the end of all (the last FREE_MS ms): the button is free – what it then takes comes after. */
 export const FREE_MS = 30;
+/** The spans of the further :x strands (x-strands.js) on their rows, and the one being drawn (draft: { k, from, to }). */
+function spansSvg(take, G, M, k, draft) {
+  const out = [];
+  for (const row of G.rows.filter((r) => r.kind === 'xs')) {
+    const list = [...(take.xs?.[row.k] ?? []).map((s, j) => ({ ...s, j })), ...(draft?.k === row.k ? [{ ...draft, j: -1 }] : [])];
+    for (const s of list) {
+      const a = M.x(Math.min(s.from, s.to)), b = M.x(Math.max(s.from, s.to)), y = row.y + 4 * k, h = row.h - 8 * k;
+      if (b < G.area.x || a > G.area.x + G.area.w) continue;
+      const id = `sp${row.k}_${s.j}`;
+      out.push(`<g class="ln-span${s.j < 0 ? ' draft' : ''}${s.text ? '' : ' empty'}"${s.j >= 0 ? ` data-role="span:${row.k}:${s.j}"` : ''}><rect x="${f1(a)}" y="${f1(y)}" width="${f1(Math.max(2, b - a))}" height="${f1(h)}" rx="${f1(6 * k)}"/>`
+        + (s.text ? `<clipPath id="${id}"><rect x="${f1(a)}" y="${f1(y)}" width="${f1(Math.max(2, b - a))}" height="${f1(h)}"/></clipPath><text clip-path="url(#${id})" x="${f1(a + 6 * k)}" y="${f1(y + h / 2 + 4.5 * k)}">${esc(s.text)}</text>` : '') + '</g>');
+    }
+  }
+  return out.join('');
+}
+/** Where span j of strand k lies on the screen (for the field that fills it). */
+export function spanBox(L, take, st, k0, j) {
+  const G = L.lines, row = G.rows.find((r) => r.kind === 'xs' && r.k === k0), s = take.xs?.[k0]?.[j];
+  if (!row || !s) return null;
+  const M = measure(L, take, st.wideMs, st.wideZoom ?? 1, senseOf(st, take)), a = Math.max(G.area.x, M.x(s.from)), b = Math.min(G.area.x + G.area.w, M.x(s.to));
+  return { x: a, y: row.y, w: Math.max(80 * L.k, b - a), h: row.h };
+}
 /** Is the button free – the mark at the end of what the clip holds? */
 export const atEnd = (st, take) => st.wideMs >= lengthOf(take) - FREE_MS;
 /** A row's height in px at k = 1, and the least it keeps. */
@@ -46,32 +68,6 @@ export const ROW = Object.freeze({ ruler: 22, v: 64, a: 48, x: 48, gap: 8, least
 export const STEP_PX = 72, REST = 0.25;
 /** The button inside the full screen: its radius in px at k = 1 (40 px across, met within 48). */
 export const BUTTON_R = 20;
-/**
- * The tools beside the take window (16.12., user: „Alles aus SNAP und Premiere entwickeln“): one is on at a time and says what
- * a touch on a part does; none = it moves, as before. Left of the window, top to bottom: tempo · loud · double; right: turn ·
- * fit · both. (A screen too low for three above each other lays them in a row outward.)
- */
-export const TOOLS = Object.freeze(['tempo', 'loud', 'double', 'turn', 'fit', 'both']);
-const TOOL_SIGN = {
-  tempo: 'M-6 -5L-1 0L-6 5M0 -5L5 0L0 5',
-  loud: 'M-7 -2H-4L0 -6V6L-4 2H-7ZM3 -3Q5.500 0 3 3',
-  double: 'M-6 -2H2V6H-6ZM-2 -2V-6H6V2H2',
-  turn: 'M5 1A5 5 0 1 1 1 -5M1 -8.500L4.500 -5L1 -1.500',
-  fit: 'M-7 -6H7V6H-7ZM0 0H5V4H0Z',
-  both: 'M-7 -5H-1V5H-7ZM1 -5H7V5H1Z',
-};
-/** Where each tool lies: { name: { x, y, r } } beside the small window. */
-export function toolsAt(L) {
-  const k = L.k ?? 1, r = 15 * k, G = L.lines, out = {}, step = 40 * k;
-  const high = 2 * L.ry >= 3 * step - 10 * k; // room for three above each other
-  TOOLS.forEach((name, n) => {
-    const left = n < 3, i = n % 3;
-    const x = high ? (left ? Math.max(G.frame.x + r + 12 * k, L.cx - L.rx - 46 * k) : Math.min(G.frame.x + G.frame.w - r - 12 * k, L.cx + L.rx + 46 * k)) : L.cx + (left ? -1 : 1) * (L.rx + 40 * k + i * step);
-    const y = high ? L.cy + (i - 1) * step : L.cy;
-    out[name] = { x, y, r };
-  });
-  return out;
-}
 /** The senses in the row at the top, where each stands (paint-over.js quickHtml: letters far left · dune and who in the middle · date far right). */
 export const SENSES = Object.freeze(['context', 'dune', 'who', 'time']);
 const SIGN = { context: 'A', dune: '◎', who: '◯', time: '▮' }; // as in Similar (paint-over.js SIGN)
@@ -98,7 +94,7 @@ export function linesLayout(L0, size, take, t = 1) {
   const m = L0.media ?? { x: L0.cx - L0.rx, y: L0.cy - L0.ry, w: 2 * L0.rx, h: 2 * L0.ry };
   const media = { x: cx + (m.x - L0.cx) * z, y: cy + (m.y - L0.cy) * z, w: m.w * z, h: m.h * z };
   const high = head.y + head.h + 14 * k, bottom = by1 - br - 8 * k, gap = ROW.gap * k; // the rows: from under the senses down to the button
-  const want = [{ kind: 'ruler', h: ROW.ruler }, ...strandsOf(take).map((x, i) => ({ kind: x.kind, i, h: ROW[x.kind] })), { kind: 'x', h: ROW.x }];
+  const want = [{ kind: 'ruler', h: ROW.ruler }, ...strandsOf(take).map((x, i) => ({ kind: x.kind, i, h: ROW[x.kind] })), { kind: 'x', h: ROW.x }, ...(take.xs ?? []).map((_, k) => ({ kind: 'xs', k, h: ROW.x }))]; // the further :x strands under the context (16.12.)
   const need = want.reduce((n, r) => n + r.h * k, 0), room = bottom - high - gap * (want.length - 1);
   // few rows: each up to half as high again – more to see and to meet · many: they shrink alike and stay under the senses
   // (a phone upright holds 12 pictures at ROW.least px and more, across 2 pictures + a sound + the context; beyond, thinner)
@@ -180,12 +176,6 @@ export function linesSvg(st, L, take, data = {}) {
     const can = s === 'time' || (s === 'context' && Boolean(steps)); // what lays the lines here; dune and who are ahead
     out.push(`<g class="sense${by === s ? ' open' : ''}${can ? '' : ' off'}" data-role="sense:${s}"><circle cx="${f1(at[s])}" cy="${f1(hy)}" r="${f1(r)}"/><text x="${f1(at[s])}" y="${f1(hy + 4.5 * k)}">${SIGN[s]}</text><circle class="hit-dot" cx="${f1(at[s])}" cy="${f1(hy)}" r="${f1(22 * k)}"/></g>`);
   }
-  // the tools beside the window: the one that is on says what a touch on a part does
-  const tools = toolsAt(L);
-  for (const name of TOOLS) {
-    const t = tools[name];
-    out.push(`<g class="sense tool${st.tool === name ? ' open' : ''}" data-role="tool:${name}"><circle cx="${f1(t.x)}" cy="${f1(t.y)}" r="${f1(t.r)}"/><path class="tool-sign" transform="translate(${f1(t.x)} ${f1(t.y)}) scale(${k.toFixed(3)})" d="${TOOL_SIGN[name]}"/><circle class="hit-dot" cx="${f1(t.x)}" cy="${f1(t.y)}" r="${f1(20 * k)}"/></g>`);
-  }
   // the arcs round the small window, as round the large one: a strand is told by where it lies
   const mine = strandsOf(take).map((x, i) => ({ kind: x.kind, i }));
   for (const a of arcsOf(L, 0)) {
@@ -197,17 +187,19 @@ export function linesSvg(st, L, take, data = {}) {
   // the rows: a track and a name each, then what lies on them (paint.js timelineSvg, with these rows and this measure)
   const A = G.area, name = { ruler: SIGN.time, v: ':v', a: ':a', x: ':x' };
   for (const row of G.rows) {
-    const role = row.kind === 'ruler' ? 'ruler' : row.kind === 'x' ? 'row:x' : `row:${row.i}`;
+    const role = row.kind === 'ruler' ? 'ruler' : row.kind === 'x' ? 'row:x' : row.kind === 'xs' ? `row:xs${row.k}` : `row:${row.i}`;
+    if (row.kind === 'xs') { out.push(`<rect class="ln-track x xs" data-role="${role}" x="${f1(A.x)}" y="${f1(row.y)}" width="${f1(A.w)}" height="${f1(row.h)}" rx="${f1(Math.min(10 * k, row.h / 2))}"/>`, `<text class="ln-name" x="${f1(G.label.x + G.label.w / 2)}" y="${f1(row.y + row.h / 2 + 4 * k)}">:x.${row.k + 2}</text>`); continue; }
     out.push(`<rect class="ln-track ${row.kind}${st.grab === row.i && row.i != null ? ' grab' : ''}" data-role="${role}" x="${f1(A.x)}" y="${f1(row.y)}" width="${f1(A.w)}" height="${f1(row.h)}" rx="${f1(Math.min(10 * k, row.h / 2))}"/>`,
       `<text class="ln-name${row.kind === 'ruler' ? ' sign' : ''}" x="${f1(G.label.x + G.label.w / 2)}" y="${f1(row.y + row.h / 2 + 4 * k)}">${name[row.kind]}</text>`);
   }
   const ruler = G.rows[0], zoom = st.wideZoom ?? 1, M = measure(L, take, st.wideMs, zoom, by);
   const sr = G.rows.filter((x) => x.kind === 'v' || x.kind === 'a'), band = (kind) => { const of = sr.filter((x) => x.kind === kind); return of.length ? { y: of[0].y, h: of.at(-1).y + of.at(-1).h - of[0].y } : { y: -99, h: 0 }; };
-  const rows = { rows: sr, v: band('v'), a: band('a'), x: G.rows.at(-1) };
+  const rows = { rows: sr, v: band('v'), a: band('a'), x: G.rows.find((x) => x.kind === 'x') };
   const w = { x: A.x, y: ruler.y, w: A.w, h: G.bottom - ruler.y };
   out.push(`<clipPath id="lnc"><rect x="${f1(A.x)}" y="${f1(ruler.y - 8 * k)}" width="${f1(A.w)}" height="${f1(G.bottom - ruler.y + 16 * k)}" rx="${f1(8 * k)}"/></clipPath><g class="lines-on" clip-path="url(#lnc)">`,
     timelineSvg(take, st.wideMs, L, w, data.pic ?? null, zoom, {}, { rows, tl: M, sides: false, grab: st.grab, rests: restsIn(take, data.rests ?? {}), bounds: take.bounds,
       picOf: (p) => data.thumbOf?.({ id: p.id, ms: p.to - p.from, parts: [{ id: p.id, from: p.from, to: p.to }] }) ?? null }),
+    spansSvg(take, G, M, k, data.spanDraft ?? null),
     '</g>');
   // the button on the mark (user 15.12.: „Takes strands laufen wie in der Line durch … Und Button bleibt“): the line runs
   // through it across the rows' width, the takes of a line lie on it where they lie in time and glide through the button
@@ -225,7 +217,7 @@ export function linesSvg(st, L, take, data = {}) {
     out.push(`<g class="ln-take"><clipPath id="lt${x.n}"><circle cx="${f1(cx)}" cy="${by0}" r="${f1(tr)}"/></clipPath><circle class="thumb" cx="${f1(cx)}" cy="${by0}" r="${f1(tr)}"/>${pic ? `<image href="${esc(pic)}" x="${f1(cx - tr)}" y="${f1(b.y - tr)}" width="${f1(2 * tr)}" height="${f1(2 * tr)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#lt${x.n})"/>` : ''}<circle class="thumb-edge" cx="${f1(cx)}" cy="${by0}" r="${f1(tr)}"/></g>`);
   }
   const inIt = free ? null : data.picAt ?? data.pic ?? null; // the picture of the take the moment lies in
-  out.push(`<g data-role="button" class="button-g idle ln-button${free ? ' free' : ''}"><circle class="button" cx="${bx}" cy="${by0}" r="${f1(b.r)}"/>`,
+  out.push(`<g data-role="button" class="button-g idle ln-button${free ? ' free' : ''}${data.filming ? ' filming' : ''}"><circle class="button" cx="${bx}" cy="${by0}" r="${f1(b.r)}"/>`,
     inIt ? `<image href="${esc(inIt)}" x="${f1(b.x - b.r)}" y="${f1(b.y - b.r)}" width="${f1(2 * b.r)}" height="${f1(2 * b.r)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#lb)" class="button-pic"/>` : '',
     free ? `<circle class="sym rec" cx="${bx}" cy="${by0}" r="${f1(b.r * 0.36)}"/>` : data.playing
       ? `<rect class="sym" x="${f1(b.x - b.r * 0.3)}" y="${f1(b.y - b.r * 0.32)}" width="${f1(b.r * 0.2)}" height="${f1(b.r * 0.64)}" rx="2"/><rect class="sym" x="${f1(b.x + b.r * 0.1)}" y="${f1(b.y - b.r * 0.32)}" width="${f1(b.r * 0.2)}" height="${f1(b.r * 0.64)}" rx="2"/>`

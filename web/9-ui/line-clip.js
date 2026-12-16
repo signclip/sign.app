@@ -39,7 +39,11 @@ export function lineTake(line) {
     bounds.push(off + len);
   });
   const strands = [...rows.v, ...rows.a].filter(Boolean);
-  const take = { id: `line:${line.id ?? ''}`, t: line.takes?.[0]?.t ?? 0, ms: bounds.at(-1), kinds: ['v', 'a', 'x'].filter((k) => kinds.has(k)), strands, bounds, words, line: true };
+  // the further :x strands (16.12., x-strands.js): row k of the clip = the k-th of every take, its spans where the take lies
+  const xs = [];
+  line.takes.forEach((t, n) => (t.xs ?? []).forEach((r, k) => { (xs[k] ??= []).push(...r.map((s) => ({ ...s, from: s.from + bounds[n], to: s.to + bounds[n] }))); }));
+  for (let k = 0; k < xs.length; k++) xs[k] ??= [];
+  const take = { id: `line:${line.id ?? ''}`, t: line.takes?.[0]?.t ?? 0, ms: bounds.at(-1), kinds: ['v', 'a', 'x'].filter((k) => kinds.has(k)), strands, bounds, words, line: true, ...(xs.length ? { xs } : {}) };
   made.set(line, take);
   return take;
 }
@@ -75,6 +79,11 @@ export function takesBack(line, take) {
       const soft = p.soft ? { soft: [a > p.at ? 0 : p.soft[0], b < endOf(p) ? 0 : p.soft[1]] } : {}; // divided at a take's edge: hard there
       return b - a >= 1 ? [{ ...p, from: ownAt(p, a), to: ownAt(p, b), at: a - from, ...soft }] : [];
     }) })).filter((r) => r.parts.length && TIMED.includes(r.kind));
-    return withStrands(t, mine);
+    // its further :x strands: each span lies in the take where it begins, as far as that take reaches
+    const xs = (take.xs ?? []).map((r) => r.filter((s) => s.from >= from - 0.5 && s.from < to).map((s) => ({ ...s, from: Math.round(s.from - from), to: Math.round(Math.min(s.to, to) - from) })));
+    const back = withStrands(t, mine), had = JSON.stringify(t.xs ?? []), now = xs.some((r) => r.length) || (take.xs ?? []).length ? xs : [];
+    if (JSON.stringify(now) === had) return back;
+    const { xs: _x, ...rest } = back;
+    return now.length ? { ...rest, xs: now } : rest;
   });
 }

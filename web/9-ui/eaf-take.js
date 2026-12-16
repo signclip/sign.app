@@ -30,7 +30,8 @@ export function tiersOf(take, { who = '', lang = '' } = {}) {
     const n = (seen[s.kind] = (seen[s.kind] ?? 0) + 1);
     return { id: n > 1 ? `:${s.kind}.${n}` : `:${s.kind}`, participant: who, annotations: s.parts.map((p) => ({ from: p.at, to: endOf(p), text: `${p.id}'(${Math.round(p.from)}_${Math.round(p.to)})` })) }; // a part slower or faster: its span on the line beside its span in the wavelet
   });
-  return [{ id: 'context', participant: who, lang, annotations: inside }, { id: 'take', participant: who, lang, annotations: takes }, ...strands];
+  const more = (take.xs ?? []).map((r, k) => ({ id: `:x.${k + 2}`, participant: who, lang, annotations: r.map((s) => ({ from: s.from, to: s.to, text: s.text })) })); // the further :x strands (16.12.)
+  return [{ id: 'context', participant: who, lang, annotations: inside }, { id: 'take', participant: who, lang, annotations: takes }, ...strands, ...more];
 }
 
 /** The .eaf of a take or a line. media: [{ url, mime, relative }] – the wavelets ELAN plays beside it. */

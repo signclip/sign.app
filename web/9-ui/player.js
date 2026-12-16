@@ -56,7 +56,7 @@ export function playerOf(A, video) {
 
   // ---------- what a picture part carries, and the picture behind (16.12.) ----------
   /** Both pictures of the moment side by side (the tool 'both' in the full screen, lines-full.js). */
-  const both = () => Boolean(A.st?.full && A.st?.tool === 'both');
+  const both = () => Boolean(A.st?.full && A.st?.both);
   /** A picture as its part says: as far as it shows (soft edge), turned by quarters, its size and spot in the window. */
   function dress(el, hit, { dark = false } = {}) {
     const box = el.parentElement, W = box?.clientWidth ?? 0, H = box?.clientHeight ?? 0, f = hit?.fit ?? null, turn = hit?.turn ?? 0;
@@ -117,6 +117,13 @@ export function playerOf(A, video) {
   const soundAt = (id) => { const chain = A.chainAt?.(id); return chain ? A.media.soundOf?.(chain) ?? null : null; };
   /** Called while the finger that asked for the take is still down: an <audio> for each of its sound strands. */
   const ready4sound = (take, on) => { if (on && A.st?.strands?.a !== false) strandsOf(take).forEach((x, i) => { if (x.kind === 'a') earOf(i); }); };
+  /** How loud an <audio> sounds: up to as taken by its volume; louder than taken (16.12., gain up to 2) through a gain of the AudioContext, made the first time it is needed. */
+  let ac = null;
+  function loud(ear, g) {
+    if (g <= 1 && !ear.boost) { ear.volume = g; return; }
+    if (!ear.boost) { try { ac ??= new AudioContext(); const n = ac.createGain(); ac.createMediaElementSource(ear).connect(n); n.connect(ac.destination); ear.boost = n; ac.resume?.().catch(() => {}); } catch { ear.volume = Math.min(1, g); return; } }
+    ear.volume = 1; ear.boost.gain.value = g;
+  }
   /** Every sound stops (the picture stands, or it runs silent). */
   const quiet = () => { for (const a of ears.values()) if (!a.paused) a.pause(); };
   /** The sound of the moment ms inside the take: every sound part there plays from its own moment, the others rest. */
@@ -134,7 +141,7 @@ export function playerOf(A, video) {
       }
       if (!url) continue;
       const ear = earOf(h.i), want = h.at / 1000;
-      ear.volume = Math.max(0, Math.min(1, (h.level ?? 1) * (h.gain ?? 1))); // its soft edge: louder as it comes in, quieter as it goes out (15.12.) · how loud the part is (16.12.)
+      loud(ear, Math.max(0, (h.level ?? 1) * (h.gain ?? 1))); // its soft edge: louder as it comes in, quieter as it goes out (15.12.) · how loud the part is (16.12.)
       if (ear.dataset.id !== h.id) { ear.dataset.id = h.id; ear.src = url; }
       if (ear.playbackRate !== (h.rate ?? 1)) ear.playbackRate = h.rate ?? 1; // the part's own tempo (16.12.); the browser keeps its pitch
       if (ear.paused) { try { ear.currentTime = want; } catch { /* not seekable yet */ } ear.play().catch(() => {}); }
@@ -271,5 +278,9 @@ export function playerOf(A, video) {
 
   const pause = () => { if (cur) { cancelAnimationFrame(cur.raf); cur.playing = false; } quiet(); if (!video.paused) video.pause(); if (under && !under.paused) under.pause(); };
 
-  return { show, stop, pause, get playing() { return Boolean(cur?.playing) && (!video.paused || Boolean(cur.free)); }, get take() { return cur?.take ?? null; }, get sounding() { return [...ears.values()].filter((a) => !a.paused).length; }, get loud() { return [...ears.values()].filter((a) => !a.paused).map((a) => a.volume); }, get under() { return under && !under.hidden && us.file ? { file: us.file, at: Math.round(under.currentTime * 1000), paused: under.paused } : null; } }; // playing: a free take also runs through a gap (no picture) · sounding: how many sound strands sound now
+  /** For film.js (16.12.): a picture part's wavelet { url, picture } · a sound part's wavelet URL. */
+  const sourceOf = (id) => waveletOf(id);
+  const soundOf = async (id) => { const w = soundAt(id); return w ? (await A.media.playable(w).catch(() => null))?.url ?? null : null; };
+
+  return { show, stop, pause, sourceOf, soundOf, get playing() { return Boolean(cur?.playing) && (!video.paused || Boolean(cur.free)); }, get take() { return cur?.take ?? null; }, get sounding() { return [...ears.values()].filter((a) => !a.paused).length; }, get loud() { return [...ears.values()].filter((a) => !a.paused).map((a) => a.volume); }, get under() { return under && !under.hidden && us.file ? { file: us.file, at: Math.round(under.currentTime * 1000), paused: under.paused } : null; } }; // playing: a free take also runs through a gap (no picture) · sounding: how many sound strands sound now
 }
