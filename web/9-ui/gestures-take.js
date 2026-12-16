@@ -42,8 +42,8 @@
 // Limits:    the moment slides ± 3 s across the spread button; a cut needs ≥ 200 ms on both sides (line.js).
 
 import { buttonMeaning, live, count, lineChosen } from './take-state.js';
-import { withContext, nestStep } from './line.js';
-import { strandsOf, lengthOf, partAt, partUnder, endOf as partEnd, laterBy, cutStrand, moveStrand, edgeTo, dropPart, frontFrom, cutTakeAt, joinTakesAt, withTake, marksOf, snapTo, catchMove, restsOfSound, restsIn } from './strands.js';
+import { withContext, nestStep, MIN_PART_MS } from './line.js';
+import { strandsOf, lengthOf, partAt, partUnder, endOf as partEnd, laterBy, cutStrand, moveStrand, edgeTo, dropPart, frontFrom, cutTakeAt, joinTakesAt, withTake, marksOf, snapTo, catchMove, restsOfSound, restsIn, softEdge, turnPart, doublePart, stretchPart, loudPart, fitPart, nowOf } from './strands.js';
 import { lineTake, takesBack, takeAt } from './line-clip.js';
 import { measure, senseOf, stepsOf, atEnd } from './lines-full.js';
 import { readWav } from '../1-model/wav.js';
@@ -982,13 +982,19 @@ export function gesturesOf(A) {
   /**
    * Every touch while the lines fill the screen. One finger: on a strand's row, begun on a part = that part moves (its
    * edge = the edge; laid by time) · begun beside its parts, on the ruler, the context or the ground = the moment moves ·
-   * pushed down on a row = the part under the finger goes, far = what follows closes up · tap on the rows = that moment
+   * pushed down on a row = the part under the finger goes, far = what follows closes up · pushed up on a part = its
+   * nearer edge soft, as long as the finger goes up beyond 24 px is across (a short push = hard again) · tap on the rows = that moment
    * comes under the mark · tap on the window = it runs as it is, with its sound · a finger drawn across the window = the
    * moment moves · held on a row = that strand grabbed.
    * The arcs round the window do what they do at the clip: tapped = that strand taken from the mark on, beside; held =
    * grabbed; a later picture's piece tapped = it shows from the mark on. A sense tapped = the lines are laid by it.
    * Two fingers: upright, squeezed = the clip again · across on one side of the mark = finer, coarser · across over the
    * mark, spread = parted there: the grabbed strand, else the row under a finger, else every row.
+   * A tool beside the window, tapped (16.12.), says what a touch on a part does until it is tapped again: tempo – a part
+   * drawn across = longer is slower, shorter is faster, what follows keeps together · loud – a sound part drawn up or
+   * down = louder, quieter · double – a part tapped lies there once more · turn – a picture part tapped turns a quarter ·
+   * fit – in the window: drawn = where the picture in front lies, two fingers = its size · both – the window shows the
+   * picture behind beside the one in front, the left one tapped = it is in front from the mark on.
    * The button stays (user 15.12.: „Und Button bleibt damit sharingpoint swarm sich öffnen lässt daraus“), on the mark
    * between the rows and the window; it does what it does on the take's screen: tap = it runs, stops · at the end of all it
    * is free: tap = the next take (taken in the large window; kept, the lines return with the whole line in them) · drawn
@@ -1003,6 +1009,16 @@ export function gesturesOf(A) {
     if (!take) return null;
     if (ev.type === 'pinch') return linesPinch(ev, take);
     if (r.startsWith('sense:')) return ev.type === 'tap' ? laidBy(r.slice(6), take) : null;
+    const tool = A.st.tool; // what a touch on a part does (16.12.): null = it moves, as before
+    if (r.startsWith('tool:')) { if (ev.type !== 'tap') return null; navigator.vibrate?.(8); A.dispatch({ type: 'tool', tool: r.slice(5) }); if (!A.player.playing) showLines(take, A.st.wideMs); return null; }
+    if (r === 'window' && tool === 'fit' && ev.type !== 'tap') return placed(ev, take); // the picture in front under my finger: where it lies in the window
+    if (r === 'window' && tool === 'both' && ev.type === 'tap') { // both side by side: the one behind (left) tapped = it is in front from the mark on
+      const at = nowOf(take, A.st.wideMs), behindIt = at.vs[1];
+      if (!behindIt || ev.x >= L.cx) return A.player.playing ? A.player.pause() : runTrue();
+      navigator.vibrate?.(10);
+      setTake(frontFrom(take, behindIt.i, A.st.wideMs), { save: true });
+      return A.player.show(takeNow(), A.st.wideMs);
+    }
     if (r === 'strand:v' || r === 'strand:a' || r.startsWith('behind:')) {
       if (ev.type === 'hold') return grab(r);
       if (ev.type !== 'tap') return null;
@@ -1022,6 +1038,13 @@ export function gesturesOf(A) {
     if (r === 'window' && ev.type === 'tap') return A.player.playing ? A.player.pause() : runTrue(); // a finger drawn across the window moves the moment, as on the ground
     const row = /^row:\d+$/.test(r) ? Number(r.slice(4)) : null, by = senseOf(A.st, take), zoom = A.st.wideZoom ?? 1;
     if (ev.type === 'hold' && row != null) { navigator.vibrate?.(12); return A.dispatch({ type: 'grab', i: row }); }
+    if (ev.type === 'tap' && row != null && (tool === 'turn' || tool === 'double')) { // the tool on: a part tapped turns a quarter, or lies there once more
+      const at = measure(L, take, A.st.wideMs, zoom, by).ms(ev.x), next = tool === 'turn' ? turnPart(take, row, at) : doublePart(take, row, at);
+      if (next === take) return A.shake('button'); // no part there, or a sound asked to turn
+      navigator.vibrate?.(10);
+      setTake(next, { save: true });
+      return A.player.playing ? null : A.player.show(takeNow(), A.st.wideMs);
+    }
     if (ev.type === 'tap') { // the tapped moment comes under the mark
       if (!(row != null || r === 'row:x' || r === 'ruler')) return null;
       const M = measure(L, take, A.st.wideMs, zoom, by), ms = caughtAt(M, take, M.ms(ev.x));
@@ -1033,7 +1056,22 @@ export function gesturesOf(A) {
         if (Math.hypot(ev.dx, ev.dy) < 14) return null; // which way it goes is said once
         const down = Math.abs(ev.dy) > 1.5 * Math.abs(ev.dx), x0 = ev.x - ev.dx;
         const M = measure(L, take, A.st.wideMs, zoom, by), hit = row != null ? partUnder(strandsOf(take)[row], M.ms(x0), Math.abs(M.ms(x0 + 2 * CATCH_PX) - M.ms(x0))) : null;
-        lineDrag = down ? { how: 'down', row, ms: M.ms(x0) } : hit && (hit.j >= 0 || hit.edge) && by === 'time' ? { how: 'move', row, x0 } : { how: 'scrub' };
+        // pushed up on a part (15.12., „Übergänge“): its nearer edge grows soft, as long in time as the finger goes up beyond SOFT_FREE px
+        const up = down && ev.dy < 0, part = row != null ? strandsOf(take)[row].parts[partAt(strandsOf(take)[row], M.ms(x0))] ?? null : null, on = up && Boolean(part);
+        lineDrag = tool === 'tempo' && part && !down && by === 'time' ? { how: 'tempo', row, ms: M.ms(x0), x0, M, base: take, len: (part.to - part.from) / (part.rate ?? 1) }
+          : tool === 'loud' && part && down && strandsOf(take)[row].kind === 'a' ? { how: 'loud', row, ms: M.ms(x0), base: take, gain: part.gain ?? 1 }
+          : on ? { how: 'soft', row, ms: M.ms(x0), x0, M, base: take } : up ? { how: 'none' }
+          : down ? { how: 'down', row, ms: M.ms(x0) } : hit && (hit.j >= 0 || hit.edge) && by === 'time' ? { how: 'move', row, x0 } : { how: 'scrub' };
+      }
+      if (lineDrag.how === 'soft') {
+        const d = lineDrag, len = Math.abs(d.M.ms(d.x0 + Math.max(0, -ev.dy - SOFT_FREE)) - d.M.ms(d.x0)), next = softEdge(d.base, d.row, d.ms, len);
+        if (next !== (d.last ?? d.base)) { d.last = next; setTake(next); }
+        return null;
+      }
+      if (lineDrag.how === 'tempo' || lineDrag.how === 'loud') { // the tool on: drawn across = longer is slower, shorter is faster · up and down = louder, quieter
+        const d = lineDrag, next = d.how === 'tempo' ? stretchPart(d.base, d.row, d.ms, Math.max(MIN_PART_MS, d.len + (d.M.ms(d.x0 + ev.dx) - d.M.ms(d.x0)))) : loudPart(d.base, d.row, d.ms, d.gain - ev.dy / (LOUD_PX * (L.k ?? 1)));
+        if (next !== (d.last ?? d.base)) { d.last = next; setTake(next); }
+        return null;
       }
       if (lineDrag.how === 'move') { moving ??= startMove(lineDrag.row, lineDrag.x0); return moving ? moveBy(moving, ev.dx) : null; }
       if (lineDrag.how === 'scrub') {
@@ -1047,6 +1085,9 @@ export function gesturesOf(A) {
     if (ev.type === 'swipe' || ev.type === 'drag-end') {
       const d = lineDrag; lineDrag = null; lineScrub = null;
       if (d?.how === 'move') return moved();
+      if (d?.how === 'soft' || d?.how === 'tempo' || d?.how === 'loud') { if (d.last && d.last !== d.base) { navigator.vibrate?.(10); A.keepLines(); A.take.saveLine(); A.player.show(takeNow(), Math.min(A.st.wideMs, lengthOf(takeNow()))); } return null; }
+      if (d?.how === 'fit') return placed(ev, take);
+      if (d?.how === 'none') return null;
       const down = d?.how === 'down' || (!d && ev.type === 'swipe' && ev.dir === 'down' && Math.abs(ev.dy) > 2 * Math.abs(ev.dx));
       if (!down || moving) { moving = null; moveWay = null; return null; }
       const i = d?.row ?? row;
@@ -1079,9 +1120,34 @@ export function gesturesOf(A) {
     A.player.pause(); A.similar.dropGuest();
     return A.take.startAfter({ by: A.st.fullBy ?? 'time', zoom: A.st.wideZoom ?? 1, line: Boolean(A.st.wideLine), at: A.st.at, ms: A.st.wideMs });
   }
+  const LOUD_PX = 90; // the tool loud: a sound part drawn this far up or down = from silent to as taken
+  /**
+   * The tool fit (16.12.): the picture in front at the mark follows my finger in the take window – drawn = where it lies,
+   * two fingers on the window = its size (linesPinch). Its part keeps that as fit { s, x, y } (strands.js).
+   */
+  let placing = null; // { base, i, ms, fit } while a finger moves the picture
+  function placed(ev, take) {
+    if (ev.type === 'drag') {
+      if (!placing) { const hit = nowOf(take, A.st.wideMs).v; if (!hit) return null; A.player.pause(); placing = { base: take, i: hit.i, ms: A.st.wideMs, fit: hit.fit ?? { s: 1, x: 0, y: 0 } }; lineDrag = { how: 'fit' }; }
+      const p = placing, next = fitPart(p.base, p.i, p.ms, { s: p.fit.s, x: p.fit.x + ev.dx / (2 * A.L.rx), y: p.fit.y + ev.dy / (2 * A.L.ry) });
+      if (next !== (p.last ?? p.base)) { p.last = next; setTake(next); A.player.show(takeNow(), A.st.wideMs); }
+      return null;
+    }
+    const p = placing; placing = null; lineDrag = null; lineScrub = null;
+    if (p?.last && p.last !== p.base) { navigator.vibrate?.(10); A.keepLines(); A.take.saveLine(); }
+    return null;
+  }
   const PART_AT = 1.5; // two fingers over the mark spread this far: parted there
+  const SOFT_FREE = 24; // a part pushed up this far and less: its edge hard (again); beyond, soft as long in time as the further way is across
   function linesPinch(ev, take) {
     const L = A.L, at = ev.at ?? [], upright = at.length === 2 && Math.abs(at[0].y - at[1].y) > Math.abs(at[0].x - at[1].x);
+    if (A.st.tool === 'fit' && at.length === 2 && Math.hypot((at[0].x + at[1].x) / 2 - L.cx, (at[0].y + at[1].y) / 2 - L.cy) <= Math.max(L.rx, L.ry) + 24) { // two fingers on the window: the picture in front smaller, larger
+      if (!placing) { const hit = nowOf(take, A.st.wideMs).v; if (!hit) return null; A.player.pause(); placing = { base: take, i: hit.i, ms: A.st.wideMs, fit: hit.fit ?? { s: 1, x: 0, y: 0 } }; }
+      const p = placing, next = fitPart(p.base, p.i, p.ms, { ...p.fit, s: p.fit.s * ev.scale });
+      if (next !== (p.last ?? p.base)) { p.last = next; setTake(next); A.player.show(takeNow(), A.st.wideMs); }
+      if (ev.phase === 'end') { placing = null; if (p.last && p.last !== p.base) { navigator.vibrate?.(10); A.keepLines(); A.take.saveLine(); } }
+      return null;
+    }
     if (upright) {
       // spread upright on the button: who – sharing points, groups, the swarm – out of the button, as on the take's screen
       const b = L.button, onIt = (ev.roles ?? []).includes('button') || Math.hypot((at[0].x + at[1].x) / 2 - b.x, (at[0].y + at[1].y) / 2 - b.y) <= 2.2 * b.r;

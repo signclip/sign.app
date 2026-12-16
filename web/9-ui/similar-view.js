@@ -247,9 +247,14 @@ export function lagoonPoints(n, box, { beside = false, k = 1 } = {}) {
  * else by its newest take, each in its rail's direction. lines: the take's lines (the last is the open one) ·
  * entryOf: take → { t, words, person, sharing, dune } · → the indexes of the older lines, in order
  */
-export function stackOrder(lines, f, entryOf) {
+export function stackOrder(lines, f, entryOf, now = Date.now()) {
   const older = [...Array(Math.max(0, lines.length - 1)).keys()];
-  const rows = older.map((n) => ({ n, takes: lines[n].takes.map(entryOf) }));
+  const all = older.map((n) => ({ n, takes: lines[n].takes.map(entryOf) }));
+  // 13.12. (user: „Nur die aktuellen bisherige lines (so wie aktueller bevorstehender Context unten) und in der gelben
+  // bubbles alles“): the stack holds the lines of today, at least the newest one; every line lies in ≡ (its lagoon)
+  const day = new Date(now); day.setHours(0, 0, 0, 0);
+  const newest = all.reduce((m, r) => Math.max(m, ...r.takes.map((e) => e.t ?? 0)), 0);
+  const rows = all.filter((r) => r.takes.some((e) => (e.t ?? 0) >= day.getTime() || (e.t ?? 0) === newest));
   const kept = f ? rows.filter((r) => r.takes.some((e) => passes(e, f))) : rows;
   const when = (r) => Math.max(0, ...r.takes.map((e) => e.t ?? 0)), first = (r) => String(r.takes.flatMap((e) => e.words ?? [])[0] ?? '').toLocaleLowerCase('de');
   if (f?.open === 'initial') { const dir = f.order?.initial === 'za' ? -1 : 1; kept.sort((a, b) => dir * first(a).localeCompare(first(b), 'de') || when(b) - when(a)); }

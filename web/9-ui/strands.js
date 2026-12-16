@@ -24,7 +24,10 @@
 // Depends:   line.js (partsOf, cutTake, joinTakes, contextTimes), level.js (levelOf: loudness on a dB scale)
 // Test:      tests/strands.test.mjs
 //            A take with free strands keeps `of`: the kinds it held before – plain again only with all of them.
-// Limits:    any number of strands and parts · a part is ≥ MIN_PART_MS (200 ms) · times in whole ms (a frame at 60
+//            A part's edges may be soft (15.12.): part.soft = [in, out] ms – softEdge sets it, showsAt and nowOf().level
+//            say how much of the part shows or sounds at a moment; a cut stays hard, each side keeps its own edge.
+// Limits:    any number of strands and parts · a part is ≥ MIN_PART_MS (200 ms) · a soft edge 60 ms … 3 s, kept in the
+//            lines on the device, not yet written into the chain · times in whole ms (a frame at 60
 //            pictures a second = 16.7 ms) · a picture without length (a photo) has no part: it stays a take of its own.
 
 import { partsOf, cutTake, joinTakes, contextTimes, MIN_PART_MS } from './line.js';
@@ -33,9 +36,57 @@ import { levelOf } from './level.js';
 /** The kinds that run in time. The context's words carry their own times. */
 export const TIMED = Object.freeze(['v', 'a']);
 const ORDER = ['v', 'a', 'x'];
-const lenOf = (p) => p.to - p.from;
+/**
+ * What a part carries beside its time (16.12., user: „Alles aus SNAP und Premiere entwickeln“), each field only where it says something:
+ *   rate   its tempo: 1 = as taken, 2 = twice as fast (half as long on the line), 0.5 = half as fast · RATE.least … RATE.most
+ *   gain   how loud a sound part is: 1 = as taken, 0 = silent · 0 … 1
+ *   turn   quarter turns of a picture part: 1 = 90° to the right · 0 … 3
+ *   fit    a picture part's size and spot in the take window: { s, x, y } – s = 1 fills it, 0.5 = half as wide (the picture
+ *          behind shows around it), 2 = twice as large (the window crops it) · x, y = its middle off the window's middle,
+ *          in window widths and heights · FIT.least … FIT.most, x and y −1 … 1
+ */
+export const RATE = Object.freeze({ least: 0.25, most: 4 });
+export const FIT = Object.freeze({ least: 0.2, most: 4 });
+export const rateOf = (p) => p?.rate ?? 1;
+const lenOf = (p) => (p.to - p.from) / rateOf(p);
+/** A moment of the take inside the part's own wavelet (ms) · a moment of its wavelet inside the take. */
+const within = (p, ms) => p.from + (ms - p.at) * rateOf(p);
+const without = (p, src) => p.at + (src - p.from) / rateOf(p);
+export { within as ownAt, without as laidAt };
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+/** The fields beside the time in the one spelling: none where the part is as it was taken. */
+function carried(p) {
+  const out = {};
+  const rate = Math.round(clamp(rateOf(p), RATE.least, RATE.most) * 1000) / 1000;
+  if (rate !== 1) out.rate = rate;
+  if (p.gain != null && p.gain < 1) out.gain = Math.round(clamp(p.gain, 0, 1) * 100) / 100;
+  const turn = (((p.turn ?? 0) % 4) + 4) % 4;
+  if (turn) out.turn = turn;
+  if (p.fit) {
+    const f = { s: Math.round(clamp(p.fit.s ?? 1, FIT.least, FIT.most) * 100) / 100, x: Math.round(clamp(p.fit.x ?? 0, -1, 1) * 100) / 100, y: Math.round(clamp(p.fit.y ?? 0, -1, 1) * 100) / 100 };
+    if (f.s !== 1 || f.x || f.y) out.fit = f;
+  }
+  return out;
+}
+const carries = (p) => Boolean(p.soft || p.rate || p.gain != null || p.turn || p.fit);
 /** Where a part ends inside the take. */
 export const endOf = (p) => p.at + lenOf(p);
+/**
+ * A soft edge (15.12., user: „Übergänge … dazu“): a part comes in over `in` ms and goes out over `out` ms – p.soft = [in, out],
+ * none = hard. A sound grows louder and quieter, a picture comes out of the dark and goes into it; two sounds that lie
+ * over each other on two strands, one going out while the other comes in, flow into each other.
+ * SOFT: an edge under `least` ms is hard, the longest is `most` ms; both edges together are as long as the part at most.
+ */
+export const SOFT = Object.freeze({ least: 60, most: 3000 });
+export function softOf(p) {
+  const [a = 0, b = 0] = p?.soft ?? [], L = lenOf(p), k = a + b > L && a + b > 0 ? L / (a + b) : 1;
+  return [a * k, b * k];
+}
+/** How much of a part shows or sounds at the moment ms of its take: 0 … 1. */
+export function showsAt(p, ms) {
+  const [a, b] = softOf(p);
+  return Math.max(0, Math.min(1, a > 0 ? (ms - p.at) / a : 1, b > 0 ? (endOf(p) - ms) / b : 1));
+}
 
 /** The strands a take stands for: its own, or every timed kind with the take's parts one after another. */
 export function strandsOf(take) {
@@ -77,6 +128,7 @@ export const laterBy = (take) => LEAD.get(take) ?? 0;
 function plainOf(strands) {
   if (!strands.length) return [];
   if (new Set(strands.map((s) => s.kind)).size !== strands.length) return null;
+  if (strands.some((s) => s.parts.some(carries))) return null; // a soft edge, a tempo, a loudness, a turn, a size are said by a free strand only
   const key = (s) => s.parts.map((p) => `${p.id}|${p.from}|${p.to}|${p.at}`).join(',');
   if (strands.some((s) => key(s) !== key(strands[0]))) return null;
   let at = 0;
@@ -84,10 +136,15 @@ function plainOf(strands) {
   return strands[0].parts.map(({ at: _at, ...p }) => p);
 }
 
+/** A part's soft edges in the one spelling: whole ms, fitted to its length, an edge under SOFT.least hard, none = no field. */
+function softly(p) {
+  const [a, b] = softOf({ ...p, from: Math.round(p.from), to: Math.round(p.to) }).map((x) => (x < SOFT.least ? 0 : Math.round(Math.min(x, SOFT.most))));
+  return a || b ? { soft: [a, b] } : {};
+}
 /** One spelling: parts in order, whole ms, nothing empty, pictures before sounds, the first part at the beginning; plain again = written plain. */
 function settle(take, strands) {
   let tidy = strands
-    .map((s) => ({ kind: s.kind, parts: s.parts.filter((p) => lenOf(p) >= 1).map((p) => ({ id: p.id, from: Math.round(p.from), to: Math.round(p.to), at: Math.round(p.at), ...(p.len != null ? { len: p.len } : {}) })).sort((a, b) => a.at - b.at) }))
+    .map((s) => ({ kind: s.kind, parts: s.parts.filter((p) => lenOf(p) >= 1).map((p) => ({ id: p.id, from: Math.round(p.from), to: Math.round(p.to), at: Math.round(p.at), ...(p.len != null ? { len: p.len } : {}), ...carried(p), ...softly(p) })).sort((a, b) => a.at - b.at) }))
     .filter((s) => s.parts.length)
     .map((s, n) => ({ s, n })).sort((a, b) => ORDER.indexOf(a.s.kind) - ORDER.indexOf(b.s.kind) || a.n - b.n).map((x) => x.s); // pictures first, then sounds; among one kind as they were
   const first = Math.min(...tidy.flatMap((s) => s.parts.map((p) => p.at)));
@@ -109,7 +166,7 @@ function settle(take, strands) {
 }
 
 const copyOf = (take) => strandsOf(take).map((s) => ({ kind: s.kind, parts: s.parts.map((p) => ({ ...p })) }));
-const keyOf = (take) => JSON.stringify(strandsOf(take).map((s) => [s.kind, s.parts.map((p) => [p.id, Math.round(p.from), Math.round(p.to), Math.round(p.at)])]));
+const keyOf = (take) => JSON.stringify(strandsOf(take).map((s) => [s.kind, s.parts.map((p) => [p.id, Math.round(p.from), Math.round(p.to), Math.round(p.at), ...(p.soft ?? []), JSON.stringify(carried(p))])]));
 /** The take holding these strands ([{ kind, parts }]) in the one spelling; the take itself when they are what it holds already. */
 export function withStrands(take, strands) {
   const out = settle(take, strands.map((s) => ({ kind: s.kind, parts: s.parts.map((p) => ({ ...p })) })));
@@ -120,7 +177,10 @@ function edit(take, fn) {
   const strands = copyOf(take);
   return fn(strands) === false ? take : settle(take, strands);
 }
-const divide = (s, j, ms) => { const p = s.parts[j], d = ms - p.at; s.parts.splice(j, 1, { ...p, to: p.from + d }, { ...p, from: p.from + d, at: ms }); };
+const divide = (s, j, ms) => { // the cut is hard: the left piece keeps how the part came in, the right one how it went out
+  const p = s.parts[j], src = within(p, ms), [a, b] = p.soft ?? [0, 0];
+  s.parts.splice(j, 1, { ...p, to: src, ...(p.soft ? { soft: [a, 0] } : {}) }, { ...p, from: src, at: ms, ...(p.soft ? { soft: [0, b] } : {}) });
+};
 
 /** Strand i cut at ms: the part there becomes two, every other strand stays whole. Too near an edge (< 200 ms): nothing. */
 export function cutStrand(take, i, ms) {
@@ -129,6 +189,122 @@ export function cutStrand(take, i, ms) {
     if (j < 0 || ms - s.parts[j].at < MIN_PART_MS || endOf(s.parts[j]) - ms < MIN_PART_MS) return false;
     divide(s, j, ms);
     return true;
+  });
+}
+
+/**
+ * An edge of the part of strand i that lies at ms made soft over len ms (under SOFT.least = hard again). side 'in' | 'out';
+ * none: the edge nearer to ms. As long as the part's length leaves after its other soft edge, SOFT.most at most.
+ */
+export function softEdge(take, i, ms, len, side = null) {
+  return edit(take, (strands) => {
+    const s = strands[i], j = s ? partAt(s, ms) : -1;
+    if (j < 0) return false;
+    const p = s.parts[j], at = side ?? (ms - p.at <= endOf(p) - ms ? 'in' : 'out'), [a, b] = softOf(p);
+    const to = len < SOFT.least ? 0 : Math.round(Math.min(len, SOFT.most, lenOf(p) - (at === 'in' ? b : a)));
+    const next = at === 'in' ? [to < SOFT.least ? 0 : to, Math.round(b)] : [Math.round(a), to < SOFT.least ? 0 : to];
+    if (next[0] === Math.round(a) && next[1] === Math.round(b)) return false;
+    s.parts[j] = { ...p, soft: next };
+    return true;
+  });
+}
+
+/**
+ * What follows keeps together (16.12.): part j of strand i grew or shrank at its end (from `was` to its end now). In its own
+ * strand the next part is pushed as far as it would be run over – and with it everything of every strand that begins at
+ * that next part's beginning or later, and the bounds of a line's takes from there on. Shrunk, and the next part began
+ * where this one ended: everything from there comes as much closer as no strand's staying part is run over.
+ * → the take's bounds as they lie now (or null).
+ */
+function follow(strands, bounds, i, j, was) {
+  const s = strands[i], p = s.parts[j], end = endOf(p), next = s.parts[j + 1];
+  if (!next) return bounds ?? null;
+  const from = next.at, grew = end > was;
+  let by = 0;
+  if (grew) by = Math.max(0, end - from);
+  else if (Math.abs(from - was) <= 1) { // it touched: closer, as far as every strand lets it
+    by = end - from;
+    for (const x of strands) {
+      const stay = x.parts.filter((q) => q.at < from - 0.5), go = x.parts.filter((q) => q.at >= from - 0.5);
+      if (go.length && stay.length) by = Math.max(by, Math.max(...stay.map(endOf)) - Math.min(...go.map((q) => q.at)));
+    }
+    by = Math.min(0, by);
+  }
+  if (!by) return bounds ?? null;
+  for (const x of strands) for (const q of x.parts) if (q !== p && q.at >= from - 0.5) q.at += by;
+  return bounds ? bounds.map((b, n) => (n && b >= from - 0.5 ? b + by : b)) : null;
+}
+/** A change that lets what follows keep together: fn(strands) → [i, j, was] of the part that changed its end, or false. */
+function editFollowed(take, fn) {
+  const strands = copyOf(take), hit = fn(strands);
+  if (hit === false) return take;
+  const bounds = follow(strands, take.bounds ?? null, ...hit), out = settle(take, strands);
+  return bounds && out !== take ? { ...out, bounds: bounds.map((b) => Math.round(b)) } : out;
+}
+
+/**
+ * The tempo of the part of strand i at ms: rate 1 = as taken, 2 = twice as fast, 0.5 = half as fast (RATE.least … RATE.most).
+ * It keeps its beginning; what follows keeps together (follow).
+ */
+export function tempoPart(take, i, ms, rate) {
+  return editFollowed(take, (strands) => {
+    const s = strands[i], j = s ? partAt(s, ms) : -1, p = s?.parts[j];
+    if (!p) return false;
+    const to = Math.round(clamp(rate, RATE.least, RATE.most) * 1000) / 1000, was = endOf(p);
+    if (to === rateOf(p) || (p.to - p.from) / to < MIN_PART_MS) return false;
+    s.parts[j] = { ...p, rate: to };
+    return [i, j, was];
+  });
+}
+/** The same by its length on the line: the part of strand i at ms laid over `len` ms – longer = slower, shorter = faster. */
+export function stretchPart(take, i, ms, len) {
+  const s = strandsOf(take)[i], j = s ? partAt(s, ms) : -1, p = s?.parts[j];
+  return p && len > 0 ? tempoPart(take, i, ms, (p.to - p.from) / len) : take;
+}
+
+/** How loud the sound part of strand i at ms is: 1 = as taken, 0 = silent. */
+export function loudPart(take, i, ms, gain) {
+  return edit(take, (strands) => {
+    const s = strands[i], j = s ? partAt(s, ms) : -1, p = s?.parts[j];
+    if (!p || s.kind !== 'a') return false;
+    const to = Math.round(clamp(gain, 0, 1) * 100) / 100;
+    if (to === (p.gain ?? 1)) return false;
+    s.parts[j] = { ...p, gain: to };
+    return true;
+  });
+}
+
+/** The picture part of strand i at ms turned by quarter turns (1 = 90° to the right). */
+export function turnPart(take, i, ms, by = 1) {
+  return edit(take, (strands) => {
+    const s = strands[i], j = s ? partAt(s, ms) : -1, p = s?.parts[j];
+    if (!p || s.kind !== 'v' || !(by % 4)) return false;
+    s.parts[j] = { ...p, turn: ((((p.turn ?? 0) + by) % 4) + 4) % 4 };
+    return true;
+  });
+}
+
+/** The size and spot of the picture part of strand i at ms in the take window: fit { s, x, y } (see above); null = it fills the window again. */
+export function fitPart(take, i, ms, fit) {
+  return edit(take, (strands) => {
+    const s = strands[i], j = s ? partAt(s, ms) : -1, p = s?.parts[j];
+    if (!p || s.kind !== 'v') return false;
+    const was = JSON.stringify(carried(p).fit ?? null), to = carried({ fit: fit ?? undefined }).fit ?? null;
+    if (JSON.stringify(to) === was) return false;
+    const { fit: _f, ...rest } = p;
+    s.parts[j] = to ? { ...rest, fit: to } : rest;
+    return true;
+  });
+}
+
+/** The part of strand i at ms once more, right after itself (by reference to the same wavelet); what follows keeps together. */
+export function doublePart(take, i, ms) {
+  return editFollowed(take, (strands) => {
+    const s = strands[i], j = s ? partAt(s, ms) : -1, p = s?.parts[j];
+    if (!p) return false;
+    const was = endOf(p);
+    s.parts.splice(j + 1, 0, { ...p, at: was, ...(p.soft ? { soft: [...p.soft] } : {}) }); // the copy stands where the part ended
+    return [i, j + 1, was]; // as if a part ending there had grown to the copy's end: what came after is pushed
   });
 }
 
@@ -163,15 +339,15 @@ export function edgeTo(take, i, j, side, to) {
     if (!p) return false;
     const before = s.parts[j - 1], after = s.parts[j + 1];
     if (side === 'from') {
-      const least = Math.max(p.at - p.from, before ? endOf(before) : -Infinity), most = endOf(p) - MIN_PART_MS;
+      const least = Math.max(without(p, 0), before ? endOf(before) : -Infinity), most = endOf(p) - MIN_PART_MS;
       const at = Math.round(Math.max(least, Math.min(most, to)));
       if (at === p.at) return false;
-      p.from += at - p.at; p.at = at;
+      p.from = Math.max(0, within(p, at)); p.at = at;
     } else {
-      const most = Math.min(p.len != null ? p.at + (p.len - p.from) : Infinity, after ? after.at : Infinity), least = p.at + MIN_PART_MS;
+      const most = Math.min(p.len != null ? without(p, p.len) : Infinity, after ? after.at : Infinity), least = p.at + MIN_PART_MS;
       const end = Math.round(Math.max(least, Math.min(most, to)));
-      if (end === endOf(p)) return false;
-      p.to = p.from + (end - p.at);
+      if (end === Math.round(endOf(p))) return false;
+      p.to = within(p, end);
     }
     return true;
   });
@@ -182,7 +358,7 @@ export function slipPart(take, i, ms, by) {
   return edit(take, (strands) => {
     const s = strands[i], j = partAt(s, ms), p = s?.parts[j];
     if (!p) return false;
-    const d = Math.round(Math.max(-p.from, Math.min(p.len != null ? p.len - p.to : 0, by)));
+    const d = Math.round(Math.max(-p.from, Math.min(p.len != null ? p.len - p.to : 0, by * rateOf(p))));
     if (!d) return false;
     p.from += d; p.to += d;
     return true;
@@ -225,20 +401,22 @@ export function frontFrom(take, i, ms) {
 }
 
 /**
- * What shows and sounds at ms: v = the first strand of pictures with a part there · a = every sound part there · each
- * { i, j, id, at (ms inside its wavelet), until } · until = the moment anything begins or ends next (≤ the take's length).
+ * What shows and sounds at ms: v = the first strand of pictures with a part there (in front) · vs = every picture part
+ * there, front first (the one behind shows where the one in front is soft, small or beside it) · a = every sound part there ·
+ * each { i, j, id, at (ms inside its wavelet), until, level 0 … 1, rate, gain, turn, fit } · until = the moment anything
+ * begins or ends next (≤ the take's length).
  */
 export function nowOf(take, ms) {
   let v = null, until = lengthOf(take);
-  const a = [];
+  const a = [], vs = [];
   strandsOf(take).forEach((s, i) => s.parts.forEach((p, j) => {
     if (ms >= p.at && ms < endOf(p)) {
-      const hit = { i, j, id: p.id, at: p.from + (ms - p.at), until: endOf(p) };
-      if (s.kind === 'v') v ??= hit; else a.push(hit);
+      const hit = { i, j, id: p.id, at: within(p, ms), until: endOf(p), level: showsAt(p, ms), rate: rateOf(p), gain: p.gain ?? 1, turn: p.turn ?? 0, fit: p.fit ?? null }; // level: how much of it shows or sounds there (its soft edges)
+      if (s.kind === 'v') { v ??= hit; vs.push(hit); } else a.push(hit);
       until = Math.min(until, endOf(p));
     } else if (p.at > ms) until = Math.min(until, p.at);
   }));
-  return { v, a, until: Math.max(ms, until) };
+  return { v, vs, a, until: Math.max(ms, until) };
 }
 
 /** A free take divided at ms into two, every strand at that moment (the cut of the whole take). → [left, right] or null */
@@ -295,7 +473,7 @@ export function wordsIn(take) {
   return all.flatMap((w) => {
     if (w.from == null) return [w];
     const p = sound.find((q) => w.from >= q.from && w.from < q.to);
-    return p ? [{ text: w.text, from: p.at + (w.from - p.from), to: Math.min(endOf(p), p.at + ((w.to ?? w.from) - p.from)) }] : [];
+    return p ? [{ text: w.text, from: without(p, w.from), to: Math.min(endOf(p), without(p, w.to ?? w.from)) }] : [];
   });
 }
 
@@ -371,6 +549,6 @@ export function restsOfSound(samples, rate) {
 /** The rests of a take: those of its sound wavelets (bySource: { take chain: [ms] }), each where its sound part lies. → ms, in order */
 export function restsIn(take, bySource = {}) {
   return strandsOf(take).filter((s) => s.kind === 'a')
-    .flatMap((s) => s.parts.flatMap((p) => (bySource[p.id] ?? []).filter((r) => r > p.from && r < p.to).map((r) => p.at + (r - p.from))))
+    .flatMap((s) => s.parts.flatMap((p) => (bySource[p.id] ?? []).filter((r) => r > p.from && r < p.to).map((r) => without(p, r))))
     .sort((a, b) => a - b);
 }

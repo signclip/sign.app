@@ -100,7 +100,9 @@ export async function takeBackAll({ store, given = {} }) {
 /**
  * A sharing point as a moon reads it: every key line for its device there opens it ambered (join and description stay
  * in the open, amber-beside.js); none = the store as it lies – readable content, or ambered and closed to this reader.
- * moon: { device (q_), privateKey (its view knot) } · signers: { q_: z_ } whose notes count (default: the signers her
+ * moon: { device (q_), privateKey (its view knot), dolphins?: [key] the dolphins this device keeps (11.12.: a tide that
+ * names the moon's dolphin gets one line for it from each person – a moon's phone that comes later reads with it, and
+ * nobody's device has to run again) } · signers: { q_: z_ } whose notes count (default: the signers her
  * sharing point's description names). → { store, given: keys taken, keys: [{ key, at }] oldest first }
  */
 export async function openGiven(store, moon, { signers = null } = {}) {
@@ -110,7 +112,7 @@ export async function openGiven(store, moon, { signers = null } = {}) {
     try { const text = dec.decode(await store.read(SELF)), d = readDescription(text); by = signerKeys(d); if (!(await trusted(text, by))) by = null; } catch { by = null; }
   }
   if (!by || !Object.keys(by).length) return { store, given: 0, keys: [] };
-  const got = await openKeys({ store, signers: by, device: moon.device, viewKnotPrivate: moon.privateKey }).catch(() => ({ keys: [] }));
+  const got = await openKeys({ store, signers: by, device: moon.device, viewKnotPrivate: moon.privateKey, dolphins: moon.dolphins ?? [] }).catch(() => ({ keys: [] }));
   if (!got.keys.length) return { store, given: 0, keys: [] };
   const list = got.keys.map((k) => ({ key: k.key, at: k.at }));
   return { store: await new AmberedBeside({ store, keys: list, name: store.name }).load(), given: list.length, keys: list };

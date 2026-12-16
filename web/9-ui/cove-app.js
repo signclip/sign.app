@@ -13,19 +13,22 @@
 //            Touch on the line (DESIGN grammar of touch: a measure by itself = view · one finger holds, the other
 //            pulls = the thing changes): drag across = scroll · two fingers apart · together across = zoom, the line
 //            stays under the fingers · together past the whole line = the whole: every cove one card, its sums
-//            (06.12.) – together once more = cove closes, apart or tap a cove = its cards · one finger holds a card, the
+//            (06.12.) – together once more = the chord circle (12.12.: every card an arc, the copies between them as chords;
+//            a finger drawn round it turns it, held and drawn = the number under it, apart = the whole again, tap an arc = its
+//            cards), together once more = cove closes · in the whole apart or tap a cove = its cards · one finger holds a card, the
 //            other pulls across = its fjord given, 10 GB a step (the moon's accounts; let go = set) · tap a card = its
 //            takes in similar (who) · tap an end of a stream = follow it: a card of the line comes into view, a
 //            person's device = her sharing points (who = her), an end I cannot reach shakes · tap or drag on the
 //            overview = go there · tap a way = the whole by its nets (connection).
 //            The whole clusters by what is chosen where it lives: letters (left rail) · dunes (the map) · a group at who
 //            (the sharing menu) = its swarm · takes in the take window · a person at who · else the cove (clusterNow).
-// Depends:   cove-view.js, 1-model/cove-line.js, 2-storage/flow-count.js
+// Depends:   cove-view.js, cove-chord.js, 1-model/cove-line.js, 2-storage/flow-count.js
 // Test:      tests/cove.test.mjs (mineItems, the gestures' arithmetic)
 // Limits:    a span longer than read before is read once more (the moon: 31 days per ask and gateway) · one read at
 //            a time; the rail moves on while it runs.
 
 import { coveView, fitOf } from './cove-view.js';
+import { chordView, chordLayout, turnOf, levelAfter } from './cove-chord.js';
 import { lineOf, chosenOf, stubsOf, wholeOf, coveKey, streamsIn, usedAt, shownIn, duneKey, takeKey, swarmKey, connectionKey, REST } from '../1-model/cove-line.js';
 import { flowsHere, whereOf, ME, touchedHere } from '../2-storage/flow-count.js';
 import { layoutOf } from './similar-arrange.js';
@@ -47,7 +50,7 @@ export async function mineItems(open) {
 export async function mineSource(open, label) {
   const items = [{ id: ME, label, given: null, used: 0, me: true }, ...await mineItems(open)];
   const used = items.reduce((s, x) => s + x.used, 0), given = items.reduce((s, x) => s + (x.given ?? x.used), 0);
-  return { kind: 'mine', title: label, items, frame: { total: null, given, used }, load: async (from, to) => [...flowsHere(from, to), ...touchedHere(from)] }; // each wavelet once (07.12.)
+  return { kind: 'mine', title: label, items, frame: { total: null, given, used }, load: async (from, to) => [...flowsHere(from, to), ...(await touchedHere(from, to))] }; // each wavelet once, over the span (07.12. · 11.12.)
 }
 
 /** Zoom across: the new scale and scroll so that the point under the fingers stays. → { scale, x } */
@@ -173,9 +176,10 @@ export function coveOf(A) {
   async function ensure() {
     const c = D(); if (!c || c.busy) return;
     const span = spanOf() ?? [Date.now() - 31 * 864e5, Date.now()];
-    if (c.loaded && c.loaded[0] <= span[0] && c.loaded[1] >= Math.min(span[1], Date.now() - 60e3)) return;
+    const days = `${Math.floor(span[0] / 864e5)} ${Math.floor(Math.min(span[1], Date.now()) / 864e5)}`; // the wavelets, each once, belong to their span: other days = read anew (11.12.)
+    if (c.loaded && c.days === days && c.loaded[0] <= span[0] && c.loaded[1] >= Math.min(span[1], Date.now() - 60e3)) return;
     c.busy = true;
-    try { c.entries = await c.load(span[0], span[1]); c.loaded = [span[0], Date.now()]; } catch { c.entries = c.entries ?? []; c.loaded = span; }
+    try { c.entries = await c.load(span[0], Math.min(span[1], Date.now())); c.loaded = [span[0], Date.now()]; c.days = days; } catch { c.entries = c.entries ?? []; c.loaded = span; }
     c.busy = false;
     A.paint();
   }
@@ -198,7 +202,8 @@ export function coveOf(A) {
       k = L.k ?? 1; box = layoutOf(L.similarBox, A.st.filters, k, A.data.duneMap ?? null, L.bottom).parts.inner; // between the rails, under the row and the map
       ensure();
       const shown = shownNow(c);
-      const v = coveView({ ...c, range: c.whole ? null : c.range,  ...shown, span: spanOf(), me: c.kind === 'mine' ? c.title : 'me', names: new Map(c.items.map((x) => [x.id, x.label])), scale: c.whole ? null : c.scale, x: c.whole ? 0 : c.x }, box, k);
+      const model = { ...c, range: c.whole ? null : c.range,  ...shown, span: spanOf(), me: c.kind === 'mine' ? c.title : 'me', names: new Map(c.items.map((x) => [x.id, x.label])), scale: c.whole ? null : c.scale, x: c.whole ? 0 : c.x };
+      const v = c.whole && c.chord ? chordView(model, box, k) : coveView(model, box, k); // together past the whole: its cards bent into a circle (12.12.)
       el.querySelector('.cv-svg').innerHTML = v.svg; el.querySelector('.cv-html').innerHTML = v.html; el.querySelector('.cv-top').innerHTML = v.top;
     },
     owns: (ev) => Boolean(D()) && [ev.role, ...(ev.roles ?? [])].some((r) => /^cove/.test(r ?? '')),
@@ -242,6 +247,12 @@ export function coveOf(A) {
         const dy = Math.max(0, ev.dy ?? 0); if (dy < 12) return null;
         into(drag.pull, drag.fit * 2 ** ((dy - 12) / 40)); return A.paint(); // every 40 px down = twice as close
       }
+      if (c.whole && c.chord && ev.type === 'drag' && !ev.held && Number.isFinite(ev.x)) { // the chord circle: a finger drawn round it turns it (12.12., user: „das kann ich drehen“)
+        const L = chordLayout(box, k);
+        if (!drag) drag = { turn: c.turn ?? 0, a: turnOf(L, ev.x - (ev.dx ?? 0), ev.y - (ev.dy ?? 0)) };
+        c.turn = drag.turn + turnOf(L, ev.x, ev.y) - drag.a; return A.paint();
+      }
+      if (c.whole && c.chord && ev.type === 'drag' && Number.isFinite(ev.x)) { scrub(ev.x, ev.y); return null; } // held, then drawn: the number under the finger
       if (ev.type === 'drag' && c.whole) return null; // the whole fits the box
       if (ev.type === 'drag') { if (!drag) drag = { x: c.x ?? 0 }; c.scale = scale; c.x = Math.max(0, Math.min(line.bytes * scale - box.w, drag.x - ev.dx)); return A.paint(); }
       // wiping over a card shows its numbers (07.12., user: „kann ich beim Zoom drüber wischen noch die konkreten Zahlen daran sehen“):
@@ -258,11 +269,19 @@ export function coveOf(A) {
           c.pending = { i: pinch.card, text: `${steps > 0 ? '+' : ''}${steps * 10} GB` };
           return A.paint();
         }
-        if (ev.phase === 'end') { // together past the whole line = the whole, every cove one card · once more = back · apart = the line again
+        if (ev.phase === 'end') { // together past the whole line = the whole, every cove one card · once more = the chord circle, then closed · apart = a step back
           const was = pinch; pinch = null;
-          if (c.whole) { if (factor > 1.25) { c.whole = false; c.scale = null; c.x = 0; navigator.vibrate?.(8); return A.paint(); } if (factor < 0.8) { navigator.vibrate?.(8); return this.close(); } return null; }
-          if (c.single && factor < 0.8) { c.single = null; c.whole = true; navigator.vibrate?.(8); return A.paint(); } // alone, pinched together: the whole again
-          if (was.scale * factor < fitOf(line, box) * 0.75) { c.whole = true; navigator.vibrate?.(8); return A.paint(); }
+          if (c.whole) { // apart = a step closer, together = a step further: the line ← the whole → the chord circle → closed (12.12.)
+            const level = c.chord ? 'chord' : 'whole', next = levelAfter(level, factor);
+            if (next === level) return null;
+            navigator.vibrate?.(8);
+            if (next === 'closed') return this.close();
+            c.chord = next === 'chord';
+            if (next === 'line') { c.whole = false; c.scale = null; c.x = 0; }
+            return A.paint();
+          }
+          if (c.single && factor < 0.8) { c.single = null; c.whole = true; c.chord = false; navigator.vibrate?.(8); return A.paint(); } // alone, pinched together: the whole again
+          if (was.scale * factor < fitOf(line, box) * 0.75) { c.whole = true; c.chord = false; navigator.vibrate?.(8); return A.paint(); }
           return null;
         }
         if (c.whole) return null;
@@ -286,7 +305,7 @@ export function coveOf(A) {
       }
       if (ev.type === 'tap' && /^cove:card:\d+$/.test(ev.role ?? '')) { // a card = its takes in similar · in the whole: a cove = its cards
         const item = line.cards[Number(ev.role.split(':')[2])]?.item;
-        if (c.whole && item) { c.whole = false; const key = keyOfNow(), cards = lineOf(chosenNow(c)).cards, first = cards.findIndex((x) => !x.item.me && key(x.item) === item.id); c.scale = null; c.x = 0; if (first > 0) { const fit = fitOf(lineOf(chosenNow(c)), box); c.scale = fit; c.x = cards[first].x * fit; } navigator.vibrate?.(8); return A.paint(); }
+        if (c.whole && item) { c.whole = false; c.chord = false; const key = keyOfNow(), cards = lineOf(chosenNow(c)).cards, first = cards.findIndex((x) => !x.item.me && key(x.item) === item.id); c.scale = null; c.x = 0; if (first > 0) { const fit = fitOf(lineOf(chosenNow(c)), box); c.scale = fit; c.x = cards[first].x * fit; } navigator.vibrate?.(8); return A.paint(); }
         if (!item || item.me) return null;
         A.data.cove = null; navigator.vibrate?.(8);
         return A.lookInside?.(item.label);

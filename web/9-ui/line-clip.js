@@ -14,7 +14,7 @@
 //            strand k of a kind in a take lies on row k of that kind in the clip · a line of 200 takes = 200 parts per row,
 //            made in < 1 ms · a part cut by a take's edge may be shorter than 200 ms (the edge is not a cut by hand)
 
-import { strandsOf, lengthOf, endOf, laterBy, withStrands, wordsIn, TIMED } from './strands.js';
+import { strandsOf, lengthOf, endOf, laterBy, withStrands, wordsIn, TIMED, ownAt } from './strands.js';
 
 const made = new WeakMap(); // line → its clip: the same line gives the same take (the player and the marks know it by that)
 
@@ -62,7 +62,8 @@ export function takeAt(line, ms) {
  * same wavelet. Moved before the beginning (laterBy): the first take grows to the front. Past the end: the last take grows.
  */
 export function takesBack(line, take) {
-  const base = lineTake(line), lead = laterBy(take), bounds = base.bounds.map((b, n) => (n ? b + lead : 0));
+  // the clip's own bounds where a change moved them (16.12., strands.js follow: a part slower, faster or once more – what follows keeps together)
+  const base = lineTake(line), lead = laterBy(take), own = take.bounds?.length === base.bounds.length ? take.bounds : base.bounds, bounds = own.map((b, n) => (n ? b + lead : 0));
   const rows = strandsOf(take), end = Math.max(lengthOf(take), bounds.at(-1));
   let last = -1;
   line.takes.forEach((_, n) => { if (base.bounds[n + 1] > base.bounds[n]) last = n; });
@@ -71,7 +72,8 @@ export function takesBack(line, take) {
     const from = bounds[n], to = n === last ? end : bounds[n + 1];
     const mine = rows.map((r) => ({ kind: r.kind, parts: r.parts.flatMap((p) => {
       const a = Math.max(p.at, from), b = Math.min(endOf(p), to);
-      return b - a >= 1 ? [{ ...p, from: p.from + (a - p.at), to: p.from + (b - p.at), at: a - from }] : [];
+      const soft = p.soft ? { soft: [a > p.at ? 0 : p.soft[0], b < endOf(p) ? 0 : p.soft[1]] } : {}; // divided at a take's edge: hard there
+      return b - a >= 1 ? [{ ...p, from: ownAt(p, a), to: ownAt(p, b), at: a - from, ...soft }] : [];
     }) })).filter((r) => r.parts.length && TIMED.includes(r.kind));
     return withStrands(t, mine);
   });

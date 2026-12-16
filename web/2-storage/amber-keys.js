@@ -22,6 +22,16 @@
 //              dolphin <name>  the dolphin: one more key that ambers keys, never files. A view all ambered with it
 //                              comes back with it, so a new view all needs neither paper nor passkey at hand.
 //                              Only a dolphin lies in parts; a view all in parts = a view all under such a one.
+//            A dolphin is a holder like a device too (11.12., user: „Dolphin ist eine Zusammenfassung von schlüsseln
+//            für jeden der zu“ · „Dolphin signieren“; 1-model/dolphin.js): its 32 bytes give a view knot and a mark
+//            knot, its id is q_ + 16 chars of its name. A line `(q_<its id>)` is ambered for that view knot by anyone
+//            who knows its id and view knot – no holder of the dolphin needed – and opens for every holder of it. Outside one
+//            line, inside one per holder: a new device of mine gets the dolphin (one line) and opens what was ever
+//            ambered for it, in every sharing point (openKeys `dolphins`). A dolphin held by a dolphin = a group, a
+//            person, her devices: as deep as it goes. Its mark knot waveletmarks notes and versions like a device's.
+//            A part apart (11.12.): giveDolphin with a holder `apart: true` gives that part back as a line that
+//            travels alone (as partLine does) – it lies at another sharing point, and the dolphin joins only where
+//            both are reached.
 //            2 of 3 (user 27.11.): the dolphin in parts with three holders. With no device left, two of them
 //            give it to a new device, and with it every view all. Then new keys are made (renewKey, giveDolphin):
 //            the lost device keeps what it could open and gets no line for anything new.
@@ -52,7 +62,10 @@
 //            make the others write under a key of his, and nobody can add a holder.
 // Depends:   1-model (ambered with the paper, shares, crypto, wavelet, ids, wavelet-name, time)
 // Test:      tests/amber.test.mjs, tests/deposits.test.mjs
-// Limits:    a line = 324 B for a device, ≈ 235 B for the others (measured); ambering one for a device ≈ 0.8 ms, with
+// Limits:    a dolphin's own id opens with a pair made from its bytes: ≈ 35 ms once per dolphin and openKeys (server
+//            CPU; a phone 100–200 ms, estimate), only when a line for that id is there · nesting costs one line (324 B)
+//            and one such opening per step ·
+//            a line = 324 B for a device, ≈ 235 B for the others (measured); ambering one for a device ≈ 0.8 ms, with
 //            a secret ≈ 0.25 ms (server CPU): a renewal for 1,000 devices = one note of ≈ 0.3 MB in ≈ 0.8 s, a phone
 //            some seconds (estimate); a device finds its line there in ≈ 70 ms · a dolphin 2 of 3 = one note of
 //            ≈ 1.3 KB, a part passed on ≈ 0.3 KB · every note read (29.11., no count; newest first by the storage's time,
@@ -68,6 +81,7 @@
 
 import { newKey, keyText, keyBytes, keyName, amberViewAll, openViewAll, amberWithSecret, openWithSecret, amberForPaper, openWithPaper } from '../1-model/amber.js';
 import { splitKey, joinParts } from '../1-model/shares.js';
+import { dolphinKnots, dolphinId } from '../1-model/dolphin.js';
 import { signed, checkWitness } from '../1-model/crypto.js';
 import { readWavelet, headLine, waveletText } from '../1-model/wavelet.js';
 import { newId, writeId, uOf } from '../1-model/ids.js';
@@ -121,20 +135,26 @@ async function openersOf({ device = null, viewKnotPrivate = null, paper = null, 
   return out;
 }
 
-/** The lines that give one key (or dolphin) to these holders, whole and/or in parts. */
-async function linesFor(kind, name, key, since, whole, parts) {
+/**
+ * The lines that give one key (or dolphin) to these holders, whole and/or in parts. A part whose holder says
+ * `apart: true` (11.12.) is no line of the note: it goes into `apart` as a line that travels alone (partLine's form),
+ * for the caller to lay somewhere else – at another sharing point, on a stick, in a hello back. Each part still
+ * needs its own holder, unless it lies apart: two parts for one device are two things only where they lie apart.
+ */
+async function linesFor(kind, name, key, since, whole, parts, apart = null) {
   const lines = [];
   for (const h of whole) {
     const head = `${kind} ${name}`;
     lines.push(`((${head}) (${await toOf(h)}) (ambered ${await amberFor(h, key, head)}))'t(${since})`);
   }
   if (parts?.holders?.length) {
-    const to = await Promise.all(parts.holders.map(toOf));
-    if (new Set(to).size !== to.length) throw new Error('each part needs its own holder');
+    const to = await Promise.all(parts.holders.map(toOf)), together = to.filter((_, i) => !parts.holders[i].apart);
+    if (new Set(together).size !== together.length) throw new Error('each part needs its own holder');
     const split = splitKey(key, { need: parts.need ?? 2, of: to.length });
     for (const [i, p] of split.entries()) {
-      const head = `part ${name} ${p.x} ${p.need} ${p.of}`;
-      lines.push(`((${head}) (${to[i]}) (ambered ${await amberFor(parts.holders[i], p.part, head)}))'t(${since})`);
+      const head = `part ${name} ${p.x} ${p.need} ${p.of}`, line = `((${head}) (${to[i]}) (ambered ${await amberFor(parts.holders[i], p.part, head)}))`;
+      if (parts.holders[i].apart && apart) apart.push({ to: to[i], x: p.x, line });
+      else lines.push(`${line}'t(${since})`);
     }
   }
   return lines;
@@ -168,13 +188,18 @@ export async function giveKeys({ store, signer, keys, devices = [], paper = null
 /**
  * Signer: a dolphin – whole for `holders` (her own devices: they amber new view alls with it), in parts for
  * parts.holders (2 of 3: the paper, the moon, a trusted person, a passkey …). View alls come under it with
- * giveKeys / renewKey({ holders: [{ dolphin: key }] }). → { path, name, key }
+ * giveKeys / renewKey({ holders: [{ dolphin: key }] }), or are ambered for its view knot by anyone
+ * (devices: [holderOf(knots)], 1-model/dolphin.js). A part holder with `apart: true`: its line is given back, not
+ * written. at (ms): since when this dolphin swims – the time each of its lines carries, alike in every sharing point
+ * and for every holder (as a key line carries since when its key writes); none = now, a dolphin made here.
+ * → { path (null when every line lies apart), name, key, apart?: [{ to, x, line }] }
  */
-export async function giveDolphin({ store, signer, dolphin = newKey(), holders = [], parts = null, now = Date.now() }) {
+export async function giveDolphin({ store, signer, dolphin = newKey(), holders = [], parts = null, at = null, now = Date.now() }) {
   if (!holders.length && !parts?.holders?.length) throw new Error('a dolphin needs a holder');
-  const key = raw(dolphin), name = await keyName(key);
-  const lines = await linesFor('dolphin', name, key, timeLabel(seconds(now)), holders, parts);
-  return { path: await writeNote({ store, signer, lines, now }), name, key };
+  const key = raw(dolphin), name = await keyName(key), apart = [];
+  const lines = await linesFor('dolphin', name, key, timeLabel(seconds(at ?? now)), holders, parts, apart);
+  const path = lines.length ? await writeNote({ store, signer, lines, now }) : null; // every part apart: no note here
+  return apart.length ? { path, name, key, apart } : { path, name, key };
 }
 
 /**
@@ -211,7 +236,7 @@ export async function keyNotes({ store, signers, members = null }) {
       const text = dec.decode(await store.read(f.path)), wavelet = readWavelet(text), q = wavelet.head.id?.q;
       const z = signers?.[q] ?? members?.[q];
       if (!z || !(await checkWitness(z, text))) continue; // anyone who may add could put a note here
-      const all = wavelet.rows.map((r) => ({ l: readLine(r.text), at: msOf(r.time) })).filter((x) => x.l && x.at != null).map(({ l, at }) => ({ ...l, at, by: q }));
+      const all = wavelet.rows.map((r) => ({ l: readLine(r.text), at: msOf(r.time) })).filter((x) => x.l && x.at != null).map(({ l, at }) => ({ ...l, at, by: q, z, person: wavelet.head.id?.n ?? null }));
       const lines = signers?.[q] ? all : all.filter((l) => l.kind === 'amber' || l.kind === 'key').map((l) => (l.kind === 'key' ? { ...l, passed: true } : l));
       out.push({ path: f.path, by: wavelet.head.id.q, written: msOf(wavelet.head["'t"]) ?? 0, lines });
     } catch { /* not a key note */ }
@@ -231,7 +256,7 @@ function timesOf(notes) {
 /** The names that are dolphins: given as one, whole or in parts, or holding a line. */
 function dolphinNames(notes) {
   const out = new Set();
-  for (const n of notes) for (const l of n.lines) { if (l.kind === 'dolphin' || l.kind === 'part') out.add(l.name); if (l.to.startsWith('dolphin ')) out.add(l.to.slice(6)); }
+  for (const n of notes) for (const l of n.lines) { if (l.kind === 'dolphin' || l.kind === 'part') out.add(l.name); if (l.to.startsWith('dolphin ')) out.add(l.to.slice('dolphin '.length)); } // 11.12.: the name after the word (it cut after 6 chars, the length of the earlier word)
   return out;
 }
 
@@ -262,28 +287,41 @@ async function joined(name, parts) {
  * A holder takes every key ambered for her: a device (device: its q_, viewKnotPrivate: its private view knot), the paper
  * password, secrets: [{ passkey | thing: <26>, secret }], and parts: [{ name, x, need, of, part }] others passed on.
  * What opens may open more: the dolphin opens the lines it holds, its parts join when `need` of one split are there.
+ * A dolphin opens two kinds of lines (11.12.): `(dolphin <name>)` – keys its holders laid under it – and `(q_…)` with
+ * its own id (dolphin.js dolphinId) – keys anyone ambered for its view knot, as for a device. So dolphins nest: a
+ * dolphin given to another dolphin's id opens for every holder of that one, however deep (a group → a person → her
+ * device). dolphins: [key] = dolphins this holder keeps already (her own, on each of her devices).
  * members: { q_: z_ } whose notes count for views and for keys they pass on (passKey). → { keys: [{ name, key, at }] oldest first (for AmberedStore),
  *     missing: [{ name, at }], dolphins: [{ name, key }], views: [{ name, key, at, by }] (never among keys: no group
  *     store writes under a view),
- *     parts: [{ name, x, need, of, part }] (what these holders opened; alone they are no key) }
+ *     parts: [{ name, x, need, of, part }] (what these holders opened; alone they are no key),
+ *     gave: [{ name, key, by (q_), z (the writer's mark knot, the one its waveletmark was checked with), to (the
+ *       holder of the line that opened it: this device's q_, 'paper', …), person (n_, as the writer says – never
+ *       proof), at (since when it swims, as its line says) }] the dolphins that came whole by a line – never the
+ *       ones the holder kept already (`dolphins: kept`) }
  * missing = view alls the signers gave that this holder cannot open: newer than her newest = she is out, or her
  * line has not come yet (hello again); older = she came in later and reads from then on.
  */
-export async function openKeys({ store, signers, members = null, device = null, viewKnotPrivate = null, paper = null, secrets = [], parts = [] }) {
+export async function openKeys({ store, signers, members = null, device = null, viewKnotPrivate = null, paper = null, secrets = [], parts = [], dolphins: kept = [] }) {
   const notes = await keyNotes({ store, signers, members }), at = timesOf(notes);
   const openers = await openersOf({ device, viewKnotPrivate, paper, secrets });
   const lines = notes.flatMap((n) => n.lines), tried = new Set();
-  const keys = new Map(), dolphins = new Map(), views = new Map(), opened = [], atHand = new Map(), joinedAt = new Map();
+  const keys = new Map(), dolphins = new Map(), views = new Map(), opened = [], atHand = new Map(), joinedAt = new Map(), gave = [];
   const hold = (p) => atHand.set(p.name, [...(atHand.get(p.name) ?? []), p]);
   parts.forEach(hold);
   const take = async (l, key) => { // opened or joined: only what carries the name it claims counts
     if ((await keyName(key)) !== l.name) return false;
     if (l.kind === 'key') { keys.set(l.name, { name: l.name, key, at: at.get(l.name) }); return true; }
     if (l.kind === 'amber') { views.set(l.name, { name: l.name, key, at: l.at, by: l.by }); return true; }
+    if (dolphins.has(l.name)) return false;
     dolphins.set(l.name, { name: l.name, key });
-    openers.set(`dolphin ${l.name}`, (ambered, label) => openWithSecret(ambered, key, label));
+    if (l.by) gave.push({ name: l.name, key, by: l.by, z: l.z ?? null, to: l.to, person: l.person ?? null, at: l.at }); // came whole by a line: whose device wrote it (its mark knot z_, checked), and for which holder – the caller decides what that is worth
+    openers.set(`dolphin ${l.name}`, (ambered, label) => openWithSecret(ambered, key, label)); // keys laid under it (its amber knot)
+    let knots = null; // keys ambered for it (its view knot, 11.12.): made at the first line for its id, ≈ 35 ms, a phone 100–200 ms
+    openers.set(dolphinId(l.name), async (ambered) => openViewAll((knots ??= await dolphinKnots(key)).viewKnot.privateKey, ambered));
     return true;
   };
+  for (const k of kept) { const key = raw(k); await take({ kind: 'dolphin', name: await keyName(key) }, key); } // dolphins this holder keeps: their lines open here, with no line of the dolphin itself in this sharing point
   for (let more = true; more;) {
     more = false;
     for (const l of lines) {
@@ -310,6 +348,7 @@ export async function openKeys({ store, signers, members = null, device = null, 
     dolphins: [...dolphins.values()].sort((a, b) => (a.name < b.name ? -1 : 1)),
     views: [...views.values()].sort(byTime),
     parts: opened,
+    gave,
   };
 }
 
@@ -358,6 +397,7 @@ export async function renewAfterLoss({ store, signer, signers, device, keys = []
 /** Where every key and dolphin lies → Map(name → { name, at, devices, paper, passkeys, things, dolphins, parts }). */
 function held(notes, signers) {
   const out = new Map(), ordered = [...notes].sort((a, b) => a.written - b.written || (a.path < b.path ? -1 : 1));
+  const byId = new Map([...dolphinNames(notes)].map((name) => [dolphinId(name), name])); // 11.12.: a line for a dolphin's id is held by that dolphin
   for (const n of ordered) {
     const splits = new Map();
     for (const l of n.lines) {
@@ -370,6 +410,7 @@ function held(notes, signers) {
         if (!splits.has(id)) { splits.set(id, { need: l.need, of: l.of, held: [] }); d.parts.push(splits.get(id)); }
         splits.get(id).held[l.x - 1] = l.to;
       } else if (l.to === 'paper') d.paper = true;
+      else if (l.to.startsWith('q_') && byId.has(l.to) && byId.get(l.to) !== l.name) d.dolphins.add(byId.get(l.to));
       else if (l.to.startsWith('q_')) d.devices.add(l.to);
       else d[`${l.to.slice(0, l.to.indexOf(' '))}s`].add(l.to.slice(l.to.indexOf(' ') + 1));
     }
@@ -389,14 +430,16 @@ const away = (d) => d.paper || d.passkeys.length > 0 || d.things.length > 0 || d
 /**
  * Where each view all can still be opened → [{ name, at, devices: [q_…], signers: n, paper, passkeys: [<26>],
  * things: [<26>], dolphins: [name], safe }], oldest first.
- * safe = a signer's device holds it and it comes back without any device: by the paper, a passkey, a thing, or a
- * dolphin that itself comes back so (dolphins()). A key that is not safe is one lost phone away from wavelets nobody
- * opens again.
+ * safe = a signer's device holds it – itself or through a dolphin it holds – and it comes back without any device:
+ * by the paper, a passkey, a thing, or a dolphin that itself comes back so (dolphins()). A key that is not safe is
+ * one lost phone away from wavelets nobody opens again. dolphins: by name, whether the line was laid under the
+ * dolphin or ambered for its id.
  */
 export async function deposits({ store, signers }) {
   const notes = await keyNotes({ store, signers }), all = held(notes, signers), keys = timesOf(notes);
+  const under = (d, is) => d.dolphins.some((s) => all.has(s) && is(all.get(s)));
   return sorted([...all.values()].filter((d) => keys.has(d.name)).map((d) => ({ ...d, at: keys.get(d.name) }))).map((d) =>
-    ({ ...where(d), dolphins: d.dolphins, safe: d.signers > 0 && (away(d) || d.dolphins.some((s) => all.has(s) && away(all.get(s)))) }));
+    ({ ...where(d), dolphins: d.dolphins, safe: (d.signers > 0 || under(d, (x) => x.signers > 0)) && (away(d) || under(d, away)) })); // 11.12.: held by a signer's device through a dolphin counts too
 }
 
 /**
