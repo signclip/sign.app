@@ -31,10 +31,11 @@ const textOf = (bytes) => (typeof bytes === 'string' ? bytes : dec.decode(bytes)
  * build(): → Promise(index), reads every sharing point (buildIndex) · name: the own store's name in the index ·
  * first: an index to begin with (empty: the start does not wait for the first build; what is written meanwhile is
  * found in it at once) · onIndex(index, { all }): the index is current again – a build came in (all: true), or
- * reindex() after own writes (all: false).
+ * reindex() after own writes (all: false) · onChange(path): a wavelet was written, removed or moved here (17.12.: the
+ * tables follow its folder, tables.js followFolders).
  * → { index, follow(store), reindex({ all }), building }
  */
-export function followIndex({ build, name = 'own', first = null, onIndex = () => {} }) {
+export function followIndex({ build, name = 'own', first = null, onIndex = () => {}, onChange = () => {} }) {
   let index = first, stale = true, building = null, again = false, started = 0;
   let recent = []; // [{ file: { path, text? }, at: builds started when it was written }]
   let adding = Promise.resolve(); // own wavelets on their way into the index, one after another
@@ -79,9 +80,10 @@ export function followIndex({ build, name = 'own', first = null, onIndex = () =>
      */
     follow(store) {
       const write = store.write.bind(store), remove = store.remove.bind(store), move = store.move?.bind(store);
-      store.write = async (path, bytes) => { await write(path, bytes); await wrote(path, bytes); };
-      store.remove = async (path) => { await remove(path); if (!path.startsWith(PARTS)) stale = true; };
-      if (move) store.move = async (from, to) => { await move(from, to); stale = true; };
+      const told = (...paths) => { for (const p of paths) if (!p.startsWith(PARTS)) { try { onChange(p); } catch { /* a listener's trouble stays its own */ } } };
+      store.write = async (path, bytes) => { await write(path, bytes); await wrote(path, bytes); told(path); };
+      store.remove = async (path) => { await remove(path); if (!path.startsWith(PARTS)) stale = true; told(path); };
+      if (move) store.move = async (from, to) => { await move(from, to); stale = true; told(from, to); };
       return store;
     },
     /**

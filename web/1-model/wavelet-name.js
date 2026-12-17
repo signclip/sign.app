@@ -18,7 +18,10 @@ const bytes = (s) => new TextEncoder().encode(s).length;
 const clean = (s) => String(s).replace(NAME_FORBIDDEN, ' ').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
 
 /** Context text → its words, flat, each once, in order. Meta and times are left out. */
-export function flatWords(contextText) {
+export function flatWords(contextText) { return nodeWords(parse(contextText)); }
+
+/** Parsed nodes (a context, or one chip of it) → their words, flat, each once, in order (17.12.: a chip's words with its own 't( )). */
+export function nodeWords(nodes) {
   const words = [];
   const walk = (list) => {
     for (const n of list) {
@@ -29,7 +32,7 @@ export function flatWords(contextText) {
       else if (n.items) walk(n.items);
     }
   };
-  walk(parse(contextText));
+  walk(nodes);
   return [...new Set(words.map(clean).filter(Boolean))];
 }
 
