@@ -83,7 +83,7 @@ import { webdavUrl } from '../2-storage/nextcloud.js';
 import { newSource } from '../1-model/ids.js';
 import { pocket } from './pocket.js';
 import { mineSource } from './cove-app.js';
-import { writeFlowDays } from '../2-storage/flow-count.js';
+import { writeFlowDays, writeFlowChains } from '../2-storage/flow-count.js';
 
 
 
@@ -225,6 +225,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     await firstLoad; // the rules come with the list (26.11.: it loads beside the start)
     if (s.running) return [];
     for (const sp of s.open.values()) { const base = sp?.store?.where && sp.store.fjord ? sp.store : null; if (base) await writeFlowDays(base, base.where, device).catch(() => 0); } // 05.12.: a Nextcloud keeps its streams to itself – my counts of the days gone by land there for atlas
+    await writeFlowChains(own, { device, person: person?.id, markKnot: amberWith, labels: new Map([...s.open.values()].filter((sp) => sp?.store?.where).map((sp) => [sp.store.where, sp.entry?.label ?? sp.store.where])) }).catch(() => 0); // 17.12.: every day gone by as a chain in my LocalStorage, for good; the index reads it
     const rules = only == null ? dueRules(s.rules, s.last) : s.rules.filter((r) => r.to === only || r.from === only);
     if (!rules.length) return [];
     s.running = true;
@@ -689,7 +690,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   const { coveOf, keyOfAccount, atlasCount, newGroup, showIndex, indexCards, showAccounts, accountCards, showGroups, groupCards, addToGroup, givenCount, given: givenN } = accountPart(ctx, { words, onLookAll, project });
   // cove (05.12., cove-app.js): a card zoomed together = cove where similar lies – every sharing point I reach; the moon on its tide's card = every account of its coves
   const openCoveAll = async () => { show(false); navigator.vibrate?.(8); return onCove({ kind: 'all', title: project?.label || 'Sign', ...await coveOf() }); };
-  const openCoveAt = async (n) => (ctx.moon && n === s.moonN ? openCoveAll() : (show(false), navigator.vibrate?.(8), onCove(await mineSource(s.open, person.label))));
+  const openCoveAt = async (n) => (ctx.moon && n === s.moonN ? openCoveAll() : (show(false), navigator.vibrate?.(8), onCove(await mineSource(s.open, person.label, own))));
   ctx.withPaper = async (word, thoughts = null) => { const r = await amber.withPaper(word, thoughts); if (r.opened.length) { showSources(); navigator.vibrate?.(8); } return r; }; // ← paste of the paper password (share-add.js)
   ctx.keyOfAccount = (user) => keyOfAccount(ctx.atlas, user); // the moon's welcome of a known person's next device (share-group.js): her view all, if she gave it
   ctx.showIndex = showIndex;

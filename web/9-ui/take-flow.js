@@ -318,9 +318,10 @@ export function takeFlow(A) {
     // strands taken over from a result (21.11.): each kept by reference, per strand; the text only while it was not changed
     const from = fixed.from;
     const keep = from ? from.kinds.filter((k) => k !== 'x' || fixed.typed === from.text) : [], kept = (k) => keep.includes(k);
+    const cell = here.now?.() ?? null; // where it was taken: in the chain (o_) and on the line (17.12., the sense rows)
     let saved;
     try {
-      saved = await saveTake({ device: A.device, person: A.person, store: A.store, cell: here.now?.() ?? null, now: began, lengthMs, context: kept('x') ? '' : context,
+      saved = await saveTake({ device: A.device, person: A.person, store: A.store, cell, now: began, lengthMs, context: kept('x') ? '' : context,
         video: on.v && !kept('v') ? video : null, picture: on.v && !kept('v') ? picture : null, audio: on.a && !kept('a') ? audio : null, markKnot: await amberKey(), wake: on.v && video && !kept('v') ? wake : null,
         ...(from && keep.length ? { onto: from.path, ontoStore: from.store, keep } : {}) });
     } catch (err) { // off the line again; a take that runs meanwhile goes on; its word comes back while nothing else changed – to be signed again
@@ -330,7 +331,7 @@ export function takeFlow(A) {
       return A.shake('button');
     }
     const thumb = wake ? URL.createObjectURL(new Blob([wake], { type: 'image/jpeg' })) : null;
-    const take = { id: saved.chain.path, ms: lengthMs, t: began, context, kinds: Object.keys(on).filter((k) => on[k]), thumb };
+    const take = { id: saved.chain.path, ms: lengthMs, t: began, context, kinds: Object.keys(on).filter((k) => on[k]), thumb, dune: cell, who: A.person?.label ?? null };
     if (thumb) A.data.thumbs[take.id] = thumb;
     A.dispatch({ type: 'took', take, replace: fixed.pending }); // where the one kept lies; the button's picture went already (fix)
     // the series in the chain: the first take of a line is its own chain; the next ones lay onto the line (add-line.js).
@@ -471,7 +472,7 @@ export function takeFlow(A) {
           onto: from.path, ontoStore: store, keep: (e.kinds ?? ['v', 'a']).filter((k) => k !== 'x'), markKnot: await amberKey() });
         const id = saved.chain.path;
         if (e.thumb) A.data.thumbs[id] = e.thumb;
-        made.push({ id, ms: e.ms ?? 0, t: Date.now(), context, kinds: e.kinds ?? ['v', 'a', 'x'] });
+        made.push({ id, ms: e.ms ?? 0, t: Date.now(), context, kinds: e.kinds ?? ['v', 'a', 'x'], dune: e.dune ?? null, who: e.person || null }); // where it was taken, who is in it: theirs (17.12.)
       } catch (err) { console.warn('into line', err); }
     }
     if (!made.length) { A.shake('button'); return 0; }

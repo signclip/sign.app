@@ -26,7 +26,7 @@
 //            A take with free strands keeps `of`: the kinds it held before – plain again only with all of them.
 //            A part's edges may be soft (15.12.): part.soft = [in, out] ms – softEdge sets it, showsAt and nowOf().level
 //            say how much of the part shows or sounds at a moment; a cut stays hard, each side keeps its own edge.
-// Limits:    any number of strands and parts · a part is ≥ MIN_PART_MS (200 ms) · a soft edge 60 ms … 3 s, kept in the
+// Limits:    any number of strands and parts · a part is ≥ MIN_PART_MS (33 ms, one frame) · a soft edge 60 ms … 3 s, kept in the
 //            lines on the device, not yet written into the chain · times in whole ms (a frame at 60
 //            pictures a second = 16.7 ms) · a picture without length (a photo) has no part: it stays a take of its own.
 
@@ -185,7 +185,7 @@ const divide = (s, j, ms) => { // the cut is hard: the left piece keeps how the 
   s.parts.splice(j, 1, { ...p, to: src, ...(p.soft ? { soft: [a, 0] } : {}) }, { ...p, from: src, at: ms, ...(p.soft ? { soft: [0, b] } : {}) });
 };
 
-/** Strand i cut at ms: the part there becomes two, every other strand stays whole. Too near an edge (< 200 ms): nothing. */
+/** Strand i cut at ms: the part there becomes two, every other strand stays whole. Nearer an edge than one frame (33 ms): nothing. */
 export function cutStrand(take, i, ms) {
   return edit(take, (strands) => {
     const s = strands[i], j = partAt(s, ms);
@@ -409,13 +409,14 @@ export function addStrand(take, kind, part, at = 0) {
 
 /**
  * Strand i shows from ms on (a second picture behind the first): it and the first strand of its kind exchange what
- * lies from ms on, both cut there. Tapped again further on, they exchange back. An edge nearer than 200 ms is the moment.
+ * lies from ms on, both cut there. Tapped again further on, they exchange back. An edge nearer than `near` ms is the moment
+ * (the caller gives what 14 px are at its scale; one frame when it gives nothing).
  */
-export function frontFrom(take, i, ms) {
+export function frontFrom(take, i, ms, near = MIN_PART_MS) {
   return edit(take, (strands) => {
     const s = strands[i], f = strands.findIndex((x) => x.kind === s?.kind);
     if (!s || f < 0 || f === i) return false;
-    const edges = [strands[f], s].flatMap((x) => x.parts.flatMap((p) => [p.at, endOf(p)])).filter((e) => Math.abs(e - ms) < MIN_PART_MS).sort((a, b) => Math.abs(a - ms) - Math.abs(b - ms));
+    const edges = [strands[f], s].flatMap((x) => x.parts.flatMap((p) => [p.at, endOf(p)])).filter((e) => Math.abs(e - ms) < near).sort((a, b) => Math.abs(a - ms) - Math.abs(b - ms));
     const at = edges[0] ?? ms;
     for (const x of [strands[f], s]) { const j = partAt(x, at); if (j >= 0 && at > x.parts[j].at) divide(x, j, at); }
     const head = (x) => x.parts.filter((p) => p.at < at), tail = (x) => x.parts.filter((p) => p.at >= at);

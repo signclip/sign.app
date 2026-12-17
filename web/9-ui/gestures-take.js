@@ -641,6 +641,7 @@ export function gesturesOf(A) {
       growing = null; A.data.growing = 0;
       if (!opens) return A.paint();
       navigator.vibrate?.(10); A.player.pause();
+      learnSenses();
       return A.dispatch({ type: 'full', on: true });
     }
     const byLine = L && Math.abs(ev.centre.y - L.button.y) < 50 * L.k && !inside(L, ev.centre.x, ev.centre.y);
@@ -749,7 +750,7 @@ export function gesturesOf(A) {
     if (A.calm && (A.calm.setting || (emptyButton && !lineOn && !wide && !zooming && A.st.wide < 0.02)) && A.calm.pinch(ev)) return null; // the empty button: its two times (calm.js)
     if (onButton && count(A.st) && (!live(A.st) || lineOn)) { // the button holds a take: it opens as its clip · a line chosen: the line does
       // open, both fingers on one side of the mark (20.11.): finer or coarser in time; on both sides: cut or close
-      const at = ev.at ?? [], oneSide = A.st.wide > 0.5 && !wide?.parting && !wide?.fresh && at.length === 2 && (at[0].x - L.button.x) * (at[1].x - L.button.x) > 0; // while it opens it only opens (15.12.: a chosen line's button glides to the middle meanwhile, both fingers end on one side)
+      const at = ev.at ?? [], oneSide = A.st.wide > 0.5 && !wide?.parting && !wide?.fresh && (ev.pad || (at.length === 2 && (at[0].x - L.button.x) * (at[1].x - L.button.x) > 0)); // a trackpad's pinch (touch.js, 17.12.) zooms, it never cuts // while it opens it only opens (15.12.: a chosen line's button glides to the middle meanwhile, both fingers end on one side)
       if (oneSide || zooming) {
         if (ev.phase === 'move') { zooming ??= A.st.wideZoom ?? 1; return A.dispatch({ type: 'wide', spread: A.st.wide, zoom: Math.max(0.25, Math.min(40, zooming * ev.scale)) }); }
         zooming = null;
@@ -979,11 +980,36 @@ export function gesturesOf(A) {
     if (!strandsOf(next).length) return closeWide(); // nothing in time is left of it
     return A.player.show(next, A.st.wideMs);
   }
+  /** How many ms 2 × CATCH_PX (14 px) are on the timeline now: an edge that near is the moment meant (17.12.). */
+  const nearMs = (take) => (2 * CATCH_PX) / timeline(A.L, take, 0, A.st.wideZoom ?? 1).px;
+  /**
+   * The takes of my lines learn their dune and their someone from the index (17.12.), where they carry neither yet: the head
+   * of their chain says where it was taken (o_) and who took it (@). A take of someone else carries its own (intoLine).
+   */
+  function learnSenses() {
+    let changed = false;
+    const lines = A.st.lines.map((l) => {
+      let any = false;
+      const takes = l.takes.map((t) => {
+        if ('dune' in t || 'who' in t) return t;
+        const h = A.chainAt?.(t.id)?.head;
+        if (!h) return t;
+        any = true;
+        return { ...t, dune: h.id?.o ?? null, who: h['@'] ?? null };
+      });
+      if (!any) return l;
+      changed = true;
+      return { ...l, takes };
+    });
+    if (!changed) return;
+    A.dispatch({ type: 'lines', lines });
+    A.keepLines?.();
+  }
   /** An arc behind the first tapped: that picture shows from the mark on (the clip closed: from the beginning). Sounds sound together. */
   function frontStrand(i) {
     const take = takeNow(), s = strandsOf(take)[i], at = A.st.wide > 0.5 ? A.st.wideMs : 0;
     if (!s) return null;
-    const next = s.kind === 'v' ? frontFrom(take, i, at) : take;
+    const next = s.kind === 'v' ? frontFrom(take, i, at, nearMs(take)) : take;
     if (next === take) return A.shake('button');
     navigator.vibrate?.(10);
     setTake(next, { save: true });
@@ -1039,7 +1065,7 @@ export function gesturesOf(A) {
       const at = nowOf(take, A.st.wideMs), behindIt = at.vs[1];
       if (!behindIt || ev.x >= L.cx) return A.player.playing ? A.player.pause() : runTrue();
       navigator.vibrate?.(10);
-      setTake(frontFrom(take, behindIt.i, A.st.wideMs), { save: true });
+      setTake(frontFrom(take, behindIt.i, A.st.wideMs, nearMs(take)), { save: true });
       return A.player.show(takeNow(), A.st.wideMs);
     }
     if (r === 'strand:v' || r === 'strand:a' || r.startsWith('behind:')) {
@@ -1077,7 +1103,7 @@ export function gesturesOf(A) {
       return A.player.playing ? null : A.player.show(takeNow(), A.st.wideMs);
     }
     if (ev.type === 'tap') { // the tapped moment comes under the mark
-      if (!(row != null || r === 'row:x' || r === 'ruler')) return null;
+      if (!(row != null || r === 'row:x' || r === 'ruler' || r === 'row:dune' || r === 'row:who')) return null;
       const M = measure(L, take, A.st.wideMs, zoom, by), ms = caughtAt(M, take, M.ms(ev.x));
       A.player.pause(); showLines(take, ms);
       return A.dispatch({ type: 'wide', spread: A.st.wide, ms });
@@ -1218,7 +1244,7 @@ export function gesturesOf(A) {
   }
   /** A sense tapped: the lines are laid by it – time, or the context when a word of it has a time; dune and who are ahead. */
   function laidBy(sense, take) {
-    if (sense === 'time' || (sense === 'context' && stepsOf(take, 'context'))) { navigator.vibrate?.(8); return A.dispatch({ type: 'full', on: true, by: sense === A.st.fullBy && sense !== 'time' ? 'time' : sense }); }
+    if (sense === 'time' || stepsOf(take, sense)) { /* by context, by dune, by who (17.12.): as soon as there is something to step by */ navigator.vibrate?.(8); return A.dispatch({ type: 'full', on: true, by: sense === A.st.fullBy && sense !== 'time' ? 'time' : sense }); }
     return A.shake('button');
   }
   /**
@@ -1314,7 +1340,7 @@ export function gesturesOf(A) {
       navigator.vibrate?.(8);
       return A.dispatch({ type: 'full', on: false });
     }
-    const oneSide = at.length === 2 && (at[0].x - L.button.x) * (at[1].x - L.button.x) > 0;
+    const oneSide = ev.pad || (at.length === 2 && (at[0].x - L.button.x) * (at[1].x - L.button.x) > 0); // a trackpad's pinch zooms (17.12.)
     if (oneSide || zooming != null) { // finer or coarser: what lies at the mark stays there
       if (ev.phase === 'move') { zooming ??= A.st.wideZoom ?? 1; return A.dispatch({ type: 'wide', spread: A.st.wide, zoom: Math.max(0.25, Math.min(40, zooming * ev.scale)) }); }
       zooming = null;

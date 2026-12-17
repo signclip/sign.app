@@ -8,15 +8,18 @@
 // In / out:  xsOf(take) · addX(take) · dropX(take, k) · spanAt(take, k, ms) → j | -1 · spanAdd(take, k, from, to) →
 //            { take, j } · spanText(take, k, j, text) · spanDrop(take, k, j) · spanEdge(take, k, j, side, ms) ·
 //            xsFrom(tiers) → xs (from 1-model/eaf.js fromEaf: every tier a strand) · every change gives a new take, the
-//            same one when nothing changed
-// Depends:   strands.js (lengthOf)
+//            same one when nothing changed · overAt(take, ms) → [text] what is written at that moment, shown over the
+//            picture (player.js) and in the film (film.js): the words of the :x row first, then each further strand
+// Depends:   strands.js (lengthOf, wordsIn)
 // Test:      tests/x-strands.test.mjs
-// Limits:    as many further strands as wanted · a span ≥ MIN_SPAN (100 ms, what a finger draws less is a tap), inside the take, never over another span of its
+// Limits:    as many further strands as wanted · a span ≥ MIN_SPAN (33 ms, one frame; a tap is told by the finger's way, swipe.js TAP_PX 10 px), inside the take, never over another span of its
 //            strand · kept in the lines on the device; written into the chain: ahead (TODO line · gestures)
 
-import { lengthOf } from './strands.js';
+import { lengthOf, wordsIn } from './strands.js';
 
-export const MOST = Infinity, MIN_SPAN = 100; // as many :x strands as wanted (16.12., „löse Beschränkungen“) · a span ≥ 100 ms: a finger draws less as a tap
+export const MOST = Infinity, MIN_SPAN = 33; // as many :x strands as wanted (16.12., „löse Beschränkungen“) · a span ≥ one frame (17.12.; was 100 ms)
+/** A word with a beginning and without an end stands this long over the picture (ms). */
+const WORD_MS = 500;
 export const xsOf = (take) => take?.xs ?? [];
 const set = (take, xs) => (xs.length ? { ...take, xs } : (({ xs: _x, ...rest }) => rest)(take));
 const sorted = (spans) => [...spans].sort((a, b) => a.from - b.from);
@@ -74,4 +77,15 @@ export function xsFrom(tiers) {
     out.push(...(rows.length ? rows : [[]]));
   }
   return out;
+}
+
+/**
+ * What is written at the moment ms, as text over the picture (17.12., Snap „text over the picture“): one line for the
+ * words of the :x row that stand there (said or typed with a time), then one line for each further strand whose span
+ * holds ms. Words of the whole take (without a time) are its context and stay off the picture. → [text], top first
+ */
+export function overAt(take, ms) {
+  const said = wordsIn(take).filter((w) => w.from != null && ms >= w.from && ms < Math.max(w.to ?? w.from, w.from + WORD_MS)).map((w) => w.text).join(' ').trim();
+  const spans = xsOf(take).map((row) => row.find((s) => ms >= s.from && ms < s.to)?.text ?? '').filter(Boolean);
+  return [said, ...spans].filter(Boolean);
 }

@@ -6,7 +6,12 @@
 //                                     gateway-store.js call countFlow at every transfer
 //              its copies            a sharing point → another (routes.js copyRoute calls countCopy): the line between
 //                                     two cards; its bytes are in the reads and writes too, a copy only names the way
-//            Kept in pocket per hour for 31 days, then by the day for as long as the pocket holds (11.12.). A Nextcloud tells its fjord, its streams it keeps to itself, so a day gone by
+//            Kept in pocket per hour for 31 days (11.12.). Every day gone by lands for good as one chain in this
+//            device's LocalStorage (17.12., user: „Sollen dauerhaft in einer Chain und Index gespeichert“):
+//              chain/<YYYY.MM>/(flow)'t(<YYYY.MM.DD>)!(u_…).chain.sign   the form: 1-model/flow-line.js
+//            each day's chain builds on the day before ({:chain.1}), so all days are one chain; the index reads it like
+//            every chain (3-index/index.js flows). A day that is in its chain leaves pocket after 31 days; flowsIn()
+//            reads pocket where it has the day and the chain for every day before. A Nextcloud tells its fjord, its streams it keeps to itself, so a day gone by
 //            lands in the sharing point itself as one empty wavelet whose name says the day's sums of this device:
 //              .flow/<YYYY-MM-DD>.<device>~<in>~<out>~<reads>~<writes>
 //            atlas finds the names in the listing it makes anyway (3-index/atlas.js): no wavelet opened, written once.
@@ -15,8 +20,9 @@
 //                                 this device's LocalStorage under .touched/ (keepTouchedIn; before that in memory)
 // Depends:   memory.js (ExistsError, MissingError), touched.js, 9-ui/pocket.js (the browser's small key store; in Node a map)
 // Test:      tests/cove.test.mjs
-// Limits:    the hours of 31 days in pocket, one entry per active hour and way (≈ 40 B), older ones one per day and way:
-//            three ways a year ≈ 44 KB · a day in a sharing point = one name per
+// Limits:    the hours of 31 days in pocket, one entry per active hour and way (≈ 40 B); a day older than that stays
+//            in pocket only until its chain is written · a day's chain ≈ 70–110 B per line, a year ≈ 365 wavelets ·
+//            a day is chained when the app runs its upkeep after it · a day in a sharing point = one name per
 //            device · a day is written when the device runs again after it · the hours of a Nextcloud reach the moon
 //            as days (atlas), the hours stay on this device · the wavelets touched: as many as LocalStorage holds, written at
 //            most every 5 s, only what this device read and wrote · a part is removed, then written: a stop in between
@@ -25,6 +31,10 @@
 import { ExistsError, MissingError } from './memory.js';
 import { touchedOf, dayNo } from './touched.js';
 import { pocket } from '../9-ui/pocket.js';
+import { newId, writeId } from '../1-model/ids.js';
+import { signed } from '../1-model/crypto.js';
+import { buildName } from '../1-model/wavelet-name.js';
+import { flowChainText, readFlowLines, isFlowName, dayLabel, FLOW_WORD } from '../1-model/flow-line.js';
 
 export const KEEP_DAYS = 31, FLOW_DIR = '.flow/', KEY = 'sign.flow', ME = 'me', TOUCH_DIR = '.touched/', TOUCH_EVERY_MS = 5_000;
 export const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -36,13 +46,14 @@ let mem = null;
 function load() {
   if (mem) return mem;
   mem = pocket.json(KEY, null);
-  mem = mem && typeof mem === 'object' && mem.hours ? { hours: mem.hours, days: mem.days ?? {}, written: mem.written ?? {} } : { hours: {}, days: {}, written: {} };
+  mem = mem && typeof mem === 'object' && mem.hours ? { hours: mem.hours, days: mem.days ?? {}, written: mem.written ?? {}, chained: mem.chained ?? {}, below: mem.below ?? null } : { hours: {}, days: {}, written: {}, chained: {}, below: null };
   return mem;
 }
 function save(now) {
   const m = load(), oldest = hourKey(now - KEEP_DAYS * 864e5);
   for (const h of Object.keys(m.hours)) { // an hour older than 31 days joins its day: the streams stay, by the day (11.12.)
     if (h >= oldest) continue;
+    if (m.chained[h.slice(0, 10)]) { delete m.hours[h]; continue; } // its day stands in the chain for good (17.12.)
     const d = (m.days[h.slice(0, 10)] ??= {});
     for (const [k, c] of Object.entries(m.hours[h])) { const x = (d[k] ??= [0, 0]); x[0] += c[0]; x[1] += c[1]; }
     delete m.hours[h];
@@ -146,5 +157,48 @@ export async function writeFlowDays(store, where, device, now = Date.now()) {
   return n;
 }
 
+/** The path of one day's chain in a store of this device. */
+export const flowChainPath = (day, u) => `chain/${dayLabel(day).slice(0, 7)}/${buildName({ words: [FLOW_WORD], time: dayLabel(day), u, kind: 'chain', ext: 'sign' })}`;
+
+/**
+ * Every day gone by that has no chain yet lands as one in store (this device's LocalStorage), each on the one before
+ * (17.12.). device: q_ · person: n_ · markKnot: signs it when there is one · labels: Map(address → label) → how many
+ */
+export async function writeFlowChains(store, { device, person, markKnot = null, labels = new Map() }, now = Date.now()) {
+  if (!store || !device?.startsWith?.('q_') || !person?.startsWith?.('n_')) return 0;
+  const m = load(), today = dayOf(now), days = new Map();
+  for (const e of flowsHere(0, now)) { const d = dayOf(e.t); if (d < today && !m.chained[d]) (days.get(d) ?? days.set(d, []).get(d)).push(e); }
+  let n = 0;
+  for (const [day, entries] of [...days].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+    const id = newId({ q: device, n: person, now }), idText = writeId(id);
+    const text = await signed(markKnot, flowChainText({ id: idText, device, day, entries, labels, below: m.below, me: ME }));
+    try { await store.write(flowChainPath(day, id.u), new TextEncoder().encode(text)); } catch (err) { if (!(err instanceof ExistsError)) throw err; }
+    m.chained[day] = id.u; m.below = idText; delete m.days[day]; n += 1;
+    save(now);
+  }
+  return n;
+}
+
+/**
+ * Every entry from … to (ms), from pocket where it has the day, from the chains in store for every other day (17.12.)
+ * → [{ t, from, to, bytes, n, kind }]. store: this device's LocalStorage (list, read) or null = pocket only.
+ */
+export async function flowsIn(store, from, to) {
+  const near = flowsHere(from, to), have = new Set(near.map((e) => dayOf(e.t)));
+  if (!store?.list) return near;
+  const a = dayOf(Math.max(0, from)), b = dayOf(to), out = [...near];
+  let listed = [];
+  try { listed = await store.list('chain/'); } catch (err) { if (!(err instanceof MissingError)) throw err; }
+  for (const f of listed) {
+    if (!isFlowName(f.path)) continue;
+    const d = /'t\((\d{4})\.(\d{2})\.(\d{2})\)/.exec(f.path);
+    const day = d && `${d[1]}-${d[2]}-${d[3]}`;
+    if (!day || day < a || day > b || have.has(day)) continue;
+    have.add(day);
+    for (const e of readFlowLines(new TextDecoder().decode(await store.read(f.path)), { me: ME })) if (e.t >= from - 36e5 && e.t <= to) out.push(e);
+  }
+  return out;
+}
+
 /** For the tests: start empty. */
-export function forgetFlows() { mem = { hours: {}, days: {}, written: {} }; save(Date.now()); T = touchedOf(memoryKeep()); }
+export function forgetFlows() { mem = { hours: {}, days: {}, written: {}, chained: {}, below: null }; save(Date.now()); T = touchedOf(memoryKeep()); }

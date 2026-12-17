@@ -5,7 +5,8 @@
 //            sound moved under the next take, a picture laid over two of them, one sound taken beside the whole line.
 //            This file makes the one take out of the line (lineTake) and brings what was changed there back into the
 //            line's takes (takesBack): every take keeps its span and holds of every strand what lies in its span.
-// In / out:  lineTake(line) → { id 'line:…', ms, kinds, strands, bounds, words, line: true } – the same object while the line is the same
+// In / out:  lineTake(line) → { id 'line:…', ms, kinds, strands, bounds, words, sensesAt, line: true } – the same object while the line is the same ·
+//            sensesAt[n] = { dune, who } of take n (17.12.): where it was taken and who is in it, along bounds
 //            takesBack(line, take) → the line's takes, each the same object where nothing of it changed
 //            takeAt(line, ms) → { i, ms }: the take a moment of the clip falls into, and that moment inside it
 // Depends:   strands.js
@@ -43,7 +44,8 @@ export function lineTake(line) {
   const xs = [];
   line.takes.forEach((t, n) => (t.xs ?? []).forEach((r, k) => { (xs[k] ??= []).push(...r.map((s) => ({ ...s, from: s.from + bounds[n], to: s.to + bounds[n] }))); }));
   for (let k = 0; k < xs.length; k++) xs[k] ??= [];
-  const take = { id: `line:${line.id ?? ''}`, t: line.takes?.[0]?.t ?? 0, ms: bounds.at(-1), kinds: ['v', 'a', 'x'].filter((k) => kinds.has(k)), strands, bounds, words, line: true, ...(xs.length ? { xs } : {}) };
+  const sensesAt = line.takes.map((t) => ({ dune: t.dune ?? null, who: t.who ?? null })); // the senses of each take, where bounds lay it (17.12.)
+  const take = { id: `line:${line.id ?? ''}`, t: line.takes?.[0]?.t ?? 0, ms: bounds.at(-1), kinds: ['v', 'a', 'x'].filter((k) => kinds.has(k)), strands, bounds, words, sensesAt, line: true, ...(xs.length ? { xs } : {}) };
   made.set(line, take);
   return take;
 }

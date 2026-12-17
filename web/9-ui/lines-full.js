@@ -14,7 +14,7 @@
 //            stepsOf(take, by) → [{ from, to, w }] or null (laid by time) · measure(L, take, ms, zoom, by) → { by, x(ms), ms(x) }
 //            rowAt(L, y) → the row under a finger or null · linesSvg(st, L, take, data) → SVG text · atEnd(st, take) →
 //            the mark stands at the end of all (its last FREE_MS = 30 ms) · L.button { x, y, r } = the button on the mark
-//            Roles: lines (the ground) · ruler · row:<strand> · row:x · button · sense:<time|context|dune|who> · strand:<kind> · behind:<i>
+//            Roles: lines (the ground) · ruler · row:<strand> · row:x · row:dune · row:who · button · sense:<time|context|dune|who> · strand:<kind> · behind:<i>
 // Depends:   layout.js (timeline, arcs), form.js (outline), paint.js (timelineSvg), strands.js
 // Test:      tests/lines-full.test.mjs
 //            The button stays (user 15.12.: „Und Button bleibt damit sharingpoint swarm sich öffnen lässt daraus“): on the
@@ -26,7 +26,8 @@
 //            sounds + the context = 481 px; more than fit shrink alike and stay under the senses: 12 pictures at 30 px and
 //            more, beyond that thinner than a finger · a phone across 844 × 390: the window 86 px, 158 px of rows (a
 //            picture 47 px, a sound 35; 2 pictures + 2 sounds: 26 and 19 px) · laid by context needs a word with its own time (said into the sound),
-//            or a line of takes with words; a take with none lies by time · by dune and by who: ahead (TODO line)
+//            or a line of takes with words; a take with none lies by time · by dune and by who (17.12.): each run of one dune or one
+//            someone a step, as soon as there are two · their rows (30 px each) show when a take knows its dune or its someone
 
 import { timeline, arcsOf, strandPieces } from './layout.js';
 import { outline, pathOf } from './form.js';
@@ -63,11 +64,49 @@ export function spanBox(L, take, st, k0, j) {
 /** Is the button free – the mark at the end of what the clip holds? */
 export const atEnd = (st, take) => st.wideMs >= lengthOf(take) - FREE_MS;
 /** A row's height in px at k = 1, and the least it keeps. */
-export const ROW = Object.freeze({ ruler: 22, v: 64, a: 48, x: 48, gap: 8, least: 30, most: 1.5 });
+export const ROW = Object.freeze({ ruler: 22, v: 64, a: 48, x: 48, sense: 30, gap: 8, least: 30, most: 1.5 });
 /** Laid by context: a word is STEP_PX wide at k = 1 and zoom 1, what lies between two words REST of that. */
 export const STEP_PX = 72, REST = 0.25;
 /** The button inside the full screen: its radius in px at k = 1 (40 px across, met within 48). */
 export const BUTTON_R = 20;
+/** The senses that are rows of their own under the strands and that lay a clip (17.12.): dune (◎) and who (◯). */
+export const ROWS_OF_SENSES = Object.freeze(['dune', 'who']);
+/**
+ * What a take carries of the senses along its time (17.12., TODO line: „the senses as rows … the dunes a take passed, who
+ * signs when“): [{ from, to, dune, who }] – a line's clip one span per take (its bounds, line-clip.js sensesAt), a take alone one.
+ */
+export function sensesOf(take) {
+  if (take?.bounds && take.sensesAt) return take.bounds.slice(0, -1).map((from, n) => ({ from, to: take.bounds[n + 1], dune: take.sensesAt[n]?.dune ?? null, who: take.sensesAt[n]?.who ?? null })).filter((s) => s.to > s.from);
+  const len = take ? lengthOf(take) : 0;
+  return len > 0 ? [{ from: 0, to: len, dune: take.dune ?? null, who: take.who ?? null }] : [];
+}
+/** The runs of one sense: neighbours with the same value are one. → [{ from, to, value }] (value null = it is unknown there) */
+export function runsOf(take, sense) {
+  const out = [];
+  for (const s of sensesOf(take)) {
+    const v = s[sense] ?? null, last = out.at(-1);
+    if (last && last.value === v && last.to === s.from) last.to = s.to;
+    else out.push({ from: s.from, to: s.to, value: v });
+  }
+  return out;
+}
+/** One of five tints for a value (look.css .ln-sense.t0 … t4): the same dune, the same someone, the same tint. */
+const tintOf = (v) => { let h = 0; for (const c of String(v)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 5; };
+/** The runs of dune and who on their rows: a bar each in its tint, who with the name. */
+function sensesSvg(take, G, M, k) {
+  const out = [];
+  for (const row of G.rows.filter((r) => ROWS_OF_SENSES.includes(r.kind))) {
+    runsOf(take, row.kind).forEach((run, n) => {
+      const a = Math.max(G.area.x - 20 * k, M.x(run.from) + 1.5 * k), b = Math.min(G.area.x + G.area.w + 20 * k, M.x(run.to) - 1.5 * k);
+      if (b - a < 1) return;
+      const y = row.y + 3 * k, h = row.h - 6 * k, id = `se${row.kind}${n}`, label = row.kind === 'who' && run.value ? String(run.value) : '';
+      out.push(`<g class="ln-sense ${run.value == null ? 'unknown' : `t${tintOf(run.value)}`}"><rect x="${f1(a)}" y="${f1(y)}" width="${f1(b - a)}" height="${f1(h)}" rx="${f1(Math.min(8 * k, h / 2))}"/>`
+        + (label ? `<clipPath id="${id}"><rect x="${f1(a)}" y="${f1(y)}" width="${f1(b - a)}" height="${f1(h)}"/></clipPath><text clip-path="url(#${id})" x="${f1(a + 6 * k)}" y="${f1(y + h / 2 + 4 * k)}">${esc(label)}</text>` : '') + '</g>');
+    });
+  }
+  return out.join('');
+}
+
 /** The senses in the row at the top, where each stands (paint-over.js quickHtml: letters far left · dune and who in the middle · date far right). */
 export const SENSES = Object.freeze(['context', 'dune', 'who', 'time']);
 const SIGN = { context: 'A', dune: '◎', who: '◯', time: '▮' }; // as in Similar (paint-over.js SIGN)
@@ -94,7 +133,8 @@ export function linesLayout(L0, size, take, t = 1) {
   const m = L0.media ?? { x: L0.cx - L0.rx, y: L0.cy - L0.ry, w: 2 * L0.rx, h: 2 * L0.ry };
   const media = { x: cx + (m.x - L0.cx) * z, y: cy + (m.y - L0.cy) * z, w: m.w * z, h: m.h * z };
   const high = head.y + head.h + 14 * k, bottom = by1 - br - 8 * k, gap = ROW.gap * k; // the rows: from under the senses down to the button
-  const want = [{ kind: 'ruler', h: ROW.ruler }, ...strandsOf(take).map((x, i) => ({ kind: x.kind, i, h: ROW[x.kind] })), { kind: 'x', h: ROW.x }, ...(take.xs ?? []).map((_, k) => ({ kind: 'xs', k, h: ROW.x }))]; // the further :x strands under the context (16.12.)
+  const want = [{ kind: 'ruler', h: ROW.ruler }, ...strandsOf(take).map((x, i) => ({ kind: x.kind, i, h: ROW[x.kind] })), { kind: 'x', h: ROW.x }, ...(take.xs ?? []).map((_, k) => ({ kind: 'xs', k, h: ROW.x })),
+    ...ROWS_OF_SENSES.filter((s) => runsOf(take, s).some((r) => r.value != null)).map((s) => ({ kind: s, h: ROW.sense }))]; // the senses as rows of their own (17.12.): where each take was, who is in it // the further :x strands under the context (16.12.)
   const need = want.reduce((n, r) => n + r.h * k, 0), room = bottom - high - gap * (want.length - 1);
   // few rows: each up to half as high again – more to see and to meet · many: they shrink alike and stay under the senses
   // (a phone upright holds 12 pictures at ROW.least px and more, across 2 pictures + a sound + the context; beyond, thinner)
@@ -120,6 +160,7 @@ export function rowAt(L, y) {
  * word inside the word before counts with it. null = the sense has nothing to step by here: the take lies by time.
  */
 export function stepsOf(take, by) {
+  if (ROWS_OF_SENSES.includes(by)) { const runs = runsOf(take, by); return runs.length > 1 && runs.some((r) => r.value != null) ? runs.map((r) => ({ from: r.from, to: r.to, w: 1 })) : null; } // each run one step (17.12.)
   if (by !== 'context') return null;
   const len = lengthOf(take), out = [];
   const words = wordsIn(take).filter((w) => w.from != null).map((w) => ({ from: Math.max(0, w.from), to: Math.min(len, w.to ?? w.from) })).filter((w) => w.to > w.from).sort((a, b) => a.from - b.from);
@@ -169,11 +210,11 @@ export function linesSvg(st, L, take, data = {}) {
   out.push(`<path class="lines-frame" data-role="lines" fill-rule="evenodd" d="${box(F)}${outline(L)}"/>`);
   out.push(`<g class="lines-in" style="opacity:${f.toFixed(2)}">`);
   // the senses, where they stand in Similar: the one that lays the lines is open
-  const hy = G.head.y + G.head.h / 2, r = 15 * k, mid = G.frame.x + G.frame.w / 2, steps = stepsOf(take, 'context');
+  const hy = G.head.y + G.head.h / 2, r = 15 * k, mid = G.frame.x + G.frame.w / 2;
   const at = { context: G.frame.x + 12 * k + r, dune: mid - r - 3 * k, who: mid + r + 3 * k, time: G.frame.x + G.frame.w - 12 * k - r };
   const by = senseOf(st, take);
   for (const s of SENSES) {
-    const can = s === 'time' || (s === 'context' && Boolean(steps)); // what lays the lines here; dune and who are ahead
+    const can = s === 'time' || Boolean(stepsOf(take, s)); // what lays the lines here: words with a time, two dunes, two someones (17.12.)
     out.push(`<g class="sense${by === s ? ' open' : ''}${can ? '' : ' off'}" data-role="sense:${s}"><circle cx="${f1(at[s])}" cy="${f1(hy)}" r="${f1(r)}"/><text x="${f1(at[s])}" y="${f1(hy + 4.5 * k)}">${SIGN[s]}</text><circle class="hit-dot" cx="${f1(at[s])}" cy="${f1(hy)}" r="${f1(22 * k)}"/></g>`);
   }
   // the arcs round the small window, as round the large one: a strand is told by where it lies
@@ -185,12 +226,12 @@ export function linesSvg(st, L, take, data = {}) {
     else out.push(`<path class="${cls}${of.length && st.grab === of[0].i ? ' grab' : ''}" d="${a.d}"/><path class="hit" data-role="${a.id}" d="${a.d}"/>`);
   }
   // the rows: a track and a name each, then what lies on them (paint.js timelineSvg, with these rows and this measure)
-  const A = G.area, name = { ruler: SIGN.time, v: ':v', a: ':a', x: ':x' };
+  const A = G.area, name = { ruler: SIGN.time, v: ':v', a: ':a', x: ':x', dune: SIGN.dune, who: SIGN.who };
   for (const row of G.rows) {
-    const role = row.kind === 'ruler' ? 'ruler' : row.kind === 'x' ? 'row:x' : row.kind === 'xs' ? `row:xs${row.k}` : `row:${row.i}`;
+    const role = row.kind === 'ruler' ? 'ruler' : row.kind === 'x' ? 'row:x' : row.kind === 'xs' ? `row:xs${row.k}` : ROWS_OF_SENSES.includes(row.kind) ? `row:${row.kind}` : `row:${row.i}`;
     if (row.kind === 'xs') { out.push(`<rect class="ln-track x xs" data-role="${role}" x="${f1(A.x)}" y="${f1(row.y)}" width="${f1(A.w)}" height="${f1(row.h)}" rx="${f1(Math.min(10 * k, row.h / 2))}"/>`, `<text class="ln-name" x="${f1(G.label.x + G.label.w / 2)}" y="${f1(row.y + row.h / 2 + 4 * k)}">:x.${row.k + 2}</text>`); continue; }
     out.push(`<rect class="ln-track ${row.kind}${st.grab === row.i && row.i != null ? ' grab' : ''}" data-role="${role}" x="${f1(A.x)}" y="${f1(row.y)}" width="${f1(A.w)}" height="${f1(row.h)}" rx="${f1(Math.min(10 * k, row.h / 2))}"/>`,
-      `<text class="ln-name${row.kind === 'ruler' ? ' sign' : ''}" x="${f1(G.label.x + G.label.w / 2)}" y="${f1(row.y + row.h / 2 + 4 * k)}">${name[row.kind]}</text>`);
+      `<text class="ln-name${row.kind === 'ruler' || ROWS_OF_SENSES.includes(row.kind) ? ' sign' : ''}" x="${f1(G.label.x + G.label.w / 2)}" y="${f1(row.y + row.h / 2 + 4 * k)}">${name[row.kind]}</text>`);
   }
   const ruler = G.rows[0], zoom = st.wideZoom ?? 1, M = measure(L, take, st.wideMs, zoom, by);
   const sr = G.rows.filter((x) => x.kind === 'v' || x.kind === 'a'), band = (kind) => { const of = sr.filter((x) => x.kind === kind); return of.length ? { y: of[0].y, h: of.at(-1).y + of.at(-1).h - of[0].y } : { y: -99, h: 0 }; };
@@ -200,6 +241,7 @@ export function linesSvg(st, L, take, data = {}) {
     timelineSvg(take, st.wideMs, L, w, data.pic ?? null, zoom, {}, { rows, tl: M, sides: false, grab: st.grab, rests: restsIn(take, data.rests ?? {}), bounds: take.bounds,
       picOf: (p) => data.thumbOf?.({ id: p.id, ms: p.to - p.from, parts: [{ id: p.id, from: p.from, to: p.to }] }) ?? null }),
     spansSvg(take, G, M, k, data.spanDraft ?? null),
+    sensesSvg(take, G, M, k),
     '</g>');
   // the button on the mark (user 15.12.: „Takes strands laufen wie in der Line durch … Und Button bleibt“): the line runs
   // through it across the rows' width, the takes of a line lie on it where they lie in time and glide through the button
@@ -236,4 +278,4 @@ export function linesSvg(st, L, take, data = {}) {
 }
 
 /** The sense that lays the lines now: the one chosen, if it has steps in this take – else time. */
-export const senseOf = (st, take) => (st.fullBy === 'context' && stepsOf(take, 'context') ? 'context' : 'time');
+export const senseOf = (st, take) => (['context', ...ROWS_OF_SENSES].includes(st.fullBy) && stepsOf(take, st.fullBy) ? st.fullBy : 'time');
