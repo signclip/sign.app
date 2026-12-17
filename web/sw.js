@@ -1,8 +1,10 @@
 // sw.js — the web app starts offline: the shell and all modules are kept on the device.
 // Limits: the cache is the app (≈ 200 KB); Takes never go here (they live in OPFS / sharing points).
-// Network first (14.11.): a new version is used at once; the cache only answers when offline or after 3 s.
-// Older caches are deleted, so modules of two versions never mix (cache-first kept old code after an update).
-const SHELL = 'sign-shell-18'; // 16.11.: new surface (9-ui rewritten)
+// Network first (14.11.): a new version is used at once; the cache answers only when the network does not (offline).
+// 17.12. (user: „iwie hält die Seite beim Öffnen“): it answered after 3 s too – on a slow network some modules came from
+// the cache, older than the rest, and the page stood still at an import of something they did not have yet. Now: only
+// offline. Older caches are deleted, so modules of two versions never mix.
+const SHELL = 'sign-shell-19';
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['./', './index.html', './manifest.json', './icons/icon.svg', './icons/icon-192.png', './9-ui/look.css']))); });
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys()
   .then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== 'sign-shared').map((k) => caches.delete(k))))
@@ -31,6 +33,5 @@ self.addEventListener('fetch', (e) => {
     if (res.ok) { const copy = res.clone(); caches.open(SHELL).then((c) => c.put(e.request, copy)); }
     return res;
   });
-  const late = new Promise((ok) => setTimeout(ok, 3000)).then(() => caches.match(e.request, { cacheName: SHELL }));
-  e.respondWith(Promise.race([fresh, late.then((hit) => hit ?? fresh)]).catch(() => caches.match(e.request, { cacheName: SHELL })));
+  e.respondWith(fresh.catch(() => caches.match(e.request, { cacheName: SHELL }).then((hit) => hit ?? Response.error())));
 });

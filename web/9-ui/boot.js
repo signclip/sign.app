@@ -6,7 +6,6 @@
 // Test:      tests/ui.test.mjs (the pages carry no script of their own); the start itself in Chrome
 // Limits:    two languages are read before anything shows (≈ 10 KB each).
 
-import { start } from './app.js';
 
 const load = (l) => fetch(new URL(`../0-i18n/locales/${l}.json`, import.meta.url)).then((r) => r.json());
 const [de, en] = await Promise.all([load('de'), load('en')]);
@@ -15,4 +14,22 @@ const [de, en] = await Promise.all([load('de'), load('en')]);
 const native = Boolean(globalThis.Capacitor?.isNativePlatform?.());
 if ('serviceWorker' in navigator && native) navigator.serviceWorker.getRegistrations?.().then((all) => all.forEach((r) => r.unregister()), () => {});
 else if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
-start({ locales: { de, en } });
+// 17.12.: the app's modules loaded here, not by a static import – if one fails (two versions mixed in a cache, a module
+// missing), the page says so instead of standing still, empties the caches and loads once more by itself
+try {
+  const { start } = await import('./app.js');
+  sessionStorage.removeItem('sign-reloaded');
+  start({ locales: { de, en } });
+} catch (err) {
+  console.error('start', err);
+  if (!sessionStorage.getItem('sign-reloaded')) {
+    sessionStorage.setItem('sign-reloaded', '1');
+    await Promise.all([
+      ...(await caches?.keys?.().catch(() => []) ?? []).filter((k) => k !== 'sign-shared').map((k) => caches.delete(k)),
+      ...(await navigator.serviceWorker?.getRegistrations?.().catch(() => []) ?? []).map((r) => r.unregister()),
+    ]).catch(() => {});
+    location.reload();
+  } else {
+    document.body.insertAdjacentHTML('beforeend', `<pre style="position:fixed;inset:auto 12px 12px;white-space:pre-wrap;font:12px monospace;background:#fff;color:#a33;padding:8px;border-radius:8px">${String(err?.stack ?? err).replace(/[<&]/g, (c) => ({ '<': '&lt;', '&': '&amp;' })[c]).slice(0, 900)}</pre>`);
+  }
+}
