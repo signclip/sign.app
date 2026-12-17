@@ -8,7 +8,7 @@
 //            What a finger rests on shows it (27.11., user: "visuelles Feedback"): the element with the role gets the
 //            class "down" until the finger lifts, moves 12 px away or a second finger comes; look.css says how that
 //            looks (a little darker). The app catches every touch itself, so the browser's own :active never shows.
-// Limits:    two fingers; hold checked every 60 ms; "down" on one element at a time, never on the whole screen. Focus never moves by a touch: whoever wants the keyboard gone
+// Limits:    two fingers; a trackpad's pinch counts as two fingers across round the pointer (17.12.), its end 160 ms after the last step; hold checked every 60 ms; "down" on one element at a time, never on the whole screen. Focus never moves by a touch: whoever wants the keyboard gone
 //            blurs the field itself (gestures-take.js).
 
 import { Swipe } from './swipe.js';
@@ -45,6 +45,26 @@ export function listen(root, onEvent) {
   };
   root.addEventListener('pointerup', end);
   root.addEventListener('pointercancel', () => { release(); sw.cancel(); clearInterval(timer); timer = null; });
+  // a trackpad's pinch (17.12., TODO touch: „a trackpad's pinch on a computer or iPad = the app's own zoom“): Chrome, Edge and
+  // Firefox send it as wheel with ctrlKey, Safari as gesturechange. Both become the pinch two fingers make on the screen, across,
+  // round the pointer – the same zoom. On an iPhone the fingers on the glass send gesture… too: those come by pointer events already.
+  const pad = { scale: 1, x: 0, y: 0, timer: 0, on: false };
+  const pinchAt = (phase) => {
+    const { x, y, scale } = pad, role = roleAt(document.elementFromPoint(x, y)), d = 40;
+    return { type: 'pinch', phase, scale, centre: { x, y }, roles: [role, role], at: [{ x: x - d, y }, { x: x + d, y }], now: [{ x: x - d * scale, y }, { x: x + d * scale, y }], pad: true };
+  };
+  const padEnd = () => { clearTimeout(pad.timer); if (!pad.on) return; pad.on = false; emit([pinchAt('end')], null); };
+  root.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault(); // the browser's own zoom of the page stays out
+    if (!pad.on) Object.assign(pad, { on: true, scale: 1, x: e.clientX, y: e.clientY });
+    pad.scale *= Math.exp(-e.deltaY / 100); // 100 px of wheel = e times nearer
+    emit([pinchAt('move')], e);
+    clearTimeout(pad.timer); pad.timer = setTimeout(padEnd, 160); // the fingers left the pad: 160 ms without a step
+  }, { passive: false });
+  root.addEventListener('gesturestart', (e) => { e.preventDefault(); if (sw.fingers.size) return; Object.assign(pad, { on: true, scale: 1, x: e.clientX ?? innerWidth / 2, y: e.clientY ?? innerHeight / 2 }); });
+  root.addEventListener('gesturechange', (e) => { e.preventDefault(); if (!pad.on || sw.fingers.size) return; pad.scale = e.scale; emit([pinchAt('move')], e); });
+  root.addEventListener('gestureend', (e) => { e.preventDefault(); if (sw.fingers.size) return; padEnd(); });
   root.addEventListener('contextmenu', (e) => e.preventDefault()); // a long press is the app's hold: Android's own menu for it could cancel the finger (02.12.: held and drawn over the map did nothing on the phone)
   return sw;
 }

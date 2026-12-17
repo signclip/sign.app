@@ -18,12 +18,12 @@
 //            own); cutTake and joinTakes here stay the cut and the join of every strand at once.
 // Depends:   1-model/notation.js (the context's words and their times)
 // Test:      tests/ui.test.mjs
-// Limits:    any number of takes per line (29.11.); a cut needs ≥ MIN_PART_MS on both sides.
+// Limits:    any number of takes per line (29.11.); a cut needs ≥ MIN_PART_MS on both sides: one frame (33 ms at 30 a second).
 
 import { parse, write } from '../1-model/notation.js';
 
 export const SERIES_GAP_MS = 10 * 60 * 1000;
-export const MIN_PART_MS = 200;
+export const MIN_PART_MS = 33; // one frame at 30 a second: shorter, a picture shows nothing new (17.12., „löse Beschränkungen“; was 200 – a tap is told from a drag by the finger's way, swipe.js TAP_PX)
 
 /** An empty set of lines: one open line. */
 export const noLines = () => [{ id: 'l0', takes: [], sticky: '' }];

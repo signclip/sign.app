@@ -30,7 +30,7 @@
 import { coveView, fitOf } from './cove-view.js';
 import { chordView, chordLayout, turnOf, levelAfter } from './cove-chord.js';
 import { lineOf, chosenOf, stubsOf, wholeOf, coveKey, streamsIn, usedAt, shownIn, duneKey, takeKey, swarmKey, connectionKey, REST } from '../1-model/cove-line.js';
-import { flowsHere, whereOf, ME, touchedHere } from '../2-storage/flow-count.js';
+import { flowsIn, whereOf, ME, touchedHere } from '../2-storage/flow-count.js';
 import { layoutOf } from './similar-arrange.js';
 
 /** My sharing points as cards (mine): open: Map(n → { store, entry }) → [{ id (its address), label, given, used }] */
@@ -46,11 +46,11 @@ export async function mineItems(open) {
   }
   return out;
 }
-/** The source for mine: me first, then every sharing point I reach. */
-export async function mineSource(open, label) {
+/** The source for mine: me first, then every sharing point I reach. own: this device's LocalStorage, where the days gone by stand as chains (17.12.). */
+export async function mineSource(open, label, own = null) {
   const items = [{ id: ME, label, given: null, used: 0, me: true }, ...await mineItems(open)];
   const used = items.reduce((s, x) => s + x.used, 0), given = items.reduce((s, x) => s + (x.given ?? x.used), 0);
-  return { kind: 'mine', title: label, items, frame: { total: null, given, used }, load: async (from, to) => [...flowsHere(from, to), ...(await touchedHere(from, to))] }; // each wavelet once, over the span (07.12. · 11.12.)
+  return { kind: 'mine', title: label, items, frame: { total: null, given, used }, load: async (from, to) => [...(await flowsIn(own, from, to)), ...(await touchedHere(from, to))] }; // each wavelet once, over the span (07.12. · 11.12.); the days before pocket from their chains (17.12.)
 }
 
 /** Zoom across: the new scale and scroll so that the point under the fingers stays. → { scale, x } */

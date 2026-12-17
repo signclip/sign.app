@@ -9,6 +9,7 @@
 //                       :x strands and chains with their head and text; strands a chain only names, with their kind
 //              context  word · key                            which :x strands hold a word
 //              weave    key · by                              what points to what (defines, came from, builds on)
+//              flow     key · t · f · w · kind · bytes · n    the streams of the flow chains (17.12., 1-model/flow-line.js)
 //            Their form has a number (TABLES_FORM, 30.11.): a database built by another form is emptied here and
 //            filled again from the parts – 20,000 Takes ≈ 4.5 s in Node, a phone ≈ 14–23 s, once per such build.
 //            asks() (30.11.): one sharing point asked from the tables with the questions and answers of atolls – what
@@ -49,7 +50,7 @@ import { keepForm } from './sqlite.js';
 export const inTables = (size, memory) => memory === 0 || size > memory;
 
 /** The form of the tables below: raise it by one with every change to TABLES or COLUMNS (sqlite.js keepForm). */
-export const TABLES_FORM = 1;
+export const TABLES_FORM = 2; // 2 (17.12.): the table flow
 
 export const TABLES = [
   'CREATE TABLE IF NOT EXISTS folder (store TEXT NOT NULL, folder TEXT NOT NULL, stamp TEXT NOT NULL, PRIMARY KEY (store, folder)) WITHOUT ROWID',
@@ -64,8 +65,11 @@ export const TABLES = [
   'CREATE INDEX IF NOT EXISTS context_where ON context (store, folder)',
   'CREATE TABLE IF NOT EXISTS weave (key TEXT NOT NULL, by TEXT NOT NULL, store TEXT NOT NULL, folder TEXT NOT NULL, PRIMARY KEY (key, by, store, folder)) WITHOUT ROWID',
   'CREATE INDEX IF NOT EXISTS weave_where ON weave (store, folder)',
+  'CREATE TABLE IF NOT EXISTS flow (key TEXT NOT NULL, store TEXT NOT NULL, folder TEXT NOT NULL, t INTEGER NOT NULL, f TEXT NOT NULL, w TEXT NOT NULL, kind TEXT NOT NULL, bytes INTEGER, n INTEGER, PRIMARY KEY (key, store, folder, t, f, w, kind)) WITHOUT ROWID',
+  'CREATE INDEX IF NOT EXISTS flow_when ON flow (t)',
+  'CREATE INDEX IF NOT EXISTS flow_where ON flow (store, folder)',
 ];
-const KEPT = ['copy', 'entry', 'context', 'weave'];
+const KEPT = ['copy', 'entry', 'context', 'weave', 'flow'];
 
 const norm = (w) => String(w).normalize('NFC').toLowerCase();
 const after = (prefix) => prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1); // first text behind everything that starts with prefix
@@ -84,7 +88,7 @@ export function stampOf(wavelets) {
 
 /** The rows of one folder, read exactly as index.js reads (one Index, taken apart). files: [{ path, size, text? }] */
 export function rowsOf(store, folder, wavelets) {
-  const ix = new Index(), rows = { copy: [], entry: [], context: [], weave: [] }, skipped = [];
+  const ix = new Index(), rows = { copy: [], entry: [], context: [], weave: [], flow: [] }, skipped = [];
   for (const f of wavelets) {
     rows.copy.push([store, f.path, folder, readName(nameOf(f.path))?.u ?? null, f.size ?? 0]);
     if (f.text == null || f.path.endsWith('sharing-point.sign')) continue;
@@ -99,6 +103,7 @@ export function rowsOf(store, folder, wavelets) {
   }
   for (const [word, keys] of context) for (const key of keys) rows.context.push([word, key, store, folder]);
   for (const [key, by] of weave) for (const b of by) rows.weave.push([key, b, store, folder]);
+  for (const [key, entries] of ix.tables.flows) for (const e of entries) rows.flow.push([key, store, folder, e.t, e.from, e.to, e.kind, e.bytes, e.n]); // 17.12.
   return { rows, skipped };
 }
 
@@ -107,6 +112,7 @@ const COLUMNS = {
   entry: ['key', 'store', 'folder', 'kind', 'n', 'label', 't', 'o', 'path', 'below', 'top', 'lead', 'flags', 'text'],
   context: ['word', 'key', 'store', 'folder'],
   weave: ['key', 'by', 'store', 'folder'],
+  flow: ['key', 'store', 'folder', 't', 'f', 'w', 'kind', 'bytes', 'n'],
 };
 
 /** The tables on db. → { anew, fill, folders, drop, forget, asks, similar, words, entry, copies, weave, above, facets, count } */
@@ -266,7 +272,7 @@ export async function tablesOf(db) {
     /** A sharing point whose access is gone leaves with all its rows. → how many entries */
     async forget(store) {
       const { changes } = await db.run('DELETE FROM entry WHERE store = ?', [store]);
-      for (const t of ['copy', 'context', 'weave', 'folder']) await db.run(`DELETE FROM ${t} WHERE store = ?`, [store]);
+      for (const t of ['copy', 'context', 'weave', 'flow', 'folder']) await db.run(`DELETE FROM ${t} WHERE store = ?`, [store]);
       return changes;
     },
 
@@ -310,6 +316,12 @@ export async function tablesOf(db) {
 
     /** Keys that point to this one (define it, came from it, build on it). */
     async weave(key) { return (await db.all('SELECT DISTINCT by FROM weave WHERE key = ?', [key])).map((r) => r.by); },
+
+    /** The streams of the flow chains read, from … to (ms), optionally of one store (17.12.) → [{ t, from, to, kind, bytes, n, chain, store }] */
+    async flows(from = 0, to = Number.MAX_SAFE_INTEGER, store = null) {
+      const rows = await db.all(`SELECT key, store, t, f, w, kind, bytes, n FROM flow WHERE t >= ? AND t <= ?${store ? ' AND store = ?' : ''} ORDER BY t`, store ? [from, to, store] : [from, to]);
+      return rows.map((r) => ({ t: Number(r.t), from: r.f, to: r.w, kind: r.kind, bytes: Number(r.bytes), n: Number(r.n), chain: r.key, store: r.store }));
+    },
 
     /** The chains that stand on this one (its echoes, shares, next versions). */
     async above(key) { return (await db.all('SELECT * FROM entry WHERE below = ? GROUP BY key ORDER BY t', [key])).map(shaped); },

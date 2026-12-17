@@ -17,9 +17,12 @@
 //            when muted, while it runs slower or faster than it was made, or with the sound arc off.
 //            Limits of that: one <audio> per sound strand · in step within ≈ 120 ms (a picture at 60 a second = 17 ms:
 //            to check on the phone) · a part from another wavelet begins after its wavelet is here (a halt of a moment).
+//            17.12.: what is written at the moment (x-strands.js overAt: the timed words of :x, each further strand's span)
+//            stands over the picture, one line each, while it plays and while the timeline is moved by hand.
 
 import { partsOf, locate } from './line.js';
 import { nowOf, lengthOf, strandsOf } from './strands.js';
+import { overAt } from './x-strands.js';
 import { note as debugNote } from './debug.js';
 import { nextOf, fadeOver, shown } from './ahead.js';
 
@@ -68,6 +71,18 @@ export function playerOf(A, video) {
   }
   /** Does the picture in front let the one behind show: where it is soft, smaller than the window or off its middle, or with both side by side. */
   const letsThrough = (front) => Boolean(both()) || !front || front.level < 1 || Boolean(front.fit && (front.fit.s < 1 || front.fit.x || front.fit.y));
+  // ---------- the text over the picture (17.12.) ----------
+  let over = null, overSaid = '';
+  /** What is written at the moment t of the take, over the picture; nothing written = the layer hidden. */
+  function overText(take, t) {
+    const lines = take ? overAt(take, t) : [], said = lines.join('\n');
+    if (said === overSaid) return;
+    overSaid = said;
+    if (!over && !said) return;
+    if (!over) { over = document.createElement('div'); over.id = 'over'; over.setAttribute('aria-live', 'polite'); video.parentElement.appendChild(over); }
+    over.replaceChildren(...lines.map((l) => Object.assign(document.createElement('p'), { textContent: l })));
+    over.hidden = !said;
+  }
   let under = null; // the <video> under the one in front: the picture behind, or the dark
   const us = { file: null, key: '', busy: false };
   const underEl = () => {
@@ -156,6 +171,7 @@ export function playerOf(A, video) {
     cur = null;
     quiet();
     underOff();
+    overText(null, 0);
     video.classList.remove('gap');
     video.onended = null;
     if (!video.paused) video.pause();
@@ -175,6 +191,7 @@ export function playerOf(A, video) {
     const parts = partsOf(take), where = open ? { i: 0, id: take.id, at: 0, start: 0 } : locate(take, Math.max(0, Math.min(take.ms ?? 0, ms)));
     const me = cur = { take, i: where.i, raf: 0, onTime, onEnd, rate, playing: play, muted, sounds: cur?.take === take ? cur.sounds : new Map() };
     if (!play) quiet(); else if (!open) ready4sound(take, !muted && rate === 1);
+    overText(take, ms);
     const still = A.thumbOf?.(take) || A.data.thumbs?.[take.id] || BLACK;
     const release = video.dataset.take !== take.id || video.dataset.file !== where.id ? fadeOver(video) : () => {}; // the last frame fades into the next (21.11.)
     if (video.dataset.take !== take.id) { // another take (20.11.): its small picture at once, while its wavelet is read – never the grey placeholder
@@ -202,6 +219,7 @@ export function playerOf(A, video) {
       const t = video.currentTime * 1000;
       const inTake = open ? t : Math.max(0, Math.min(take.ms ?? 0, start + t - part.from));
       me.onTime?.(inTake);
+      if (!video.seeking) overText(take, inTake); // while it seeks, its clock still stands at the old moment
       if ((!open && t >= part.to - 8) || video.ended) { // this part is through: the next one, or the end
         if (me.i + 1 < parts.length) { show(take, start + (part.to - part.from) + 1, { play: true, rate, onTime, onEnd, muted }); return; }
         video.pause(); quiet(); me.playing = false; me.onEnd?.(); return;
@@ -251,6 +269,7 @@ export function playerOf(A, video) {
     };
     const ok = await seat(from);
     if (cur !== me) return false;
+    overText(take, from);
     if (!play) { quiet(); return ok; }
     readNext(take);
     const began = performance.now(), key = (h) => (h ? `${h.i}.${h.j}` : '');
@@ -262,6 +281,7 @@ export function playerOf(A, video) {
       dress(video, now.v); // a picture's soft edge: out of the dark or of the picture behind, into it
       behind(me, letsThrough(now.v) ? now.vs[1] ?? null : null, true);
       me.onTime?.(t);
+      overText(take, t);
       if (t >= L - 1) { video.pause(); quiet(); me.playing = false; me.onEnd?.(); return; }
       if (key(now.v) !== seated) { seated = key(now.v); seat(t); } // another part in front, or a gap
       else if (now.v && video.dataset.file === now.v.id && !video.seeking && video.readyState >= 2) {

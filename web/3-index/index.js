@@ -26,6 +26,7 @@
 // EXTEND(S14, index): tables in SQLite when one reader holds more than ~10⁶ wavelets (atlas).
 // Vectors:   one more table, in its own wavelet (vectors.js, 26.11.): what a method computed from a strand, compared by nearness.
 
+import { hasFlowLines, readFlowLines } from '../1-model/flow-line.js';
 import { readWavelet } from '../1-model/wavelet.js';
 import { readId, idKey, uOf } from '../1-model/ids.js';
 import { readName, flatWords } from '../1-model/wavelet-name.js';
@@ -45,7 +46,7 @@ const refsIn = (text) => [...(text ?? '').matchAll(/:(~?[a-z?_]+(?:-[a-z]+)*\.\d
 
 export class Index {
   constructor() {
-    this.tables = { strands: new Map(), chains: new Map(), sharingPoints: new Map(), context: new Map(), weave: new Map(), takes: new Set(), similar: new Set() };
+    this.tables = { strands: new Map(), chains: new Map(), sharingPoints: new Map(), context: new Map(), weave: new Map(), takes: new Set(), similar: new Set(), flows: new Map() };
   }
 
   /** Every path is known by its name: kind and u_ without opening the file. */
@@ -80,6 +81,7 @@ export class Index {
     const top = wavelet.rows[0]?.text ?? '';
     if (/\{:_\.\d+\}/.test(top)) this.tables.takes.add(key);
     if (/\{:\?\.\d+\}|\?\(/.test(top)) this.tables.similar.add(key);
+    if (hasFlowLines(wavelet)) this.tables.flows.set(key, readFlowLines(wavelet, { me: wavelet.head.id?.q ?? 'me' })); // a day's streams (17.12., 1-model/flow-line.js): its device stands for `me`
     return key;
   }
 
@@ -116,6 +118,13 @@ export class Index {
   lines(idText) {
     const out = [];
     for (let c = this.chain(idText); c; c = c.below ? this.tables.chains.get(c.below) : null) out.push(...c.lines.filter((l) => !/^\{:chain\.\d+\}$/.test(l.text)));
+    return out;
+  }
+
+  /** The streams of every flow chain read, from … to (ms) → [{ t, from, to, kind, bytes, n, chain }] (17.12.) */
+  flows(from = 0, to = Infinity) {
+    const out = [];
+    for (const [chain, entries] of this.tables.flows) for (const e of entries) if (e.t >= from && e.t <= to) out.push({ ...e, chain });
     return out;
   }
 

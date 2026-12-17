@@ -9,19 +9,43 @@
 // In / out:  framesOf(take, ms, W, H) → [{ id, at, rate, alpha, dark, turn, rect: { x, y, w, h } }] behind first (pure, tested)
 //            mimeFor(isTypeSupported) → { mime, ext } · writeFilm(take, { sourceOf, soundOf, size, fps, onTime, signal })
 //            → Promise<{ blob, mime, ext, ms }> · sourceOf(id) → Promise<{ url, picture }> · soundOf(id) → Promise<url | null>
-// Depends:   strands.js (nowOf, lengthOf, strandsOf); browser: canvas, <video>, <audio>, AudioContext, MediaRecorder
+// Depends:   strands.js (nowOf, lengthOf, strandsOf); x-strands.js (overAt: the text over the picture, 17.12.); browser: canvas, <video>, <audio>, AudioContext, MediaRecorder
 // Test:      tests/film.test.mjs (framesOf, mimeFor); writing itself needs a browser (checked in Chrome).
 // Limits:    in real time: a film of 60 s takes 60 s · 720 px on its long side, 30 frames a second, ≈ 4 Mbit/s (a minute
 //            ≈ 30 MB) · a part from far away is read before the film begins (all wavelets once) · a sound slower or faster
 //            keeps its pitch (the browser's) · the window's round form is not cut out: the film is the whole picture.
 
 import { nowOf, lengthOf, strandsOf } from './strands.js';
+import { overAt } from './x-strands.js';
 
 /** Which file the browser writes: MP4 first. */
 export function mimeFor(isTypeSupported = (m) => globalThis.MediaRecorder?.isTypeSupported?.(m) ?? false) {
   for (const mime of ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'])
     if (isTypeSupported(mime)) return { mime, ext: mime.startsWith('video/mp4') ? 'mp4' : 'webm' };
   return null;
+}
+
+/**
+ * The text of the moment over the picture (17.12.), as the window shows it (look.css #over): white with a shadow,
+ * centred, its last line 16 % above the bottom, a line wrapped where it would pass 88 % of the width.
+ */
+function say(ctx, lines, W, H) {
+  if (!lines.length) return;
+  const px = Math.round(Math.max(15, Math.min(W, H) * 0.055)), most = W * 0.88, rows = [];
+  ctx.font = `600 ${px}px system-ui, sans-serif`;
+  for (const line of lines) {
+    let row = '';
+    for (const word of line.split(/\s+/)) {
+      const next = row ? `${row} ${word}` : word;
+      if (row && ctx.measureText(next).width > most) { rows.push(row); row = word; } else row = next;
+    }
+    if (row) rows.push(row);
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff';
+  ctx.shadowColor = 'rgba(0,0,0,.75)'; ctx.shadowBlur = px * 0.4; ctx.shadowOffsetY = 1;
+  const step = px * 1.25, last = H * 0.84;
+  rows.forEach((r, i) => ctx.fillText(r, W / 2, last - (rows.length - 1 - i) * step));
+  ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
 }
 
 /** Does the picture in front let the one behind show (as player.js letsThrough). */
@@ -112,6 +136,7 @@ export async function writeFilm(take, { sourceOf, soundOf = async () => null, si
       ctx.globalAlpha = d.alpha; draw(ctx, el, d.rect, d.turn); ctx.globalAlpha = 1;
       if (d.dark > 0) { ctx.fillStyle = `rgba(0,0,0,${d.dark.toFixed(3)})`; ctx.fillRect(d.rect.x, d.rect.y, d.rect.w, d.rect.h); }
     }
+    say(ctx, overAt(take, t), W, H);
     for (const [id, el] of pics) if (!used.has(id) && el.tagName === 'VIDEO' && !el.paused) el.pause();
     const here = new Set();
     for (const h of nowOf(take, t).a) {
