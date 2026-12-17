@@ -71,14 +71,18 @@ export const STEP_PX = 72, REST = 0.25;
 export const BUTTON_R = 20;
 /** The senses that are rows of their own under the strands and that lay a clip (17.12.): dune (◎) and who (◯). */
 export const ROWS_OF_SENSES = Object.freeze(['dune', 'who']);
+/** The rows of senses under the strands: dune, who, and the day each take was made (▮, as the date in Similar). */
+export const SENSE_ROWS = Object.freeze([...ROWS_OF_SENSES, 'date']);
+/** The day of a moment in this device's time: 'YYYY-MM-DD', or null. */
+const dayOf = (ms) => { if (!(ms > 0)) return null; const d = new Date(ms), two = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
 /**
  * What a take carries of the senses along its time (17.12., TODO line: „the senses as rows … the dunes a take passed, who
  * signs when“): [{ from, to, dune, who }] – a line's clip one span per take (its bounds, line-clip.js sensesAt), a take alone one.
  */
 export function sensesOf(take) {
-  if (take?.bounds && take.sensesAt) return take.bounds.slice(0, -1).map((from, n) => ({ from, to: take.bounds[n + 1], dune: take.sensesAt[n]?.dune ?? null, who: take.sensesAt[n]?.who ?? null })).filter((s) => s.to > s.from);
+  if (take?.bounds && take.sensesAt) return take.bounds.slice(0, -1).map((from, n) => ({ from, to: take.bounds[n + 1], dune: take.sensesAt[n]?.dune ?? null, who: take.sensesAt[n]?.who ?? null, date: dayOf(take.sensesAt[n]?.t) })).filter((s) => s.to > s.from);
   const len = take ? lengthOf(take) : 0;
-  return len > 0 ? [{ from: 0, to: len, dune: take.dune ?? null, who: take.who ?? null }] : [];
+  return len > 0 ? [{ from: 0, to: len, dune: take.dune ?? null, who: take.who ?? null, date: dayOf(take.t) }] : [];
 }
 /** The runs of one sense: neighbours with the same value are one. → [{ from, to, value }] (value null = it is unknown there) */
 export function runsOf(take, sense) {
@@ -92,14 +96,17 @@ export function runsOf(take, sense) {
 }
 /** One of five tints for a value (look.css .ln-sense.t0 … t4): the same dune, the same someone, the same tint. */
 const tintOf = (v) => { let h = 0; for (const c of String(v)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 5; };
-/** The runs of dune and who on their rows: a bar each in its tint, who with the name. */
-function sensesSvg(take, G, M, k) {
+/**
+ * The runs of dune, who and date on their rows: a bar each in its tint – who with the name, a dune with the town nearest
+ * its middle (data.duneName, the base map's towns), a day as the device writes it (data.dayLabel).
+ */
+function sensesSvg(take, G, M, k, data = {}) {
   const out = [];
-  for (const row of G.rows.filter((r) => ROWS_OF_SENSES.includes(r.kind))) {
+  for (const row of G.rows.filter((r) => SENSE_ROWS.includes(r.kind))) {
     runsOf(take, row.kind).forEach((run, n) => {
       const a = Math.max(G.area.x - 20 * k, M.x(run.from) + 1.5 * k), b = Math.min(G.area.x + G.area.w + 20 * k, M.x(run.to) - 1.5 * k);
       if (b - a < 1) return;
-      const y = row.y + 3 * k, h = row.h - 6 * k, id = `se${row.kind}${n}`, label = row.kind === 'who' && run.value ? String(run.value) : '';
+      const y = row.y + 3 * k, h = row.h - 6 * k, id = `se${row.kind}${n}`, label = run.value == null ? '' : row.kind === 'who' ? String(run.value) : row.kind === 'dune' ? data.duneName?.(run.value) ?? '' : data.dayLabel?.(run.value) ?? run.value;
       out.push(`<g class="ln-sense ${run.value == null ? 'unknown' : `t${tintOf(run.value)}`}"><rect x="${f1(a)}" y="${f1(y)}" width="${f1(b - a)}" height="${f1(h)}" rx="${f1(Math.min(8 * k, h / 2))}"/>`
         + (label ? `<clipPath id="${id}"><rect x="${f1(a)}" y="${f1(y)}" width="${f1(b - a)}" height="${f1(h)}"/></clipPath><text clip-path="url(#${id})" x="${f1(a + 6 * k)}" y="${f1(y + h / 2 + 4 * k)}">${esc(label)}</text>` : '') + '</g>');
     });
@@ -134,7 +141,7 @@ export function linesLayout(L0, size, take, t = 1) {
   const media = { x: cx + (m.x - L0.cx) * z, y: cy + (m.y - L0.cy) * z, w: m.w * z, h: m.h * z };
   const high = head.y + head.h + 14 * k, bottom = by1 - br - 8 * k, gap = ROW.gap * k; // the rows: from under the senses down to the button
   const want = [{ kind: 'ruler', h: ROW.ruler }, ...strandsOf(take).map((x, i) => ({ kind: x.kind, i, h: ROW[x.kind] })), { kind: 'x', h: ROW.x }, ...(take.xs ?? []).map((_, k) => ({ kind: 'xs', k, h: ROW.x })),
-    ...ROWS_OF_SENSES.filter((s) => runsOf(take, s).some((r) => r.value != null)).map((s) => ({ kind: s, h: ROW.sense }))]; // the senses as rows of their own (17.12.): where each take was, who is in it // the further :x strands under the context (16.12.)
+    ...SENSE_ROWS.filter((s) => runsOf(take, s).some((r) => r.value != null)).map((s) => ({ kind: s, h: ROW.sense }))]; // the senses as rows of their own (17.12.): where each take was, who is in it // the further :x strands under the context (16.12.)
   const need = want.reduce((n, r) => n + r.h * k, 0), room = bottom - high - gap * (want.length - 1);
   // few rows: each up to half as high again – more to see and to meet · many: they shrink alike and stay under the senses
   // (a phone upright holds 12 pictures at ROW.least px and more, across 2 pictures + a sound + the context; beyond, thinner)
@@ -226,12 +233,12 @@ export function linesSvg(st, L, take, data = {}) {
     else out.push(`<path class="${cls}${of.length && st.grab === of[0].i ? ' grab' : ''}" d="${a.d}"/><path class="hit" data-role="${a.id}" d="${a.d}"/>`);
   }
   // the rows: a track and a name each, then what lies on them (paint.js timelineSvg, with these rows and this measure)
-  const A = G.area, name = { ruler: SIGN.time, v: ':v', a: ':a', x: ':x', dune: SIGN.dune, who: SIGN.who };
+  const A = G.area, name = { ruler: SIGN.time, v: ':v', a: ':a', x: ':x', dune: SIGN.dune, who: SIGN.who, date: SIGN.time };
   for (const row of G.rows) {
-    const role = row.kind === 'ruler' ? 'ruler' : row.kind === 'x' ? 'row:x' : row.kind === 'xs' ? `row:xs${row.k}` : ROWS_OF_SENSES.includes(row.kind) ? `row:${row.kind}` : `row:${row.i}`;
+    const role = row.kind === 'ruler' ? 'ruler' : row.kind === 'x' ? 'row:x' : row.kind === 'xs' ? `row:xs${row.k}` : SENSE_ROWS.includes(row.kind) ? `row:${row.kind}` : `row:${row.i}`;
     if (row.kind === 'xs') { out.push(`<rect class="ln-track x xs" data-role="${role}" x="${f1(A.x)}" y="${f1(row.y)}" width="${f1(A.w)}" height="${f1(row.h)}" rx="${f1(Math.min(10 * k, row.h / 2))}"/>`, `<text class="ln-name" x="${f1(G.label.x + G.label.w / 2)}" y="${f1(row.y + row.h / 2 + 4 * k)}">:x.${row.k + 2}</text>`); continue; }
     out.push(`<rect class="ln-track ${row.kind}${st.grab === row.i && row.i != null ? ' grab' : ''}" data-role="${role}" x="${f1(A.x)}" y="${f1(row.y)}" width="${f1(A.w)}" height="${f1(row.h)}" rx="${f1(Math.min(10 * k, row.h / 2))}"/>`,
-      `<text class="ln-name${row.kind === 'ruler' || ROWS_OF_SENSES.includes(row.kind) ? ' sign' : ''}" x="${f1(G.label.x + G.label.w / 2)}" y="${f1(row.y + row.h / 2 + 4 * k)}">${name[row.kind]}</text>`);
+      `<text class="ln-name${row.kind === 'ruler' || SENSE_ROWS.includes(row.kind) ? ' sign' : ''}" x="${f1(G.label.x + G.label.w / 2)}" y="${f1(row.y + row.h / 2 + 4 * k)}">${name[row.kind]}</text>`);
   }
   const ruler = G.rows[0], zoom = st.wideZoom ?? 1, M = measure(L, take, st.wideMs, zoom, by);
   const sr = G.rows.filter((x) => x.kind === 'v' || x.kind === 'a'), band = (kind) => { const of = sr.filter((x) => x.kind === kind); return of.length ? { y: of[0].y, h: of.at(-1).y + of.at(-1).h - of[0].y } : { y: -99, h: 0 }; };
@@ -241,7 +248,7 @@ export function linesSvg(st, L, take, data = {}) {
     timelineSvg(take, st.wideMs, L, w, data.pic ?? null, zoom, {}, { rows, tl: M, sides: false, grab: st.grab, rests: restsIn(take, data.rests ?? {}), bounds: take.bounds,
       picOf: (p) => data.thumbOf?.({ id: p.id, ms: p.to - p.from, parts: [{ id: p.id, from: p.from, to: p.to }] }) ?? null }),
     spansSvg(take, G, M, k, data.spanDraft ?? null),
-    sensesSvg(take, G, M, k),
+    sensesSvg(take, G, M, k, data),
     '</g>');
   // the button on the mark (user 15.12.: „Takes strands laufen wie in der Line durch … Und Button bleibt“): the line runs
   // through it across the rows' width, the takes of a line lie on it where they lie in time and glide through the button

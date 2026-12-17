@@ -149,7 +149,7 @@ export class WebDavStore {
     if (res.status === 416) return new Uint8Array(); // the range lies behind the end
     if (!res.ok) throw new Error(`GET ${path}: ${res.status}`);
     const bytes = new Uint8Array(await res.arrayBuffer()), got = res.status === 206 ? bytes : bytes.subarray(from, to);
-    countFlow(this.where, 'out', got.length, Date.now(), path);
+    countFlow(this.where, 'out', got.length, Date.now(), path, { from }); // a piece: the read counts once per run (17.12.)
     return got;
   }
 

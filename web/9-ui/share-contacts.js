@@ -39,7 +39,7 @@ import { readCards, writeCards } from '../1-model/vcard.js';
 import { peopleFromRow } from '../1-model/people-import.js';
 import { putContacts, groupsOf, inGroup, contacts, toCard, put, read as readConnection, bornOf, bornText, daysToBirthday, KEPT } from './connections.js';
 import { swarmLayout } from './swarm-view.js';
-import { pocket } from './pocket.js';
+import { pocket } from '../2-storage/pocket.js';
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 export const BORN = '\u0001born'; // the birthdays: a group of its own, first among the groups

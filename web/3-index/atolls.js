@@ -53,7 +53,7 @@ import { announcedKeys } from './index.js';
 import { readWavelet } from '../1-model/wavelet.js';
 import { idKey, uOf } from '../1-model/ids.js';
 import { readName, flatWords } from '../1-model/wavelet-name.js';
-import { stem } from '../7-similar/words.js';
+import { stem } from '../1-model/stem.js';
 import { limit, LIMITS } from '../1-model/limits.js';
 
 export const ATOLLS = `${PARTS}words/`, NOW = 'now/', TIME = 'time/', MORE = 'more/', MANIFEST = 'atolls.json', KEYS = 'keys.json';

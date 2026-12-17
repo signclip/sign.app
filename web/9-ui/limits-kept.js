@@ -11,7 +11,7 @@
 // Limits:    ≤ 25 names, ≈ 1 KB · a value the table refuses is never kept · no view yet: A.limits in app.js.
 
 import { adjust, givenBy } from '../1-model/limits.js';
-import { browserStore } from './pocket.js';
+import { browserStore } from '../2-storage/pocket.js';
 
 export const KEY = 'sign.limits';
 

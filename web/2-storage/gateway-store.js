@@ -87,7 +87,7 @@ export class GatewayStore {
       if (r.status === 416) return new Uint8Array(); // the range lies behind the end
       if (!r.ok) throw new Error(`object storage: read ${r.status} ${path}`);
       const bytes = new Uint8Array(await r.arrayBuffer()), got = r.status === 206 ? bytes : bytes.subarray(from, to); // a storage that ignores Range sends the whole wavelet
-      countFlow(this.where, 'out', got.length, Date.now(), path);
+      countFlow(this.where, 'out', got.length, Date.now(), path, { from }); // a piece: the read counts once per run (17.12.)
       return got;
     }
   }

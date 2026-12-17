@@ -10,7 +10,8 @@
 //            erst in der Weltstufe“): the world lies under everything, the tiles' squares cut out of it.
 //            Town names in the app's language (de, else en); none lies on a hexagon (avoid).
 // In / out:  tilesFor(view) → keys · baseOf(view, { get }) → Promise(base) · baseSvg(base, at, { scale, box }) → SVG text
-//            townsOf() → Promise(every town of the tiles) · townNamed(towns, word) → town or null (29.11.: a dune by its name)
+//            townsOf() → Promise(every town of the tiles) · townNamed(towns, word) → town or null (29.11.: a dune by its name) ·
+//            townNear(lat, lon) → Promise({ name, lat, lon, km } | null) (17.12.: a dune named by the town nearest its middle)
 // Depends:   view/earth.js (RINGS, the world at 1°)
 // Test:      tests/ui.test.mjs (tiles of a view, merging, what shows at which nearness, names apart)
 // Limits:    5° tiles of 0.1–25 KB (the whole world since 06.12.: 1,435 tiles, 5.4 MB; before: 12 tiles = Germany and neighbours, 168 KB); a sketch true to ≈ 0.5 km · towns ≤ one per
@@ -81,6 +82,23 @@ export function townsOf({ get = fetchTile, list = null } = {}) {
 export function townNamed(towns, word) {
   const k = fold(word);
   return k.length < 2 ? null : (towns ?? []).find((t) => Object.values(t.name ?? {}).some((n) => fold(n) === k)) ?? null;
+}
+
+/**
+ * The town nearest a point (17.12., TODO line: „a dune by its name“): the towns of its tile and of the eight around it,
+ * the nearest by distance (≈ 0.5 km true). Only listed tiles are read, each once. → { name, lat, lon, km } or null (none within 150 km)
+ */
+export async function townNear(lat, lon, { get = fetchTile, list = null } = {}) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  const have = await (list ? list() : (listed ??= fetchList())), lo = (x) => Math.floor(x / TILE) * TILE, keys = [];
+  for (const dy of [-TILE, 0, TILE]) for (const dx of [-TILE, 0, TILE]) { const k = `${lo(lat) + dy}_${lo(lon) + dx}`; if (have.has(k)) keys.push(k); }
+  const read = await Promise.all(keys.map((k) => (list ? get(k) : (tiles.has(k) ? tiles.get(k) : tiles.set(k, get(k)).get(k)))));
+  let best = null;
+  for (const t of merge(read.filter(Boolean)).town) {
+    const km = Math.hypot((t.lon - lon) * Math.cos((lat * Math.PI) / 180) * 111.32, (t.lat - lat) * 110.57);
+    if (km <= 150 && (!best || km < best.km)) best = { name: t.name, lat: t.lat, lon: t.lon, km };
+  }
+  return best;
 }
 
 /** The base map for a view: its tiles, read once each. get(key) → Promise(tile | null), list() → Promise(Set) for tests. */

@@ -13,7 +13,7 @@
 //            are (device, sharing points); only its keys on this device go.
 
 import { newPerson } from '../1-model/ids.js';
-import { browserStore } from './pocket.js';
+import { browserStore } from '../2-storage/pocket.js';
 
 export const PERSONAL = new Set(['sign.person', 'sign.name', 'sign.settings', 'sign.onboard', 'sign.sticky', 'sign.nameSign', 'sign.removeLater',
   'sign.upkeep', 'sign.confirmed', 'sign.atlasAt', 'sign.apps', 'sign.photo', 'sign.passwords',

@@ -18,7 +18,10 @@
 //              the note · tap = it is what ↑ on the button shares (as every result shown single)
 //            Which Takes a note embeds: the lines laid on it (5-take/intake.js linePages) name them; a wavelet that
 //            came in apart from its note is found by the name at its strand.
-//              noteHtml(page, { takes })  → { html, links: [{ kind: 'words' | 'url', value }], embeds: [{ key, wavelet, as }] }
+//              noteHtml(page, { takes, blocks })  → { html, links: [{ kind: 'words' | 'url', value }], embeds: [{ key, wavelet, as }] }
+//              blocksOf(outline)          → [[id, text]] the blocks of a note that carry an id:: (17.12.)
+//            A block reference ((id)) shows its block (17.12.): the first note shown with a reference reads my notes once
+//            for blocks with an id:: (≤ BLOCKS_MOST = 3,000 notes, those that hold "id::" are read whole); tap = its words, as a page.
 //              notePageOf(A)              → { open(entry), close(), shown(), turn(), tap(role), paint(L) }
 // Depends:   browser; 1-model/markdown.js, 5-take/intake.js (nameKey), media.js, form.js, share-add.js (openPage)
 // Test:      tests/outline.test.mjs (noteHtml, takesBeside); scrolling and playing need a browser.
@@ -43,10 +46,25 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const plainOf = (parts) => parts.map((p) => (p.t === 'text' || p.t === 'code' ? p.text : p.t === 'page' ? p.text || p.page : p.t === 'tag' ? p.tag : '')).join('').trim();
 
 /**
+ * The blocks of a note that carry an id:: (Logseq writes it when a block is referenced) → [[id, text]] – the text as it
+ * reads, its marks aside, ≤ 280 characters (17.12., TODO journal: „a block reference shows its block“).
+ */
+export function blocksOf(outline) {
+  const out = [];
+  for (const b of outline?.blocks ?? []) {
+    const id = b.props?.find((p) => p.key.toLowerCase() === 'id')?.value;
+    if (!id) continue;
+    const text = plainOf(b.parts).replace(/\s+/g, ' ').trim().slice(0, 280);
+    if (text) out.push([String(id).toLowerCase(), text]);
+  }
+  return out;
+}
+
+/**
  * The note as HTML. page: { outline, text, raw } · takes: Map(nameKey → chain) – the wavelets it embeds that are Takes.
  * → { html, links, embeds } – links[i] and embeds[i] are what data-role="nlink:i" and "nembed:i" stand for.
  */
-export function noteHtml(page, { takes = null } = {}) {
+export function noteHtml(page, { takes = null, blocks: found = null } = {}) {
   const links = [], embeds = [], o = page.outline;
   if (page.raw || !o || (!o.blocks.length && !o.properties.length)) return { html: `<pre class="np-raw">${esc(page.text ?? '')}</pre>`, links, embeds };
   const link = (kind, value) => links.push({ kind, value }) - 1;
@@ -63,7 +81,7 @@ export function noteHtml(page, { takes = null } = {}) {
       const i = embeds.push({ key, file: p.file, as: p.as }) - 1;
       return `<span class="np-embed" data-role="nembed:${i}" data-embed="${i}" data-name="${esc(p.file)}"><video playsinline preload="none" disablepictureinpicture disableremoteplayback></video></span>`;
     }
-    if (p.t === 'ref') return `<span class="np-ref">((${esc(p.id.slice(0, 8))}))</span>`;
+    if (p.t === 'ref') { const b = found?.get(String(p.id).toLowerCase()); return b ? `<span class="np-ref found" data-role="nlink:${link('words', b.text)}">${esc(b.text)}</span>` : `<span class="np-ref">((${esc(p.id.slice(0, 8))}))</span>`; } // a block reference shows its block once it is found (17.12.)
     if (p.t === 'macro') return `<span class="np-ref">{{${esc(p.name)}${p.text ? ` ${esc(p.text)}` : ''}}}</span>`;
     return '';
   };
@@ -118,6 +136,24 @@ export function notePageOf(A) {
   const videos = () => [...(el()?.querySelectorAll('video') ?? [])];
   const rest = () => { for (const v of videos()) v.pause(); };
 
+  // the blocks my notes hold with an id:: (17.12.): looked for once, when a note first shows a reference
+  const BLOCKS_MOST = 3000;
+  let blocks = null, looking = null;
+  const lookForBlocks = () => (looking ??= (async () => {
+    const found = new Map();
+    let n = 0;
+    for (const chain of A.index?.tables.chains.values() ?? []) {
+      if (n >= BLOCKS_MOST) break;
+      const where = A.media.noteOf?.(chain);
+      if (!where) continue;
+      n += 1;
+      const text = await A.media.noteText(where).catch(() => null);
+      if (!text || !text.includes('id::')) continue;
+      for (const [id, t] of blocksOf(readOutline(text, where.name))) if (!found.has(id)) found.set(id, { text: t });
+    }
+    blocks = found;
+    if (page) { const root = el(); if (root) delete root.dataset.of; A.paint(); }
+  })().catch(() => { blocks = new Map(); }));
   /** A result is picked: its note, if it has one, is read and shown. e: Similar's entry (or null). */
   async function open(e) {
     rest();
@@ -129,6 +165,7 @@ export function notePageOf(A) {
     if (page !== mine || text == null) return; // another result meanwhile, or the note lies where it cannot be read now: the window stays as it was
     mine.text = text;
     mine.outline = readOutline(text, where.name);
+    if (!blocks && /\(\([0-9a-f]{8}-/i.test(text)) lookForBlocks(); // a block reference: my notes' blocks are looked for once
     mine.takes = takesBeside(e.chain, A.index.tables, mine.outline.embeds.map((x) => nameKey(x.file)));
     A.paint();
   }
@@ -196,9 +233,9 @@ export function notePageOf(A) {
     root.style.setProperty('--py', `${(F.ry * inset + 10 * k).toFixed(1)}px`);
     root.style.setProperty('--low', `${(WORDS_ROW * k).toFixed(1)}px`);
     root.style.setProperty('--h', `${d.h.toFixed(1)}px`); // an embedded take is at most 78 % of the window high
-    const of = `${page.key} ${page.raw ? 'raw' : 'outline'} ${page.takes.size}`;
+    const of = `${page.key} ${page.raw ? 'raw' : 'outline'} ${page.takes.size} ${blocks?.size ?? '-'}`;
     if (root.dataset.of === of) return;
-    const made = noteHtml(page, { takes: page.takes });
+    const made = noteHtml(page, { takes: page.takes, blocks });
     page.links = made.links; page.embeds = made.embeds;
     root.innerHTML = `<div class="np-in${page.raw ? ' raw' : ''}">${made.html}</div>`;
     root.dataset.of = of;

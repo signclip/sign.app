@@ -13,6 +13,10 @@
 //            day: the note's, where the note says it); the note keeps its own wavelet and gets a line on top that names
 //            its videos in their order (5-take/intake.js besideOf, linePages). Out of a .zip only the videos a note
 //            embeds are read, one at a time; a video that came in before is found by its name.
+//            17.12. (TODO apps: „a photo's date, position and tags = date, dune and words of its take“ · „.jpg .mov .webm
+//            .mp3 .m4a through import-take.js: the intake calls it“): a picture, a .mov, a .webm, a sound on its own goes in
+//            as it came (4-save/import-take.js); what its bytes say about themselves (1-model/media-meta.js) gives its
+//            take a day, a dune and words – a note that embeds it says first.
 // Depends:   browser; 5-take/intake.js, note-view.js (takesBeside), device-keys.js
 // Test:      the logic in tests/intake.test.mjs and tests/outline.test.mjs; drop and share on a device.
 // Limits:    wavelets one after the other · a video's length is read from the wavelet by the browser (≤ 3 s wait, else 0) ·
@@ -26,6 +30,9 @@ import { takesBeside } from './note-view.js';
 import { entriesOf, bytesOf } from '../1-model/zip.js';
 import { logseqPeople, instagramPeople, isPeopleFile, propertiesOf, pageKind } from '../1-model/people-import.js';
 import { deviceKeys } from './device-keys.js';
+import { metaOf } from '../1-model/media-meta.js';
+import { nameContext } from '../5-take/intake.js';
+import { limit } from '../1-model/limits.js';
 
 export const SHARED = 'sign-shared'; // the cache where sw.js lays shared wavelets down
 const MEDIA = /\.(mp4|m4v|mov|webm|jpe?g|png|webp|gif|heic|avif|mp3|m4a|aac|wav|ogg|opus|flac)$/i, OTHER = /\.(m4v|mov|webm|jpe?g|png|webp|gif|heic|avif|mp3|m4a|aac|wav|ogg|opus|flac)$/i; // OTHER: what goes in as it came (import-take.js)
@@ -83,6 +90,14 @@ export function intakeOf(A) {
     notes.forEach((f, i) => { f.outline = about.outlines[i]; });
     for (const p of packed) if (about.wanted.has(nameKey(p.entry.name))) files.push({ name: p.entry.name, type: typeOf(p.entry.name), size: p.entry.size, bytes: () => bytesOf(p.zip, p.entry) });
     const cellOf = async (key) => { const d = about.at.get(key); if (!d) return null; try { return await (await import('../5-take/where.js')).cellAt(d.lat, d.lon); } catch { return null; } }; // the dune a note names (📍 with lat:: lng::, 06.12.)
+    /** What a wavelet's bytes say about themselves, its position as a dune (17.12.). */
+    const metaFor = async (bytes, file) => {
+      const m = metaOf(bytes, file);
+      let cell = null;
+      if (m.lat != null) { try { cell = await (await import('../5-take/where.js')).cellAt(m.lat, m.lon); } catch { cell = null; } }
+      return { ...m, cell };
+    };
+    const both = (a, b) => { const seen = new Set(); return [...a, ...b].filter((w) => w && !seen.has(w.toLowerCase()) && seen.add(w.toLowerCase())); };
     const takesNow = new Map(), embedding = []; // nameKey → where this intake's video lies as a Take · the notes with what they embed
     for (const f of files) {
       if (isPeopleFile(f.name ?? '') === 'instagram') continue; // a list of accounts: no Take
@@ -100,18 +115,28 @@ export function intakeOf(A) {
         }
         const key = nameKey(file.name);
         if (about.wanted.has(key) && OTHER.test(file.name)) { // a picture or a sound a note embeds (06.12.): a Take as it came – its words, day and dune from the note
-          const data = f.bytes ? await f.bytes() : new Uint8Array(await f.arrayBuffer()), words = about.words.get(key) ?? [];
-          const r = await importTake({ device: A.device, person: A.person, store: A.store, markKnot, now: Date.now(), files: [{ data, name: leaf(file.name), type: file.type || typeOf(file.name) }],
-            context: words.length ? `(${words.join(' ')})` : '', made: about.made.get(key) ?? null, cell: await cellOf(key) });
+          const data = f.bytes ? await f.bytes() : new Uint8Array(await f.arrayBuffer()), type = file.type || typeOf(file.name), meta = await metaFor(data, file), words = both(about.words.get(key) ?? [], meta.words);
+          const r = await importTake({ device: A.device, person: A.person, store: A.store, markKnot, now: Date.now(), files: [{ data, name: leaf(file.name), type }],
+            context: words.length ? `(${words.join(' ')})` : '', made: about.made.get(key) ?? meta.made, cell: (await cellOf(key)) ?? meta.cell, lengthMs: /^video\//.test(type) ? await lengthOf(new Blob([data], { type })) : 0 });
           came += 1; takesNow.set(key, { store: A.store, path: r.chain.path });
+          A.engine?.afterTake(r.paths).catch(() => {});
+          continue;
+        }
+        if (OTHER.test(file.name)) { // on its own (17.12.): a picture, a .mov, a .webm, a sound – as it came, with what it says about itself
+          if (file.size > limit('intake')) { refused.push(file.name); continue; }
+          const data = f.bytes ? await f.bytes() : new Uint8Array(await f.arrayBuffer()), type = file.type || typeOf(file.name), meta = await metaFor(data, file);
+          const words = both(nameContext(leaf(file.name)).slice(1, -1).split(' '), meta.words);
+          const r = await importTake({ device: A.device, person: A.person, store: A.store, markKnot, now: Date.now(), files: [{ data, name: leaf(file.name), type }],
+            context: words.length ? `(${words.join(' ')})` : '', made: meta.made, cell: meta.cell, lengthMs: /^video\//.test(type) ? await lengthOf(new Blob([data], { type })) : 0 });
+          came += 1;
           A.engine?.afterTake(r.paths).catch(() => {});
           continue;
         }
         const as = sortWavelet(file).as;
         if (!as) { refused.push(file.name); continue; } // sorted before reading: a refused wavelet is never loaded
-        const bytes = f.bytes ? await f.bytes() : new Uint8Array(await f.arrayBuffer());
+        const bytes = f.bytes ? await f.bytes() : new Uint8Array(await f.arrayBuffer()), meta = as === 'v' ? await metaFor(bytes, file) : null; // an .mp4 says its day and dune too (17.12.)
         const got = await takeFromFile({ ...file, name: leaf(file.name), bytes }, { store: A.store, device: A.device, person: A.person, markKnot, now: Date.now(), outline: f.outline ?? null,
-          lengthMs: as === 'v' ? await lengthOf(f.bytes ? new Blob([bytes], { type: 'video/mp4' }) : f) : 0, ...(as === 'v' ? { beside: about.words.get(key) ?? [], made: about.made.get(key) ?? null, cell: await cellOf(key) } : {}) });
+          lengthMs: as === 'v' ? await lengthOf(f.bytes ? new Blob([bytes], { type: 'video/mp4' }) : f) : 0, ...(as === 'v' ? { beside: both(about.words.get(key) ?? [], meta.words), made: about.made.get(key) ?? meta.made, cell: (await cellOf(key)) ?? meta.cell } : {}) });
         if (got.refused) { refused.push(file.name); continue; }
         came += 1;
         if (as === 'v') takesNow.set(key, { store: A.store, path: got.saved.chain.path });

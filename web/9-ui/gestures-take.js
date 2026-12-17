@@ -74,7 +74,7 @@ import { PASSWORD_PARTS } from '../8-join/flow.js';
 import { flipPicture, focusAt, mainLens } from './camera.js';
 import { BOW } from './paint.js';
 import { inside, formBy, snap } from './form.js';
-import { pocket } from './pocket.js';
+import { pocket } from '../2-storage/pocket.js';
 
 const CUT = 1.15, RUN_RATE = 0.5; // past the widest by 15 % = cut · the timeline runs through at half speed
 const CATCH_PX = 7; // how near the mark, or a moved part, catches at an edge, a word or a rest (15.12.; at the clip's own scale 7 px ≈ 100 ms of a 3 s take, finer when zoomed)
@@ -918,14 +918,15 @@ export function gesturesOf(A) {
   function startMove(i, downX) {
     const take = takeNow(), s = strandsOf(take)[i];
     if (!take || !s) return null;
-    const { px } = timeline(A.L, take, 0, A.st.wideZoom ?? 1);
-    const hit = downX == null ? { j: partAt(s, A.st.wideMs), edge: null } : partUnder(s, A.st.wideMs + (downX - A.L.button.x) / px, (2 * CATCH_PX) / px);
+    const zoom = A.st.wideZoom ?? 1, sense = senseOf(A.st, take), { px } = timeline(A.L, take, 0, zoom);
+    const M = measure(A.L, take, A.st.wideMs, zoom, sense), x0 = downX ?? A.L.button.x; // laid by a sense (17.12.): where the finger is, read through its steps
+    const hit = downX == null ? { j: partAt(s, A.st.wideMs), edge: null } : partUnder(s, M.ms(x0), Math.abs(M.ms(x0 + 2 * CATCH_PX) - M.ms(x0)));
     const p = hit.j >= 0 ? s.parts[hit.j] : null;
     A.player.pause();
-    return { take, i, j: hit.j, px, ms: A.st.wideMs, edge: hit.edge, edgeAt: hit.edge === 'from' ? p.at : hit.edge === 'to' ? partEnd(p) : 0, part: p && s.parts.length > 1 ? (p.at + partEnd(p)) / 2 : null };
+    return { take, i, j: hit.j, px, M, x0, sense, ms: A.st.wideMs, edge: hit.edge, edgeAt: hit.edge === 'from' ? p.at : hit.edge === 'to' ? partEnd(p) : 0, part: p && s.parts.length > 1 ? (p.at + partEnd(p)) / 2 : null };
   }
   function moveBy(m, dx) {
-    const by = dx / m.px, within = CATCH_PX / m.px;
+    const steps = m.sense !== 'time', by = steps ? m.M.ms(m.x0 + dx) - m.M.ms(m.x0) : dx / m.px, within = steps ? Math.abs(m.M.ms(m.x0 + dx + CATCH_PX) - m.M.ms(m.x0 + dx)) : CATCH_PX / m.px;
     let next = m.edge ? edgeTo(m.take, m.i, m.j, m.edge, snapTo(m.edgeAt + by, marksOf(m.take, { rests: restsFor(m.take) }), within)) : moveStrand(m.take, m.i, catchMove(m.take, m.i, by, m.part, within), m.part);
     if (m.edge && next === m.take && Math.abs(dx) > 2 * CATCH_PX) { // the edge cannot go that way (its wavelet ends there): what it belongs to moves instead, for the rest of this drag
       const moved2 = moveStrand(m.take, m.i, catchMove(m.take, m.i, by, m.part, within), m.part);
@@ -933,7 +934,7 @@ export function gesturesOf(A) {
     }
     if (next === takeNow()) return null;
     // the clip keeps its scale while the strand moves (a take that grows longer would shrink under the finger): what the finger moves lies under the finger
-    setTake(next, { ms: m.ms + laterBy(next), zoom: Math.max(0.25, Math.min(40, m.px / timeline(A.L, next, 0, 1).px)) });
+    setTake(next, steps ? { ms: m.ms + laterBy(next) } : { ms: m.ms + laterBy(next), zoom: Math.max(0.25, Math.min(40, m.px / timeline(A.L, next, 0, 1).px)) });
     A.player.show(next, A.st.wideMs);
     return null;
   }
@@ -1103,7 +1104,7 @@ export function gesturesOf(A) {
       return A.player.playing ? null : A.player.show(takeNow(), A.st.wideMs);
     }
     if (ev.type === 'tap') { // the tapped moment comes under the mark
-      if (!(row != null || r === 'row:x' || r === 'ruler' || r === 'row:dune' || r === 'row:who')) return null;
+      if (!(row != null || r === 'row:x' || r === 'ruler' || r === 'row:dune' || r === 'row:who' || r === 'row:date')) return null;
       const M = measure(L, take, A.st.wideMs, zoom, by), ms = caughtAt(M, take, M.ms(ev.x));
       A.player.pause(); showLines(take, ms);
       return A.dispatch({ type: 'wide', spread: A.st.wide, ms });
@@ -1121,7 +1122,7 @@ export function gesturesOf(A) {
         const edge = near <= Math.max(24 * (L.k ?? 1), 0.15 * Math.abs(M.x(part?.to ?? 0) - M.x(part?.from ?? 0)));
         lineDrag = sound && !(up && edge) ? { how: 'loud', row, ms: M.ms(x0), base: take, gain: part.gain ?? 1 }
           : on ? { how: 'soft', row, ms: M.ms(x0), x0, M, base: take } : up ? { how: 'none' }
-          : down ? { how: 'down', row, ms: M.ms(x0) } : hit && (hit.j >= 0 || hit.edge) && by === 'time' ? { how: 'move', row, x0 } : { how: 'scrub' };
+          : down ? { how: 'down', row, ms: M.ms(x0) } : hit && (hit.j >= 0 || hit.edge) ? { how: 'move', row, x0 } : { how: 'scrub' }; // laid by a sense too (17.12.): the move is read through its steps
       }
       if (lineDrag.how === 'soft') {
         const d = lineDrag, len = Math.abs(d.M.ms(d.x0 + Math.max(0, -ev.dy - SOFT_FREE)) - d.M.ms(d.x0)), next = softEdge(d.base, d.row, d.ms, len);
@@ -1266,6 +1267,9 @@ export function gesturesOf(A) {
       A.data.film = { name, size: out.blob.size, mime: out.mime, ms: out.ms }; // what came out, for a look afterwards
       navigator.vibrate?.(12);
       await send({ title: name, files: [new File([out.blob], name, { type: out.blob.type })] }).catch(() => {});
+      const words = take.context || [...new Set((take.words ?? []).map((w) => w.text))].map((w) => `(${w})`).join(' '); // what it shows: the take's context, a line's words
+      const kept = await A.take.filmIntoLine?.({ blob: out.blob, ms: out.ms, name, context: words }); // kept as a take of its own too, at the end of the line (17.12.)
+      if (kept) A.data.film = { ...A.data.film, take: kept.id };
     } catch (err) {
       if (err?.name !== 'AbortError') { A.data.film = { error: String(err?.message ?? err).slice(0, 200) }; A.shake('button'); }
     } finally { filming = null; A.data.filming = false; A.paint(); }

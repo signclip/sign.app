@@ -47,7 +47,7 @@ import { newSource } from '../1-model/ids.js';
 import { deviceKeys, joins, lineKnot } from './device-keys.js';
 import { copy } from './system-share.js';
 import { signerLook, touchOnWelcome } from './share-swarm.js';
-import { pocket } from './pocket.js';
+import { pocket } from '../2-storage/pocket.js';
 
 const dec = new TextDecoder();
 

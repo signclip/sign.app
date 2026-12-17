@@ -114,5 +114,6 @@
   "open.noFace": "I see a face nowhere – camera to me",
   "open.gesturesPair": "Gestures only beside device or thoughts",
   "open.wrong": "Still closed – once more",
-  "open.wait": "Wrong too often – wait a moment"
+  "open.wait": "Wrong too often – wait a moment",
+  "homeHint": "Add to Home Screen (Share → Add to Home Screen): otherwise Safari clears what Sign keeps here after 7 days without use."
 }

@@ -18,7 +18,7 @@ import { hashBytes } from '../1-model/hash.js';
 import { buildName, timeLabel } from '../1-model/wavelet-name.js';
 import { monthOf } from '../2-storage/layout.js';
 import { signed } from '../1-model/crypto.js';
-import { timeRange } from '../7-similar/filter.js';
+import { timeRange } from '../1-model/time.js';
 import { artOf } from '../1-model/symbols.js';
 
 const enc = new TextEncoder(), dec = new TextDecoder();

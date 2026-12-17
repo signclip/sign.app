@@ -8,7 +8,7 @@
 // Test:      tests/ui.test.mjs (redact)
 // Limits:    the last 120 requests, ≤ 40 KB · kept on this device until replaced.
 
-import { pocket } from './pocket.js';
+import { pocket } from '../2-storage/pocket.js';
 
 const KEY = 'sign.debug', MAX = 120;
 
