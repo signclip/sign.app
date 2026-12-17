@@ -14,7 +14,7 @@
 //            expand(word) gives the words to ask for, each with a weight: the word itself 1, the same stem 0.8, a
 //            spelling near it 0.6 × (1 − slips / length). Stufe 4 and 5 (synonyms, broader words, clusters, word clouds) come
 //            from a word list or a text model's vectors (6-compute) and plug in here as one more kind of nearness.
-// Depends:   nothing (pure)
+// Depends:   1-model/stem.js (② stem)
 // Test:      tests/similar.test.mjs ("words")
 // Limits:    built once per index (WeakMap): 50,000 words ≈ 30 ms and ≈ 6 MB (stems, trigrams) · complete ≤ 1 ms over
 //            50,000 words · a word under 4 letters is matched only whole or by its beginning (too short to guess) ·
@@ -23,38 +23,8 @@
 
 const fold = (w) => String(w ?? '').normalize('NFC').toLowerCase().trim();
 
-/** CISTEM (German), written anew from the paper: umlauts folded, ß = ss, ge- off long words, endings off. */
-function stemDe(word, { capital = false } = {}) {
-  let w = fold(word).replace(/ü/g, 'u').replace(/ö/g, 'o').replace(/ä/g, 'a').replace(/ß/g, 'ss');
-  w = w.replace(/^ge(.{4,})/, '$1');
-  w = w.replace(/sch/g, '$').replace(/ei/g, '%').replace(/ie/g, '&'); // kept whole while endings go
-  w = w.replace(/(.)\1/g, '$1*'); // a double letter counts as one
-  for (;;) {
-    if (w.length <= 3) break;
-    if (w.length > 5 && /e[mr]$/.test(w)) { w = w.slice(0, -2); continue; }
-    if (w.length > 5 && /nd$/.test(w)) { w = w.slice(0, -2); continue; }
-    if (!capital && /t$/.test(w)) { w = w.slice(0, -1); continue; }
-    if (/[esn]$/.test(w)) { w = w.slice(0, -1); continue; }
-    break;
-  }
-  return w.replace(/(.)\*/g, '$1$1').replace(/&/g, 'ie').replace(/%/g, 'ei').replace(/\$/g, 'sch');
-}
-
-/** English: the plural off (berries → berry, boxes → box, apples → apple), nothing more. */
-function stemEn(word) {
-  const w = fold(word);
-  if (w.length > 4 && w.endsWith('ies')) return `${w.slice(0, -3)}y`;
-  if (w.length > 4 && /(x|ch|sh|ss)es$/.test(w)) return w.slice(0, -2);
-  if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) return w.slice(0, -1);
-  return w;
-}
-
-/** The stem of a word. lang: 'de' (default) or 'en'; a word written with a capital (a German noun) keeps a final t. */
-export function stem(word, lang = 'de') {
-  if (lang === 'en') return stemEn(word);
-  const s = String(word ?? '').trim();
-  return stemDe(s, { capital: s.charAt(0) !== s.charAt(0).toLowerCase() });
-}
+import { stem } from '../1-model/stem.js'; // ② lives in the model since 17.12.: the index cuts atolls with it too (3-index/atolls.js)
+export { stem };
 
 /** The three-letter pieces of a word, with its edges: "apfel" → " ap", "apf", …, "el ". */
 export function trigrams(word) {

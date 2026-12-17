@@ -29,7 +29,7 @@ import { descriptionNow } from './share-swarm.js';
 import { deviceKeys } from './device-keys.js';
 import { readHello } from '../8-join/join.js';
 import { ReadOnlyStore } from '../2-storage/connect.js';
-import { pocket } from './pocket.js';
+import { pocket } from '../2-storage/pocket.js';
 import { openGiven } from '../8-join/key-for.js';
 import { coveAll } from '../8-join/cove-all.js';
 

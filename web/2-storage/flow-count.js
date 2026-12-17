@@ -18,7 +18,7 @@
 //              the wavelets touched  per sharing point each wavelet once, its days (07.12., user: „es geht um die Bytes
 //                                 unterschiedlicher Wavelets“): touched.js, the same records as at the gateway, kept in
 //                                 this device's LocalStorage under .touched/ (keepTouchedIn; before that in memory)
-// Depends:   memory.js (ExistsError, MissingError), touched.js, 9-ui/pocket.js (the browser's small key store; in Node a map)
+// Depends:   memory.js (ExistsError, MissingError), touched.js, pocket.js (the browser's small key store; in Node a map)
 // Test:      tests/cove.test.mjs
 // Limits:    the hours of 31 days in pocket, one entry per active hour and way (≈ 40 B); a day older than that stays
 //            in pocket only until its chain is written · a day's chain ≈ 70–110 B per line, a year ≈ 365 wavelets ·
@@ -30,7 +30,7 @@
 
 import { ExistsError, MissingError } from './memory.js';
 import { touchedOf, dayNo } from './touched.js';
-import { pocket } from '../9-ui/pocket.js';
+import { pocket } from './pocket.js';
 import { newId, writeId } from '../1-model/ids.js';
 import { signed } from '../1-model/crypto.js';
 import { buildName } from '../1-model/wavelet-name.js';
@@ -60,17 +60,35 @@ function save(now) {
   }
   pocket.set(KEY, JSON.stringify(m)); // full or private: counted in memory
 }
-function add(from, to, bytes, kind, now) {
+function add(from, to, bytes, kind, now, times = 1) {
   if (!from || !to) return;
   const m = load(), h = (m.hours[hourKey(now)] ??= {}), k = `${from}${SEP}${to}${SEP}${kind}`, c = (h[k] ??= [0, 0]);
-  c[0] += Number.isSafeInteger(bytes) && bytes > 0 ? bytes : 0; c[1] += 1;
+  c[0] += Number.isSafeInteger(bytes) && bytes > 0 ? bytes : 0; c[1] += times;
   save(now);
 }
 
 /** What a read was (06.12., user: „wie viel Ansichten und wie viel anderes“): a take's own wavelet = 'view' · a .sign, a .json, a dot folder (index, keys, atolls, flows) or unknown = 'move'. */
 export const kindOfPath = (path) => { const p = String(path ?? ''), name = p.split('/').pop(); return !name || p.startsWith('.') || p.includes('/.') || /\.(sign|json)$/i.test(name) ? 'move' : 'view'; };
-/** One transfer of this device: where = the sharing point's address · dir 'in' (written there) or 'out' (read from there) · path: what was read. */
-export const countFlow = (where, dir, bytes, now = Date.now(), path = '') => { if (path) touch(where, path, bytes, dir, now); return dir === 'in' ? add(ME, where, bytes, 'move', now) : add(where, ME, bytes, kindOfPath(path), now); };
+/** A run of pieces (17.12., TODO cove · streams): the pieces of one wavelet, each within RUN_MS of the one before – one read. */
+export const RUN_MS = 30 * 60_000;
+const runs = new Map(); // where + path → the last piece read (ms)
+function runBegins(where, path, from, now) {
+  const k = `${where}${SEP}${path}`, last = runs.get(k), begins = from === 0 || !(last != null && now - last < RUN_MS);
+  runs.set(k, now);
+  if (runs.size > 4096) for (const [x, t] of runs) if (now - t >= RUN_MS) runs.delete(x);
+  return begins;
+}
+/**
+ * One transfer of this device: where = the sharing point's address · dir 'in' (written there) or 'out' (read from there) ·
+ * path: what was read · piece: { from } when a range of it was read (17.12.: „a read in pieces counts once per wavelet and
+ * run“) – its bytes count every time, the read once, at the piece from 0 or after RUN_MS without one; the wavelet's size
+ * stays as it was known (a piece is a part of it). A read of unknown size (bytes 0) counts as a read alone.
+ */
+export const countFlow = (where, dir, bytes, now = Date.now(), path = '', piece = null) => {
+  const once = piece ? (runBegins(where, path, piece.from ?? 0, now) ? 1 : 0) : 1;
+  if (path && once) touch(where, path, piece ? 0 : bytes, dir, now);
+  return dir === 'in' ? add(ME, where, bytes, 'move', now, once) : add(where, ME, bytes, kindOfPath(path), now, once);
+};
 
 /** A keep in memory: until the app gives a store, and in the tests. */
 const memoryKeep = () => { const m = new Map(); return { get: async (k) => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); }, del: async (k) => { m.delete(k); }, roots: async () => [...new Set([...m.keys()].map((k) => k.split('/')[0]))] }; };

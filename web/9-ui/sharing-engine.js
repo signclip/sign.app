@@ -81,7 +81,7 @@ import { WebDavStore } from '../2-storage/webdav.js';
 import { confirmMoon } from './confirm-moon.js';
 import { webdavUrl } from '../2-storage/nextcloud.js';
 import { newSource } from '../1-model/ids.js';
-import { pocket } from './pocket.js';
+import { pocket } from '../2-storage/pocket.js';
 import { mineSource } from './cove-app.js';
 import { writeFlowDays, writeFlowChains } from '../2-storage/flow-count.js';
 

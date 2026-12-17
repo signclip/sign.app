@@ -114,5 +114,6 @@
   "open.noFace": "Ich sehe kein Gesicht – Kamera zu mir",
   "open.gesturesPair": "Gesten nur neben Gerät oder thoughts",
   "open.wrong": "Nicht offen – noch einmal",
-  "open.wait": "Zu oft falsch – kurz warten"
+  "open.wait": "Zu oft falsch – kurz warten",
+  "homeHint": "Zum Home-Bildschirm hinzufügen (Teilen → Zum Home-Bildschirm): sonst löscht Safari nach 7 Tagen ohne Nutzung, was Sign hier hält."
 }

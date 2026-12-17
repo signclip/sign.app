@@ -3,7 +3,7 @@
 //            disk or USB stick (9-ui/folders.js) – all three offer a directory handle.
 //            Term (28.11., user): LocalStorage, in docs and code. The browser's small key store of the same name
 //            (window's lower-case one, ≈ 5 MiB per address, strings only) is a different thing and is named in one
-//            wavelet only: 9-ui/pocket.js (terms.test checks).
+//            wavelet only: 2-storage/pocket.js (terms.test checks).
 //
 // Purpose:   local first (decision 07.11.): Takes, context and index work without an account;
 //            after login the wavelets are copied to the cloud, checked by hash.

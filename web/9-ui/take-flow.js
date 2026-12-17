@@ -485,6 +485,27 @@ export function takeFlow(A) {
     A.reindex();
     return made.length;
   }
+  /**
+   * The film written out (film.js; 16.12., „kept as a take of its own too, beside handing it out“): one wavelet, picture
+   * and sound in it as they came (4-save/import-take.js) – a take of mine at the end of the line, where I am now, with
+   * the words of what it shows. → the take on the line, or null
+   */
+  async function filmIntoLine({ blob, ms, name, context = '' }) {
+    const { importTake } = await import('../4-save/import-take.js');
+    const cell = here.now?.() ?? null, now = Date.now();
+    let r;
+    try {
+      r = await importTake({ device: A.device, person: A.person, store: A.store, markKnot: await amberKey(), now, files: [{ data: new Uint8Array(await blob.arrayBuffer()), name, type: blob.type || 'video/mp4' }], context, lengthMs: ms, cell });
+    } catch (err) { console.warn('film into line', err); return null; }
+    const take = { id: r.chain.path, ms, t: now, context, kinds: ['v'], dune: cell, who: A.person?.label ?? null };
+    const last = A.st.lines.length - 1, lines = A.st.lines.map((l, j) => (j === last ? { ...l, takes: [...l.takes, take] } : l));
+    A.dispatch({ type: 'lines', lines });
+    A.keepLines();
+    await saveLine();
+    A.engine?.afterTake(r.paths).catch(() => {});
+    A.reindex();
+    return take;
+  }
   /** An older line tapped in the fan (22.11., user): it comes to the button; a change then writes a new line on top of it. */
   function showLine(n) {
     const line = A.st.lines[n];
@@ -663,5 +684,5 @@ export function takeFlow(A) {
   /** The chain of the line in force (↑ on the button shares it). */
   const lastChain = async () => A.data.shareChain ?? (await chosenChain()) ?? t.lineChain; // what was just made to share (a search, an answer, a template), else a chosen line (20.11.)
 
-  return { intoLine, get busy() { return Boolean(busy); }, here: () => here.now?.() ?? null, herePoint: () => here.point?.() ?? null, hereAgain: () => here.refresh?.(), saveLine, lineWith, retext, addStrand, takeStrand, shareTake, shareElement, showLine, saveTemplate, setCamera: (stream, facing) => { t.camera = stream; if (facing) t.facing = facing; }, openCamera, liveAgain, start, startAfter, pause, resume, keep, keepAndPlay, anew, photo, wordsOnElement, lastChain, get camera() { return t.camera; } };
+  return { intoLine, filmIntoLine, get busy() { return Boolean(busy); }, here: () => here.now?.() ?? null, herePoint: () => here.point?.() ?? null, hereAgain: () => here.refresh?.(), saveLine, lineWith, retext, addStrand, takeStrand, shareTake, shareElement, showLine, saveTemplate, setCamera: (stream, facing) => { t.camera = stream; if (facing) t.facing = facing; }, openCamera, liveAgain, start, startAfter, pause, resume, keep, keepAndPlay, anew, photo, wordsOnElement, lastChain, get camera() { return t.camera; } };
 }

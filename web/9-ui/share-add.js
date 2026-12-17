@@ -42,7 +42,7 @@ export async function makeSharingPoint(ctx, id) {
 import { folders, canPick } from './folders.js';
 import { copy } from './system-share.js';
 import { bringInvitation } from './share-group.js';
-import { pocket } from './pocket.js';
+import { pocket } from '../2-storage/pocket.js';
 
 export async function clipboard() { // at most 1 s: a clipboard that asks and never answers must not swallow the tap
   const cap = globalThis.Capacitor?.Plugins?.Clipboard;

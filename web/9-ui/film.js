@@ -13,7 +13,8 @@
 // Test:      tests/film.test.mjs (framesOf, mimeFor); writing itself needs a browser (checked in Chrome).
 // Limits:    in real time: a film of 60 s takes 60 s · 720 px on its long side, 30 frames a second, ≈ 4 Mbit/s (a minute
 //            ≈ 30 MB) · a part from far away is read before the film begins (all wavelets once) · a sound slower or faster
-//            keeps its pitch (the browser's) · the window's round form is not cut out: the film is the whole picture.
+//            keeps its pitch (the browser's) · the window's round form is not cut out: the film is the whole picture ·
+//            17.12.: handed out and kept as a take of mine at the end of the line (take-flow.js filmIntoLine), one wavelet with its sound inside.
 
 import { nowOf, lengthOf, strandsOf } from './strands.js';
 import { overAt } from './x-strands.js';

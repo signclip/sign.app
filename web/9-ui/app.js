@@ -81,7 +81,7 @@ import { nearPart } from './near.js';
 import { installDavFetch } from '../2-storage/dav-fetch.js';
 import { adjustAll, limitsNow, limit } from '../1-model/limits.js';
 import { keptLimits, keepLimit } from './limits-kept.js';
-import { pocket } from './pocket.js';
+import { pocket } from '../2-storage/pocket.js';
 import { openAsk, passkeyOf } from './open-ask.js';
 import { askThoughts } from './thoughts-ask.js';
 
@@ -260,7 +260,10 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     A.paint();
   };
   A.shake = (role) => { const el = document.querySelector(`[data-role="${role}"]`); el?.classList.add('shake'); setTimeout(() => el?.classList.remove('shake'), 400); navigator.vibrate?.([40, 40, 40]); };
-  A.say = (text) => { A.data.note = text; A.paint(); setTimeout(() => { if (A.data.note === text) { A.data.note = ''; A.paint(); } }, 2600); };
+  A.say = (text, ms = 2600) => { A.data.note = text; A.paint(); setTimeout(() => { if (A.data.note === text) { A.data.note = ''; A.paint(); } }, ms); };
+  // Safari clears what a page keeps after 7 days without use; on the home screen it stays (17.12., TODO Take): said once, at a start in Safari on an iPhone or iPad
+  const onIos = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), installed = navigator.standalone === true || Boolean(globalThis.matchMedia?.('(display-mode: standalone)')?.matches);
+  if (onIos && !installed && !globalThis.Capacitor?.isNativePlatform?.()) { const seen = new Set(read('sign.seen', [])); if (!seen.has('home')) { seen.add('home'); keep('sign.seen', [...seen]); setTimeout(() => A.say(t('homeHint'), 9000), 4000); } }
   A.keepSettings = () => keep('sign.settings', settings);
   /** This device's card held (06.12.): the picker – the folder chosen holds all my takes from now on, everything so far moves over in the background. */
   A.chooseOwn = async () => {
@@ -299,6 +302,20 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   }
   const hereNow = () => ({ on: settings.showHere !== false, point: settings.showHere !== false ? A.take?.herePoint?.() ?? null : null }); // this device's own position on its map (29.11.); on/off by tapping ◎ while the map is shown (02.12.)
   A.lang = lang;
+  // the rows of the senses in the full screen (17.12.): a dune named by the town nearest its middle, found once; a day as this device writes it
+  const duneNames = new Map();
+  const duneName = (o) => {
+    if (!o || duneNames.has(o)) return duneNames.get(o) ?? null;
+    duneNames.set(o, null);
+    (async () => {
+      const where = await import('../5-take/where.js');
+      await where.warm();
+      const mid = where.middleNow(o), town = mid ? await (await import('./basemap.js')).townNear(mid[0], mid[1]) : null;
+      if (town) { duneNames.set(o, town.name?.[lang] ?? town.name?.de ?? town.name?.en ?? null); A.paint(); }
+    })().catch(() => {});
+    return null;
+  };
+  const dayLabel = (d) => { try { return new Date(`${d}T12:00`).toLocaleDateString(lang, { day: 'numeric', month: 'short', year: '2-digit' }); } catch { return d; } };
   A.t = t; // the texts of the line below, for parts that say something (29.11.)
   A.take = takeFlow(A);
   A.intake = intakeOf(A); A.intake.listen(); // wavelets dropped onto the app or shared to it become Takes (27.11.)
@@ -540,7 +557,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const takeData = { clip, w: innerWidth, fan: A.data.fan, fanOff: A.data.fanOff, fanShift: A.data.fanShift, stackDrag: A.data.stackDrag, stackOrder: A.data.stackOrder, /* the stacked lines follow the finger and the rails (27.11.) */ playing: Boolean(A.player?.playing), thumbs: A.data.thumbs, thumbOf: A.thumbOf, buttonPic: A.data.buttonPic, cut: A.data.cut, cutRow: A.data.cutRow, rests: A.data.rests, lineShift: A.data.lineShift, split: A.data.split, calm: A.data.calm, timers: A.data.timers, flow: A.heard?.state, auto: A.settings.restartMs != null, autoWaits: A.settings.restartMs != null && Boolean(A.calm?.waiting), meter: A.settings.restartMs != null || A.settings.stillEndMs > 0, range: st.filters.range ?? {}, ranging: A.data.ranging, series: isLive(st) && !st.typing ? A.data.kindCounts?.series ?? 0 : 0, linesN: isLive(st) && !st.typing && st.rec === 'idle' ? st.lines.filter((l) => l.takes?.length).length : 0 };
     const svg = (L.lines?.t >= 1 ? '' : takeSvg(st, L, takeData)) // grown whole, the frame covers the take: only the lines are drawn
       + (L.lines ? linesSvg(st, L, clip, { pill: wideButton(Lm, st.wide, clip, st.wideMs, st.wideZoom ?? 1), pic: A.thumbOf?.(clip) ?? null, thumbOf: A.thumbOf, rests: A.data.rests, cut: A.data.cut, cutRow: A.data.cutRow,
-        takes: st.wideLine ? st.lines.at(-1).takes : null, playing: Boolean(A.player?.playing), filming: Boolean(A.data.filming), picAt: A.thumbOf?.(st.wideLine ? st.lines.at(-1).takes[takeAt(st.lines.at(-1), st.wideMs).i] ?? clip : clip) ?? null }) : '');
+        takes: st.wideLine ? st.lines.at(-1).takes : null, duneName, dayLabel, playing: Boolean(A.player?.playing), filming: Boolean(A.data.filming), picAt: A.thumbOf?.(st.wideLine ? st.lines.at(-1).takes[takeAt(st.lines.at(-1), st.wideMs).i] ?? clip : clip) ?? null }) : '');
     if ($('#take').dataset.svg !== svg) { $('#take').innerHTML = svg; $('#take').dataset.svg = svg; const ring = $('#take .motion'); if (ring) ring.style.opacity = (A.data.motionSeen ?? 0).toFixed(2); } // the motion ring as bright as it was (28.11.: it flickered)
     slide(L); // the picture, the drawing, the words and the row: one way, one clock (26.11.)
     const ob = st.onboard.on ? onboardingView(st.onboard, st.typing ? A.data.typing ?? '' : '') : null; // onboarding: typed into its green chip (21.11.)
