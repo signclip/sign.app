@@ -19,7 +19,7 @@ import { folders, canPick, canReadOnce } from './folders.js';
 import { buildIndex, Index } from '../3-index/index.js';
 import { followIndex } from '../3-index/follow.js';
 import { cachePrefix, partsSize } from '../3-index/parts.js';
-import { tablesOf, fillSource, inTables } from '../3-index/tables.js';
+import { tablesOf, fillSource, inTables, followFolders } from '../3-index/tables.js';
 import { openDevice } from '../3-index/sqlite.js';
 import { mergedOf } from '../3-index/merged.js';
 import { newPerson, newSource } from '../1-model/ids.js';
@@ -121,6 +121,16 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // one – never built into the index in memory. Until the database is open, and for the LocalStorage of this device
   // itself (follow.js follows it take by take), everything is as before.
   const filling = new Map(); // name → the filling under way (one per sharing point)
+  // The LocalStorage of this device in the tables too (17.12.; 04.12., user: „Ja, auch in SQLite“): the index in memory
+  // still answers the line and playing at once; the tables hold the same takes for every sense asked together
+  // (3-index/ask-senses.js). Filled with each build of all, followed folder by folder after every write.
+  let fillingOwn = null;
+  const ownInTables = () => {
+    if (!A.tables || !A.merged || fillingOwn) return;
+    A.ownTables ??= followFolders(A.tables, A.sources[0], { cache: A.merged.store, pause: () => new Promise((go) => setTimeout(go, 12)) });
+    const began = Date.now();
+    fillingOwn = A.ownTables.fill().catch((err) => debugNote({ method: 'sqlite', where: 'tables own', error: String(err?.message ?? err).slice(0, 200), ms: Date.now() - began })).finally(() => { fillingOwn = null; });
+  };
   const keptOf = async (s) => {
     if (!A.tables || !A.merged) return null;
     const cache = { store: A.merged.store, prefix: cachePrefix(s.id ?? s.name) };
@@ -142,8 +152,9 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     onIndex: (index, { all }) => {
       A.index = index;
       A.similar?.refresh();
-      if (all) { asked.clear(); A.pass?.scan().catch(() => {}); A.paint?.(); } // pictures that waited for the index are asked again · requests to pass on her takes (21.11.)
+      if (all) { asked.clear(); A.pass?.scan().catch(() => {}); A.paint?.(); ownInTables(); } // pictures that waited for the index are asked again · requests to pass on her takes (21.11.) · the own folders in the tables (17.12.)
     },
+    onChange: (path) => A.ownTables?.changed(path), // what this device writes: its folder into the tables a little later (17.12.)
   });
   follower.follow(store);
   A.reindex = (how) => { const r = follower.reindex(how); Promise.resolve(r).then(() => { A.motion?.fill(); A.seen?.fill(); A.cutsMusic?.fill(); }, () => {}); return r; }; // new landmarks in the index: their movement vectors follow (motion.js)
@@ -151,7 +162,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // never in its way: until it is there (and if it cannot be: no OPFS, library not loadable) the parts stay as files.
   if (globalThis.Worker && navigator.storage?.getDirectory) {
     const db = openDevice();
-    A.dbReady = mergedOf(db).then(async (m) => { A.merged = m; A.tables = await tablesOf(db); return db; }).catch((err) => { if (!A.merged) db.close(); debugNote({ method: 'sqlite', where: 'open', error: String(err?.message ?? err).slice(0, 200), ms: 0 }); return null; }); // the sound's vectors keep there too (cuts-music.js, 10.12.)
+    A.dbReady = mergedOf(db).then(async (m) => { A.merged = m; A.tables = await tablesOf(db); ownInTables(); return db; }).catch((err) => { if (!A.merged) db.close(); debugNote({ method: 'sqlite', where: 'open', error: String(err?.message ?? err).slice(0, 200), ms: 0 }); return null; }); // the sound's vectors keep there too (cuts-music.js, 10.12.)
   }
   // New takes of others also while the app is open (21.11., user): every SYNC_MS when seen, at once when coming back
   // (after ≥ 1 min away); never while recording. Cost: one listing per folder of each sharing point (parts.js).

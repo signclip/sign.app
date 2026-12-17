@@ -5,9 +5,11 @@
 //            large sharing point, atlas — and a question reads only the rows it needs.
 //              folder   store · folder · stamp                what was read, and in which state (names and sizes)
 //              copy     store · path · u                      every wavelet by its name: where copies lie
-//              entry    key · kind · n · label · t · o · store · path · below · top · lead · flags · text
+//              entry    key · u · kind · n · label · t · o · store · path · below · top · lead · flags · text
 //                       :x strands and chains with their head and text; strands a chain only names, with their kind
-//              context  word · key                            which :x strands hold a word
+//              sense    sense · value · u · a · b · num · ref  every sense of every wavelet (17.12., senses.js): its words
+//                       (the sense context, before 17.12. a table of its own), who, dune, date, strands, length, size …
+//                       – a take = its chain's rows and those of its strands (ref); asked together through ask-senses.js
 //              weave    key · by                              what points to what (defines, came from, builds on)
 //              flow     key · t · f · w · kind · bytes · n    the streams of the flow chains (17.12., 1-model/flow-line.js)
 //            Their form has a number (TABLES_FORM, 30.11.): a database built by another form is emptied here and
@@ -30,6 +32,9 @@
 //            a question for a word 0.2 ms, by first letters 6 ms, a month without words 22 ms; one person's rows
 //            (entry_who, 01.12.) 0.05 ms instead of 4 ms (100,000 rows, 50 persons, measured); a word that stands
 //            in every Take (the language) with another word 80 ms: it reads all its rows ·
+//            17.12. with the sense table, the same 20,000 takes before and after (8 words, a fifth with a chamber on top):
+//            on disk 9.8 → 13.2 KB a take (sense 4.5 KB: 22.5 rows a take with its two indexes; entry 5 KB; parts 1.5 KB) ·
+//            first reading 9.8 → 13.7 s, then settle 1.3 s · a word in similar 0.7 ms as before ·
 //            ambers are not checked here yet: `trust()` of index.js still needs every ambered text; until that step
 //            a reader that must check keeps using buildIndex · months in facets() are UTC months.
 // EXTEND(S14, index): the same tables as wavelets that never change inside a sharing point (step 3), read from outside
@@ -41,6 +46,8 @@ import { readName } from '../1-model/wavelet-name.js';
 import { readWavelet } from '../1-model/wavelet.js';
 import { uOf } from '../1-model/ids.js';
 import { keepForm } from './sqlite.js';
+import { SENSES, chainIs, chainRows, contextRows, likenessRows } from './senses.js';
+import { askSenses } from './ask-senses.js';
 
 /**
  * Does a sharing point land in these tables instead of the index in memory? (04.12., user: „gerne überall SQL“ – SQLite on
@@ -50,31 +57,38 @@ import { keepForm } from './sqlite.js';
 export const inTables = (size, memory) => memory === 0 || size > memory;
 
 /** The form of the tables below: raise it by one with every change to TABLES or COLUMNS (sqlite.js keepForm). */
-export const TABLES_FORM = 2; // 2 (17.12.): the table flow
+export const TABLES_FORM = 3; // 2 (17.12.): the table flow · 3 (17.12.): the table sense instead of context, entry.u – raise it as well when a reader in senses.js changes
 
 export const TABLES = [
   'CREATE TABLE IF NOT EXISTS folder (store TEXT NOT NULL, folder TEXT NOT NULL, stamp TEXT NOT NULL, PRIMARY KEY (store, folder)) WITHOUT ROWID',
   'CREATE TABLE IF NOT EXISTS copy (store TEXT NOT NULL, path TEXT NOT NULL, folder TEXT NOT NULL, u TEXT, size INTEGER, PRIMARY KEY (store, path)) WITHOUT ROWID',
   'CREATE INDEX IF NOT EXISTS copy_u ON copy (u)',
-  'CREATE TABLE IF NOT EXISTS entry (key TEXT NOT NULL, store TEXT NOT NULL, folder TEXT NOT NULL, kind TEXT, n TEXT, label TEXT, t TEXT, o TEXT, path TEXT, below TEXT, top TEXT, lead TEXT, flags TEXT, text TEXT, PRIMARY KEY (key, store, folder)) WITHOUT ROWID',
+  'CREATE TABLE IF NOT EXISTS entry (key TEXT NOT NULL, store TEXT NOT NULL, folder TEXT NOT NULL, u TEXT, kind TEXT, n TEXT, label TEXT, t TEXT, o TEXT, path TEXT, below TEXT, top TEXT, lead TEXT, flags TEXT, text TEXT, PRIMARY KEY (key, store, folder)) WITHOUT ROWID',
+  'CREATE INDEX IF NOT EXISTS entry_u ON entry (u)',
   'CREATE INDEX IF NOT EXISTS entry_where ON entry (store, folder)',
   'CREATE INDEX IF NOT EXISTS entry_when ON entry (t)',
   'CREATE INDEX IF NOT EXISTS entry_who ON entry (n)', // a person's Takes (01.12.): without it, every row is read
   'CREATE INDEX IF NOT EXISTS entry_below ON entry (below)',
-  'CREATE TABLE IF NOT EXISTS context (word TEXT NOT NULL, key TEXT NOT NULL, store TEXT NOT NULL, folder TEXT NOT NULL, PRIMARY KEY (word, key, store, folder)) WITHOUT ROWID',
-  'CREATE INDEX IF NOT EXISTS context_where ON context (store, folder)',
+  // a = -1: the whole take · ref = '' when the row points nowhere (a key column may not be empty in a table without rowid)
+  'CREATE TABLE IF NOT EXISTS sense (sense TEXT NOT NULL, value TEXT NOT NULL, u TEXT NOT NULL, store TEXT NOT NULL, folder TEXT NOT NULL, a INTEGER NOT NULL, b INTEGER, num INTEGER, ref TEXT NOT NULL, PRIMARY KEY (sense, value, u, store, folder, a, ref)) WITHOUT ROWID',
+  'CREATE INDEX IF NOT EXISTS sense_u ON sense (u, sense, num)', // num inside: a take's date, length, dune read from the index alone (17.12.: without it SQLite went through every row of the sense)
+  "CREATE INDEX IF NOT EXISTS sense_ref ON sense (ref, sense) WHERE ref <> ''", // a strand → its takes, a chamber → the one above, a take → its lines
+  'CREATE INDEX IF NOT EXISTS sense_where ON sense (store, folder)',
   'CREATE TABLE IF NOT EXISTS weave (key TEXT NOT NULL, by TEXT NOT NULL, store TEXT NOT NULL, folder TEXT NOT NULL, PRIMARY KEY (key, by, store, folder)) WITHOUT ROWID',
   'CREATE INDEX IF NOT EXISTS weave_where ON weave (store, folder)',
   'CREATE TABLE IF NOT EXISTS flow (key TEXT NOT NULL, store TEXT NOT NULL, folder TEXT NOT NULL, t INTEGER NOT NULL, f TEXT NOT NULL, w TEXT NOT NULL, kind TEXT NOT NULL, bytes INTEGER, n INTEGER, PRIMARY KEY (key, store, folder, t, f, w, kind)) WITHOUT ROWID',
   'CREATE INDEX IF NOT EXISTS flow_when ON flow (t)',
   'CREATE INDEX IF NOT EXISTS flow_where ON flow (store, folder)',
 ];
-const KEPT = ['copy', 'entry', 'context', 'weave', 'flow'];
+const KEPT = ['copy', 'entry', 'sense', 'weave', 'flow'];
+const ALL = Object.keys(SENSES).filter((k) => SENSES[k].on && SENSES[k].chamber === 'all'); // what every chamber hands to its take (settle)
+const SETTLE_SOME = 20000; // settle(only): up to so many u's touched, only their takes are renewed; beyond, every take (17.12.)
 
 const norm = (w) => String(w).normalize('NFC').toLowerCase();
 const after = (prefix) => prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1); // first text behind everything that starts with prefix
 const marks = (list) => list.map(() => '?').join(',');
 const nameOf = (path) => path.slice(path.lastIndexOf('/') + 1);
+const uOfKey = (key) => /\bu_[0-9A-Z]+/.exec(key ?? '')?.[0] ?? null; // the u_ of a key: the short handle every table shares with the names
 
 /** The state of a folder as listed: how many wavelets, their sizes, their names. The same listing, the same stamp. */
 export function stampOf(wavelets) {
@@ -88,36 +102,43 @@ export function stampOf(wavelets) {
 
 /** The rows of one folder, read exactly as index.js reads (one Index, taken apart). files: [{ path, size, text? }] */
 export function rowsOf(store, folder, wavelets) {
-  const ix = new Index(), rows = { copy: [], entry: [], context: [], weave: [], flow: [] }, skipped = [];
+  const ix = new Index(), rows = { copy: [], entry: [], sense: [], weave: [], flow: [] }, skipped = [];
+  const senses = (u, list) => { for (const r of list) rows.sense.push([r.sense, r.value, u, store, folder, r.a, r.b, r.num, r.ref]); };
   for (const f of wavelets) {
-    rows.copy.push([store, f.path, folder, readName(nameOf(f.path))?.u ?? null, f.size ?? 0]);
+    const named = readName(nameOf(f.path));
+    rows.copy.push([store, f.path, folder, named?.u ?? null, f.size ?? 0]);
     if (f.text == null || f.path.endsWith('sharing-point.sign')) continue;
+    if (named?.kind === 'k' && named.u) { const k = likenessRows(f.text); if (k) { senses(named.u, k); continue; } } // a likeness is JSON (17.12.)
     try { ix.addText(f.text, { store, path: f.path, text: f.text }); } catch (err) { skipped.push({ path: f.path, error: String(err.message ?? err) }); }
   }
-  const { strands, chains, context, weave, takes, similar } = ix.tables;
+  const { strands, chains, weave, takes, similar, flows } = ix.tables;
   const head = (e) => [e.head?.id?.n ?? null, e.head?.['@'] ?? null, e.head?.["'t"] ?? null, e.head?.id?.o ?? null, e.from?.path ?? null];
-  for (const s of strands.values()) rows.entry.push([s.key, store, folder, s.kind, ...head(s), null, null, s.lead?.join(' ') || null, null, s.from?.text ?? null]);
-  for (const c of chains.values()) {
-    const flags = [takes.has(c.key) && 'take', similar.has(c.key) && 'similar'].filter(Boolean).join(' ') || null;
-    rows.entry.push([c.key, store, folder, 'chain', ...head(c), c.below, c.lines[0]?.text ?? null, null, flags, c.from?.text ?? null]);
+  for (const s of strands.values()) {
+    const u = uOfKey(s.key);
+    rows.entry.push([s.key, store, folder, u, s.kind, ...head(s), null, null, s.lead?.join(' ') || null, null, s.from?.text ?? null]);
+    if (u && s.kind === 'x' && s.from?.text) senses(u, contextRows(s.from.text));
   }
-  for (const [word, keys] of context) for (const key of keys) rows.context.push([word, key, store, folder]);
+  for (const c of chains.values()) {
+    const u = uOfKey(c.key), flags = [takes.has(c.key) && 'take', similar.has(c.key) && 'similar'].filter(Boolean).join(' ') || null;
+    rows.entry.push([c.key, store, folder, u, 'chain', ...head(c), c.below, c.lines[0]?.text ?? null, null, flags, c.from?.text ?? null]);
+    if (u) senses(u, chainRows(c, chainIs(c, { waiting: takes.has(c.key), similar: similar.has(c.key), flow: flows.has(c.key) })));
+  }
   for (const [key, by] of weave) for (const b of by) rows.weave.push([key, b, store, folder]);
-  for (const [key, entries] of ix.tables.flows) for (const e of entries) rows.flow.push([key, store, folder, e.t, e.from, e.to, e.kind, e.bytes, e.n]); // 17.12.
+  for (const [key, entries] of flows) for (const e of entries) rows.flow.push([key, store, folder, e.t, e.from, e.to, e.kind, e.bytes, e.n]); // 17.12.
   return { rows, skipped };
 }
 
 const COLUMNS = {
   copy: ['store', 'path', 'folder', 'u', 'size'],
-  entry: ['key', 'store', 'folder', 'kind', 'n', 'label', 't', 'o', 'path', 'below', 'top', 'lead', 'flags', 'text'],
-  context: ['word', 'key', 'store', 'folder'],
+  entry: ['key', 'store', 'folder', 'u', 'kind', 'n', 'label', 't', 'o', 'path', 'below', 'top', 'lead', 'flags', 'text'],
+  sense: ['sense', 'value', 'u', 'store', 'folder', 'a', 'b', 'num', 'ref'],
   weave: ['key', 'by', 'store', 'folder'],
   flow: ['key', 'store', 'folder', 't', 'f', 'w', 'kind', 'bytes', 'n'],
 };
 
 /** The tables on db. → { anew, fill, folders, drop, forget, asks, similar, words, entry, copies, weave, above, facets, count } */
 export async function tablesOf(db) {
-  const anew = await keepForm(db, 'tables', TABLES_FORM, ['folder', ...KEPT]); // another build's form: empty tables, no stamp – the next fill reads every folder again
+  const anew = await keepForm(db, 'tables', TABLES_FORM, ['folder', ...KEPT, 'context']); // another build's form: empty tables, no stamp – the next fill reads every folder again (context: the words until form 3)
   for (const sql of TABLES) await db.exec(sql);
 
   /** Many rows in few statements (200 rows each: a first reading of 20,000 Takes is ~2,000 statements, not 300,000). */
@@ -128,7 +149,14 @@ export async function tablesOf(db) {
       await db.run(`INSERT OR IGNORE INTO ${table} (${cols.join(', ')}) VALUES ${some.map(() => one).join(',')}`, some.flat());
     }
   };
-  const clear = async (store, folder) => { for (const t of KEPT) await db.run(`DELETE FROM ${t} WHERE store = ? AND folder = ?`, [store, folder]); };
+  /** A folder's rows out; with `touched`, the u's they named go into it (settle then renews only their takes). */
+  const clear = async (store, folder, touched = null) => {
+    if (touched) for (const r of await db.all('SELECT DISTINCT u FROM sense WHERE store = ? AND folder = ? UNION SELECT u FROM copy WHERE store = ? AND folder = ? AND u IS NOT NULL', [store, folder, store, folder])) touched.add(r.u);
+    for (const t of KEPT) await db.run(`DELETE FROM ${t} WHERE store = ? AND folder = ?`, [store, folder]);
+  };
+  // one writer at a time (17.12.): fills of several sharing points run side by side (app.js), each a transaction of many awaits
+  let writing = Promise.resolve();
+  const alone = (job) => { const run = writing.then(job, job); writing = run.catch(() => {}); return run; };
 
   const shaped = (r) => ({
     key: r.key, kind: r.kind === 'chain' ? undefined : r.kind, chain: r.kind === 'chain',
@@ -147,6 +175,67 @@ export async function tablesOf(db) {
     return { sql: sql.join(' AND '), values };
   };
 
+  /** settle() alone: see there. only: the u's whose rows changed (null or many: every take anew). */
+  async function settleAll(only = null) {
+    const some = only != null && only.size <= SETTLE_SOME;
+    if (only != null && !only.size) return;
+    const into = 'INSERT OR IGNORE INTO sense (sense, value, u, store, folder, a, b, num, ref)';
+    const within = (col) => (some ? ` AND ${col} IN (SELECT u FROM temp.touched)` : '');
+    await db.exec('BEGIN');
+    try {
+      if (some) {
+        // the chains whose takes change: those touched, the chains of touched strands, the lines that lay them, and every chamber below and above
+        await db.exec('DROP TABLE IF EXISTS temp.touched');
+        await db.exec('CREATE TEMP TABLE touched (u TEXT PRIMARY KEY) WITHOUT ROWID');
+        const list = [...only];
+        for (let i = 0; i < list.length; i += 400) { const part = list.slice(i, i + 400); await db.run(`INSERT OR IGNORE INTO temp.touched (u) VALUES ${part.map(() => '(?)').join(',')}`, part); }
+        await db.run("INSERT OR IGNORE INTO temp.touched SELECT r.u FROM temp.touched t CROSS JOIN sense r ON r.ref = t.u AND r.ref <> '' AND r.sense IN ('strand', 'line')");
+        await db.run("INSERT OR IGNORE INTO temp.touched SELECT l.ref FROM temp.touched t CROSS JOIN sense l ON l.u = t.u AND l.sense = 'line' AND l.ref <> ''"); // a touched line: its elements' takes are read again too
+        await db.run(`WITH RECURSIVE dn(u, n) AS (SELECT u, 0 FROM temp.touched UNION SELECT b.ref, dn.n + 1 FROM dn CROSS JOIN sense b ON b.u = dn.u AND b.sense = 'below' AND b.ref <> '' WHERE dn.n < 10000)
+          INSERT OR IGNORE INTO temp.touched SELECT u FROM dn`);
+        await db.run(`WITH RECURSIVE up(u, n) AS (SELECT u, 0 FROM temp.touched UNION SELECT b.u, up.n + 1 FROM up CROSS JOIN sense b ON b.ref = up.u AND b.ref <> '' AND b.sense = 'below' WHERE up.n < 10000)
+          INSERT OR IGNORE INTO temp.touched SELECT u FROM up`);
+        await db.run("DELETE FROM sense WHERE folder = '' AND u IN (SELECT u FROM temp.touched)");
+      } else {
+        const stores = await db.all("SELECT store FROM folder UNION SELECT store FROM sense WHERE sense = 'nautilus'"); // every sharing point with settled rows: each one holds takes
+        for (const { store } of stores) await db.run("DELETE FROM sense WHERE store = ? AND folder = ''", [store]); // by sense_where, never through every row
+      }
+      // every chain → its first chamber held here (the chain below out of reach counts as none) and how far down it lies
+      await db.exec('DROP TABLE IF EXISTS temp.chamber');
+      await db.exec('CREATE TEMP TABLE chamber (top TEXT NOT NULL, take TEXT NOT NULL, n INTEGER NOT NULL)');
+      await db.run(`WITH RECURSIVE down(top, at, n) AS (
+          SELECT b.u, b.ref, 1 FROM sense b WHERE b.sense = 'below' AND b.ref <> ''${within('b.u')} AND EXISTS (SELECT 1 FROM sense k WHERE k.u = b.ref AND k.sense = 'is')
+          UNION
+          SELECT d.top, b.ref, d.n + 1 FROM down d CROSS JOIN sense b ON b.u = d.at AND b.sense = 'below' AND b.ref <> ''
+          WHERE d.n < 10000 AND EXISTS (SELECT 1 FROM sense k WHERE k.u = b.ref AND k.sense = 'is'))
+        INSERT INTO temp.chamber (top, take, n) SELECT top, at, n FROM (SELECT top, at, n, row_number() OVER (PARTITION BY top ORDER BY n DESC) AS k FROM down) WHERE k = 1`);
+      await db.exec('CREATE INDEX temp.chamber_top ON chamber (top)');
+      // takes: every chain that is no chamber above another – num = its chambers, ref = the newest
+      await db.exec('DROP TABLE IF EXISTS temp.tally');
+      await db.exec('CREATE TEMP TABLE tally (take TEXT PRIMARY KEY, above INTEGER NOT NULL, newest TEXT NOT NULL) WITHOUT ROWID');
+      await db.run(`INSERT INTO temp.tally (take, above, newest) SELECT take, above, top FROM (SELECT take, top, count(*) OVER (PARTITION BY take) AS above,
+        row_number() OVER (PARTITION BY take ORDER BY n DESC, top) AS k FROM temp.chamber) WHERE k = 1`);
+      await db.run(`${into} SELECT 'nautilus', CAST(1 + coalesce(m.above, 0) AS TEXT), i.u, i.store, '', -1, NULL, 1 + coalesce(m.above, 0), coalesce(m.newest, i.u)
+        FROM (SELECT DISTINCT u, store FROM sense WHERE sense = 'is'${within('u')}) i LEFT JOIN temp.tally m ON m.take = i.u
+        WHERE NOT EXISTS (SELECT 1 FROM temp.chamber x WHERE x.top = i.u)`);
+      // the rows of every chamber above, handed to its take: as they are, their dates as changed
+      await db.run(`${into} SELECT DISTINCT CASE WHEN s.sense = 'date' THEN 'changed' ELSE s.sense END, s.value, c.take, s.store, '', s.a, s.b, s.num, s.ref
+        FROM temp.chamber c CROSS JOIN sense s ON s.u = c.top AND s.folder <> '' WHERE s.sense = 'date' OR s.sense IN (${marks(ALL)})`, ALL);
+      // a line's element also as the take it belongs to – on the line's first chamber
+      await db.run(`${into} SELECT DISTINCT 'line', c.take, coalesce(lc.take, l.u), l.store, '', l.a, l.b, NULL, c.take
+        FROM sense l CROSS JOIN temp.chamber c ON c.top = l.ref LEFT JOIN temp.chamber lc ON lc.top = l.u
+        WHERE l.sense = 'line' AND l.ref <> '' AND l.folder <> ''${within('l.u')}`);
+      // the bytes of a take's strands in the same sharing point
+      await db.run(`${into} SELECT 'size', CAST(sum(sz) AS TEXT), u, store, '', -1, NULL, sum(sz), '' FROM (
+          SELECT DISTINCT r.u, r.store, r.ref, c.size AS sz FROM sense r CROSS JOIN copy c ON c.u = r.ref AND c.store = r.store
+          WHERE r.sense = 'strand' AND r.ref <> ''${within('r.u')}) GROUP BY u, store`);
+      await db.exec('DROP TABLE temp.chamber');
+      await db.exec('DROP TABLE temp.tally');
+      if (some) await db.exec('DROP TABLE temp.touched');
+      await db.exec('COMMIT');
+    } catch (err) { await db.exec('ROLLBACK'); throw err; }
+  }
+
   return {
     /** true when the database held these tables in another form and they were made anew (empty until the next fill). */
     anew,
@@ -156,35 +245,55 @@ export async function tablesOf(db) {
      * are written again. whole: these wavelets are all of the sharing point, so folders no longer listed leave
      * (false when only some folders were read, e.g. this month's). → { folders, changed, skipped }
      */
-    async fill(store, wavelets, { whole = true } = {}) {
+    async fill(store, wavelets, { whole = true, settle = true } = {}) {
       const byFolder = new Map();
       for (const f of wavelets) (byFolder.get(folderOf(f.path)) ?? byFolder.set(folderOf(f.path), []).get(folderOf(f.path))).push(f);
-      const known = new Map((await db.all('SELECT folder, stamp FROM folder WHERE store = ?', [store])).map((r) => [r.folder, r.stamp]));
-      const skipped = [];
+      const skipped = [], touched = new Set();
       let changed = 0;
+      await alone(async () => {
+      const known = new Map((await db.all('SELECT folder, stamp FROM folder WHERE store = ?', [store])).map((r) => [r.folder, r.stamp]));
       await db.exec('BEGIN');
       try {
         for (const [folder, list] of byFolder) {
           const stamp = stampOf(list);
           if (known.get(folder) === stamp) continue;
-          await clear(store, folder);
+          await clear(store, folder, touched);
           const got = rowsOf(store, folder, list);
           skipped.push(...got.skipped);
+          for (const r of got.rows.sense) touched.add(r[2]);
+          for (const r of got.rows.copy) if (r[3]) touched.add(r[3]);
           for (const t of KEPT) await insert(t, got.rows[t]);
           await db.run('INSERT OR REPLACE INTO folder (store, folder, stamp) VALUES (?, ?, ?)', [store, folder, stamp]);
           changed += 1;
         }
-        if (whole) for (const folder of known.keys()) if (!byFolder.has(folder)) { await clear(store, folder); await db.run('DELETE FROM folder WHERE store = ? AND folder = ?', [store, folder]); changed += 1; }
+        if (whole) for (const folder of known.keys()) if (!byFolder.has(folder)) { await clear(store, folder, touched); await db.run('DELETE FROM folder WHERE store = ? AND folder = ?', [store, folder]); changed += 1; }
         await db.exec('COMMIT');
       } catch (err) { await db.exec('ROLLBACK'); throw err; }
-      return { folders: byFolder.size, changed, skipped };
+      });
+      if (changed && settle) await this.settle(touched);
+      return { folders: byFolder.size, changed, skipped, touched };
     },
+
+    /**
+     * The senses computed from other rows (17.12.), over all sharing points at once – rows of folder '':
+     *   nautilus  a take is its first chamber (the chain below out of reach counts as none): one row each, num = how many
+     *             chambers it has, ref = the newest of them (ask-senses.js asks takes through these rows)
+     *   chambers  the take gets the rows of every chamber above it: the senses with chamber 'all' as they are (strands,
+     *             words through them, who, device, length …), their dates as changed – each in the sharing point it lies in
+     *   line      a line's element (a chamber) also as the take it belongs to: the lines that lay a take, whatever chamber
+     *   size      the bytes of a take's strands that lie in the same sharing point as its strand rows (copy, by their u)
+     * Measured 17.12. (Node 22, one core): 20,000 takes, a fifth with a chamber above ≈ 1.3 s, of it 0.4 s taking out the
+     * rows before; it waits for every fill in progress and runs once after a fill that changed something.
+     * only: the u's a fill or drop touched (≤ SETTLE_SOME) – only their takes are renewed: the chains of those strands,
+     * the lines that lay them and their elements, every chamber below and above (one take of 20,000 ≈ 0.6 s with its fill).
+     */
+    settle(only = null) { return alone(() => settleAll(only)); },
 
     /** The folders of a sharing point as the tables hold them. → Map(folder → stamp) */
     async folders(store) { return new Map((await db.all('SELECT folder, stamp FROM folder WHERE store = ?', [store])).map((r) => [r.folder, r.stamp])); },
 
     /** A folder that is no longer listed leaves with its rows. */
-    async drop(store, folder) { await clear(store, folder); await db.run('DELETE FROM folder WHERE store = ? AND folder = ?', [store, folder]); },
+    drop(store, folder) { return alone(async () => { const touched = new Set(); await clear(store, folder, touched); await db.run('DELETE FROM folder WHERE store = ? AND folder = ?', [store, folder]); return touched; }); },
 
     /**
      * One sharing point asked from these tables (30.11., user: „was ist mit dem Index auf dem Gerät“): the questions a
@@ -230,10 +339,10 @@ export async function tablesOf(db) {
           const asked = [...new Set(words.map(norm).filter(Boolean))];
           if (!asked.length) return { files: [], keys: [], n: 0, words: [] };
           const begins = (i) => typing && i === asked.length - 1;
-          const arms = asked.map((w, i) => `SELECT DISTINCT key, ${i} AS asked FROM context WHERE store = ? AND ${begins(i) ? 'word >= ? AND word < ?' : 'word = ?'}`).join(' UNION ALL ');
+          const arms = asked.map((w, i) => `SELECT DISTINCT u, ${i} AS asked FROM sense WHERE sense = 'context' AND store = ? AND ${begins(i) ? 'value >= ? AND value < ?' : 'value = ?'}`).join(' UNION ALL ');
           const values = asked.flatMap((w, i) => (begins(i) ? [store, w, after(w)] : [store, w]));
           // + before e.store: the takes are found from the words (by key), never by going through every entry of the sharing point
-          const from = `FROM (SELECT key, count(*) AS score FROM (${arms}) GROUP BY key) s JOIN entry e ON e.key = s.key WHERE +${X}`;
+          const from = `FROM (SELECT u, count(*) AS score FROM (${arms}) GROUP BY u) s JOIN entry e ON e.u = s.u WHERE +${X}`;
           const [{ n }] = await db.all(`SELECT count(DISTINCT e.key) AS n ${from}`, [...values, store]);
           const rows = most > 0 ? await db.all(`SELECT e.key ${from} GROUP BY e.key ORDER BY s.score DESC, e.t DESC, e.key LIMIT ? OFFSET ?`, [...values, store, most, skip]) : [];
           return answer(rows.map((r) => r.key), n, { words: asked });
@@ -252,7 +361,7 @@ export async function tablesOf(db) {
         /** How many takes per dune (o_…), per person (n_…) or per first letter. what: 'dune' | 'who' | 'letters' → Map(key → takes) */
         async bys(what) {
           const rows = what === 'letters'
-            ? await db.all('SELECT substr(c.word, 1, 1) AS k, count(DISTINCT c.key) AS n FROM context c WHERE c.store = ? GROUP BY k ORDER BY k', [store])
+            ? await db.all("SELECT substr(c.value, 1, 1) AS k, count(DISTINCT c.u) AS n FROM sense c WHERE c.sense = 'context' AND c.store = ? GROUP BY k ORDER BY k", [store])
             : by[what] ? await db.all(`SELECT e.${by[what]} AS k, count(DISTINCT e.key) AS n FROM entry e WHERE ${X} AND e.${by[what]} IS NOT NULL GROUP BY k ORDER BY n DESC, k`, [store]) : [];
           return new Map(rows.map((r) => [r.k, Number(r.n)]));
         },
@@ -271,8 +380,12 @@ export async function tablesOf(db) {
 
     /** A sharing point whose access is gone leaves with all its rows. → how many entries */
     async forget(store) {
-      const { changes } = await db.run('DELETE FROM entry WHERE store = ?', [store]);
-      for (const t of ['copy', 'context', 'weave', 'flow', 'folder']) await db.run(`DELETE FROM ${t} WHERE store = ?`, [store]);
+      const changes = await alone(async () => {
+        const { changes: n } = await db.run('DELETE FROM entry WHERE store = ?', [store]);
+        for (const t of ['copy', 'sense', 'weave', 'flow', 'folder']) await db.run(`DELETE FROM ${t} WHERE store = ?`, [store]);
+        return n;
+      });
+      await this.settle(); // its chambers leave the takes of the others too
       return changes;
     },
 
@@ -288,10 +401,10 @@ export async function tablesOf(db) {
         return rows.map((r) => ({ key: r.key, score: 0, entry: shaped(r) }));
       }
       // one arm per asked word: an entry scores 1 for each asked word it holds, however many of its words start with it
-      const arms = asked.map(() => `SELECT DISTINCT key, ? AS asked FROM context WHERE ${starts ? 'word >= ? AND word < ?' : 'word = ?'}`).join(' UNION ALL ');
+      const arms = asked.map(() => `SELECT DISTINCT u, ? AS asked FROM sense WHERE sense = 'context' AND ${starts ? 'value >= ? AND value < ?' : 'value = ?'}`).join(' UNION ALL ');
       const values = asked.flatMap((w, i) => (starts ? [i, w, after(w)] : [i, w]));
       const rows = await db.all(
-        `SELECT e.*, s.score AS score FROM (SELECT key, count(*) AS score FROM (${arms}) GROUP BY key) s JOIN entry e ON e.key = s.key
+        `SELECT e.*, s.score AS score FROM (SELECT u, count(*) AS score FROM (${arms}) GROUP BY u) s JOIN entry e ON e.u = s.u
          WHERE ${n.sql} GROUP BY e.key ORDER BY s.score DESC, e.t DESC, e.key LIMIT ?`, [...values, ...n.values, limit]);
       return rows.map((r) => ({ key: r.key, score: Number(r.score), entry: shaped(r) }));
     },
@@ -300,8 +413,8 @@ export async function tablesOf(db) {
     async words(start = '', limit = 50) {
       const s = norm(start);
       const rows = s
-        ? await db.all('SELECT word, count(DISTINCT key) AS count FROM context WHERE word >= ? AND word < ? GROUP BY word ORDER BY count DESC, word LIMIT ?', [s, after(s), limit])
-        : await db.all('SELECT word, count(DISTINCT key) AS count FROM context GROUP BY word ORDER BY count DESC, word LIMIT ?', [limit]);
+        ? await db.all("SELECT value AS word, count(DISTINCT u) AS count FROM sense WHERE sense = 'context' AND value >= ? AND value < ? GROUP BY value ORDER BY count DESC, value LIMIT ?", [s, after(s), limit])
+        : await db.all("SELECT value AS word, count(DISTINCT u) AS count FROM sense WHERE sense = 'context' GROUP BY value ORDER BY count DESC, value LIMIT ?", [limit]);
       return rows.map((r) => ({ word: r.word, count: Number(r.count) }));
     },
 
@@ -336,9 +449,12 @@ export async function tablesOf(db) {
       };
     },
 
+    /** Every sense asked together (17.12., ask-senses.js): conditions, counts per sense under the others, moments. */
+    senses: askSenses(db),
+
     /** How much is kept. → { folders, wavelets, entries, words } */
     async count() {
-      const [r] = await db.all('SELECT (SELECT count(*) FROM folder) AS folders, (SELECT count(*) FROM copy) AS files, (SELECT count(DISTINCT key) FROM entry WHERE text IS NOT NULL) AS entries, (SELECT count(DISTINCT word) FROM context) AS words');
+      const [r] = await db.all("SELECT (SELECT count(*) FROM folder) AS folders, (SELECT count(*) FROM copy) AS files, (SELECT count(DISTINCT key) FROM entry WHERE text IS NOT NULL) AS entries, (SELECT count(DISTINCT value) FROM sense WHERE sense = 'context') AS words");
       return { folders: Number(r.folders), files: Number(r.files), entries: Number(r.entries), words: Number(r.words) };
     },
   };
@@ -353,12 +469,54 @@ export async function buildTables(tables, stores, { cache = null } = {}) {
   for (const { name, store, write = false, id = null, under = null } of stores) {
     try {
       const got = await readThroughParts(store, { write, under, cache: cache ? { store: cache, prefix: cachePrefix(id ?? name) } : null });
-      const filled = await tables.fill(name, got.files, { whole: !under });
+      const filled = await tables.fill(name, got.files, { whole: !under, settle: false });
       out.read += got.read; out.changed += filled.changed;
       out.skipped.push(...[...got.skipped, ...filled.skipped].map((s) => ({ store: name, ...s })));
     } catch (err) { out.skipped.push({ store: name, error: String(err.message ?? err) }); }
   }
+  if (out.changed) await tables.settle(); // once, after every sharing point (17.12.)
   return out;
+}
+
+/**
+ * The LocalStorage of this device in the tables too (17.12.; 04.12., user: „Ja, auch in SQLite“): the index in memory
+ * keeps following it take by take for what must answer at once (the line, playing); here every folder it writes,
+ * removes or moves into is marked, and `wait` ms after the last change those folders alone are read again through
+ * their parts and filled (settle follows the fill). fill(): the whole sharing point, the changed folders (fillSource),
+ * at the start and with every build of all. source: { name, store, write, id } · cache: where parts are kept.
+ * → { changed(path), flush() → { folders, changed }, fill() }
+ * Limits: one flush at a time; a change during a flush comes with the next · one take written into a LocalStorage of
+ * 20,000: its three folders read again and its takes settled ≈ 0.6 s (measured 17.12., Node; a phone ≈ 3–5 ×).
+ */
+export function followFolders(tables, { name, store, write = false, id = null }, { cache = null, wait = 4000, pause = null } = {}) {
+  const dirty = new Set(), keep = cache ? { store: cache, prefix: cachePrefix(id ?? name) } : null;
+  let timer = null, running = Promise.resolve({ folders: 0, changed: 0 });
+  const flush = () => {
+    clearTimeout(timer); timer = null;
+    running = running.catch(() => {}).then(async () => {
+      const some = [...dirty];
+      dirty.clear();
+      if (!some.length) return { folders: 0, changed: 0 };
+      const got = await readThroughParts(store, { write, under: some.map((f) => `${f}/`), cache: keep });
+      const mine = new Set(some), files = got.files.filter((f) => mine.has(folderOf(f.path)));
+      const gone = some.filter((f) => !files.some((x) => folderOf(x.path) === f));
+      for (const f of gone) await tables.drop(name, f); // a folder emptied here leaves
+      const filled = await tables.fill(name, files, { whole: false, settle: !gone.length });
+      if (gone.length) await tables.settle();
+      return { folders: some.length, changed: filled.changed + gone.length };
+    });
+    return running;
+  };
+  return {
+    changed(path) {
+      if (!path?.includes('/') || path.startsWith(PARTS) || path.startsWith(BESIDE)) return;
+      dirty.add(folderOf(path));
+      clearTimeout(timer);
+      timer = setTimeout(() => { flush().catch(() => {}); }, wait);
+    },
+    flush,
+    fill: () => fillSource(tables, { name, store, write, id }, { cache, pause }),
+  };
 }
 
 /**
@@ -378,11 +536,12 @@ export async function fillSource(tables, { name, store, write = false, id = null
     const some = due.slice(i, i + at);
     try {
       const got = await readThroughParts(store, { write, under: some.map((f) => `${f}/`), cache: cache ? { store: cache, prefix: cachePrefix(id ?? name) } : null });
-      const mine = new Set(some), filled = await tables.fill(name, got.files.filter((f) => mine.has(folderOf(f.path))), { whole: false });
+      const mine = new Set(some), filled = await tables.fill(name, got.files.filter((f) => mine.has(folderOf(f.path))), { whole: false, settle: false });
       out.read += got.read; out.changed += filled.changed;
       out.skipped.push(...[...got.skipped, ...filled.skipped].map((s) => ({ store: name, ...s })));
     } catch (err) { out.skipped.push({ store: name, folders: some, error: String(err.message ?? err) }); }
     await pause?.();
   }
+  if (out.changed || out.gone) await tables.settle(); // once, after all its folders (17.12.)
   return out;
 }
