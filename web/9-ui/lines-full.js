@@ -263,7 +263,8 @@ export function linesSvg(st, L, take, data = {}) {
     if (!free && st.wideMs >= x.from && (st.wideMs < x.to || x.n === last)) continue; // the take of the moment: in the button
     const mid = M.x((x.from + x.to) / 2), cx = x.to <= st.wideMs || free ? Math.min(mid, b.x - beside) : Math.max(mid, b.x + beside), pic = data.takes?.[x.n] ? data.thumbOf?.(data.takes[x.n]) ?? null : null;
     if (cx < A.x + tr || cx > A.x + A.w - tr) continue; // out of sight
-    out.push(`<g class="ln-take"><clipPath id="lt${x.n}"><circle cx="${f1(cx)}" cy="${by0}" r="${f1(tr)}"/></clipPath><circle class="thumb" cx="${f1(cx)}" cy="${by0}" r="${f1(tr)}"/>${pic ? `<image href="${esc(pic)}" x="${f1(cx - tr)}" y="${f1(b.y - tr)}" width="${f1(2 * tr)}" height="${f1(2 * tr)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#lt${x.n})"/>` : ''}<circle class="thumb-edge" cx="${f1(cx)}" cy="${by0}" r="${f1(tr)}"/></g>`);
+    const d = outline({ cx, cy: Number(by0), rx: tr * Math.min(1, L.aspect ?? 1), ry: tr * Math.min(1, 1 / (L.aspect ?? 1)), n: L.n ?? 2 }); // in the window's form (18.12., user: „Die eingestellte Fensterform soll überall so sein … in Vollbild auf line“), as on the line
+    out.push(`<g class="ln-take"><clipPath id="lt${x.n}"><path d="${d}"/></clipPath><path class="thumb" d="${d}"/>${pic ? `<image href="${esc(pic)}" x="${f1(cx - tr)}" y="${f1(b.y - tr)}" width="${f1(2 * tr)}" height="${f1(2 * tr)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#lt${x.n})"/>` : ''}<path class="thumb-edge" d="${d}"/></g>`);
   }
   const inIt = free ? null : data.picAt ?? data.pic ?? null; // the picture of the take the moment lies in
   out.push(`<g data-role="button" class="button-g idle ln-button${free ? ' free' : ''}${data.filming ? ' filming' : ''}"><circle class="button" cx="${bx}" cy="${by0}" r="${f1(b.r)}"/>`,

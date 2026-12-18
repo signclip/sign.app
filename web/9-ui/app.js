@@ -284,8 +284,9 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.shake = (role) => { const el = document.querySelector(`[data-role="${role}"]`); el?.classList.add('shake'); setTimeout(() => el?.classList.remove('shake'), 400); navigator.vibrate?.([40, 40, 40]); };
   A.say = (text, ms = 2600) => { A.data.note = text; A.paint(); setTimeout(() => { if (A.data.note === text) { A.data.note = ''; A.paint(); } }, ms); };
   // Safari clears what a page keeps after 7 days without use; on the home screen it stays (17.12., TODO Take): said once, at a start in Safari on an iPhone or iPad
+  // 18.12. (user: „Der Hinweis zu Beginn umgeschrieben in Existenz … Separat was in Cloud gelegt ist mit etwas Ladezeit dauerhaft wiederzufinden · Eine App wird … Speicherung/Syncronisation in Dateisystem … Connectivitat zwischen Geräten · Echtzeit“): three sentences that say what is – 14 s to read
   const onIos = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), installed = navigator.standalone === true || Boolean(globalThis.matchMedia?.('(display-mode: standalone)')?.matches);
-  if (onIos && !installed && !globalThis.Capacitor?.isNativePlatform?.()) { const seen = new Set(read('sign.seen', [])); if (!seen.has('home')) { seen.add('home'); keep('sign.seen', [...seen]); setTimeout(() => A.say(t('homeHint'), 9000), 4000); } }
+  if (onIos && !installed && !globalThis.Capacitor?.isNativePlatform?.()) { const seen = new Set(read('sign.seen', [])); if (!seen.has('home')) { seen.add('home'); keep('sign.seen', [...seen]); setTimeout(() => A.say(t('homeHint'), 14000), 4000); } }
   A.keepSettings = () => keep('sign.settings', settings);
   /** This device's card held (06.12.): the picker – the folder chosen holds all my takes from now on, everything so far moves over in the background. */
   A.chooseOwn = async () => {
