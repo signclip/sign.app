@@ -112,6 +112,7 @@ export function gesturesOf(A) {
   const SHUT = 0.75; // a squeeze below this in one go closes the sharing menu
   const MAP_SHUT = 0.4; // the map: only a squeeze this far in one go closes it, less zooms (02.12., user: „die Spanne größer … erst wenn ich ganz weit zusammenzoome“)
   function onEvent(ev, e) {
+    if (ev.type === 'cancel') return letGo(); // the touch was lost (touch.js): nothing that began goes on with the next one
     if (peeking && ev.type !== 'pinch') unpeek();
     const r = route(ev, e);
     if (peeking && ev.type === 'pinch' && ev.phase === 'end') unpeek(); // its end went to another branch
@@ -132,7 +133,7 @@ export function gesturesOf(A) {
     if (ev.role === 'map:write') { if (ev.type === 'tap') { const el = document.elementFromPoint(ev.x, ev.y)?.closest?.('.map-write'); el?.focus(); } return null; } // the line under the map: the phone's keyboard (30.11.)
     if (ev.type === 'hold' && onMapRole(ev.role) && (A.st.filters.full === 'dune' || ev.role !== 'over')) { areaStroke = strokeOn(ev); if (areaStroke) { navigator.vibrate?.(8); areaStroke.wave = waveHere(ev, areaStroke.el, 'out'); return null; } } // held on the map: a finger drawn from here marks areas (02.12.); held on a chosen area: the rings of nearness run out (06.12.)
     if (areaStroke && ev.type === 'drag') { if (!areaStroke.moved) { areaStroke.moved = true; if (areaStroke.wave) stopWave(); markArea(areaStroke.at); } return markArea(ev); }
-    if (areaStroke && ev.type === 'release') { // held and let go without moving: the map fitted again (30.11.); after the rings: they run back in (06.12.)
+    if (areaStroke && (ev.type === 'release' || ev.type === 'drag-end' || ev.type === 'swipe')) { // let go: held still = the map fitted again (30.11.), after the rings: they run back in (06.12.) · held and drawn = what was marked counts (it ends as a move since 17.12., swipe.js)
       const s = areaStroke, id = s.el.dataset.map, was = A.data.looks?.[id];
       strokeOff();
       if (s.wave && !s.moved) { waveHere(s.at, s.el, 'in'); return null; }
@@ -166,6 +167,8 @@ export function gesturesOf(A) {
     if (ev.type === 'tap') {
       if (r.startsWith('nlink:') || r.startsWith('nembed:')) return A.notePage?.tap(r); // inside a note (note-view.js, 05.12.): a page or tag = its words into the take · a link opens · an embedded take plays
       if (r === 'flow:a>x') return A.heard?.toggle(); // its wave tapped: off (26.11.)
+      if (r.startsWith('from:')) return fromRail(r.slice(5)); // a name on who's rail over the button (18.12.)
+      if (r.startsWith('lands:')) return landsTap(r.slice(5)); // where a take lands, at the take (18.12.): that sharing point, swarm, someone or device into the choice for similar
       // a take in the button (10.12., user: „renew Kontext der Takes und renew visuell“ · „simpel, eindeutig“): its arcs act on
       // that take – the picture's or the sound's arc = that strand taken, anew if it has one; the context's arc = its context
       // written. With the button free, an arc switches its strand for the takes to come, as before.
@@ -263,6 +266,43 @@ export function gesturesOf(A) {
     return null;
   }
 
+  /**
+   * A touch lost (17.12., review; touch.js 'cancel': the system took it, the page went away, an up never came): every
+   * gesture in flight lets go as if it never began. A take changed under the finger goes back to how it was (nothing
+   * written); what was carried or drawn goes; the window's form, the clip and a map stand where they stood before the
+   * fingers came. What a stroke marked stays marked, as when a finger lifts. Before 17.12. none of this happened: the
+   * next touch went on from what the lost one left (a map half pinched, a line pulled aside, a part half moved).
+   * One list of every state below that lives only while fingers are down.
+   */
+  function letGo() {
+    const back = [trimming?.base, moving?.take, heldMove?.take, two?.base, lineDrag?.base, xDrag?.base].find(Boolean); // the take before the finger changed it
+    if (back && takeNow() !== back) setTake(back, { ms: A.st.wideMs });
+    trimming = null; moving = null; moveWay = null; heldMove = null; two = null; lineDrag = null; lineScrub = null; xDrag = null; scrubFrom = null; caught = null;
+    if (shaping) { A.dispatch({ type: 'form', round: shaping.round, aspect: shaping.aspect }); shaping = null; document.body.classList.remove('shaping'); }
+    if (wide) { A.dispatch({ type: 'wide', spread: wide.fresh ? 0 : 1 }); wide = null; } // opening: shut again · squeezed or parted: open as it was
+    if (zooming != null) { A.dispatch({ type: 'wide', spread: A.st.wide, zoom: zooming }); zooming = null; }
+    growing = null;
+    if (turning?.base) A.st.turn3 = turning.base;
+    turning = null;
+    if (mapGrab) { mapGrab.el.style.transform = ''; mapGrab = null; }
+    if (globeGrab?.frame) cancelAnimationFrame(globeGrab.frame);
+    globeGrab = null;
+    if (lagoonFrom) { A.data.lagoonView = { ...(A.data.lagoonView ?? {}), zoom: lagoonFrom.zoom }; A.data.pan = lagoonFrom.pan; lagoonFrom = null; }
+    if (areaStroke) { if (areaStroke.wave) stopWave(); areaStroke.trail.remove(); areaStroke = null; }
+    if (peeking) unpeek();
+    pulled = null; lifting = false; A.data.lineShift = 0;
+    fanFrom = null; fanUp = false;
+    if (A.data.stackDrag) glide(); // the stacked lines glide back onto their row
+    panFrom = null; panTrack = []; spaceFrom = null; edgePinch = null; shutByPinch = false;
+    lasso = null; lassoTo = null; cardStroke = null; markTo = null; duneStroke = null; lettersGrab = null; pushed = null; spanMoved = false;
+    rowAt = null; flowAt = null; heldSelf = false;
+    Object.assign(A.data, { carry: null, strandCarry: null, drag: null, lasso: null, growing: 0, cut: 0, cutRow: 0, trimSide: null, spanDraft: null, goneRow: null });
+    A.cove?.cancel?.();
+    A.engine?.handlers?.cancel?.();
+    if (A.st.share) A.paintSharing?.();
+    return A.paint();
+  }
+
   /** The audio arc pulled by a finger: let go on the context arc = the flow sound → context switches (heard.js). */
   let flowAt = null;
   function flowDrag(ev) {
@@ -354,7 +394,7 @@ export function gesturesOf(A) {
       case 'next': return A.dispatch({ type: 'step', dir: 'left' });
       case 'before': return A.dispatch({ type: 'step', dir: 'right' });
       case 'next-nest': case 'before-nest': navigator.vibrate?.(8); return A.dispatch({ type: 'step', to: nestStep(A.st.lines.at(-1).takes, A.st.at, m.do === 'next-nest' ? 'next' : 'before', leadOf) }); // far: a whole nesting (26.11.)
-      case 'peel': { navigator.vibrate?.(m.step === 'whole' ? [10, 40, 10] : 8); return A.dispatch({ type: 'context', text: stepAfter(A.st.context, m.step) }); } // ← without a take: out, nothing saved (26.11.)
+      case 'words-out': { navigator.vibrate?.(m.step === 'whole' ? [10, 40, 10] : 8); return A.dispatch({ type: 'context', text: stepAfter(A.st.context, m.step) }); } // ← without a take: out, nothing saved (26.11.)
       case 'play': return play();
       case 'play-line': return playLine(); // a line chosen: its takes one after another (26.11.)
       case 'share': case 'share-line': case 'share-lagoon': case 'share-element': return up(m);
@@ -657,6 +697,7 @@ export function gesturesOf(A) {
     // auch weiter unten“): the letters' and the date's rail, before the arcs, whose wide hit reaches there
     const outer = (A.st.similar === 'many' || A.st.similar === 'full') && L && upright ? (ev.centre.x < 32 * L.k ? 'initial' : ev.centre.x > innerWidth - 32 * L.k ? 'date' : null) : null;
     if (outer) {
+      if (railsOpen(A.st.filters).includes(outer) && !spreadAcross(ev.at, ev.now)) return railLive(ev, outer); // open: it steps while the fingers move (18.12.)
       if (ev.phase !== 'end') return null;
       const f = A.st.filters;
       const isOpen = railsOpen(f).includes(outer); // 10.12. (user: „spezifischer öffnen und schließen“): shut = a strong spread opens it · open = a light zoom steps it
@@ -676,6 +717,8 @@ export function gesturesOf(A) {
     if (free) {
       const zoomedLagoon = lagoonZoom(ev, a, b); // in the lagoon of likeness: the lagoon itself zooms (04.12., user: „In der Wolke zoomen“)
       if (zoomedLagoon !== undefined) return zoomedLagoon;
+      const railTouched = (A.st.similar === 'many' || A.st.similar === 'full') ? [a, b].map((x) => railOf(x ?? '')).find((z) => z && railsOpen(A.st.filters).includes(z)) : null;
+      if (railTouched && !spreadAcross(ev.at, ev.now)) return railLive(ev, railTouched); // on an open rail: it steps while the fingers move (18.12.)
       if (ev.phase !== 'end') return null;
       if (A.st.similar === 'many' || A.st.similar === 'full') { // where it was zoomed: which metadata, how far: how fine (21.11., similar-zoom.js)
         const bundle = [a, b].find((x) => x?.startsWith('bundle:'));
@@ -743,7 +786,6 @@ export function gesturesOf(A) {
       peekEnd(fly, opens);
       if (!opens) return null;
       return openWho(whoMeaning());
-      return r;
     }
     if (peeking) unpeek(); // the pinch turned into something else on the way (13.12., user: „auf dem Button noch eine vertikale Öffnung gestrichelt … Weg“): the capsule goes
     const lineOn = lineChosen(A.st) || A.st.wideLine; // a line chosen (15.12.): the button spread across holds the whole line; its two times rest meanwhile (calm.js)
@@ -1866,6 +1908,31 @@ export function gesturesOf(A) {
     return A.dispatch({ type: 'share', open: true });
   }
   A.chooseWho = (name) => toggleValue('sharing', name); // the engine's tap in that view (sharing-engine.js onChoose)
+  A.chooseSwarm = (name, id) => toggleValue(name, id); // a swarm property into the choice or out (18.12.): 'device' – a device's q_, from where an opened take comes
+  /**
+   * A piece of where a take lands, tapped (18.12., paint.js landsSvg): into the choice for similar like a dune on the map, or
+   * out if it was chosen · Similar shut: it opens on that alone (lookInside) · a folder of the tide in the moon's search:
+   * out of it or back in. x = "<kind>:<key>", key sp:<name> · tide:<folder> · device:<q_>
+   */
+  /**
+   * A name on who's rail tapped (18.12., paint-similar.js whoRailHtml): the moon's search – a folder, her ID, her device out
+   * or back in (similar-flow.js fromTap) · a chosen device out · a sharing point, swarm or someone out of the choice, as a
+   * chosen value tapped on the other rails · + (or a fifth that counts the rest) = who opens, to choose more.
+   */
+  function fromRail(key) {
+    const moon = A.similar?.fromTap?.(key);
+    if (moon !== undefined) return moon;
+    if (key === 'add' || key === 'more') return openWho('choose');
+    if (key.startsWith('sp:') || key.startsWith('name:')) return toggleValue('sharing', key.slice(key.indexOf(':') + 1));
+    return openWho('choose');
+  }
+  function landsTap(x) {
+    const key = x.slice(x.indexOf(':') + 1), open = A.st.similar !== 'closed';
+    if (key.startsWith('tide:')) return A.similar?.fromTap?.(key) ?? null;
+    if (key.startsWith('device:')) { toggleValue('device', key.slice(7)); if (!open) { location.hash = 'many'; A.dispatch({ type: 'similar', level: 'many' }); } return null; }
+    const name = key.startsWith('sp:') ? key.slice(3) : key;
+    return open ? toggleValue('sharing', name) : A.lookInside(name);
+  }
   /** A card of that view spread open = what is inside (28.11.): Similar with this sharing point as who, and only it. */
   A.lookInside = (name) => {
     const f = A.st.filters, of = (A.data.similarLists?.reach ?? []).find((x) => x.name === name)?.persons ?? [];
@@ -1914,11 +1981,14 @@ export function gesturesOf(A) {
     const f = A.st.filters, now = f.value[name] ?? [], next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
     navigator.vibrate?.(5);
     let g = setFilter(f, name, next);
+    const lists = A.data.similarLists ?? {}, one = (pick) => Object.fromEntries(next.map((x) => [x, pick(x) ?? []]).filter(([, v]) => v.length));
     if (name === 'sharing') { // a sharing point chosen: its persons with it, so "all of it" holds what they made elsewhere too (abstract, 26.11.)
-      const of = Object.fromEntries((A.data.similarLists?.reach ?? []).filter((x) => next.includes(x.name)).map((x) => [x.name, x.persons ?? []]));
-      const nest = A.data.similarLists?.nest ?? {}, inside = Object.fromEntries(next.filter((x) => nest[x]?.length).map((x) => [x, nest[x]])); // a group that holds sharing points (29.11.): what lies at them counts as its own
-      g = { ...g, value: { ...g.value, members: of, inside } };
+      const of = Object.fromEntries((lists.reach ?? []).filter((x) => next.includes(x.name)).map((x) => [x.name, x.persons ?? []]));
+      const nest = lists.nest ?? {}, inside = Object.fromEntries(next.filter((x) => nest[x]?.length).map((x) => [x, nest[x]])); // a group that holds sharing points (29.11.): what lies at them counts as its own
+      const devicesOf = one((x) => lists.devicesOf?.[x] ?? lists.spDevices?.[x]); // someone = all her devices · a sharing point or swarm = the devices that brought takes there (18.12.)
+      g = { ...g, value: { ...g.value, members: of, inside, devicesOf } };
     }
+    if (name === 'device') g = { ...g, value: { ...g.value, personsOf: one((id) => lists.personsOf?.[id]) } }; // a device = everyone who has access to it, read from whose takes it made (18.12.)
     return A.dispatch({ type: 'filters', filters: { ...g, on: { ...f.on, [name]: next.length > 0 } } }); // chosen = on (21.11.: no sign row to switch it)
   }
   /** The calendar's span: [from, to] in ms, or null = every time. */
@@ -2344,6 +2414,22 @@ export function gesturesOf(A) {
     const a = ghost.animate?.([{ transform: 'none', opacity: 1 }, { transform: `translateY(${far ? 64 : 28}px) scale(.9)`, opacity: 0 }], { duration: 280, easing: 'ease-in', fill: 'forwards' });
     if (a) a.onfinish = () => ghost.remove(); else ghost.remove();
   }
+  /**
+   * A pinch on an open rail (18.12., user: „Das aufzoomen der Leisten in ipad funktioniert nicht smooth“): before, it
+   * stepped once when the fingers lifted; now it steps while they move – counted each time from where the pinch began
+   * (zoomFar: one step per 25 %, steps that tell nothing new passed over), so going back undoes it. Below half the
+   * nesting stands as it began (a shade on the rail says it will shut), lifted there = shut.
+   */
+  function railLive(ev, zone) {
+    if (A.data.railZoom?.zone !== zone) A.data.railZoom = { zone, f0: A.st.filters };
+    const { f0 } = A.data.railZoom, shuts = ev.scale < CLOSE;
+    document.body.classList.toggle('rail-shuts', shuts && ev.phase !== 'end');
+    if (ev.phase === 'end') { A.data.railZoom = null; if (shuts) return closeRail(zone); }
+    const next = shuts || Math.abs(ev.scale - 1) <= LIGHT ? f0 : zoomFar(f0, zone, ev.scale, A.data.entries ?? []);
+    const arr = (x) => JSON.stringify([x.group, x.cross ?? null, x.more ?? [], x.value?.bundle ?? null]);
+    if (arr(next) !== arr(A.st.filters)) { navigator.vibrate?.(4); A.dispatch({ type: 'filters', filters: next }); }
+    return null;
+  }
   function sharing(ev, e) {
     const H = A.engine?.handlers, r = ev.role ?? ev.roles?.[0] ?? null;
     if (!H) return null;
@@ -2371,7 +2457,7 @@ export function gesturesOf(A) {
     if (ev.type === 'double' && r) { on(deviceRole(r)); return H.doubleTap(); }
     if (ev.type === 'drag' && (r?.startsWith('dev:') || r?.startsWith('sp:') || (r === 'add:new' && A.data.snap?.swarm))) { // + carried in an open group: onto a bubble = her connection from the clipboard (29.11.)
       const x0 = ev.x - ev.dx, y0 = ev.y - ev.dy;
-      A.data.drag = { from: r, x0, y0, x: ev.x, y: ev.y, all: r === 'sp:0' && heldSelf, rise: r === 'sp:0' && rises(x0, y0, ev.dx, ev.dy) };
+      A.data.drag = { from: r, x0, y0, x: ev.x, y: ev.y, all: r === 'sp:0' && heldSelf, rise: r === 'sp:0' && !ev.held && rises(x0, y0, ev.dx, ev.dy) }; // held first = carried: it never rises
       return A.paintSharing();
     }
     if (ev.type === 'drag' && r?.startsWith('swarm:') && r !== 'swarm:me') { // her bubble carried out of an open group (28.11.): past 36 px the cards come back, a group card takes her
@@ -2392,6 +2478,7 @@ export function gesturesOf(A) {
       if (drag && onto && onto !== drag.from && (onto.startsWith('sp:') || onto === 'add:new')) { on(deviceRole(drag.from)); H.dragEnd(el, true, null, { long: Boolean(drag.all) }); return A.paintSharing(); }
       if (drag?.carried) { on(drag.from); H.dragEnd(el, true, null); return A.paintSharing(); } // carried, dropped beside a card: nothing, the cards stay
       A.paintSharing();
+      if (ev.held && drag) return null; // held, then carried (17.12.: such a move ends as a move now, swipe.js) and let go beside every card: nothing, as a carry goes – never the swipe its way would be
       if (ev.type === 'swipe' && r === 'sp:0' && ev.dir === 'up' && rises(ev.x - (ev.dx ?? 0), ev.y - (ev.dy ?? -40), ev.dx ?? 0, ev.dy ?? -40)) return paperRises(); // a quick ↑ too (05.12.)
       if (ev.type === 'swipe' && r === 'sp:0' && ['down', 'left', 'right'].includes(ev.dir)) return openOwn(ev.dir); // ↓ = Sign closes · ← → = what it asks to open (09.12.)
       if (ev.type === 'swipe' && r) { if (ev.dir === 'down' && r !== 'sp:0') dropAway(r, ev.far); on(deviceRole(r)); return H.swipe(ev.dir === 'down' && ev.far ? 'down-out' : ev.dir); }

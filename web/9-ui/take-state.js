@@ -137,7 +137,7 @@ function step(s, e) {
  * What a gesture on the button means now (the user's table, 16.11.; directions 26.11.). g: swipe.js event on role 'button'
  * (far = beyond FAR of the way to the screen's edge). → { do, step? } with do one of: 'photo' 'photo-share' 'share-element'
  * 'share-lagoon' 'start' 'pause' 'resume' 'play' 'keep' 'keep-play' 'next' 'before' 'share' 'share-line' 'line-with'
- * 'line-without' 'with' 'without' 'clear-context' 'fresh' 'anew' 'anew-all' 'play-line' 'peel' 'next-nest' 'before-nest' or null.
+ * 'line-without' 'with' 'without' 'clear-context' 'fresh' 'anew' 'anew-all' 'play-line' 'words-out' 'next-nest' 'before-nest' or null.
  *   recording or paused: ← a little = kept, the innermost of the series goes (step 'inner') · ← far = kept, the whole
  *     gesture goes ('whole') · → = kept and played at once · ↓ a little = the video anew (context stays) · ↓ far = anew,
  *     the context goes too

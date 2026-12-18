@@ -316,6 +316,45 @@ export function chosenRun(L) {
   return [...left, [Math.max(top[0] + 1, L.button.x), top[1]]].map(([x, y]) => [x, y + dy]);
 }
 
+/**
+ * Two kinds of who, seen at once (18.12., user: „Die Farben simpel halten und visuell direkt was Sharingpoints (Thing,
+ * Ordner, nextcloud bucket Bereich) was swarm (Moment group someone)“): a sharing point – a thing (a device), a folder, an
+ * area of a Nextcloud or a bucket – is mint and has a folder's form; the swarm – a moment, a group, someone – is blue and
+ * round. Everything else (the state) is told by its edge: strong · dashed · the colour of the take of the moment.
+ */
+export const POINT_KINDS = Object.freeze(['tide', 'sharing', 'device', 'own']);
+export const isPoint = (kind) => POINT_KINDS.includes(kind ?? 'sharing');
+
+/**
+ * Where a take lands, at the take itself like its strands (18.12., user: „ggf. separat eine visuelle Anzeige wie bei den
+ * Strands direkt am Take … für swarm und sharingpoint der liegt“): on the window's upper edge, which the strands leave
+ * free (picture 220–300°, sound 60–140°, the button at 0°) – left of the button the sharing points it lands at, right of
+ * it its swarm (a swarm, someone, a device). A piece each, the first nearest the button, as the strands divide theirs;
+ * its name inside the window under it. who's rail over the button keeps the choice for similar – this is the take's own.
+ * In:  F – a form (cx, cy, rx, ry, n: the window L, or the single view L.single) · { left: [items], right: [items] }
+ *      item { key, label, kind } · k · off – as the strands (7 px) · free – degrees kept round 0° for the button
+ * Out: [{ ...item, side, d, mid, bead: [x, y], lx, ly }]
+ * Limits: 3 a side (more: the third counts the rest, "+n"; between 16° and 57° a piece stays ≥ 36 px on a 390 × 844 phone) ·
+ *         a name 12 letters (LocalStorage).
+ */
+export function landsPieces(F, sides, { k = 1, off = 7 * k, free = 16, most = 3 } = {}) {
+  if (!F) return [];
+  const out = [], gap = 2.5, cut = (t) => (String(t).length > 12 ? `${String(t).slice(0, 11)}…` : String(t ?? ''));
+  for (const side of ['left', 'right']) {
+    let items = sides?.[side] ?? [];
+    if (!items.length) continue;
+    if (items.length > most) items = [...items.slice(0, most - 1), { key: 'more', label: `+${items.length - most + 1}`, kind: 'more' }];
+    const n = items.length, span = (57 - free - gap * (n - 1)) / n;
+    items.forEach((x, i) => {
+      const near = free + i * (span + gap), far = near + span; // from the button outward
+      const [a, b] = side === 'right' ? [near, far] : [360 - far, 360 - near];
+      const mid = (a + b) / 2, d = pathOf(curve(F, a, b, off));
+      out.push({ ...x, label: cut(x.label), side, d, mid, bead: edge(F, mid, off), lx: edge(F, mid, -16 * k)[0], ly: edge(F, mid, -16 * k)[1] });
+    });
+  }
+  return out;
+}
+
 export function lineSlots(L, count, at, shift = 0) {
   // a line chosen, on the way (13.12., user: „Smoother Wechsel von der Button ist am Ende zum der Button ist bei dem
   // ausgewählten Take … indem bei ausgewähltem wieder groß wird (Grade rutscht rattert das komisch durch)“): every take

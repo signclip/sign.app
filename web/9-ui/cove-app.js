@@ -207,6 +207,8 @@ export function coveOf(A) {
       el.querySelector('.cv-svg').innerHTML = v.svg; el.querySelector('.cv-html').innerHTML = v.html; el.querySelector('.cv-top').innerHTML = v.top;
     },
     owns: (ev) => Boolean(D()) && [ev.role, ...(ev.roles ?? [])].some((r) => /^cove/.test(r ?? '')),
+    /** A touch lost (touch.js 'cancel', 17.12.): what a finger began here lets go – a range stays as drawn, a number shown under the finger goes. */
+    cancel() { if (drag || pinch) { drag = null; pinch = null; const c = D(); if (c) c.pending = null; scrub(); A.paint(); } },
     gesture(ev) {
       const c = D(); if (!c || !box) return null;
       const line = lineOf(shownNow(c).items), scale = c.whole ? fitOf(line, box) : c.scale ?? fitOf(line, box);
@@ -258,7 +260,7 @@ export function coveOf(A) {
       // wiping over a card shows its numbers (07.12., user: „kann ich beim Zoom drüber wischen noch die konkreten Zahlen daran sehen“):
       // in the whole a finger drawn across · in the line a finger held, then drawn – the mark under it tells what it holds
       if (ev.type === 'drag' && (c.whole ? !/^cove:(acc|over|way)/.test(ev.role ?? '') : ev.held) && Number.isFinite(ev.x)) { scrub(ev.x, ev.y); return null; }
-      if (ev.type === 'drag-end' || ev.type === 'release') { scrub(); drag = null; return null; }
+      if (ev.type === 'drag-end' || ev.type === 'release' || ev.type === 'swipe') { scrub(); drag = null; return null; } // 17.12. (review): a drag longer than 28 px ends as a swipe – until then the next drag went on from where this one began, the line jumped back
       if (ev.type === 'pinch') {
         if (!pinch) { const h = heldFinger(ev), r = ev.roles?.[h] ?? ''; pinch = { scale, x: c.x ?? 0, card: h >= 0 && /^cove:card:\d+$/.test(r) ? Number(r.split(':')[2]) : null }; }
         const factor = ev.fx ?? ev.scale;

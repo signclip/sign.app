@@ -56,6 +56,7 @@ video::-webkit-media-controls { display: none !important; }
 .old { fill: none; stroke: var(--rc-stroke); stroke-width: 2; opacity: .35; stroke-linecap: round; }
 .more { font: 600 11px Inter, system-ui, sans-serif; fill: var(--mut); text-anchor: middle; }
 .thumb { fill: var(--video); stroke: none; } .thumb-edge { fill: none; stroke: var(--rc-stroke); stroke-width: 2; } .thumb-edge.now { stroke: var(--b-now); stroke-width: 4; } /* the take of a chosen line that plays in the button (28.11.) */
+.thumb-edge.saving { stroke-dasharray: 5 4; animation: run 1.2s linear infinite; } /* its wavelets are being written (17.12.): dashed and running – solid once written */
 
 /* the button */
 .button { fill: var(--card); stroke: var(--rc-stroke); stroke-width: 3; }
@@ -67,6 +68,23 @@ video::-webkit-media-controls { display: none !important; }
 .motion { fill: none; stroke: var(--motion); stroke-width: 4; opacity: 0; transition: opacity .15s; pointer-events: none; } /* motion seen now (calm.js, 21.11.): bright = moving, faint = a little, gone = still */
 .timer-tick { stroke: var(--b-later); stroke-width: 1.5; stroke-linecap: round; pointer-events: none; } .timer-catch { stroke: var(--b-now); stroke-width: 3; stroke-linecap: round; pointer-events: none; } .timer-catch.ahead { opacity: .35; }
 .button-g.who .button-ring { stroke: #0C447C; stroke-width: 3; opacity: 1; } /* who chosen in Similar (28.11.): the button is who */
+.button-g.carries .button-ring { stroke: var(--meta-b); stroke-width: 3; opacity: 1; } /* something chosen at who (18.12.): the button's ring in sand, as a sign in the row is filled – what is chosen stands on who's rail over it */
+/* who's rail (18.12., user: „mit Button Touch darüber Leiste in der steht was in Button ausgewählt wurde welche Sharingpoints und swarm“): over the button, in the sand of the other rails */
+.who-rail { position: absolute; z-index: 3; display: flex; align-items: center; border-radius: 12px; background: color-mix(in srgb, var(--bg) 88%, transparent); border: 1.5px solid var(--meta-b); box-sizing: border-box; padding: 0 4px; overflow: hidden; } /* a rail of the metadata selection: its edge in sand; inside only the two kinds' colours (18.12.) */
+.who-rail .who-list { display: flex; align-items: center; gap: 5px; overflow-x: auto; scrollbar-width: none; width: 100%; height: 100%; padding: 0 2px; } .who-rail .who-list::-webkit-scrollbar { display: none; }
+.who-rail .chip.who-v { position: relative; flex: none; display: inline-flex; align-items: center; gap: 4px; height: var(--wh); padding: 0 9px; font: 600 12px Inter, system-ui, sans-serif; border: 1.5px solid; }
+.who-rail .chip.who-v.point { border-radius: 5px; background: var(--mint); border-color: color-mix(in srgb, var(--mint-b) 45%, transparent); color: #085041; } /* a sharing point: mint, a folder's form (rx = a fifth of its height) */
+.who-rail .chip.who-v.swarm-k { border-radius: 999px; background: var(--sc); border-color: var(--sc-stroke); color: #0C447C; } /* the swarm: blue, round */
+.who-rail .chip.who-v.point.lit { border-color: var(--mint-b); border-width: 2px; } .who-rail .chip.who-v.swarm-k.lit { border-color: #0C447C; border-width: 2px; } .who-rail .chip.who-v.off { opacity: .5; border-style: dashed; background: transparent; }
+.who-rail .chip.who-v.now { border-color: var(--b-now); color: var(--b-now); box-shadow: 0 0 0 2px color-mix(in srgb, var(--b-now) 25%, transparent); } /* the opened take comes from it */
+.who-rail .chip.who-v.add { padding: 0; width: var(--wh); justify-content: center; background: transparent; border-style: dashed; border-color: var(--mut); color: var(--mut); border-radius: 999px; }
+.who-rail .rb { width: 12px; height: 12px; fill: #fff; stroke: currentColor; stroke-width: 1.4; } .who-rail .rb .wave { fill: none; stroke-dasharray: 1.6 1.6; }
+.who-rail .work-box { inset: -3px; width: calc(100% + 6px); height: calc(100% + 6px); }
+/* where a take lands, at the take like its strands (18.12.): left of the button its sharing points, right its swarm; the name inside the window */
+.lands .land-arc { fill: none; stroke-width: 7; stroke-linecap: round; } .lands.point .land-arc { stroke: var(--mint-b); opacity: .55; } .lands.swarm-k .land-arc { stroke: var(--sc-stroke); } .lands.more .land-arc { stroke: var(--mut); stroke-dasharray: 2 6; opacity: .6; } /* mint = a sharing point, blue = the swarm (18.12.) */
+.lands .land-bead { fill: #fff; stroke-width: 1.5px; pointer-events: none; } .lands.point .land-bead { stroke: #085041; } .lands.swarm-k .land-bead { stroke: #0C447C; } .lands .land-bead.wave { fill: none; stroke-dasharray: 1.6 1.6; }
+.lands .land-name { font: 600 10.5px Inter, system-ui, sans-serif; fill: #fff; text-anchor: middle; paint-order: stroke; stroke: rgba(20,20,19,.75); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+#similar > svg.dlands { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; } .dlands .hit { fill: none; stroke: transparent; stroke-width: 26; pointer-events: stroke; cursor: pointer; }
 .button-g.auto .button-ring, .button-g.auto.recording .button-ring { stroke: var(--hold); stroke-width: 3; opacity: 1; } .button-g.auto.waits .button-ring { stroke-dasharray: 5 5; } /* the start by itself waits for a touch (a stop on the way) or motion (28.11.) */ .button.wide-edge.auto { stroke: var(--hold); } /* it starts anew by itself (20.11.) */
 .button-g.recording .button-ring { stroke: var(--b-now); stroke-width: 3; opacity: 1; stroke-dasharray: 6 5; animation: run 1.2s linear infinite; }
 .button-g.paused .button-ring { stroke-dasharray: 3 5; opacity: .9; }
@@ -604,3 +622,29 @@ canvas.lagoon-dots { position: absolute; pointer-events: none; }
 .rail-step { position: absolute; z-index: 4; height: 20px; padding: 0 8px; border-radius: 10px; display: flex; align-items: center; background: var(--meta-on); border: 1.5px solid var(--meta-b); color: var(--meta-ink); font: 600 11px Inter, system-ui, sans-serif; white-space: nowrap; pointer-events: none; animation: veil-in .18s ease-out; transform: translateY(-50%); } .rail-step.date { transform: translate(-100%, -50%); } /* the step the lagoon is bundled by, beside the rail's sign, towards the middle (10.12.) */
 .tide-fly { position: fixed; z-index: 7; pointer-events: none; border-radius: 10px; background: var(--rc) center / cover no-repeat; border: 2px solid var(--rc-stroke); box-shadow: 0 2px 8px rgba(0,0,0,.18); display: flex; align-items: center; justify-content: center; font: 600 15px Inter, system-ui, sans-serif; color: var(--ink); } /* her card on its way between the moon's piles (10.12., tide-motion.js) */
 .tide-light { position: fixed; z-index: 7; pointer-events: none; border-radius: 16px; background: color-mix(in srgb, var(--mint) 70%, transparent); border: 2.5px solid var(--mint-b); opacity: 0; } /* the pile she came to lights up */
+/* bloom (17.12., bloom.js): what every touch leaves where it lands – grey and thin, colour only for far (the take's coral) and refused (coral), never alone: far = two chevrons and a solid line, refused = two large rings */
+#bloom { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 9000; pointer-events: none; overflow: visible; }
+#bloom * { pointer-events: none; fill: none; vector-effect: non-scaling-stroke; }
+#bloom .bloom-ring { stroke: var(--mut); stroke-width: 1.5; }
+#bloom .bloom-hold { stroke: var(--mut); stroke-width: 1.5; stroke-linecap: round; opacity: .45; } #bloom .bloom-hold.held { stroke: var(--fg); opacity: .35; stroke-width: 2; }
+#bloom .bloom-line { stroke: var(--mut); stroke-width: 1.5; stroke-linecap: round; stroke-dasharray: 2 5; opacity: .35; } #bloom .bloom-line.far { stroke: var(--b-now); stroke-dasharray: none; opacity: .45; }
+#bloom .bloom-way { stroke: var(--mut); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .55; } #bloom .bloom-way.far { stroke: var(--b-now); opacity: .7; }
+#bloom .bloom-pinch { stroke: var(--mut); stroke-width: 1.5; stroke-dasharray: 3 4; opacity: .4; } #bloom .bloom-pinch.start { stroke-dasharray: 1 5; opacity: .3; } #bloom .bloom-pinch.step { stroke-dasharray: none; opacity: .5; }
+#bloom .bloom-dot { fill: var(--mut); opacity: .35; }
+#bloom .bloom-twin { stroke: var(--mut); stroke-width: 1; } #bloom .bloom-twin.refused { stroke: var(--rc-stroke); stroke-width: 2; }
+#bloom .bloom-button { stroke-width: 2; vector-effect: non-scaling-stroke; } /* what a swipe from the button will do (17.12., bloom.js BUTTON_BLOOM) */
+#bloom .bloom-button.into { stroke: var(--rc-stroke); opacity: .85; } /* something lands there: coral, solid */
+#bloom .bloom-button.out { stroke: var(--mut); stroke-dasharray: 5 5; fill: var(--bg); fill-opacity: .42; } /* it goes: veiled, dashed */
+#bloom .bloom-button.share { stroke: var(--sc-stroke); stroke-width: 2.5; opacity: .9; } /* it goes to others: blue */
+/* bloom-work.js (17.12., user: „so lange wie geladen wird, diese Linie vollständig werden“ · „visuell dezent“): what a touch set
+   going, along the element where it goes on – thin, filling as far as it came, whole for a moment when done, then gone */
+.work { fill: none; stroke-width: 1.6px; stroke-linecap: round; pointer-events: none; vector-effect: non-scaling-stroke; opacity: .85; }
+.work.own { stroke: var(--rc-stroke); } .work.share { stroke: var(--sc-stroke); } .work.rest { stroke: var(--mut); opacity: .6; }
+.work.unknown { stroke-dasharray: 4 8; animation: workrun 1.2s linear infinite; } .work.dots.unknown { stroke-dasharray: 0 4; } /* how much is unknown: waiting = dashed, running */
+.work.done { animation: workdone .6s ease-out forwards; } .work.failed { stroke: var(--mut); stroke-dasharray: 2 6; opacity: .55; animation: none; } /* done: whole, then gone · failed: grey, still */
+@keyframes workrun { to { stroke-dashoffset: -12; } } @keyframes workdone { 0%, 45% { opacity: .85; } 100% { opacity: 0; } }
+.work-box { position: absolute; inset: -7px; width: calc(100% + 14px); height: calc(100% + 14px); pointer-events: none; overflow: visible; } /* a line just outside a card or a pile becomes whole – apart from its own border, whatever colour that has */
+#sharing-html .card .work-box { inset: 5px; width: calc(100% - 10px); height: calc(100% - 10px); } /* a card holds its content in (overflow hidden): the line runs just inside its border */
+.pile .unchecked { position: absolute; right: 7px; top: 5px; font-style: normal; font-size: 11px; color: var(--mut); } /* hellos that came without a valid waveletmark (17.12.) */
+@media (prefers-reduced-motion: reduce) { .work.unknown { animation: none; } .work.done { animation: none; opacity: 0; } }
+body.rail-shuts .rail { opacity: .45; transition: opacity .12s; } /* squeezed below half on a rail (18.12.): lifted now = it shuts */

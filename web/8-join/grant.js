@@ -87,6 +87,8 @@ export async function checkChain(grants, signers = [], { now = null } = {}) {
   for (const [i, text] of texts.entries()) {
     const g = readGrant(text), up = all[i - 1];
     if (!g) return null;
+    if (g.lineKnot === '*' && /[wgm]/.test(g.rights)) return null; // a tide opens for anyone with the invitation: r and a only, also when checked (17.12., review: until then only makeGrant said so – a holder of w could have waveletmarked a tide with w for everyone)
+    if (g.prefix && !g.prefix.endsWith('/')) return null; // a prefix is a folder (makeGrant): n_a would else reach into n_ab/
     const keys = up ? [up.device?.key].filter(Boolean) : signers;
     if (up && !(up.lineKnot !== '*' && g.prefix.startsWith(up.prefix) && mayGive(up.rights, g.rights))) return null;
     let waveletmarked = false;

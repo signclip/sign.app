@@ -9,7 +9,8 @@
 // Limits:    one SVG of ≈ 40 shapes per paint (< 1 ms); the SVG is only replaced when its text changed, so running
 //            CSS animations (pulse, dots) keep their phase.
 
-import { timerPill, arcsOf, lineSlots, wideButton, nowChipDune, timeline, polar, strandPoints, pieceOfPoints, flowPoints, stackRows, STACK, clipRows, strandPieces } from './layout.js';
+import { workPath } from './bloom-work.js';
+import { landsPieces, isPoint, timerPill, arcsOf, lineSlots, wideButton, nowChipDune, timeline, polar, strandPoints, pieceOfPoints, flowPoints, stackRows, STACK, clipRows, strandPieces } from './layout.js';
 import { PIECES } from './level.js';
 import { SECTORS, STEPS, READY, SIGN, wideOpen } from './similar-range.js';
 import { edge, curve, outline, pathOf } from './form.js';
@@ -206,6 +207,22 @@ export function rangeSvg(range, L) {
   return out.join('');
 }
 
+/**
+ * Where a take lands, at the take like its strands (18.12., layout.js landsPieces): left of the button its sharing points,
+ * mint with a folder's form (a thing upright), right of it its swarm, blue and round (someone one, a group three, a moment
+ * with a dashed ring); the name inside the window under it. A piece tapped = into the choice for similar (gestures-take.js lands:…).
+ */
+export function landsSvg(pieces, k = 1) {
+  const f = (n) => Number(n).toFixed(1);
+  const bead = (p) => { const [x, y] = p.bead, c = (cx, cy, r, cls = '') => `<circle class="land-bead${cls}" cx="${f(cx)}" cy="${f(cy)}" r="${f(r * k)}"/>`;
+    if (p.kind === 'who') return c(x, y, 3.6); // someone
+    if (p.kind === 'swarm' || p.kind === 'group') return c(x - 3.6 * k, y + 1.6 * k, 2.4) + c(x + 3.6 * k, y + 1.6 * k, 2.4) + c(x, y - 2.4 * k, 2.4); // a group: three together
+    if (p.kind === 'moment') return c(x, y, 2.6) + c(x, y, 5.2, ' wave'); // a moment: someone with a dashed ring round
+    if (p.kind === 'device') return `<rect class="land-bead" x="${f(x - 2.8 * k)}" y="${f(y - 4.4 * k)}" width="${f(5.6 * k)}" height="${f(8.8 * k)}" rx="${f(1.4 * k)}"/>`; // a thing: upright
+    return `<rect class="land-bead" x="${f(x - 4.2 * k)}" y="${f(y - 3.2 * k)}" width="${f(8.4 * k)}" height="${f(6.4 * k)}" rx="${f(1.3 * k)}"/>`; }; // a folder, an area: rx = a fifth of its height
+  return pieces.map((p) => `<g class="lands ${isPoint(p.kind) ? 'point' : 'swarm-k'} ${p.kind ?? 'sharing'}"><path class="land-arc" d="${p.d}"/>${bead(p)}<path class="hit" data-role="lands:${p.kind ?? 'sharing'}:${esc(p.key)}" d="${p.d}"/><text class="land-name" x="${f(p.lx)}" y="${f(p.ly + 3.6 * k)}">${esc(p.label)}</text></g>`).join('');
+}
+
 /** The SVG text of the take. data: { thumbs: { id: url }, thumbOf(take) → url (app.js: cut and joined takes too), buttonPic, cut (0…1 past the widest), cutRow (the same with a strand grabbed, 15.12.), split, calm, timers, auto (calm.js: it starts anew by itself), autoWaits (it waits for a touch or motion: the ring dashed, 28.11.), meter (calm.js: a ring inside the button shows motion now) } */
 export function takeSvg(st, L, data = {}) {
   const out = [], dots = []; // dots: the yellow bubbles on the line – drawn last, over the line's own wide hit (13.12., user: „Die gelben bubbles … lassen sich nicht öffnen“: a tap on ≡ chose the line)
@@ -213,6 +230,13 @@ export function takeSvg(st, L, data = {}) {
   // the take in the button chosen (nothing else is): a tinted ring of 18 px around the window (22.11., user)
   if (L.scale && !L.full && st.rec === 'idle' && st.at < (line?.takes.length ?? 0) && st.chosenLine == null && !st.sel) out.push(`<path class="chosen-rim" fill-rule="evenodd" d="${outline(L, 18 * L.k)} ${outline(L, 0)}"/>`);
   if (L.scale && !L.full) out.push(`<path class="focus-edge" d="${outline(L)}"/>`);
+  if (L.scale && !L.full && data.windowPath) out.push(workPath(outline(L, 6), data.work?.(`load:${data.windowPath}`) ?? null)); // the take in the window comes from far: a line just outside its outline fills as it comes (17.12.)
+  if (st.similar !== 'closed' && L.similarBox && data.work) { // the index follows what came: Similar's top edge fills, read sharing point after sharing point
+    const bx = L.similarBox, single = st.similar === 'single' && L.single && data.singlePath ? data.work(`load:${data.singlePath}`) : null;
+    const y = f1(bx.y - 4);
+    out.push(workPath(`M${f1(bx.x + bx.w / 2)} ${y}H${f1(bx.x + bx.w)}M${f1(bx.x)} ${y}H${f1(bx.x + bx.w / 2)}`, data.work('index')));
+    if (single) out.push(workPath(outline(L.single, 4), single)); // the single view: the result coming from far
+  }
   if (st.similar !== 'closed' && st.similar !== 'full' && !L.full && data.range) out.push(haloSvg(data.range, L)); // how far Similar looks, in each sense (21.11.)
   if (data.series && st.similar !== 'full' && !L.full) { // the series' bubble at the end of the line (21.11.): spread or tap = their lagoon
     const [x, y] = edge(L, 25, L.lineOff), rr = 15 * L.k; // on the line, right of the button (where no take lies yet)
@@ -252,6 +276,7 @@ export function takeSvg(st, L, data = {}) {
     }
   }
   out.splice(at0, 0, ...bands);
+  if (data.lands && !L.full) out.push(landsSvg(landsPieces(L, data.lands, { k: L.k, off: 7 * L.k * sc }), L.k)); // where the take in the button lands, at its window like its strands (18.12.)
   if (st.strands.a && L.scale) out.push(soundSvg(L)); // the level on the audio arc (21.11.), its pieces set by level.js
   if (data.flow?.on && !L.full) out.push(flowSvg(L, data.flow)); // sound → context by Whisper (26.11.)
 
@@ -265,7 +290,9 @@ export function takeSvg(st, L, data = {}) {
     const take = line.takes[s.i], pic = take ? picOf(take) : data.buttonPic; // no take yet: the one that runs or waits (seen while an earlier one is in the button)
     const T = thumbOf(s), d = outline(T);
     const now = st.chosenLine != null && s.i === st.at ? ' now' : ''; // a chosen line playing (28.11.): the take that is in the button
-    out.push(`<g data-role="take:${s.i}"><path class="thumb" d="${d}"/>${pic ? `<image href="${esc(pic)}" x="${f1(s.x - T.rx)}" y="${f1(s.y - T.ry)}" width="${f1(2 * T.rx)}" height="${f1(2 * T.ry)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#c${s.i})"/>` : ''}<path class="thumb-edge${now}" d="${d}"/></g>`);
+    const run = take ? data.work?.(take.id) ?? null : null; // what it is doing now, along its own edge (bloom-work.js): written · computed · sent
+    const writing = take?.saving && !run ? ' saving' : ''; // its wavelets are still being written (17.12., user: „was im Code etwas tut soll visuell erkennbar sein“): dashed and running until the first one lands, then the stroke fills
+    out.push(`<g data-role="take:${s.i}"><path class="thumb" d="${d}"/>${pic ? `<image href="${esc(pic)}" x="${f1(s.x - T.rx)}" y="${f1(s.y - T.ry)}" width="${f1(2 * T.rx)}" height="${f1(2 * T.ry)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#c${s.i})"/>` : ''}<path class="thumb-edge${now}${writing}" d="${d}"/>${run ? workPath(outline(T, 4), run) : ''}</g>`); // the stroke runs just outside its edge
   }
   const live = st.at >= line.takes.length;
   const near = Math.max(0, Math.min(line.takes.length, Math.round(st.at - (data.lineShift ?? 0)))); // the take the pulled line would rest on
@@ -300,7 +327,7 @@ export function takeSvg(st, L, data = {}) {
     out.push(timerSvg(data.timers, L), `<g data-role="button" class="button-g idle">${symbol(st, b.x, b.y, b.r, true)}</g>`);
   } else {
     if (data.calm) out.push(calmSvg(data.calm, L));
-    const who = st.filters?.on?.sharing !== false && (st.filters?.value?.sharing ?? []).length && st.similar !== 'closed' ? ' who' : ''; // who is chosen in Similar: the button carries it (28.11., user: the button is who)
+    const who = data.composition && !L.full && st.similar !== 'full' ? ' carries' : ''; // something chosen at who (28.11., user: the button is who): its ring in the sand of the metadata selection, filled as a sign in the row is (18.12.); what is chosen stands on who's rail over it (paint-similar.js whoRailHtml)
     out.push(`<g data-role="button" class="button-g ${st.rec}${data.auto && live ? ' auto' : ''}${data.autoWaits && live ? ' waits' : ''}${who}${toAll ? ' all' : ''}"><circle class="button" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r)}"/>`);
     if (pic && (st.rec !== 'idle' || !live)) out.push(`<image href="${esc(pic)}" x="${f1(b.x - b.r)}" y="${f1(b.y - b.r)}" width="${f1(2 * b.r)}" height="${f1(2 * b.r)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#cb)" class="button-pic"/>`);
     if (data.meter && live) out.push(`<circle class="motion" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r - 4 * L.k)}"/>`); // motion now, set by calm.js every 0.1 s

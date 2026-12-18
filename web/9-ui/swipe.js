@@ -11,12 +11,34 @@
 //              pinch   two fingers: scale (1 = start), centre, the roles under both; phase 'move' | 'end';
 //                      fx / fy = how much further apart across / up-down than at the start, angle = how steep they
 //                      lay at the start (0 side by side … 90 one above the other) – the window's form (20.11.)
+//              release a hold lifted where it was held (it never moved)
+//              cancel  the fingers were taken away (the system took the touch, the page went away): every gesture in
+//                      flight lets go, nothing it began counts
+//            Held, then moved (17.12., review): it ends as any move ends – 'swipe' or 'drag-end' – with held: true. Until
+//            17.12. it ended as 'release', which no move knew: the lagoon's marking line stayed, the line stayed pulled
+//            aside, a strand moved in the lines and a carried card in the sharing menu went on with the next touch.
 // Depends:   nothing
-// Test:      tests/ui.test.mjs
+// Test:      tests/ui.test.mjs · tests/touch.test.mjs (how a touch ends)
 // Limits:    two fingers at most (a third is ignored); a double tap delays nothing: the first tap is reported at
 //            once, the second comes as 'double' instead of a second 'tap'.
 
 export const TAP_PX = 10, SWIPE_PX = 28, HOLD_MS = 450, DOUBLE_MS = 320, FAR = 0.45;
+
+/**
+ * A pinch in steps (17.12., review): scale = a pinch's scale (against where the fingers came down), from = its scale at the
+ * last step taken. → +1 when they went `ratio` further apart than there, −1 when `ratio` closer, else 0: one step per
+ * 25 % however many moves it took (the sharing menu counted every move's whole scale again until 17.12.).
+ */
+export const stepOf = (scale, from = 1, ratio = 1.25) => (scale / from >= ratio ? 1 : scale / from <= 1 / ratio ? -1 : 0);
+
+/** Where a finger went from where it came down: the main direction, how far along it, and far = past FAR of the room to that edge. */
+function wayOf(size, f, x, y) {
+  const dx = x - f.x0, dy = y - f.y0;
+  const dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down');
+  const room = { up: f.y0, down: size.h - f.y0, left: f.x0, right: size.w - f.x0 }[dir] || 1;
+  const along = dir === 'up' || dir === 'down' ? Math.abs(dy) : Math.abs(dx);
+  return { dir, along, far: along / room >= FAR };
+}
 
 /** The pinch between two fingers a, b (with their points at the pinch's start in p). */
 function pinchOf(p, a, b, phase) {
@@ -80,21 +102,31 @@ export class Swipe {
       if (!this.fingers.size) this.pinch = null;
       return out;
     }
-    if (f.held) return [{ type: 'release', role: f.role }];
-    const dx = x - f.x0, dy = y - f.y0, dist = Math.hypot(dx, dy);
+    if (f.held && !f.moved) return [{ type: 'release', role: f.role }];
+    const dx = x - f.x0, dy = y - f.y0, dist = Math.hypot(dx, dy), held = f.held ? { held: true } : {};
     if (dist < TAP_PX && !f.moved) {
       const last = this.lastTap;
       if (last && last.role === f.role && t - last.t < DOUBLE_MS) { this.lastTap = null; return [{ type: 'double', role: f.role, x, y }]; }
       this.lastTap = { role: f.role, t };
       return [{ type: 'tap', role: f.role, x, y }];
     }
-    if (dist < SWIPE_PX) return [{ type: 'drag-end', role: f.role, dx, dy }];
-    const dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down');
-    const room = { up: f.y0, down: this.size.h - f.y0, left: f.x0, right: this.size.w - f.x0 }[dir] || 1;
-    const along = dir === 'up' || dir === 'down' ? Math.abs(dy) : Math.abs(dx);
-    return [{ type: 'swipe', role: f.role, dir, dist: along, far: along / room >= FAR, dx, dy }];
+    if (dist < SWIPE_PX) return [{ type: 'drag-end', role: f.role, dx, dy, ...held }];
+    const w = wayOf(this.size, f, x, y);
+    return [{ type: 'swipe', role: f.role, dir: w.dir, dist: w.along, far: w.far, dx, dy, ...held }];
   }
 
-  /** All fingers gone without an up (the browser took them). */
-  cancel() { this.fingers.clear(); this.pinch = null; return []; }
+  /** While a finger is down and has gone a swipe's way (≥ SWIPE_PX): which way, how far, far yet? (bloom.js shows it before the finger lifts) → { dir, along, far, x0, y0 } or null */
+  reach(id) {
+    const f = this.fingers.get(id);
+    if (!f || this.pinch || Math.hypot(f.x - f.x0, f.y - f.y0) < SWIPE_PX) return null;
+    const w = wayOf(this.size, f, f.x, f.y);
+    return { dir: w.dir, along: w.along, far: w.far, x0: f.x0, y0: f.y0 };
+  }
+
+  /** All fingers gone without an up (the browser took them). → [{ type: 'cancel' }] when any was down: what they began lets go. */
+  cancel() {
+    const was = this.fingers.size > 0 || this.pinch != null;
+    this.fingers.clear(); this.pinch = null;
+    return was ? [{ type: 'cancel' }] : [];
+  }
 }

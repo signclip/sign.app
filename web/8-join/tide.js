@@ -14,6 +14,12 @@ import { answerFor, readHello, withHello } from './join.js';
 import { knownFolder } from './known.js';
 
 const dec = new TextDecoder(), enc = new TextEncoder();
+/**
+ * One folder opened, the other three are searched for the same person (18.12., user: „aus sharingpoint within quiet join
+ * gesucht (oder wenn anderes geöffnet entsprechend anders)“), in this order: is she in already, was she still, does an
+ * answer wait, did she say hello anew.
+ */
+export const OTHERS = Object.freeze({ hello: ['within', 'quiet', 'join'], join: ['within', 'hello', 'quiet'], within: ['hello', 'join', 'quiet'], quiet: ['within', 'hello', 'join'] });
 const folderName = (folder) => /^@\(([^)]*)\)/.exec(folder)?.[1] ?? folder;
 
 /** → { hello: [{ helloPath, name }], join: [{ helloPath, name, answer }], within: [{ folder, name }], quiet: [...] } */
@@ -30,7 +36,7 @@ export async function tideView(store) {
   };
 }
 
-const moveAll = async (store, paths, base, folder, state) => { for (const p of paths) await store.move(p, `${base}/${folder}/${withState(nameOf(p), state)}`); return paths.length; };
+const moveAll = async (store, paths, base, folder, state, onStep = null) => { let k = 0; for (const p of paths) { await store.move(p, `${base}/${folder}/${withState(nameOf(p), state)}`); onStep?.(k += 1, paths.length); } return paths.length; }; // onStep(moved, of): the moon sees her go (17.12.)
 const groupOf = async (store, helloPath) => {
   const { person } = readHello(dec.decode(await store.read(helloPath)));
   const answer = answerFor((await store.list('join/')).map((f) => f.path), helloPath);
@@ -41,11 +47,11 @@ const groupOf = async (store, helloPath) => {
  * join ↑: hello and its takes into the account folder (a known one for a new device). The answer stays in join/:
  * the device reads it there through the tide; once its ((join)) is in hello/, groupUpkeep moves both after (15.11.).
  */
-export async function toWithin(store, helloPath, { into } = {}) { // into: the account the moon confirmed in the Doppel (16.11.), null = her own new one
+export async function toWithin(store, helloPath, { into, onStep = null } = {}) { // into: the account the moon confirmed in the Doppel (16.11.), null = her own new one
   const { person, files: wavelets } = await groupOf(store, helloPath);
   const answer = wavelets.find((p) => p.startsWith('join/'));
   const folder = into !== undefined ? into : await knownFolder(store, person.label, person.id);
-  return moveAll(store, wavelets.filter((p) => p !== answer), 'within', folder ?? accountFolder(person), 'within');
+  return moveAll(store, wavelets.filter((p) => p !== answer), 'within', folder ?? accountFolder(person), 'within', onStep);
 }
 
 /** join ↓: answer and hello to quiet/; the again-note in join/ tells the device to say hello anew (new takes). */

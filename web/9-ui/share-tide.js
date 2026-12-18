@@ -18,6 +18,11 @@ import { setDisplayName, setEnabled, deleteAccount } from '../8-join/accounts.js
 import { hellosToWelcome, welcome, choices, trustedHere, signerOfText, movesDue, mirrorDue, quietDue, projectTides } from './share-group.js';
 import { certificatesIn, pendingSigners, verdict } from '../8-join/signers.js';
 import { deviceKeys } from './device-keys.js';
+import { work } from './bloom-work.js';
+import { note as debugNote } from './debug.js';
+
+const PILES = ['hello', 'join', 'within', 'quiet'];
+const SLOW_MS = 400; // a look of the tide quicker than this draws nothing
 import { copyRoute } from '../2-storage/routes.js';
 import { WebDavStore } from '../2-storage/webdav.js';
 import { webdavUrl } from '../2-storage/nextcloud.js';
@@ -45,19 +50,46 @@ export function tidePart(ctx, { panel, onLookAll }) {
     if (!reached) throw new Error('no tide reachable');
     return out;
   }
-  /** Hellos and the tide's piles anew (on load, → on a pile, every 20 s while the menu is open). */
+  /**
+   * Hellos and the tide's piles anew (on load, → on a pile, every 20 s while the menu is open). The moon sees it happen
+   * (17.12., user: „als Moon möchte ich auf die hellos, die join, within sehen können“ · „visuell erkennbar: das in Arbeit und
+   * das fertig“, bloom-work.js): the piles run while the tide is read, the hello pile fills as each hello is checked; a hello
+   * on its way (her takes landed, her hello not yet) runs blue on it; an answer waiting in join/ for her device runs on join.
+   * What came without a valid waveletmark is counted on the hello pile and named in sign-debug.txt.
+   */
   async function refreshTide() {
-    s.hellos = await hellosToWelcome(ctx).catch(() => s.hellos);
-    const tide = ctx.moon ? moonStore() : null;
-    s.tide = tide ? await viewAll().catch(() => s.tide) : null;
+    const moon = Boolean(ctx.moon), piles = PILES.map((p) => `pile:${p}`);
+    let shown = false, checked = null; // a look of 20 s each: drawn only when it takes longer than SLOW_MS, so a quick look leaves the piles still
+    const slow = moon ? setTimeout(() => { shown = true; for (const k of piles) if (!work.of(k)) work.set(k, 'read', null); if (checked) work.step('pile:hello', 'read', ...checked); }, SLOW_MS) : null;
+    const got = await hellosToWelcome(ctx, { onStep: moon ? (n, of) => { checked = [n, of]; if (shown) work.step('pile:hello', 'read', n, of); } : null }).catch(() => null);
+    if (got) { s.hellos = got; s.helloJunk = got.junk?.length ?? 0; s.helloArriving = got.arriving ?? []; }
+    const tide = moon ? moonStore() : null;
+    let reached = Boolean(tide);
+    s.tide = tide ? await viewAll().catch(() => { reached = false; return s.tide; }) : null;
+    if (moon) {
+      clearTimeout(slow);
+      for (const k of piles) if (!reached) work.fail(k, 'read'); else if (shown) work.done(k, 'read');
+      if (s.helloArriving?.length) work.set('pile:hello', 'load', null); else if (work.of('pile:hello')?.kind === 'load') work.done('pile:hello', 'load');
+      if (s.tide?.join?.length) work.set('pile:join', 'send', null); else if (work.of('pile:join')?.kind === 'send') work.done('pile:join', 'send');
+      tell(got, reached);
+    }
     s.renames = tide ? await renames(tide).catch(() => s.renames ?? []) : []; // a person renamed herself: in the hello pile
     if (tide) { const ok = await trustedHere(ctx, tide).catch(() => true); if (!ok) s.note = t('tide.notSigner'); else if (s.note === t('tide.notSigner')) s.note = ''; } // this moon device is not project.json's signer: said at once, not after a welcome (21.11.)
+    if (tide && ctx.tideMade && s.note !== t('tide.notSigner')) s.note = t('tide.made'); // a tide laid by this device (08.12.): hellos come to it once project.json names its links and the app is built anew (17.12.)
     s.signersWaiting = tide ? await waitingSigners(tide).catch(() => s.signersWaiting ?? []) : [];
     if (tide) movesDue(ctx, ctx.project).then(() => quietDue(ctx, ctx.project)).then(() => mirrorDue(ctx, ctx.project)).catch(() => 0); // in the background (28./29.11.): move notes (project.json "accounts"), old locations that asked to go quiet, then the spare tides like the first
     if (s.signersWaiting.length) s.note = t('signer.waiting', { name: s.signersWaiting[0].signer.label, date: Number.isFinite(s.signersWaiting[0].until) ? new Date(s.signersWaiting[0].until).toLocaleString().slice(0, -3) : t('signer.onlyYes') }); // told on every signer device
     if (!panel.hidden) draw();
   }
   setInterval(() => { if (!panel.hidden && (ctx.moon || s.hellos.length)) refreshTide(); }, 20000);
+  /** What the moon sees, in sign-debug.txt (17.12.): the counts once per change, every unchecked hello once by name. */
+  const told = new Set();
+  function tell(got, reached) {
+    const n = (p) => (p === 'hello' ? s.hellos?.length ?? 0 : s.tide?.[p]?.length ?? 0);
+    const line = `${reached ? '' : 'not reached · '}hello ${n('hello')} · unchecked ${s.helloJunk ?? 0} · arriving ${(s.helloArriving ?? []).map((x) => x.name).join(' ') || 0} · join ${n('join')} · within ${n('within')} · quiet ${n('quiet')}${ctx.tideMade ? ' · tide made here' : ''}`;
+    if (line !== s.tideSaid) { s.tideSaid = line; debugNote({ method: 'tide', where: 'look', status: line, ms: 0 }); }
+    for (const p of got?.junk ?? []) if (!told.has(p)) { told.add(p); debugNote({ method: 'tide', where: p.slice(p.lastIndexOf('/') + 1).slice(-80), error: 'hello without a valid waveletmark of the mark knot it names', ms: 0 }); }
+  }
   /**
    * New signers of the tide within their 48 h (22.11., user: "B"), as every other signer device sees them: not the ones
    * this device made itself, not this device. → [{ u, signer, by, until }]
@@ -80,8 +112,9 @@ export function tidePart(ctx, { panel, onLookAll }) {
   }
   const pileList = (name) => (name === 'hello' ? [...s.hellos, ...(s.renames ?? [])] : s.tide?.[name] ?? []);
   /**
-   * Moon (15.11.): one pile as Similar cards; each person's name sign and password gestures together, a new device of a
-   * known person with the originals (single view: new above, original below). In the single view ↑ = on to the next pile, ↓ = back:
+   * Moon (15.11.): one pile as Similar cards, heaped by who; each person's name sign and password gestures together. A heap
+   * dragged into the line (18.12., similar-flow.js compareFrom): she plays below, Similar above searches the other three
+   * folders for her – her account found above (16.11.: „oben das vorhandene Konto“). In the single view ↑ = on to the next pile, ↓ = back:
    * hello ↑ join (welcome) ↓ quiet · join ↑ within ↓ hello anew · within ↓ quiet · quiet ↑ within. ← → = the next take.
    */
   async function lookPile(name) {
@@ -103,7 +136,7 @@ export function tidePart(ctx, { panel, onLookAll }) {
       if (!from) continue;
       const group = x.helloPath ?? x.folder;
       const steps = name === 'hello' ? { up: (pick = {}) => welcome(ctx, x, pick), down: () => backToHello(from, x.helloPath) } // ↑ with the single view's choice (16.11.) · ↓ = quiet, the device says hello anew
-        : name === 'join' ? { up: () => toWithin(from, x.helloPath, { into: choices.get(x.helloPath) }), down: () => takeBack(from, x) }
+        : name === 'join' ? { up: () => toWithin(from, x.helloPath, { into: choices.get(x.helloPath), onStep: (k, of) => work.step('pile:within', 'welcome', k, of) }), down: () => takeBack(from, x) } // her wavelets into her folder: within fills as they move (17.12.)
         : name === 'within' ? { down: () => moveAccount(from, x.folder, 'within', 'quiet').then(() => setEnabled(ctx.moon, userOfFolder(x.folder), false, only(from)).catch(() => {})) }
         : { up: () => moveAccount(from, x.folder, 'quiet', 'within').then(() => setEnabled(ctx.moon, userOfFolder(x.folder), true, only(from)).catch(() => {})),
           down: async (choices = {}) => { // ↓ = it asks (Backup · Modell as chips); ↓ again within 15 s = deleted for good: account and wavelets (GDPR, 15.11.)
@@ -121,6 +154,9 @@ export function tidePart(ctx, { panel, onLookAll }) {
     s.tideWakePath = { ...(s.tideWakePath ?? {}), ...Object.fromEntries([...items].reverse().map((i) => [i.group, i.path])) }; // the first take of each: its wake flies when she moves on (10.12., tide-motion.js)
     if (items.length) return onLookAll(items);
     s.shake = `hello:${s.piles?.findIndex((p) => p.pile === name)}`; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); // empty: it shakes, the count says 0
+    if (name === 'hello' && s.helloArriving?.length) return say(t('tide.arriving', { name: s.helloArriving.map((x) => x.name).join(', ') })); // her takes are landing: her hello comes after them
+    if (name === 'hello' && s.helloJunk) return say(t('tide.unchecked', { n: s.helloJunk }));
+    if (ctx.tideMade) return say(t('tide.made'));
     return say(ctx.moon && !moonStore() ? t('menu.noTide') : '');
   }
   /** join ↓ (15.11.): not taken yet → the account made for this hello goes (a known person's account stays), quiet/, hello anew. */

@@ -7,7 +7,7 @@
 //            eye: ↑ = same person as the one above, Doppel squeezed away + ↑ = a new account); one list of within/ per look.
 
 import { readName } from '../1-model/wavelet-name.js';
-import { withHello, readHello } from './join.js';
+import { withHello, readHello, answerFor } from './join.js';
 
 const dec = new TextDecoder();
 
@@ -68,4 +68,44 @@ export async function helloTakes(store, hello) {
   const first = folder ? await firstPieces(store, folder) : new Map();
   const takes = (await withHello(store, hello.helloPath)).filter(visual).map((path) => ({ path, pair: first.get(pieceOf(path)) ?? null }));
   return { takes, folder, candidates: all };
+}
+
+/** At most this many hellos read per folder in one search (a hello ≈ 2 KB: 40 ≈ 80 KB, one request each). */
+export const MOST_HELLOS = 40;
+const isHelloChain = (p) => p.endsWith('.chain.sign') && /^\((hello|within|quiet) /.test(nameOf(p)); // a hello, also after it moved (its first word is its state)
+
+/**
+ * Where else the tide knows this person (18.12., user: „direkt aus spezifischen sharingpoints similar gesucht nach aussehen,
+ * gerät … (Metadateneigenschaft)“): each folder searched by who – her ID n_, else her name – and by device – the q_ her
+ * hello names, found again in a hello that lies there. look (the likeness of her face) waits for faces computed in the tide.
+ * ask: { id, label, device } · folders: in the order searched (tide.js OTHERS) · skip: the hello she is now ·
+ * onFolder(folder): each folder read → [{ base, folder, helloPath, label, by: ['who'|'name'|'device'], takes: [path] }],
+ * the strongest first – her ID, then her device, then her name –, within one strength in the order of the folders.
+ * Limits: one listing of the tide · ≤ MOST_HELLOS hellos read per folder.
+ */
+export async function searchKnown(store, ask, folders, { skip = null, onFolder = null, most = MOST_HELLOS } = {}) {
+  const paths = (await store.list().catch(() => [])).map((f) => f.path), out = [];
+  const read = async (p) => { try { return readHello(dec.decode(await store.read(p))); } catch { return null; } };
+  for (const base of folders) {
+    if (base === 'within' || base === 'quiet') { // account folders: @(Name)!(n_…)
+      for (const folder of [...new Set(paths.filter((p) => p.startsWith(`${base}/`) && p.split('/').length > 2).map((p) => p.split('/')[1]))]) {
+        const inside = paths.filter((p) => p.startsWith(`${base}/${folder}/`)), by = [];
+        if (ask.id && hasId(folder, ask.id)) by.push('who'); else if (ask.label && folder.startsWith(`@(${ask.label})!(`)) by.push('name');
+        if (ask.device) for (const h of inside.filter(isHelloChain).slice(0, most)) if ((await read(h))?.device?.id === ask.device) { by.push('device'); break; }
+        if (by.length) out.push({ base, folder, helloPath: null, label: /^@\(([^)]*)\)/.exec(folder)?.[1] ?? folder, by, takes: inside.filter(visual).sort((a, b) => timeOf(a).localeCompare(timeOf(b)) || a.localeCompare(b)) });
+      }
+    } else { // hello, join: hellos in hello/ – join = answered, hello = waiting
+      const hellos = paths.filter((p) => p.startsWith('hello/') && p.indexOf('/', 6) < 0 && isHelloChain(p) && p !== skip && Boolean(answerFor(paths, p)) === (base === 'join'));
+      for (const h of hellos.slice(0, most)) {
+        const hello = await read(h), by = [];
+        if (!hello) continue;
+        if (ask.id && hello.person?.id === ask.id) by.push('who'); else if (ask.label && hello.person?.label === ask.label) by.push('name');
+        if (ask.device && hello.device?.id === ask.device) by.push('device');
+        if (by.length) out.push({ base, folder: null, helloPath: h, label: hello.person?.label ?? '?', by, takes: (await withHello(store, h).catch(() => [])).filter(visual) });
+      }
+    }
+    onFolder?.(base);
+  }
+  const strength = (c) => (c.by.includes('who') ? 4 : 0) + (c.by.includes('device') ? 2 : 0) + (c.by.includes('name') ? 1 : 0);
+  return out.map((c, i) => [c, i]).sort(([a, i], [b, j]) => strength(b) - strength(a) || i - j).map(([c]) => c);
 }

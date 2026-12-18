@@ -57,7 +57,7 @@ export const BUTTON = Object.freeze([
   // ← recording: kept (a little: the innermost goes next, far: the whole gesture) · ready: words out without saving,
   //   or with nothing written one picture · otherwise the next take on the line (far: the next nesting)
   { g: 'left', if: { running: true }, do: 'keep', step: true },
-  { g: 'left', if: { ready: true, written: true }, do: 'peel', step: true },
+  { g: 'left', if: { ready: true, written: true }, do: 'words-out', step: true },
   { g: 'left', if: { ready: true }, do: 'photo', step: true },
   { g: 'left', do: 'next', far: 'next-nest' },
   // → recording: kept and played at once · otherwise the take before (far: the nesting before)

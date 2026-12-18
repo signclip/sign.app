@@ -48,11 +48,14 @@ export function hintOf(s = {}) {
  * takes: words = the two drawn words, then an empty one for one's own. → series text for chips.js
  */
 export function onboardingSeries({ name = '', dropped = false, nameSign = false, gestures = 0, words = [], own = '' }) {
+  // 18.12. (user, loom G4e: „(A(b c d)) sind A b, A c, A d. Wir wollen ja Anfang das A einzeln als Namen“): the name is
+  // a take of its own, then the password gestures each with the name in front (G4: the factor in its own bracket):
+  // (Lena) (Lena)((Haus) (Baum) (Mond)) = Lena · Lena Haus · Lena Baum · Lena Mond – as the row shows it (onboardingRow: the name heads the nest)
   const parts = [];
   if (!nameSign) parts.push(name ? `(${name})` : dropped ? '' : '(Name)');
   const preset = words.slice(0, PASSWORD_PARTS.length - 1);
-  for (let i = nameSign ? gestures : 0; i < preset.length; i++) if (name || nameSign) parts.push(`(${preset[i]})`);
-  if ((name || nameSign) && gestures < PASSWORD_PARTS.length && own) parts.push(`(${own})`);
+  const rest = name || nameSign ? [...preset.slice(nameSign ? gestures : 0), ...(gestures < PASSWORD_PARTS.length && own ? [own] : [])] : [];
+  if (rest.length) parts.push(name ? `(${name})(${rest.map((w) => `(${w})`).join(' ')})` : rest.map((w) => `(${w})`).join(' '));
   return parts.filter(Boolean).join(' ');
 }
 

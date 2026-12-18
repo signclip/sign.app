@@ -405,7 +405,7 @@ export function directPart(A, { tides = () => [], keys, ice = DEFAULT_ICE, rtc =
     }
     const p = peers.get(r.slice(7));
     if (!p) return null;
-    if (ev.type === 'swipe' && (ev.dir === 'down' || ev.dir === 'down-out')) return end(p.id);
+    if (ev.type === 'swipe' && !ev.held && (ev.dir === 'down' || ev.dir === 'down-out')) return end(p.id); // a hold opened who is here: its lift, drawn down or not, never ends the call (17.12.: a held move ends as a swipe now, swipe.js)
     if (ev.type === 'hold') { navigator.vibrate?.(8); return A.engine?.openNear?.() ?? null; } // held: everyone who is here, in the view of wer (as a group held on the map opens its swarm there)
     if (ev.type !== 'tap') return null;
     if (p.state === 'near') { navigator.vibrate?.(10); return near()?.connect(p.tag); }

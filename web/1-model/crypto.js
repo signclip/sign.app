@@ -100,12 +100,18 @@ export async function sign(privateKey, data) {
   return b32(await subtle().sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, bytes));
 }
 
-/** Check a signature against a P-256 public key given in Base32 (53 characters); any other length counts for nothing. */
+/**
+ * Check a signature against a P-256 public key given in Base32 (53 characters). Anything that is no key or no signature
+ * counts for nothing: false, never an error (17.12., review: a y_ with a U in it, or a z_ off the curve, threw – and one
+ * such wavelet in a shared folder stopped the whole index, a rename or a move note from being read).
+ */
 export async function verify(publicB32, data, signatureB32) {
-  if (String(publicB32).length !== 53) return false;
-  const bytes = typeof data === 'string' ? enc.encode(data) : data, sig = bytesOf(signatureB32, 64);
-  const key = await subtle().importKey('raw', decompressP256(bytesOf(publicB32, 33)), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-  return subtle().verify({ name: 'ECDSA', hash: 'SHA-256' }, key, sig, bytes);
+  if (String(publicB32).length !== 53 || !/^[0-9A-Z]+$/.test(String(signatureB32 ?? ''))) return false;
+  try {
+    const bytes = typeof data === 'string' ? enc.encode(data) : data, sig = bytesOf(signatureB32, 64);
+    const key = await subtle().importKey('raw', decompressP256(bytesOf(publicB32, 33)), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    return await subtle().verify({ name: 'ECDSA', hash: 'SHA-256' }, key, sig, bytes);
+  } catch { return false; }
 }
 
 /** View knot of the asking device: ECDH P-256. public: Base32 of the 65 raw bytes. */

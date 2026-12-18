@@ -72,6 +72,49 @@ import { fitsInitial } from './similar-zoom.js'; // 13.12.: the letters' runs, t
 export const FILTERS = ['v', 'x', 'a', 'date', 'initial', 'sharing', 'dune']; // who = sharing (27.11.): persons are sharing points
 export const ORDERED = ['date', 'initial', 'who', 'dune']; // each view has its arrow (22.11., user: sorting direction everywhere)
 
+/**
+ * What Similar searches with, seen where each part acts (18.12., user: „Das Prinzip gilt quasi immer in similar, das aus
+ * mehreren sharing points ausgewählt ggf. weitere Strands oder Metadatenauswahlen gegeben werden“ · „Diese Zusammensetzung
+ * soll sichtbar sein und simpel“ · „In Button liegen Metadaten sharingpoint und swarms (group gerät)“): what – the take or
+ * line in the window · from – the sharing points or folders searched, and by – the swarm, whole or concrete (a swarm ·
+ * someone with all her devices · a device with everyone who has access to it, 18.12.): both on who's rail
+ * (over the button, paint-similar.js whoRailHtml; the button's ring in sand while something is chosen) · look – the picture's strand round the window · the rails
+ * for initial, dune, date. Arranged into heaps, narrowed by a date, the ring stays: whatever the lagoon shows comes from it.
+ * compose: set by a flow (the moon's tide, similar-flow.js), else what is chosen at who – someones and swarms told apart
+ * by the lists given (app.js: the names among the results, the swarms of the sharing view) →
+ * { from: [{ key, label, on, found, kind }], by: [{ key, label, on, kind: 'swarm' | 'who' | 'device' }] } · null while
+ * Similar is closed or nothing narrows where it looks
+ */
+export function compositionOf(st, compose = null, woher = null, { device = 'device', someones = [], swarms = [] } = {}) {
+  if (!st || st.similar === 'closed') return null;
+  const v = st.filters?.value ?? {}, names = st.filters?.on?.sharing !== false ? v.sharing ?? [] : [], persons = v.name ?? [], devices = st.filters?.on?.device !== false ? v.device ?? [] : [];
+  const deviceLabel = (id, all) => (all.length > 1 ? `${device} ${String(id).slice(-2)}` : device);
+  const kindOf = (n) => (swarms.includes(n) ? 'swarm' : someones.includes(n) ? 'who' : 'sharing'); // a name chosen at who: a swarm, someone, or a sharing point (27.11.: they are one)
+  const comp = compose?.from?.length ? { from: compose.from.map((x) => ({ kind: 'tide', ...x, on: x.on !== false })), by: (compose.by ?? []).map((x) => ({ ...x, on: x.on !== false })) }
+    : { from: names.filter((n) => kindOf(n) === 'sharing').map((n) => ({ key: `sp:${n}`, label: n, on: true, found: 0, kind: 'sharing' })),
+        by: [...names.filter((n) => kindOf(n) !== 'sharing').map((n) => ({ key: `sp:${n}`, label: n, on: true, kind: kindOf(n) })), ...persons.map((n) => ({ key: `name:${n}`, label: n, on: true, kind: 'who' })), ...devices.map((id) => ({ key: `device:${id}`, label: deviceLabel(id, devices), on: true, kind: 'device' }))] };
+  const out = withWoher(comp, woher);
+  return out.from.length || out.by.length ? out : null;
+}
+
+/**
+ * Where the opened take comes from, marked on who's rail where it is chosen (18.12., user: „Das geöffnete Take woher kann
+ * an Button“): such a segment takes the colour of the take of the moment. What it comes from beyond the choice stands at
+ * the take itself, like its strands (layout.js landsPieces, user: „ggf. separat eine visuelle Anzeige wie bei den Strands
+ * direkt am Take“) – the rail keeps the choice alone.
+ * woher: { sharing: [names], tide, person, device } (similar-flow.js woher) · → { from, by } with now set
+ */
+export function withWoher(comp, woher) {
+  const from = comp.from.map((x) => ({ ...x })), by = comp.by.map((x) => ({ ...x }));
+  if (!woher) return { from, by };
+  const mark = (hit) => { const x = [...from, ...by].find(hit); if (x) x.now = true; };
+  if (woher.tide) mark((x) => x.key === `tide:${woher.tide}`);
+  for (const n of woher.sharing ?? []) mark((x) => x.key === `sp:${n}`);
+  if (woher.person) mark((x) => (x.kind === 'who' && x.label === woher.person) || x.key === `sp:${woher.person}`);
+  if (woher.device) mark((x) => x.kind === 'device' && (woher.device === 'her' || x.key === `device:${woher.device}`));
+  return { from, by };
+}
+
 export const noFilters = () => ({ on: { x: true }, value: {}, open: null, opened: [], order: { date: 'new', initial: 'az' }, group: null, cross: null, earlier: null }); // group: zoomed in a zone (similar-zoom.js) · earlier: 'x' | 'v' | 'a' – one's own takes with that strand, newest first (27.11.)
 /** How many of one's own takes the lagoon looks through when it shows the earlier ones of a strand (27.11.): the newest 400. */
 export const EARLIER_MAX = 400;
@@ -105,7 +148,7 @@ export const setFilter = (f, name, value) => ({ ...f, value: { ...f.value, [name
 export const initialOf = (word) => { const c = String(word ?? '').trim().charAt(0).toLocaleUpperCase('de'); return /\d/.test(c) ? '#' : c; };
 
 /**
- * Does an entry pass the metadata filters? entry: { words: [], t, person, sharing: [], dune }.
+ * Does an entry pass the metadata filters? entry: { words: [], t, person, device, sharing: [], dune }.
  * Filters that are off or have no value let everything through.
  */
 export function passes(entry, f) {
@@ -117,7 +160,12 @@ export function passes(entry, f) {
   // an older choice by name alone counts the same
   const by = [...(v.sharing ?? []), ...(f.on.name ? v.name ?? [] : [])];
   // a group that holds other sharing points (29.11., user: „in den groups sind mehrere sharing points“): chosen = what lies at any of them too (v.inside, dune-map.js nestOf)
-  if ((f.on.sharing || f.on.name) && by.length && !by.some((x) => x === entry.person || (entry.sharing ?? []).includes(x) || (v.members?.[x] ?? []).includes(entry.person) || (v.inside?.[x] ?? []).some((y) => (entry.sharing ?? []).includes(y)))) return false;
+  // the swarm, concretely (18.12., user: „Person (alle Geräte und andere metadaten … dieser) oder gerät (alle Personen die
+  // darauf Zugang …)“): someone chosen = also what was made on her devices · a sharing point or swarm = also what its devices
+  // made (v.devicesOf) · a device chosen = what was made on it and what its someones made (v.personsOf) – one step, read
+  // from the takes (similar-flow.js choices)
+  if ((f.on.sharing || f.on.name) && by.length && !by.some((x) => x === entry.person || (entry.sharing ?? []).includes(x) || (v.members?.[x] ?? []).includes(entry.person) || (v.inside?.[x] ?? []).some((y) => (entry.sharing ?? []).includes(y)) || (entry.device != null && (v.devicesOf?.[x] ?? []).includes(entry.device)))) return false;
+  if (f.on.device && v.device?.length && !v.device.some((d) => d === entry.device || (v.personsOf?.[d] ?? []).includes(entry.person))) return false;
   // a dune chosen cuts nothing off (29.11., user: „abgefadet bei Ort“): every take stays, what lies in a chosen area first, the others after it by how far they lie from the nearest chosen one, fading (duneNear)
   return true;
 }
@@ -147,7 +195,7 @@ export function duneNear(entries, chosen, middleOf = () => null) {
 }
 
 /** Px at k = 1: the row of the four senses at the top (quick), the gap at the other edges (side) and how much of its edge each open rail takes. */
-export const RAIL = Object.freeze({ quick: 34, side: 8, initial: 26, date: 26, duneShare: 0.42, duneMin: 110, cardsMin: 96 }); // who has no rail (28.11.): its sign opens the view of the button
+export const RAIL = Object.freeze({ quick: 34, side: 8, initial: 26, date: 26, duneShare: 0.42, duneMin: 110, cardsMin: 96, who: 34 }); // who: its sign is the button (28.11.); its rail lies at the lagoon's lower edge, over the button, while something is chosen there (18.12.)
 
 /**
  * Where Similar's parts lie. At the top one row with the four senses (27.11., user: "Metadaten-Auswahl als
@@ -161,7 +209,7 @@ export const RAIL = Object.freeze({ quick: 34, side: 8, initial: 26, date: 26, d
  * and the map on top at once – the upright rails then begin under the map)
  * → { inner (the cards), rails ({ initial?, date?, dune? }), rail (the last one's, or null), quick ({ x, y, w, h }: the row) }
  */
-export function lagoonParts(box, open = null, k = 1, bottom = null) {
+export function lagoonParts(box, open = null, k = 1, bottom = null, who = false) {
   const q = RAIL.quick * k, g = RAIL.side * k, pad = 6 * k, list = (Array.isArray(open) ? open : [open]).filter(Boolean); // several rails at once (28.11., user): each keeps its own edge
   const quick = { x: box.x + 6 * k, y: box.y + 3 * k, w: box.w - 12 * k, h: q - 6 * k }; // 28 px high, 3 px above and below; letters at its left end, the date at its right end (27.11.)
   const inner = { x: box.x + g, y: box.y + q, w: box.w - 2 * g, h: box.h - q - g }, rails = {};
@@ -187,6 +235,9 @@ export function lagoonParts(box, open = null, k = 1, bottom = null) {
     rails.dune = { x: mx0, y: top, w: mx1 - mx0, h: h + (box.y + q - top), mid: box.x + box.w / 2 }; // up to the top, under the row (06.12., user: „lassen die Karte bis an den oberen Rand gehen“); mid: where ◎ stands over it
     inner.y = rails.dune.y + rails.dune.h + pad; inner.h = box.y + box.h - g - inner.y;
   }
+  // who's rail (18.12., user: „mit Button Touch darüber Leiste in der steht was in Button ausgewählt wurde welche Sharingpoints
+  // und swarm“): at the lagoon's lower edge, right over the button, between the letters' and the date's rails; the cards keep away
+  if (who) { rails.who = { x: x0, y: box.y + box.h - g - RAIL.who * k, w: x1 - x0, h: RAIL.who * k }; inner.h = Math.min(inner.h, rails.who.y - pad - inner.y); }
   inner.x = x0; inner.w = x1 - x0;
   inner.w = Math.max(40 * k, inner.w); inner.h = Math.max(40 * k, inner.h);
   return { inner, rail: rails[list.at(-1)] ?? null, rails, quick };

@@ -57,7 +57,7 @@ import { askSenses } from './ask-senses.js';
 export const inTables = (size, memory) => memory === 0 || size > memory;
 
 /** The form of the tables below: raise it by one with every change to TABLES or COLUMNS (sqlite.js keepForm). */
-export const TABLES_FORM = 3; // 2 (17.12.): the table flow · 3 (17.12.): the table sense instead of context, entry.u – raise it as well when a reader in senses.js changes
+export const TABLES_FORM = 4; // 2 (17.12.): the table flow · 3 (17.12.): the table sense instead of context, entry.u · 4 (17.12.): the senses echo and shared – raise it as well when a reader in senses.js changes
 
 export const TABLES = [
   'CREATE TABLE IF NOT EXISTS folder (store TEXT NOT NULL, folder TEXT NOT NULL, stamp TEXT NOT NULL, PRIMARY KEY (store, folder)) WITHOUT ROWID',
