@@ -21,7 +21,7 @@ import { middleNow } from '../5-take/where.js';
 import { layoutOf } from './similar-arrange.js';
 import { inBundle, inCell, sortedBy, railsOpen, bundled, autoGroup, bundlesOf } from './similar-zoom.js';
 import { areasOf, aroundOf, NO_DUNE, swarmMarks, pointMarks, withSwarms, nestOf, MAP_RES } from './dune-map.js';
-import { baseOf, warmTiles, middleGuess, townsOf, townNamed } from './basemap.js';
+import { baseOf, warmTiles, middleOf, townsOf, townNamed } from './basemap.js';
 import { step as logStep } from './debug.js';
 import { dunesIn, duneOf } from '../1-model/dune-text.js';
 import { wideOpen, wordWeights, applyRange, parentCell } from './similar-range.js';
@@ -418,7 +418,7 @@ export function similarFlow(A) {
       for (const [a, poly] of await Promise.all(areas.map(async (a) => [a, await outlineOf(a.id).catch((err) => { lost ??= err; return null; })]))) if (poly) shapes.push({ ...a, poly }); // all at once (02.12.)
       logStep('map', `areas ${areas.length} drawn ${shapes.length}`, areas.length && !shapes.length ? lost ?? 'no outline' : null, Date.now() - began); // 30.11.: in the APK the map stayed empty – the log says where it stopped
       if (!shapes.length) { // no take carries a dune (29.11., user: in the APK the map stayed empty): the land all the same – round where this device is, else the middle of the base map – with no hexagon on it
-        const c = here ? await centre(here).then((x) => [x.lat, x.lon], () => null) : middleGuess(); // no position (Safari, 18.12.): the device's time zone, not the sea at 0° 0°
+        const c = here ? await centre(here).then((x) => [x.lat, x.lon], () => null) : await middleOf().catch(() => null);
         if (c) { const d = here ? 0.6 : 1; shapes.push({ id: NO_DUNE, n: 0, poly: [[c[0] - d, c[1] - d], [c[0] - d, c[1] + d], [c[0] + d, c[1] + d], [c[0] + d, c[1] - d]] }); }
       }
       if (mapKey !== key) return;

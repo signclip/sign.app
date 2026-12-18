@@ -59,20 +59,6 @@ export function merge(list) {
 let listed = null; // Promise(Set of keys): basemap/tiles.json, read once – no tile is asked for that is not there
 const fetchList = () => fetch(new URL('../basemap/tiles.json', import.meta.url)).then((r) => (r.ok ? r.json() : null), () => null).then((j) => new Set(j?.tiles ?? []), () => new Set());
 
-/**
- * Where a map with no take and no position looks (18.12., user: „Karte lädt in Safari nicht“): in a Safari with no
- * take yet and the position not given, the map looked at the middle of the tiles – since they cover the world (06.12.)
- * that is 0° 0°, open sea: an empty blue. Now the device's own time zone tells it: the longitude by its offset (15° an
- * hour), the latitude by its region (Europe 50°, America 40°, Asia 30°, Africa 5°, Australia −28°, else 45°); a few
- * zones by their town. Nothing is asked of anyone. → [lat, lon]
- */
-export function middleGuess({ zone = globalThis.Intl?.DateTimeFormat?.().resolvedOptions?.().timeZone ?? '', offset = new Date().getTimezoneOffset() } = {}) {
-  const town = { 'Europe/Berlin': [51.2, 10.4], 'Europe/Vienna': [47.6, 14.1], 'Europe/Zurich': [46.8, 8.2], 'Europe/London': [52.5, -1.5], 'Europe/Paris': [46.6, 2.4], 'America/New_York': [40.7, -74], 'America/Los_Angeles': [34.1, -118.2] }[zone];
-  if (town) return town;
-  const region = String(zone).split('/')[0], lat = { Europe: 50, America: 40, Asia: 30, Africa: 5, Australia: -28 }[region] ?? 45;
-  return [lat, Math.max(-180, Math.min(180, -offset / 4)) + 0]; // + 0: no −0
-}
-
 /** The middle of what the base map covers (its listed tiles), for a map with no take on it. → [lat, lon] or null */
 export async function middleOf({ list = null } = {}) {
   const have = [...(await (list ? list() : (listed ??= fetchList())))].map((k) => k.split('_').map(Number)).filter((t) => t.length === 2 && t.every(Number.isFinite));

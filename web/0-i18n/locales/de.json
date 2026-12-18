@@ -118,5 +118,5 @@
   "open.gesturesPair": "Gesten nur neben Gerät oder thoughts",
   "open.wrong": "Nicht offen – noch einmal",
   "open.wait": "Zu oft falsch – kurz warten",
-  "homeHint": "Auf dem Home-Bildschirm (Teilen → Zum Home-Bildschirm) hält Safari, was Sign hier ablegt, auch über eine Woche hinaus. Was in der Cloud liegt, bleibt dauerhaft da – mit etwas Ladezeit. Die App bringt dazu Speichern und Abgleich im Dateisystem, Verbindung von Gerät zu Gerät und Echtzeit."
+  "homeHint": "Zum Home-Bildschirm hinzufügen (Teilen → Zum Home-Bildschirm): sonst löscht Safari nach 7 Tagen ohne Nutzung, was Sign hier hält."
 }

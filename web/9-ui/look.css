@@ -161,7 +161,7 @@ video::-webkit-media-controls { display: none !important; }
 #similar .card, #similar .bundle { transition: opacity .6s ease; } /* how alike: the card fades slowly, never jumps (29.11., user: „von direkt langsam abfaden“) */
 #similar > .plane { inset: 0; pointer-events: none; } /* all takes on a larger plane, cut at the lagoon's edge (29.11.) */
 #similar .plane > * { position: absolute; pointer-events: all; } /* as #similar > *: the cards keep their place on the page */
-#similar .bundle.lantern .bundle-edge path { stroke-dasharray: 6 5; } .bundle-edge path { stroke: var(--nest-b); stroke-width: 4; } /* the bubble in the window's form (18.12.): its edge an SVG like a card's; a far sharing point's dashed */ /* takes of a far sharing point not here yet: no pictures until it is opened */
+#similar .bundle.lantern { border-style: dashed; } /* takes of a far sharing point not here yet: no pictures until it is opened */
 #similar .card { border: 0; border-radius: 0; } /* in the window's form (21.11.): a clip path, the edge an SVG; chips kept inside the rounder corners */
 #similar .card.small .tags { left: 1px; right: 1px; bottom: 18%; } #similar .card.small .tags .chip.tag { display: block; padding: 0 2px; height: 14px; line-height: 14px; border: 0; border-radius: 7px; white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: unset; } /* a small card (a bundle of one, 29.11.): its first word in one line */
 #similar .card .tags { left: calc(4px + var(--r, 0) * 14%); right: calc(4px + var(--r, 0) * 14%); bottom: calc(4px + var(--r, 0) * 8%); justify-content: center; }
@@ -309,7 +309,7 @@ video::-webkit-media-controls { display: none !important; }
 .range-ring { fill: var(--paper); stroke: var(--sc-stroke); stroke-width: 1; } .range-ring.on { fill: var(--sc-stroke); fill-opacity: .45; } .range-ring.later { opacity: .35; }
 .range-sign { font: 700 14px Inter, system-ui, sans-serif; fill: #0C447C; text-anchor: middle; dominant-baseline: central; pointer-events: none; } .range-take { fill: var(--mut); pointer-events: none; } .sel.kind { font-weight: 700; }
 #sharing-html .card.suggest { box-shadow: 0 0 0 4px var(--hold); animation: breathe 1.4s ease-in-out infinite; } /* the person of the single view (21.11.) */
-.bundle { position: absolute; border-radius: 0; background: var(--nest-paper); border: 0; display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: 3px; padding: 20px 4px 4px; overflow: hidden; animation: appear .3s ease-out both; }
+.bundle { position: absolute; border-radius: 22%; background: var(--nest-paper); border: 2px solid var(--nest-b); display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: 3px; padding: 20px 4px 4px; overflow: hidden; animation: appear .3s ease-out both; }
 .bundle b { position: absolute; top: 3px; left: 6px; right: 6px; font: 600 11px Inter, system-ui, sans-serif; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 .bundle img { border-radius: 4px; object-fit: cover; } .bundle i { position: absolute; right: 6px; bottom: 3px; font: 600 10px Inter, system-ui, sans-serif; font-style: normal; color: var(--ink); background: var(--paper); border-radius: 8px; padding: 0 4px; }
 /* 28.11. (user): the lagoon arranged – a bubble's size says how many it holds; two senses = a grid; the dune = the map with a bubble on every area */
