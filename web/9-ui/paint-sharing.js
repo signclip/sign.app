@@ -15,6 +15,7 @@
 // Test:      positions and looks in tests/ui.test.mjs; this needs a browser.
 // Limits:    cards as the engine gives them (≤ 40); names cut at 12 letters inside a card.
 
+import { workBox } from './bloom-work.js';
 import { menuLayout, joinLook, bridge, TILE_ARCS } from './sharing-view.js';
 import { arcPath, polar } from './layout.js';
 import { swarmView } from './swarm-view.js';
@@ -38,7 +39,7 @@ export function tideOf(snap) {
 /** Everything of the menu: { html, svg, layout }. snap: engine snapshot · size { w, h } · drag: { from, x, y } while carrying */
 /** The clipboard's sign (10.12., Material „content_paste“, abstract): a board with its clip – copy first, then +. */
 export const CLIP_SIGN = '<svg class="clip-sign" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3h-4.2C14.4 1.8 13.3 1 12 1s-2.4.8-2.8 2H5c-1.1 0-2 .9-2 2v15c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 17H5V5h2v3h10V5h2v15z"/></svg>';
-export function sharingView(snap, size, { drag = null, rise = false, quick = null } = {}) { // quick (08.12., user: „Das Icon für die map und insgesamt alle Metadatenauswahlen soll immer gleich positioniert sein“): { box, html } – the row of the senses where it stands in Similar
+export function sharingView(snap, size, { drag = null, rise = false, quick = null, work = null } = {}) { // quick (08.12., user: „Das Icon für die map und insgesamt alle Metadatenauswahlen soll immer gleich positioniert sein“): { box, html } – the row of the senses where it stands in Similar
   const tide = tideOf(snap);
   const hiddenTide = tide.card && ['offer', 'sending', 'sent', 'accepted', 'loading'].includes(tide.look);
   const mark = (role) => `${snap.pulse === role ? ' breathe' : ''}${snap.flash === role ? ' flash' : ''}${snap.shake === role ? ' shake' : ''}${snap.fresh?.has?.(role) ? ' appear' : ''}`;
@@ -66,7 +67,7 @@ export function sharingView(snap, size, { drag = null, rise = false, quick = nul
   html.push(`<span class="plus${snap.clip === 'ready' ? ' ready' : ''}${snap.clipHint ? ' clip-hint' : ''}${mark('add:new')}" data-role="add:new" style="left:${f1(L.plus.x - L.plus.s / 2)}px;top:${f1(L.plus.y - L.plus.s / 2)}px;width:${f1(L.plus.s)}px;height:${f1(L.plus.s)}px">${snap.clipHint ? CLIP_SIGN : '+'}</span>`); // nothing on the clipboard (10.12.): its sign for a moment
   const d = L.device;
   // my own (05.12., user): one circle with my name – carried = from now on, held and carried = all stored too; ↑ away from hello = the paper rises
-  html.push(`<span class="bubble-acc self${chosen('own')}${mark('sp:0')}${rise ? ' rise' : ''}" data-role="sp:0" style="left:${f1(d.front.x - d.front.r)}px;top:${f1(d.front.y - d.front.r)}px;width:${f1(2 * d.front.r)}px;height:${f1(2 * d.front.r)}px">${esc(cut(self.label, 9))}</span>`);
+  html.push(`<span class="bubble-acc self${chosen('own')}${mark('sp:0')}${rise ? ' rise' : ''}${snap.ownDue && snap.pulse !== 'sp:0' ? ' breathe' : ''}" data-role="sp:0" style="left:${f1(d.front.x - d.front.r)}px;top:${f1(d.front.y - d.front.r)}px;width:${f1(2 * d.front.r)}px;height:${f1(2 * d.front.r)}px">${esc(cut(self.label, 9))}</span>`);
   if (tide.card && tide.look !== 'none' && tide.look !== 'joined') {
     const h = L.hello, j = L.join, look = tide.look;
     svg.push(`<path class="way ${look}" d="${bridge(d.front, h, 0.1)}"/>`);
@@ -77,7 +78,7 @@ export function sharingView(snap, size, { drag = null, rise = false, quick = nul
       html.push(`<span class="way-bubble join ${look}" data-role="sp:${tide.card.n}" style="left:${f1(j.x - j.r)}px;top:${f1(j.y - j.r)}px;width:${f1(2 * j.r)}px;height:${f1(2 * j.r)}px">join</span>`);
     }
   }
-  for (const p of L.piles) html.push(`<div class="pile${p.n ? '' : ' faint'}${mark(`hello:${(snap.hellos ?? []).findIndex((x) => x.pile === p.pile)}`)}" data-pile="${esc(p.pile)}" data-role="hello:${(snap.hellos ?? []).findIndex((x) => x.pile === p.pile)}" style="left:${f1(p.x)}px;top:${f1(p.y)}px;width:${f1(p.s)}px;height:${f1(p.s)}px"><b>${p.pile}</b><em>${p.n}</em></div>`);
+  for (const p of L.piles) html.push(`<div class="pile${p.n ? '' : ' faint'}${mark(`hello:${(snap.hellos ?? []).findIndex((x) => x.pile === p.pile)}`)}" data-pile="${esc(p.pile)}" data-role="hello:${(snap.hellos ?? []).findIndex((x) => x.pile === p.pile)}" style="left:${f1(p.x)}px;top:${f1(p.y)}px;width:${f1(p.s)}px;height:${f1(p.s)}px"><b>${p.pile}</b><em>${p.n}</em>${p.pile === 'hello' && snap.tideExtra?.unchecked ? `<i class="unchecked">${Number(snap.tideExtra.unchecked)}</i>` : ''}${workBox(work?.(`pile:${p.pile}`) ?? null)}</div>`); // 17.12.: the tide being read, a hello coming in, the moon's yes under way – and hellos that came without a valid waveletmark, counted
   for (const t of L.cards) {
     const c = { x: t.x + t.s / 2, y: t.y + t.s / 2 }, r = t.s / 2 + 5;
     const box = `style="left:${f1(t.x)}px;top:${f1(t.y)}px;width:${f1(t.s)}px;height:${f1(t.s)}px"`;
@@ -86,7 +87,7 @@ export function sharingView(snap, size, { drag = null, rise = false, quick = nul
     if (t.choice) { html.push(`<div class="card choice${t.found ? ' breathe found' : ''}${t.faint ? ' faint' : ''}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label, 22))}</span>${t.sub ? `<small>${esc(cut(t.sub, 16))}</small>` : ''}</div>`); continue; }
     if (t.waitsForMe) { html.push(`<div class="card waits breathe${t.given ? ` given ${t.given}` : ''}${snap.sending === t.role ? ' sending' : ''}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label))}</span>${t.given === 'take' ? '<i class="comes"></i>' : ''}</div>`); continue; } // given (28.11.): left for this device at a group's tide – a grant (her folder, always) or a take (a dot: one take, now)
     const mine = tide.look === 'joined' && /\/Sign\/?$/.test(t.path ?? '') ? ' mine' : '';
-    html.push(`<div class="card ${t.state ?? ''}${t.encrypted ? ' ambered' : ''}${t.locked || t.closed ? ' locked' : ''}${t.shown ? ' shown' : ''}${mine}${snap.focus === t.n ? ' focus' : ''}${chosen(t.label)}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label))}</span>${t.count != null ? `<em>${Number(t.count)}</em>` : ''}</div>`);
+    html.push(`<div class="card ${t.state ?? ''}${t.encrypted ? ' ambered' : ''}${t.locked || t.closed ? ' locked' : ''}${t.shown ? ' shown' : ''}${mine}${snap.focus === t.n ? ' focus' : ''}${chosen(t.label)}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label))}</span>${t.count != null ? `<em>${Number(t.count)}</em>` : ''}${workBox(t.workKey ? work?.(t.workKey) ?? null : null)}</div>`); // 17.12.: what is on its way there, or being read there
     for (const [k, [a, b]] of Object.entries(TILE_ARCS)) {
       const on = (t.consent ?? []).includes(k) || (t.kinds ?? []).includes(k) || ((t.always || t.alwaysAll) && !(t.kinds ?? []).length);
       svg.push(`<path class="card-arc ${on ? 'on' : 'off'}" d="${arcPath(c.x, c.y, r, a + 4, b - 4)}"/><path class="hit" data-role="sp-kind:${t.n}:${k}" d="${arcPath(c.x, c.y, r, a + 4, b - 4)}"/>`);

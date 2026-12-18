@@ -193,15 +193,19 @@ async function trust(waveletmarked, roots) {
  * witnessed: true (waveletmarked by a trusted key) · false (missing, wrong, or no trusted key: shown apart, not used).
  * index.read = .sign wavelets opened one by one (0 when every part was fresh).
  */
-export async function buildIndex(stores, { keys = null, cache = null, keepAll = false } = {}, index = new Index()) {
+export async function buildIndex(stores, { keys = null, cache = null, keepAll = false, onStore = null } = {}, index = new Index()) { // onStore(read, of, { name, id, done }): before and after each sharing point (17.12.: the index is seen filling, bloom-work.js)
   index.skipped = []; // [{ store, path?, error }]: not part of the tables, never stops the rest (a brought-in
   //                     sharing point may be offline or hold a wavelet this version cannot read)
   index.read = 0;
   const waveletmarked = [], turn = calm();
+  let at = 0;
   for (const { name, store, write = false, id = null } of stores) {
     let got;
+    onStore?.(at, stores.length, { name, id, done: false });
     try { got = await readThroughParts(store, { write, cache: cache ? { store: cache, prefix: cachePrefix(id ?? name), all: keepAll } : null }); }
-    catch (err) { index.skipped.push({ store: name, error: String(err.message ?? err) }); continue; }
+    catch (err) { index.skipped.push({ store: name, error: String(err.message ?? err) }); at += 1; onStore?.(at, stores.length, { name, id, done: true, failed: true }); continue; }
+    at += 1;
+    onStore?.(at, stores.length, { name, id, done: true });
     index.skipped.push(...got.skipped.map((s) => ({ store: name, ...s })));
     index.read += got.read;
     for (const f of got.files) {

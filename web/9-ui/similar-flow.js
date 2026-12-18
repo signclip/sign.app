@@ -36,7 +36,10 @@ import { readContext, chipTexts } from '../1-model/context.js';
 import { takeWords } from '../1-model/context-edit.js';
 import { msOf } from '../1-model/time.js';
 import { BLACK } from './player.js';
-import { accountTakes } from '../8-join/known.js';
+import { accountTakes, searchKnown } from '../8-join/known.js';
+import { OTHERS } from '../8-join/tide.js';
+import { readHello } from '../8-join/join.js';
+import { work } from './bloom-work.js';
 import { note as debugNote } from './debug.js';
 import { firstOf, fadeOver, shown } from './ahead.js';
 import { isEcho } from './media.js';
@@ -71,7 +74,7 @@ export function similarFlow(A) {
   /** The series holding the results, and the searches for these words (none typed: the newest six). */
   function chainsBeside(takes, ws) {
     const { index } = A, out = [], seen = new Set(takes.map((e) => e.key));
-    const put = (c, kind, extra = {}) => { if (!c || seen.has(c.key)) return; seen.add(c.key); out.push(dress({ key: c.key, kind, chain: c, words: [], t: timeOf(c), person: c.head?.['@'] ?? '', sharing: [c.from?.store].filter(Boolean), thumb: null, ...extra })); };
+    const put = (c, kind, extra = {}) => { if (!c || seen.has(c.key)) return; seen.add(c.key); out.push(dress({ key: c.key, kind, chain: c, words: [], t: timeOf(c), person: c.head?.['@'] ?? '', device: c.head?.id?.q ?? null, sharing: [c.from?.store].filter(Boolean), thumb: null, ...extra })); };
     for (const e of takes) for (const k of index.tables.weave.get(e.chain?.key) ?? []) { const c = index.tables.chains.get(k); if (kindOf(c) === 'series') put(c, 'series'); }
     const want = new Set(ws.map((w) => w.toLowerCase()));
     const searches = [...index.tables.similar].map((k) => index.tables.chains.get(k)).filter(Boolean).sort((a, b) => timeOf(b) - timeOf(a));
@@ -97,7 +100,7 @@ export function similarFlow(A) {
       const v = r.view, chainNamed = (name) => { const d = e.chain?.defs.get(name); return d?.id ? A.index.chain(writeIdOf(d.id)) : null; };
       const focus = v.focus ? chainNamed(v.focus) : null;
       if (focus) { const refs = kindOf(focus) === 'series' ? [...new Set((focus.lines?.[0]?.text ?? '').match(/:chain\.\d+/g) ?? [])].map((n) => focus.defs.get(n.slice(1))?.id).filter(Boolean).map((id) => A.index.chain(writeIdOf(id))).filter(Boolean) : [focus]; guestLine(refs, false); }
-      s.look = v.elements.length ? v.elements.map(chainNamed).filter(Boolean).map((c) => dress({ key: c.key, chain: c, words: [], t: timeOf(c), person: c.head?.['@'] ?? '', sharing: [c.from?.store].filter(Boolean), thumb: null })) : null;
+      s.look = v.elements.length ? v.elements.map(chainNamed).filter(Boolean).map((c) => dress({ key: c.key, chain: c, words: [], t: timeOf(c), person: c.head?.['@'] ?? '', device: c.head?.id?.q ?? null, sharing: [c.from?.store].filter(Boolean), thumb: null })) : null;
       A.dispatch({ type: 'similar', level: !focus && !v.empty ? 'full' : 'many' });
       refresh();
       if (v.pick) { const target = s.entries[v.pick - 1]; if (target) pick(target.key); }
@@ -235,7 +238,7 @@ export function similarFlow(A) {
       const head = (heardBy ? chain.head : h.entry.head) ?? {};
       const old = before.get(h.key), near = weights ? (nearOf.get(h.key) ?? 0) * (heardBy ? 0.8 : 1) : null; // heard by Whisper: found through a model, a little further
       if (old) { old.near = near; return old; }
-      return dress({ key: h.key, words: wordsOfChain(chain), t: (() => { try { return msOf(String(head["'t"] ?? '')) || 0; } catch { return 0; } })(), person: head['@'] ?? '', sharing: [h.entry.from?.store].filter(Boolean), dune: head.id?.o ?? null, where: head['°'] ?? null, thumb: null, chain, heardBy, near });
+      return dress({ key: h.key, words: wordsOfChain(chain), t: (() => { try { return msOf(String(head["'t"] ?? '')) || 0; } catch { return 0; } })(), person: head['@'] ?? '', device: head.id?.q ?? null, sharing: [h.entry.from?.store].filter(Boolean), dune: head.id?.o ?? null, where: head['°'] ?? null, thumb: null, chain, heardBy, near });
     });
     const seen = new Set(), one = list.filter((e) => { const k = e.chain?.key ?? e.key; if (seen.has(k)) return false; seen.add(k); return true; }); // a take once, however many of its strands matched
     const own = (c) => !c || [...c.defs.values()].some((d) => ['v', 'a', 'x', 'l'].includes(d.kind)); // a line (only references to takes) is no result of its own (17.11.: every take showed twice)
@@ -298,6 +301,12 @@ export function similarFlow(A) {
     const members = {}; // who appears in which sharing point – a sharing point's persons in the who strip (26.11.; rings 21.11.)
     for (const e of all) for (const sp of e.sharing ?? []) if (e.person) (members[sp] ??= new Set()).add(e.person);
     A.data.similarLists.reach = (A.sources ?? []).map((x) => ({ name: x.name, write: Boolean(x.write), own: x.name === 'own', persons: [...(members[x.name] ?? [])].slice(0, 6) }));
+    // the swarm, concretely (18.12., user: „Person (alle Geräte und andere metadaten … dieser) oder gerät (alle Personen die
+    // darauf Zugang …)“): someone's devices, a device's someones, the devices that brought takes to a sharing point – read
+    // from who made which take on which device; one step only, so a choice never spreads to everything
+    const devicesOf = {}, personsOf = {}, spDevices = {}, put = (m, k, v) => (m[k] ??= new Set()).add(v), arrays = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, [...v]]));
+    for (const e of all) { if (e.person && e.device) { put(devicesOf, e.person, e.device); put(personsOf, e.device, e.person); } if (e.device) for (const sp of e.sharing ?? []) if (sp !== 'own') put(spDevices, sp, e.device); }
+    Object.assign(A.data.similarLists, { devicesOf: arrays(devicesOf), personsOf: arrays(personsOf), spDevices: arrays(spDevices) });
     mapOf(all.map((e) => e.dune));
   }
 
@@ -441,7 +450,7 @@ export function similarFlow(A) {
       await Promise.all([limit(text, WAIT_MS), limit(pic, WAIT_MS)]); // chips and picture each on their own: one that hangs does not hold the other
       return;
     }
-    if (e.pieces) { const pic = A.media.picOf({ store: e.pieces[0].from, path: e.pieces[0].path }).catch(() => null); pic.then((thumb) => { if (thumb) put({ thumb }); }); await limit(pic, WAIT_MS); }
+    if (e.pieces?.length) { /* a card with nothing to show (an account found, its takes elsewhere) stays plain */ const pic = A.media.picOf({ store: e.pieces[0].from, path: e.pieces[0].path }).catch(() => null); pic.then((thumb) => { if (thumb) put({ thumb }); }); await limit(pic, WAIT_MS); }
   }
   /** Fill the cards, AT_ONCE takes at a time (before: one after another, and a hanging one stopped all). */
   async function fill(list) {
@@ -519,6 +528,9 @@ export function similarFlow(A) {
   /** The moon's pile (or any sharing point's wavelets) as Similar, grouped by person. */
   function lookAt(items) {
     s.look = byPerson(items.map((x) => ({ ...x, person: x.name ?? '' }))).map((g, i) => ({ key: `look:${i}`, person: g.person, words: [g.person].filter(Boolean), t: 0, sharing: [], pieces: g.entries, thumb: null }));
+    const pile = items[0]?.pile ?? null; // the moon opened a folder of its tide (18.12.): from it, heaped by who – the folder named on who's rail over the button
+    s.pileLook = null;
+    A.data.compose = pile ? { pile, from: [{ key: `tide:${pile}`, label: pile, found: s.look.length }], by: [] } : null;
     A.dispatch({ type: 'similar', level: 'many' });
     refresh();
     s.entries = compute(); A.data.entries = s.entries; // the cards are there before one is picked
@@ -610,6 +622,7 @@ export function similarFlow(A) {
     // video from far starts with its first piece instead of waiting until it could play through without a halt
     if (p.i === 0 || !v.src) { v.pause(); v.removeAttribute('src'); v.poster = A.data.picked?.thumb || BLACK; v.classList.add('waking'); v.hidden = false; v.load(); }
     let f = null;
+    A.data.singlePath = one.path; // the single view's outline fills while a far one comes (17.12., bloom-work.js)
     try { f = await A.media.playable(one, { soon: true }); } catch (err) { debugNote({ method: 'play', where: one.path, error: `read: ${err?.message ?? err}`, ms: 0 }); }
     if (s.playing !== p) return;
     if (!f?.url) return;
@@ -675,7 +688,69 @@ export function similarFlow(A) {
     if (e.chain && takes.length === 1) A.media.contextTextOf(e.chain).then((text) => { if (text && A.st.lines.at(-1)?.guest && A.st.lines.at(-1).takes[0]?.id === takes[0].id) A.dispatch({ type: 'lines', lines: A.st.lines.map((l) => (l.guest ? { ...l, takes: l.takes.map((x, i) => (i === 0 ? { ...x, context: text } : x)) } : l)) }); }, () => {});
     if (A.st.similar === 'single') A.dispatch({ type: 'similar', level: 'many' });
     runLine(0);
+    if (e.pieces?.[0]?.pile && OTHERS[e.pieces[0].pile]) compareFrom(e).catch((err) => debugNote({ method: 'tide', where: 'search', error: String(err?.message ?? err).slice(0, 200), ms: 0 })); // she lies below: Similar above searches where else the tide knows her (18.12.)
     return true;
+  }
+
+  /**
+   * The moon carried someone into the line (18.12., user: „wird dann in line gezogen und direkt aus spezifischen sharingpoints
+   * similar gesucht nach aussehen, gerät … (Metadateneigenschaft)“ · „In Button liegen Metadaten sharingpoint und swarms
+   * (group gerät)“): Similar above searches the tide's other three folders (tide.js OTHERS) for her – by who (her ID, else
+   * her name) and her device (the q_ her hello names). Folders, her name and her device stand on who's rail over the button
+   * (who's rail over the button, paint-similar.js whoRailHtml); each folder reads with its edge filling (bloom-work.js). What it finds stands above as cards,
+   * the strongest picked and playing – the known above, she below in the line (16.11.). look (faces) comes with likeness.
+   * The pile's cards come back when she is decided.
+   */
+  async function compareFrom(e) {
+    const run = (s.searchRun = (s.searchRun ?? 0) + 1), first = e.pieces[0], pile = first.pile, from = first.from, helloPath = first.group ?? null;
+    const before = A.data.compose?.carried === e.key ? A.data.compose : null, off = before?.off ?? [], byOff = before?.byOff ?? [], folders = OTHERS[pile].filter((f) => !off.includes(f));
+    const named = /^@\(([^)]*)\)!\(([^)]*)\)/.exec(helloPath ?? ''); // within, quiet: her account folder names her and her ID
+    let her = named ? { id: named[2], label: named[1], device: null } : { id: null, label: e.person ?? first.name ?? '', device: null };
+    if (helloPath?.endsWith('.chain.sign')) { try { const h = readHello(new TextDecoder().decode(await from.read(helloPath))); her = { id: h.person?.id ?? null, label: h.person?.label ?? her.label, device: h.device?.id ?? null }; } catch { /* her name alone */ } }
+    const by = [her.id || her.label ? { key: 'by:who', label: her.label || '?', kind: 'who', on: !byOff.includes('who') } : null, her.device ? { key: 'by:device', label: A.t?.('open.deviceChip') ?? 'device', kind: 'device', on: !byOff.includes('device') } : null].filter(Boolean);
+    const ask = { id: byOff.includes('who') ? null : her.id, label: byOff.includes('who') ? '' : her.label, device: byOff.includes('device') ? null : her.device }; // taken out on the ring = searched without it
+    s.pileLook ??= s.look;
+    A.data.compose = { pile, carried: e.key, off, byOff, from: OTHERS[pile].map((f) => ({ key: `tide:${f}`, label: f, on: folders.includes(f), found: 0 })), by };
+    for (const f of folders) work.set(`from:tide:${f}`, 'read', null);
+    A.paint();
+    const found = await searchKnown(from, ask, folders, { skip: helloPath, onFolder: (f) => work.done(`from:tide:${f}`, 'read') });
+    if (s.carried !== e || s.searchRun !== run) return; // decided, let go, or searched anew meanwhile
+    A.data.compose = { ...A.data.compose, from: A.data.compose.from.map((x) => ({ ...x, found: found.filter((c) => `tide:${c.base}` === x.key).length })), by: A.data.compose.by.map((x) => ({ ...x, found: found.filter((c) => c.by.includes(x.kind === 'who' ? 'who' : 'device') || (x.kind === 'who' && c.by.includes('name'))).length })) };
+    s.look = found.map((c, i) => ({ key: `found:${i}`, person: c.label, words: [c.label], t: 0, sharing: [c.base], pieces: (c.takes.length ? c.takes : c.helloPath ? [c.helloPath] : []).map((path) => ({ path, from, pile: c.base })), thumb: null, found: c })); // a hello without takes: its chain stands for it
+    refresh();
+    s.entries = compute(); A.data.entries = s.entries;
+    debugNote({ method: 'tide', where: 'search', status: `${her.label} in ${folders.join(' ')} by ${['who', 'device'].filter((b) => !byOff.includes(b)).join(' ')}: ${found.map((c) => `${c.base} ${c.label} (${c.by.join(' ')})`).join(' · ') || 'none'}`, ms: 0 });
+    if (s.look.length) await pick(s.look[0].key); else { A.dispatch({ type: 'pick', key: null }); A.paint(); }
+  }
+  /**
+   * Where the opened take comes from (18.12., user: „Das geöffnete Take woher kann an Button“): the card open in the single
+   * view, else the person carried into the line while her takes play → { sharing: [names], tide, person, device } · null
+   * for one's own takes (from here, by me). device: her q_, or 'her' when the moon's search found her by it.
+   */
+  function woher() {
+    const e = A.st.similar === 'single' ? s.entries?.find((x) => x.key === A.st.pick) : s.carried && A.st.lines.at(-1)?.guest ? s.carried : null;
+    if (!e) return null;
+    if (e.found) return { sharing: [], tide: e.found.base, person: e.found.label || null, device: e.found.by.includes('device') ? 'her' : null };
+    if (e.pieces?.[0]?.pile) return { sharing: [], tide: e.pieces[0].pile, person: e.person || null, device: null };
+    const sharing = (e.sharing ?? []).filter((x) => x && x !== 'own');
+    return sharing.length ? { sharing, tide: null, person: e.person || null, device: e.device ?? null } : null; // only 'own': mine, from here
+  }
+  /**
+   * A name on who's rail tapped (18.12.): in the moon's search a folder of the tide, her ID or her device out of the
+   * search or back in – one folder and one of the two stay at least · a device chosen = out again (where a take lands,
+   * tapped at the take, brings it in: gestures-take.js liesTap) · anything else (a sharing point, a person, +n) →
+   * undefined: who opens.
+   */
+  function fromTap(key) {
+    if (key.startsWith('device:')) return A.chooseSwarm?.('device', key.slice(7)) ?? null;
+    const c = A.data.compose, folder = key.startsWith('tide:'), sense = key.startsWith('by:');
+    if (!c || !(folder || sense)) return undefined;
+    if (!c.carried || !s.carried) { navigator.vibrate?.(5); return null; } // the folder that is open: it stays
+    const x = key.slice(folder ? 5 : 3), list = folder ? c.off : c.byOff, next = list.includes(x) ? list.filter((y) => y !== x) : [...list, x];
+    if (next.length >= (folder ? OTHERS[c.pile].length : c.by.length)) { navigator.vibrate?.([12, 40, 12]); return null; } // one at least stays
+    navigator.vibrate?.(8);
+    A.data.compose = folder ? { ...c, off: next } : { ...c, byOff: next };
+    return compareFrom(s.carried);
   }
   /** The guest line plays through, take after take, and begins again. */
   function runLine(i) {
@@ -688,6 +763,8 @@ export function similarFlow(A) {
   /** The guest line goes (decided, or a new take starts). */
   function dropGuest() {
     if (!s.carried && !A.st.lines.some((l) => l.guest)) return;
+    if (s.pileLook) { s.look = s.pileLook; s.pileLook = null; } // the pile's cards again (18.12.)
+    if (A.data.compose?.carried) A.data.compose = { pile: A.data.compose.pile, from: [{ key: `tide:${A.data.compose.pile}`, label: A.data.compose.pile, found: s.look?.length ?? 0 }], by: [] };
     s.carried = null;
     const rest = A.st.lines.filter((l) => !l.guest);
     A.player.stop();
@@ -702,7 +779,7 @@ export function similarFlow(A) {
     if (!at) return false;
     const pile = at.pile;
     // whose account (16.11.): the one above confirmed by ↑ · the single view squeezed away = a new one · nobody known = by her ID
-    const into = s.cmp?.key === e.key ? (A.st.similar === 'single' ? { into: s.cmp.folders[s.cmp.i] } : { into: null }) : {};
+    const into = s.cmp?.key === e.key ? (A.st.similar === 'single' ? { into: s.cmp.folders[s.cmp.i] } : { into: null }) : foundInto(e);
     // ↑ on a hello: the sharing menu opens, join breathes; the account is made when join is tapped there. Only then is
     // she decided (17.11.: the line carried into the window stayed after the account was made).
     const decided = async (run) => { const r = await run(); done(e); return r; };
@@ -713,9 +790,22 @@ export function similarFlow(A) {
     done(e);
     return true;
   }
+  /**
+   * Whose account ↑ means, from what the search found (18.12.): an account of within picked above = the same person · found,
+   * but the single view squeezed away = a new account (16.11.: „Doppel zusammengezogen + ↑ = neues Konto“) · nothing found,
+   * or a hello of join or an account of quiet above = by her ID, as before (welcome() finds her account by it).
+   */
+  function foundInto(e) {
+    if (A.data.compose?.carried !== e.key || !s.look?.some((x) => x.found)) return {};
+    if (A.st.similar !== 'single') return { into: null }; // found, the single view squeezed away = a new account (16.11.)
+    const picked = s.entries.find((x) => x.key === A.st.pick);
+    return picked?.found?.base === 'within' ? { into: picked.found.folder } : {}; // her account above = hers · a hello of join, an account of quiet above = by her ID, as before
+  }
   /** A person decided: out of the pile looked at, the single view and the window empty again, the rest of the pile anew. */
   function done(e) {
+    if (s.pileLook) { s.look = s.pileLook; s.pileLook = null; } // the search ends with her: the pile's cards again (18.12.)
     s.look = (s.look ?? []).filter((x) => x !== e);
+    if (A.data.compose?.carried) A.data.compose = { pile: A.data.compose.pile, from: [{ key: `tide:${A.data.compose.pile}`, label: A.data.compose.pile, found: s.look.length }], by: [] };
     s.cmp = null; stopBelow(); tell(); dropGuest(); A.data.picked = null;
     A.dispatch({ type: 'pick', key: null });
     refresh();
@@ -751,6 +841,6 @@ export function similarFlow(A) {
     if (!v.paused) a.play().catch((err) => debugNote({ method: 'play', where: e.sound.path, error: String(err?.message ?? err).slice(0, 200), ms: 0 }));
   }
 
-  const close = () => { if (s.carried) return; s.look = null; s.playing = null; s.cmp = null; A.data.picked = null; A.notePage?.close(); stopBelow(); tell(); }; // someone lies in the window: her pile stays until she is decided
-  return { wakeOf: (path) => (path ? got.get(path)?.thumb ?? null : null), warmMap, toLineMany, chooseWritten, landFor, refresh, plane, seen, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareLagoon, shareElement, saveSearch: (...a) => shareLagoon(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, get comparing() { return Boolean(s.cmp); } };
+  const close = () => { if (s.carried) return; s.look = null; s.pileLook = null; A.data.compose = null; s.playing = null; s.cmp = null; A.data.picked = null; A.notePage?.close(); stopBelow(); tell(); }; // someone lies in the window: her pile stays until she is decided
+  return { fromTap, woher, wakeOf: (path) => (path ? got.get(path)?.thumb ?? null : null), warmMap, toLineMany, chooseWritten, landFor, refresh, plane, seen, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareLagoon, shareElement, saveSearch: (...a) => shareLagoon(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, /** the tide pile of the person the moon decides about now (17.12., bloom.js), or null */ deciding() { const e = s.carried ?? s.entries.find((x) => x.key === A.st.pick); return e?.pieces?.[0]?.pile ?? null; }, get comparing() { return Boolean(s.cmp); } };
 }

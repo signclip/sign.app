@@ -351,9 +351,12 @@ export function graphInSpace(entries, f, senses, box, { k = 1, turn = TURN, link
  * map fills the lagoon itself and the dune's own band is not drawn a second time. shapes: the map's areas, when loaded.
  * → { parts (similar-view.js lagoonParts), rails (those drawn) }
  */
-export function layoutOf(box, f, k = 1, shapes = null, bottom = null) { // bottom (30.11.): where the screen ends; since 06.12. the rails end with the lagoon, above the take
+let whoRail = false; // is who's rail out (18.12.): set once a paint knows what is chosen (app.js), so every layoutOf agrees – the cards, the touches, the cove
+/** who's rail out or in: something chosen at who (or the moon's search) while Similar is open. */
+export const whoRailOut = (on) => { whoRail = Boolean(on); };
+export function layoutOf(box, f, k = 1, shapes = null, bottom = null, who = whoRail) { // bottom (30.11.): where the screen ends; since 06.12. the rails end with the lagoon, above the take · who (18.12.): its rail over the button
   const fills = arrangementOf(f).kind === 'map' && Boolean(shapes?.length), rails = railsOpen(f).filter((z) => !(fills && z === 'dune'));
-  return { parts: lagoonParts(box, rails, k, bottom), rails };
+  return { parts: lagoonParts(box, rails, k, bottom, who), rails };
 }
 
 /**

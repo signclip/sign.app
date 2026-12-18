@@ -134,6 +134,8 @@ export const SENSES = Object.freeze({
   below: S('id', 'loom', '{:chain.1} at the bottom: the chamber below, ref = it', { on: 'chain' }),
   line: S('id', 'given', 'a line lays chains :chain.n, ref = each; settle adds the take of each', chain),
   waveletmark: S('id', 'loom', "the chain's head y_: value = the device that signed", chain),
+  echo: S('kind', 'computed', 'the ~( ) of a computed strand: the method that made it (wake, whisper, face-api …), ref = the strand', chain),
+  shared: S('word', 'flow', 'where a chamber on top shared the take: its :sharing-point.n^(name)', chain),
   likeness: S('amount', 'computed', ':~k faces: a moment per face (first seen), num = in how many pictures', { on: 'strand', span: 'moment' }),
   size: S('amount', 'loom', 'its strands in the same sharing point (copy): bytes', settled),
   nautilus: S('amount', 'loom', 'a take: its first chamber, num = its chambers, ref = the newest', settled),
@@ -197,10 +199,18 @@ export function chainRows(c, is = chainIs(c)) {
   for (const d of c.defs?.values() ?? []) {
     const u = d.id?.u;
     if (!u) continue;
-    if (STRANDS.has(d.kind)) { add('strand', d.art, { ref: u }); if (d.label) add('label', norm(d.label), { ref: u }); }
+    if (STRANDS.has(d.kind)) {
+      add('strand', d.art, { ref: u });
+      if (d.label) add('label', norm(d.label), { ref: u });
+      if (d.art.startsWith('~') && d.echo && !d.echo.startsWith(':')) add('echo', norm(d.echo.split(' ')[0]), { ref: u }); // the method; ~(:chain.1) only says where a kept strand stands
+    }
     else if (d.kind === 'chain' && idKey(d.id) !== c.below) add('line', u, { ref: u });
   }
-  if (take) for (const d of c.defs?.values() ?? []) if (d.kind === 'sharing-point' && (d.hint || d.path)) add('from', norm(d.hint ?? d.path));
+  for (const d of c.defs?.values() ?? []) { // an import's source stands in its first chamber; a chamber on top names where it was shared
+    if (d.kind !== 'sharing-point' || !(d.hint || d.path)) continue;
+    if (!c.below && take) add('from', norm(d.hint ?? d.path));
+    else if (c.below && d.hint) add('shared', norm(d.hint));
+  }
   const below = uOfKey(c.below);
   if (below) add('below', below, { ref: below });
   return out;

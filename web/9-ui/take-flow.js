@@ -321,11 +321,12 @@ export function takeFlow(A) {
     const cell = here.now?.() ?? null; // where it was taken: in the chain (o_) and on the line (17.12., the sense rows)
     let saved;
     try {
-      saved = await saveTake({ device: A.device, person: A.person, store: A.store, cell, now: began, lengthMs, context: kept('x') ? '' : context,
+      saved = await saveTake({ onStep: fixed.pending ? (done, all) => A.work?.step(fixed.pending, 'write', done, all) : null, device: A.device, person: A.person, store: A.store, cell, now: began, lengthMs, context: kept('x') ? '' : context,
         video: on.v && !kept('v') ? video : null, picture: on.v && !kept('v') ? picture : null, audio: on.a && !kept('a') ? audio : null, markKnot: await amberKey(), wake: on.v && video && !kept('v') ? wake : null,
         ...(from && keep.length ? { onto: from.path, ontoStore: from.store, keep } : {}) });
     } catch (err) { // off the line again; a take that runs meanwhile goes on; its word comes back while nothing else changed – to be signed again
       console.warn('save', err);
+      if (fixed.pending) A.work?.fail(fixed.pending, 'write');
       if (fixed.pending) A.dispatch({ type: 'unkept', id: fixed.pending });
       if (fixed.pending && A.st.rec === 'idle' && A.st.context === fixed.after) A.dispatch({ type: 'context', text: fixed.typed });
       return A.shake('button');
@@ -334,6 +335,7 @@ export function takeFlow(A) {
     const take = { id: saved.chain.path, ms: lengthMs, t: began, context, kinds: Object.keys(on).filter((k) => on[k]), thumb, dune: cell, who: A.person?.label ?? null };
     if (thumb) A.data.thumbs[take.id] = thumb;
     A.dispatch({ type: 'took', take, replace: fixed.pending }); // where the one kept lies; the button's picture went already (fix)
+    A.work?.done(take.id, 'write'); A.work?.done(fixed.pending, 'write'); // written: its card's stroke is whole a moment (it carries its new name, the chain's path); the waiting name goes
     // the series in the chain: the first take of a line is its own chain; the next ones lay onto the line (add-line.js).
     // Saves run one after another, so the line's chain is known (t.lineChain) when the second one gets here.
     if (fixed.first) remember(fixed.n, saved.chain.path);

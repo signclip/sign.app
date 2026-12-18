@@ -47,7 +47,7 @@ export function playerOf(A, video) {
     }
     return points.get(id);
   };
-  const waveletOf = (id) => { const at = whereOf(id); return at ? A.media.playable(at, { soon: true }).catch(() => null) : Promise.resolve(null); }; // from far: it starts with its first piece (10.12., as in Similar)
+  const waveletOf = (id) => { const at = whereOf(id); if (at) A.data.windowPath = at.path; return at ? A.media.playable(at, { soon: true }).catch(() => null) : Promise.resolve(null); }; // windowPath: a far one coming in fills the window's outline (17.12., bloom-work.js) // from far: it starts with its first piece (10.12., as in Similar)
   /** The next takes of the line are read while this one plays (21.11., user; ahead.js). */
   const readNext = (take) => A.media.ahead?.(nextOf(A.st.lines.at(-1)?.takes ?? [], take).flatMap(partsOf).map((p) => whereOf(p.id)).filter(Boolean));
   const ready = () => new Promise((done) => {

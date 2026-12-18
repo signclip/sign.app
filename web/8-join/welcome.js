@@ -38,17 +38,24 @@ async function inGateway({ ask, gateway, user, signer, whole = null, now }) {
  * also: more sharing points for this person [{ path, id, person }] · atlas: user that reads every Sign/ (or null) ·
  * → path of the answer in join/.
  */
-export async function welcome({ tide, helloPath, moon, signer, also = [], quota, atlas = null, group, gateway = null, fetch = globalThis.fetch, now = Date.now() }) {
+export async function welcome({ tide, helloPath, moon, signer, also = [], quota, atlas = null, group, gateway = null, fetch = globalThis.fetch, now = Date.now(), onStep = null }) { // onStep(k, of): each step done – the moon sees it go (17.12.)
   const ask = readHello(dec.decode(await tide.read(helloPath)));
   const account = await createAccount(moon, ask.person, { quota, fetch, ...(group ? { groups: [group] } : {}) });
+  onStep?.(1, 6);
   const login = { server: moon.server, ...account };
   await makeFolder(login, FOLDER, { fetch }); // the own Nextcloud of the person is Sign/, not the account's root (14.11.)
+  onStep?.(2, 6);
   if (atlas) await shareFolder(login, FOLDER, atlas, { fetch }); // read only to atlas: the index over all (SCHEMA B6); what atlas counts stays with atlas (28.11.)
+  onStep?.(3, 6);
   const appPassword = await appPasswordFor(login, { fetch });
+  onStep?.(4, 6);
   const own = { label: ask.person.label, path: webdavUrl(moon.server, account.user, FOLDER), id: newSource() };
   const g = await inGateway({ ask, gateway, user: account.user, signer, now });
+  onStep?.(5, 6);
   const secret = JSON.stringify({ server: moon.server, user: account.user, appPassword, id: own.id, grants: g.grants });
-  return helloBack({ store: tide, helloPath, secret, sharingPoints: [own, ...g.also, ...also], signer, now });
+  const answer = await helloBack({ store: tide, helloPath, secret, sharingPoints: [own, ...g.also, ...also], signer, now });
+  onStep?.(6, 6);
+  return answer;
 }
 
 /**
@@ -79,15 +86,20 @@ export async function deviceAccess(login, id, { fetch = globalThis.fetch } = {})
  * Signer app, a known person on a new device (15.11.): no new account; the account gets a new login password, the
  * device its own app password for the same Sign/. user: the account (n_ small) the moon compared the takes with.
  */
-export async function welcomeDevice({ tide, helloPath, moon, signer, user, also = [], gateway = null, key = null, fetch = globalThis.fetch, now = Date.now() }) {
+export async function welcomeDevice({ tide, helloPath, moon, signer, user, also = [], gateway = null, key = null, fetch = globalThis.fetch, now = Date.now(), onStep = null }) {
   const ask = readHello(dec.decode(await tide.read(helloPath)));
   const login = { server: moon.server, user, password: newPassword() + newPassword() };
   await setPassword(moon, user, login.password, { fetch });
+  onStep?.(1, 4);
   const appPassword = await appPasswordFor(login, { fetch });
+  onStep?.(2, 4);
   const own = { label: ask.person.label, path: webdavUrl(moon.server, user, FOLDER), id: newSource() };
   const g = await inGateway({ ask, gateway, user, signer, now });
+  onStep?.(3, 4);
   const secret = JSON.stringify({ server: moon.server, user, appPassword, id: own.id, grants: g.grants, ...keysFor(key, [own, ...g.also]) });
-  return helloBack({ store: tide, helloPath, secret, sharingPoints: [own, ...g.also, ...also], signer, now });
+  const answer = await helloBack({ store: tide, helloPath, secret, sharingPoints: [own, ...g.also, ...also], signer, now });
+  onStep?.(4, 4);
+  return answer;
 }
 
 /**
@@ -106,13 +118,16 @@ const keysFor = (key, own) => (key ? { keys: Object.fromEntries(own.map((x) => [
  * as always, the grant opens nothing without the device's own line knot.
  * tide: store with hello/ join/ (the moon's folder in the bucket) · gateway: https://gateway.<domain>
  */
-export async function welcomeThere({ tide, helloPath, signer, gateway, user = null, also = [], whole = null, key = null, now = Date.now() }) {
+export async function welcomeThere({ tide, helloPath, signer, gateway, user = null, also = [], whole = null, key = null, now = Date.now(), onStep = null }) {
   const ask = readHello(dec.decode(await tide.read(helloPath)));
   if (!gateway) throw new Error('no gateway in project.json');
   if (!ask.lineKnot) throw new Error('no line knot in the hello');
   const u = user ?? ask.person.id.toLowerCase();
   const g = await inGateway({ ask, gateway, user: u, signer, whole, now });
-  return helloBack({ store: tide, helloPath, secret: JSON.stringify({ user: u, grants: g.grants, ...keysFor(user ? key : null, g.also) }), sharingPoints: [...g.also, ...also], signer, now });
+  onStep?.(1, 2);
+  const answer = await helloBack({ store: tide, helloPath, secret: JSON.stringify({ user: u, grants: g.grants, ...keysFor(user ? key : null, g.also) }), sharingPoints: [...g.also, ...also], signer, now });
+  onStep?.(2, 2);
+  return answer;
 }
 
 /**

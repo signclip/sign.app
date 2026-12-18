@@ -58,7 +58,7 @@ const enc = new TextEncoder();
  * note: { bytes, name, ext } – a note's own wavelet, kept as it came beside its context (05.12.) · made: ms, when it was made if known
  * Returns { chain: { path, id }, paths }.
  */
-export async function saveTake({ device, person, cell = null, where = null, now = Date.now(), lengthMs = 0, context = '', video = null, picture = null, audio = null, store, markKnot = null, onto = null, ontoStore = null, keep = [], wake = null, waiting = false, from = null, names = {}, note = null, made = null }) {
+export async function saveTake({ device, person, cell = null, where = null, now = Date.now(), lengthMs = 0, context = '', video = null, picture = null, audio = null, store, markKnot = null, onto = null, ontoStore = null, keep = [], wake = null, waiting = false, from = null, names = {}, note = null, made = null, onStep = null }) { // onStep(bytes written, bytes in all): the take's card fills as it is written (17.12., bloom-work.js)
   if (from && onto) throw new Error('an import is an original: from and onto never together');
   const time = timeLabel(made ?? now, lengthMs);
   const words = context ? flatWords(context) : [];
@@ -120,6 +120,9 @@ export async function saveTake({ device, person, cell = null, where = null, now 
   const chainPath = pathOf({ ...base, where, kind: 'chain', u: uOf(chainId) });
   wavelets.push({ path: chainPath, bytes: enc.encode(chainText) });
 
-  for (const f of wavelets) await store.write(f.path, f.bytes); // originals first, chain last
+  const all = wavelets.reduce((n, f) => n + (f.bytes?.length ?? 0), 0);
+  let wrote = 0;
+  onStep?.(0, all);
+  for (const f of wavelets) { await store.write(f.path, f.bytes); wrote += f.bytes?.length ?? 0; onStep?.(wrote, all); } // originals first, chain last
   return { chain: { path: chainPath, id: chainId }, paths: wavelets.map((f) => f.path) };
 }

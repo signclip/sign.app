@@ -41,6 +41,7 @@ import { frameOf } from './frame.js';
 import { note as debugNote } from './debug.js';
 import { filesOf, allowed } from './ahead.js';
 import { comingOf, streamOf, startAt } from './stream.js';
+import { work } from './bloom-work.js';
 import { feedType } from '../1-model/media-codec.js';
 import { secondsOf } from '../1-model/mp4-duration.js';
 import { limit, LIMITS } from '../1-model/limits.js';
@@ -124,7 +125,13 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
   const wavelets = filesOf(async (p) => {
     const c = comings.get(p.path); // far away and partly here already (27.11.): the rest is read, nothing twice
     const came = c ? await c.ready.then(() => (c.file.keep ? c.file.whole() : null)).catch(() => null) : null;
-    const blob = (await onDisk(p)) ?? new Blob(came ?? [await p.store.read(p.path)], { type: typeOf(p.path) }); // on this device: played from the disk, not read (26.11.)
+    let blob = await onDisk(p); // on this device: played from the disk, not read (26.11.)
+    if (!blob) { // from far, read whole: where it shows, its outline runs until it is here (17.12., bloom-work.js)
+      const key = `load:${p.path}`;
+      if (!came) work.set(key, 'load', null);
+      try { blob = new Blob(came ?? [await p.store.read(p.path)], { type: typeOf(p.path) }); } catch (err) { if (!came) work.fail(key, 'load'); throw err; }
+      if (!came) work.done(key, 'load');
+    }
     if (came) comings.delete(p.path); // whole now: kept here among the playable wavelets, not twice
     return { url: URL.createObjectURL(blob), picture: p.path.endsWith('.png') };
   });
@@ -139,7 +146,13 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
     const c = { file: null, type: undefined, ready: null };
     c.ready = listOnce(p.store, p.path.slice(0, p.path.lastIndexOf('/') + 1)).then((list) => {
       const size = list.sizes?.get(p.path) ?? null;
-      c.file = comingOf((from, to) => p.store.readPiece(p.path, from, to), { size, ...(first ? { first } : {}), ...(piece ? { piece } : {}), keep: size == null || size <= limit('stream.hold') });
+      const key = `load:${p.path}`; // as it comes, where it shows its outline fills (17.12., user: „so lange wie geladen wird, diese Linie vollständig werden“)
+      const read = async (from, to) => {
+        const bytes = await p.store.readPiece(p.path, from, to), got = from + bytes.length, last = bytes.length < to - from || (size != null && got >= size);
+        if (last) work.done(key, 'load'); else work.step(key, 'load', got, size ?? 0);
+        return bytes;
+      };
+      c.file = comingOf(read, { size, ...(first ? { first } : {}), ...(piece ? { piece } : {}), keep: size == null || size <= limit('stream.hold') });
       return c;
     });
     comings.set(p.path, c);

@@ -61,11 +61,14 @@ export function computedOf(A, { load = loadHolistic, frames = framesOf, pause = 
       if (!due.length) break;
       const item = due.sort((a, b) => idTime(b.id) - idTime(a.id))[0]; // the newest first
       s.budget -= 1; s.status = 'computing';
+      const key = item.chain?.store === 'own' ? item.chain.path : null; // its card on the line: dots fill picture by picture (17.12., bloom-work.js)
+      const counted = async function* (blob) { let k = 0; A.work?.set(key, 'compute', 0); for await (const f of quietly(blob)) { k += 1; A.work?.step(key, 'compute', k, f.of ?? 0); yield f; } };
       try {
-        const r = await computeLandmarks({ item, stores: new Map([['own', A.store]]), own: A.store, engine, frames: quietly, device: A.device, person: A.person, markKnot: await A.amberKey?.() });
+        const r = await computeLandmarks({ item, stores: new Map([['own', A.store]]), own: A.store, engine, frames: counted, device: A.device, person: A.person, markKnot: await A.amberKey?.() });
+        A.work?.done(key, 'compute');
         s.done += 1;
         A.engine?.afterTake([r.echo, r.mask, r.chain].filter(Boolean)).catch(() => {}); // on by the rules, like the take itself
-      } catch (err) { s.failed.add(item.key); console.warn('landmarks', err?.message ?? err); }
+      } catch (err) { s.failed.add(item.key); A.work?.fail(key, 'compute'); console.warn('landmarks', err?.message ?? err); }
       s.status = 'ready';
     }
   }

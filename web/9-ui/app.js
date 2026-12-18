@@ -29,7 +29,7 @@ import { deviceKeys } from './device-keys.js';
 import { keychain } from './keychain.js';
 import { installDebug, note as debugNote } from './debug.js';
 import { initial, next } from './take-state.js';
-import { takeLayout, markedButton, wideButton } from './layout.js';
+import { takeLayout, markedButton, wideButton, lineSlots } from './layout.js';
 import { linesLayout, linesSvg } from './lines-full.js';
 import { lineTake, takeAt } from './line-clip.js';
 import { outline } from './form.js';
@@ -37,8 +37,9 @@ import { takeSvg, nowHtml, rowHtml, typingTone } from './paint.js';
 import { tideMoves, flyTide } from './tide-motion.js';
 import { similarHtml, railHtml } from './paint-similar.js';
 import { morph } from './morph.js';
-import { arrangementOf, turnOf, layoutOf } from './similar-arrange.js';
+import { arrangementOf, turnOf, layoutOf, whoRailOut } from './similar-arrange.js';
 import { railsOpen } from './similar-zoom.js';
+import { before as nestBefore, after as nestAfter } from './nest.js';
 import { leaving, turn } from './turn.js';
 import { overHtml, quickHtml, personMarks } from './paint-over.js';
 import { sharingView } from './paint-sharing.js';
@@ -48,6 +49,9 @@ import { chipTexts } from '../1-model/context.js';
 import { stackOrder, panWithin } from './similar-view.js';
 import { hintOf, onboardingSeries, onboardingView, onboardingRow } from './onboarding-steps.js';
 import { listen } from './touch.js';
+import { bloomOf, twinVibrate } from './bloom.js';
+import { work } from './bloom-work.js';
+import { compositionOf } from './similar-view.js';
 import { takeFlow } from './take-flow.js';
 import { motionOf } from './motion.js';
 import { seenOf } from './seen.js';
@@ -65,7 +69,7 @@ import { lanternOf } from './lantern.js';
 import { passFlow } from './pass-flow.js';
 import { mediaOf } from './media.js';
 import { playerOf } from './player.js';
-import { live as isLive, count as takesOn } from './take-state.js';
+import { live as isLive, count as takesOn, buttonMeaning } from './take-state.js';
 import { thumbKey } from './line.js';
 import { gesturesOf, ZW } from './gestures-take.js';
 import { calmOf } from './calm.js';
@@ -109,6 +113,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   store.lasting = chosen ? true : await lasting();
   const A = { t, settings, person, device, store, sources: [{ name: 'own', store, write: true }], index: null, engine: null,
     st: initial(), data: { thumbs: {}, buttonPic: null, entries: [], typing: '', hint: null, sharing: null, drag: null } };
+  A.work = work; // what a touch set going, seen where it goes on (bloom-work.js, 17.12.): every flow writes into it, the painters read it
   const ownKeys = await deviceKeys().then((k) => ({ [device]: k.markKnot.public }), () => ({}));
   let indexedAt = Date.now();
   // The index follows this device (26.11., user: the app hung): a take just written is in it when the write returns –
@@ -148,7 +153,13 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.lantern = lanternOf(A, { kept: keptOf, all: true }); // a sharing point not read whole is asked word by word (29.11., lantern.js) · all: every take of a search comes, page after page (04.12., user: „similar dauerhaft, sobald ich etwas suche“)
   const follower = followIndex({
     first: new Index(), // empty until the first build is in: the start does not wait for it
-    build: async () => { indexedAt = Date.now(); const { near } = await A.lantern.split(A.sources); return A.lantern.again(await buildIndex(near, { keys: ownKeys, cache: A.merged?.store ?? store })); },
+    build: async () => { // the index follows (17.12., bloom-work.js): Similar's top edge fills sharing point by sharing point, each card in the menu while it is read
+      indexedAt = Date.now();
+      const { near } = await A.lantern.split(A.sources);
+      const seen = (read, of, sp) => { work.step('index', 'index', read, of); const k = sp.id ? `sp:${sp.id}` : null; if (k) (sp.done ? (sp.failed ? work.fail(k, 'read') : work.done(k, 'read')) : work.set(k, 'read', null)); };
+      try { const r = A.lantern.again(await buildIndex(near, { keys: ownKeys, cache: A.merged?.store ?? store, onStore: seen })); work.done('index', 'index'); return r; }
+      catch (err) { work.fail('index', 'index'); throw err; }
+    },
     onIndex: (index, { all }) => {
       A.index = index;
       A.similar?.refresh();
@@ -534,6 +545,12 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   }
   const graphLinks = graphLinksOf(A), vectorsAt = vectorCount(A); // for the graph (10.12., review: inside, where A is known)
   function paint() {
+    const st0 = A.st;
+    const fromWork = (c) => c && { ...c, from: c.from.map((t) => (t.kind === 'sharing' ? { ...t, work: `sp:${(A.sources ?? []).find((x) => x.name === t.label)?.id ?? t.label}`, found: (A.data.entries ?? []).filter((e) => (e.sharing ?? []).includes(t.label)).length } : t)) }; // a sharing point's segment fills while the index reads it, lit while cards come from it (18.12.)
+    // what Similar searches with (18.12.): what is chosen at who, or the moon's search, with where the opened take comes from marked;
+    // its rail lies over the button (paint-similar.js whoRailHtml) – told once, so every layoutOf agrees
+    const composition = fromWork(compositionOf(st0, A.data.compose ?? null, A.similar?.woher?.() ?? null, { device: A.t?.('open.deviceChip') ?? 'device', someones: (A.data.similarLists?.names ?? []).map((x) => x.label), swarms: (A.data.snap?.cards ?? []).filter((c) => c.group).map((c) => c.label) }));
+    A.data.composition = composition; whoRailOut(Boolean(composition) && (st0.similar === 'many' || st0.similar === 'single'));
     const st = A.st, open = Boolean(A.data.fan) && (st.similar === 'closed' || st.similar === 'many') && st.lines.length > 1; // under the open lagoon too: its rails choose them (27.11.)
     const stackT = stackStep(open ? 1 : 0); // the lines stacked between button and window open and fold in 0.3 s (27.11.)
     const stackEntry = (t) => ({ t: t.t ?? 0, words: chipTexts(t.context ?? '').flat(), person: A.person?.id ?? A.person?.label ?? '', sharing: ['own'], dune: t.dune ?? t.o ?? null });
@@ -565,7 +582,26 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     win.classList.toggle('gone', st.similar === 'full');
     A.data.fanRows = L.stackRows ?? 0; // how many older lines stand between button and window at once (27.11.)
     A.data.stackOrder = L.stackRows ? stackOrder(st.lines, st.filters, stackEntry) : null; // chosen and ordered by the same rails as the lagoon // Similar full glides by itself (glideFull)
-    const takeData = { clip, w: innerWidth, fan: A.data.fan, fanOff: A.data.fanOff, fanShift: A.data.fanShift, stackDrag: A.data.stackDrag, stackOrder: A.data.stackOrder, /* the stacked lines follow the finger and the rails (27.11.) */ playing: Boolean(A.player?.playing), thumbs: A.data.thumbs, thumbOf: A.thumbOf, buttonPic: A.data.buttonPic, cut: A.data.cut, cutRow: A.data.cutRow, rests: A.data.rests, lineShift: A.data.lineShift, split: A.data.split, calm: A.data.calm, timers: A.data.timers, flow: A.heard?.state, auto: A.settings.restartMs != null, autoWaits: A.settings.restartMs != null && Boolean(A.calm?.waiting), meter: A.settings.restartMs != null || A.settings.stillEndMs > 0, range: st.filters.range ?? {}, ranging: A.data.ranging, series: isLive(st) && !st.typing ? A.data.kindCounts?.series ?? 0 : 0, linesN: isLive(st) && !st.typing && st.rec === 'idle' ? st.lines.filter((l) => l.takes?.length).length : 0 };
+    // where a take lands, at the take like its strands (18.12., user: „ggf. separat eine visuelle Anzeige wie bei den Strands
+    // direkt am Take … für swarm und sharingpoint der liegt“): its sharing points left of the button, its swarm right
+    const landsSides = (w) => {
+      if (!w) return null;
+      const swarms = new Set((A.data.snap?.cards ?? []).filter((c) => c.group).map((c) => c.label)), where = [...(w.tide ? [`tide:${w.tide}`] : []), ...(w.sharing ?? [])];
+      const left = [...where.filter((n) => !swarms.has(n)).map((n) => (n.startsWith('tide:') ? { key: n, label: n.slice(5), kind: 'tide' } : { key: `sp:${n}`, label: n === 'own' ? 'LocalStorage' : n, kind: 'sharing' })), ...(w.device && w.device !== 'her' ? [{ key: `device:${w.device}`, label: A.t?.('open.deviceChip') ?? 'device', kind: 'device' }] : [])]; // sharing points: folders, areas, a thing (18.12.)
+      const right = [...where.filter((n) => swarms.has(n)).map((n) => ({ key: `sp:${n}`, label: n, kind: 'swarm' })), ...(w.person ? [{ key: `sp:${w.person}`, label: w.person, kind: 'who' }] : [])]; // the swarm: a group, someone
+      return left.length || right.length ? { left, right } : null;
+    };
+    function landsOfTake(s0) {
+      const take = s0.rec === 'idle' && s0.chosenLine == null ? (s0.lines.at(-1)?.takes ?? [])[s0.at] ?? null : null;
+      if (!take) return null;
+      if (A.data.guestAt?.[take.id]) return landsSides(A.similar?.woher?.() ?? null); // the person carried into the line: where her takes land
+      const c = A.chainAt?.(take.id);
+      if (!c) return landsSides({ sharing: ['own'] }); // just taken: it lands here
+      const at = [...(A.index?.tables?.sharingPoints?.get(c.head?.id?.u) ?? [])].map((x) => String(x).split(':')[0]); // every copy, by its u_ (3-index/index.js addPath)
+      const by = c.head?.['@'], on = c.head?.id?.q;
+      return landsSides({ sharing: [...new Set([c.from?.store, ...at].filter(Boolean))], person: by && by !== A.person?.label ? by : null, device: on && on !== A.device?.id ? on : null }); // mine, from here: told by LocalStorage alone
+    }
+    const takeData = { lands: landsOfTake(st), work: work.of, windowPath: A.data.windowPath ?? null, singlePath: A.data.singlePath ?? null, /* what a touch set going, where it goes on (bloom-work.js, 17.12.) */ composition, /* something chosen at who: the button's ring in sand (18.12.) */ clip, w: innerWidth, fan: A.data.fan, fanOff: A.data.fanOff, fanShift: A.data.fanShift, stackDrag: A.data.stackDrag, stackOrder: A.data.stackOrder, /* the stacked lines follow the finger and the rails (27.11.) */ playing: Boolean(A.player?.playing), thumbs: A.data.thumbs, thumbOf: A.thumbOf, buttonPic: A.data.buttonPic, cut: A.data.cut, cutRow: A.data.cutRow, rests: A.data.rests, lineShift: A.data.lineShift, split: A.data.split, calm: A.data.calm, timers: A.data.timers, flow: A.heard?.state, auto: A.settings.restartMs != null, autoWaits: A.settings.restartMs != null && Boolean(A.calm?.waiting), meter: A.settings.restartMs != null || A.settings.stillEndMs > 0, range: st.filters.range ?? {}, ranging: A.data.ranging, series: isLive(st) && !st.typing ? A.data.kindCounts?.series ?? 0 : 0, linesN: isLive(st) && !st.typing && st.rec === 'idle' ? st.lines.filter((l) => l.takes?.length).length : 0 };
     const svg = (L.lines?.t >= 1 ? '' : takeSvg(st, L, takeData)) // grown whole, the frame covers the take: only the lines are drawn
       + (L.lines ? linesSvg(st, L, clip, { pill: wideButton(Lm, st.wide, clip, st.wideMs, st.wideZoom ?? 1), pic: A.thumbOf?.(clip) ?? null, thumbOf: A.thumbOf, rests: A.data.rests, cut: A.data.cut, cutRow: A.data.cutRow,
         takes: st.wideLine ? st.lines.at(-1).takes : null, duneName, dayLabel, playing: Boolean(A.player?.playing), filming: Boolean(A.data.filming), picAt: A.thumbOf?.(st.wideLine ? st.lines.at(-1).takes[takeAt(st.lines.at(-1), st.wideMs).i] ?? clip : clip) ?? null }) : '');
@@ -600,7 +636,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     if (rowEl.dataset.html !== rowAll) { rowEl.innerHTML = rowAll; rowEl.dataset.html = rowAll; }
     A.data.graphLinks ??= graphLinks; // the graph's links, also for a tap on a node (gestures-take.js arrangedNow)
     A.handFollow?.();
-    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), looks: A.data.looks ?? {}, marked: [...(A.data.marked ?? [])], linksOf: graphLinks, vecOf: A.alike?.vecOf ?? null, soundOf: A.alike?.soundOf ?? null, vectorsAt: vectorsAt(), picked: A.data.picked ?? null, reads: A.notePage?.shown() ?? false, search: A.data.search ?? null, lang, kindLagoon: A.data.kindLagoon ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, templates: A.data.kindCounts?.template ?? 0, duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', lagoon: A.data.lagoon ?? null, pan: A.data.pan ?? null, scene: A.similar?.plane?.() ?? null });
+    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), composition, work: work.of, singleLands: st.similar === 'single' ? landsSides(A.similar?.woher?.() ?? null) : null, looks: A.data.looks ?? {}, marked: [...(A.data.marked ?? [])], linksOf: graphLinks, vecOf: A.alike?.vecOf ?? null, soundOf: A.alike?.soundOf ?? null, vectorsAt: vectorsAt(), picked: A.data.picked ?? null, reads: A.notePage?.shown() ?? false, search: A.data.search ?? null, lang, kindLagoon: A.data.kindLagoon ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, templates: A.data.kindCounts?.template ?? 0, duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', lagoon: A.data.lagoon ?? null, pan: A.data.pan ?? null, scene: A.similar?.plane?.() ?? null });
     const lagoon = $('#similar'), lagoonOpen = st.similar !== 'closed';
     if (lagoonOpen !== Boolean(A.data.lagoonOpen)) { // Similar appears and goes moving (26.11., user): it comes in while the take glides down, fades while it glides back
       A.data.lagoonOpen = lagoonOpen;
@@ -613,7 +649,12 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const arranged = (st.similar === 'many' || st.similar === 'full') && L.similarBox ? arrangementOf(st.filters) : null;
     const how = lagoon.dataset.text !== sim && !lagoon.classList.contains('leaving') && !matchMedia?.('(prefers-reduced-motion: reduce)').matches ? turnOf(A.data.arranged ?? null, arranged) : null;
     const ghosts = how ? leaving(lagoon) : null;
+    // a step of the nesting within the same senses (18.12., user: „Date in Tag Monat Jahr smooth gleichmäßig“): the bubbles glide and grow out of each other (nest.js)
+    const nestKey = arranged ? JSON.stringify([st.filters.group, st.filters.cross ?? null, st.filters.more ?? [], st.filters.value?.bundle ?? null]) : null;
+    const nesting = !how && nestKey && A.data.nestKey && nestKey !== A.data.nestKey && lagoon.dataset.text !== sim && !lagoon.classList.contains('leaving') && !matchMedia?.('(prefers-reduced-motion: reduce)').matches ? nestBefore(lagoon) : null;
+    A.data.nestKey = nestKey;
     if (!lagoon.classList.contains('leaving') && lagoon.dataset.text !== sim) { morph(lagoon, sim); lagoon.dataset.text = sim; A.data.arranged = arranged; }
+    if (nesting) nestAfter(lagoon, nesting);
     const scene = A.similar?.plane?.(), dots = lagoon.querySelector('canvas.lagoon-dots'); // the lagoon of likeness: its points drawn after every paint (similar-lagoon.js, 04.12.)
     if (dots && scene?.lagoon) drawLagoon(dots, scene, { entries: A.data.entries ?? [], marked: A.data.marked ?? null, lasso: A.data.lasso ?? null, pan: panWithin(A.data.pan, scene.range), k: L.k });
     if (how) turn(lagoon, ghosts, how, layoutOf(L.similarBox, st.filters, L.k, A.data.duneMap ?? null, L.bottom).parts.inner); // only what differs is changed (morph.js, 26.11.): a card that stays keeps its element, nothing trembles
@@ -679,7 +720,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   function paintSharing() {
     if (!A.data.snap) return;
     const qb = A.L?.similarBox ? layoutOf(A.L.similarBox, A.st.filters, A.L.k, A.data.duneMap ?? null, A.L.bottom).parts.quick : null; // the row of the senses: in the menu where it stands in Similar (08.12.)
-    const v = sharingView(A.data.snap, { w: innerWidth, h: innerHeight }, { drag: A.data.drag, rise: A.data.rise, quick: qb ? { box: qb, html: quickHtml(A.st.filters, qb, { here: hereNow() }) } : null });
+    const v = sharingView(A.data.snap, { w: innerWidth, h: innerHeight }, { work: work.of, drag: A.data.drag, rise: A.data.rise, quick: qb ? { box: qb, html: quickHtml(A.st.filters, qb, { here: hereNow() }) } : null });
     A.data.sharing = v;
     $('#sharing').classList.toggle('choose', A.data.snap.meaning === 'choose');
     if ($('#sharing-svg').dataset.text !== v.svg) { $('#sharing-svg').innerHTML = v.svg; $('#sharing-svg').dataset.text = v.svg; }
@@ -695,16 +736,47 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     A.paint();
   }
   A.paintSharing = paintSharing;
+  // a stroke fills where something goes on (bloom-work.js): painted anew at most every 120 ms – a take computes ≈ 30 pictures a
+  // second, 8 paints a second are enough to see it fill, and a screen that waits stays still
+  let workPaint = null;
+  work.on(() => { workPaint ??= setTimeout(() => { workPaint = null; A.paint?.(); if (!$('#sharing')?.hidden) paintSharing(); }, 120); });
 
   // ---------- touches and keys ----------
   const g = gesturesOf(A);
+  // what every touch leaves where it lands (17.12., bloom.js): one layer over all, and every vibration also as rings there
+  // what a swipe from the button would mean right now (bloom.js, before the finger lets go): the button's own table – nothing where an earlier
+  // branch of gestures-take.js button() takes the finger: the open clip, a guest deciding ↑ ↓, the line that follows it
+  const bloomMeaning = ({ role, dir, far }) => {
+    const st = A.st;
+    const pile = role === 'button' && (A.similar?.carried || (A.similar?.looking && st.pick)) ? A.similar?.deciding?.() : null; // the moon deciding about someone (17.12.): ↑ on, ↓ back
+    if (pile && (dir === 'up' || dir === 'down')) return { do: dir === 'up' ? 'tide-up' : 'tide-down', pile };
+    if (role !== 'button' || !dir || st.wide > 0.02 || A.similar?.carried || (A.similar?.looking && st.pick) || (A.data.kindLagoon === 'ask' && st.similar === 'single')) return null;
+    if ((dir === 'left' || dir === 'right') && st.rec === 'idle' && takesOn(st) && st.chosenLine == null && !(isLive(st) && dir === 'left')) return null; // the line follows the finger: what it shows is what comes
+    if (st.onboard?.on && !st.onboard.name && !st.onboard.nameSign) return null; // first the name: the row shakes instead
+    return buttonMeaning(st, { type: 'swipe', dir, far });
+  };
+  // what bloom can light for the button: the window, where a kept take lands, the words, the takes of the line, the button, Similar
+  const bloomGeometry = () => {
+    const L = A.L;
+    if (!L) return null;
+    const st = A.st, n = st.lines.at(-1)?.takes.length ?? 0;
+    const thumb = (s) => outline({ cx: s.x, cy: s.y, rx: s.r * Math.min(1, L.aspect), ry: s.r * Math.min(1, 1 / L.aspect), n: L.n }, 4); // a take on the line has the window's form (paint.js)
+    const landing = lineSlots(L, n + 1, n + 1).find((s) => s.i === n); // left of the button: where a take kept now lands
+    const chips = [...document.querySelectorAll('#row .chip')].map((c) => c.getBoundingClientRect()).filter((r) => r.width), x0 = Math.min(...chips.map((r) => r.left)), y0 = Math.min(...chips.map((r) => r.top)); // the words as they stand, not the row's whole width
+    const row = chips.length ? { x: x0, y: y0, w: Math.max(...chips.map((r) => r.right)) - x0, h: Math.max(...chips.map((r) => r.bottom)) - y0 } : null;
+    return { window: { d: outline(L, 6) }, next: landing ? { d: thumb(landing) } : null, row,
+      line: lineSlots(L, n, st.at, A.data.lineShift ?? 0).map((s) => ({ d: thumb(s) })), button: L.button, single: L.similarBox ?? null };
+  };
+  const bloom = bloomOf(document.body, { home: () => (A.L?.button ? { x: A.L.button.x, y: A.L.button.y } : null), meaning: bloomMeaning, geometry: bloomGeometry });
+  twinVibrate(navigator, bloom);
   A.handFollow = g.handFollow; // the hand turns the graph while the visual strand is on (10.12.)
   A.gesture = (ev) => { // a gesture from another channel than the finger: voice, a hand in the picture (channels.js, 28.11.) – it means what it means on the button
     A.calm.poke();
+    bloom.at(ev, A.L?.button ?? null); // shown at the button, as a finger there would show it
     if (A.st.share) return ev.type === 'swipe' && ev.dir === 'down' ? A.engine?.show(false) : null; // the sharing menu open: only ↓ (closed); its cards need a finger
     return g.onEvent(ev, null);
   };
-  A.touch = (ev) => { A.calm.poke(); return g.onEvent(ev, null); }; // a finger in the air (a hand, channels.js): the finger's own handler, wherever it points
+  A.touch = (ev) => { A.calm.poke(); bloom.at(ev, ev.x != null ? { x: ev.x, y: ev.y } : null); return g.onEvent(ev, null); }; // a finger in the air (a hand, channels.js): the finger's own handler, wherever it points
   A.channels = channelsOf(A).start();
   // what the window shows decides how the picture covers it (20.11.): the camera (asked 1:1, the device decides), a take, a wavelet
   const picture = () => { const r = $('#replay'), v = r && !r.hidden && r.videoWidth ? r : $('#live'); const a = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 1; if (Math.abs(a - (A.data.picture ?? 1)) > 0.01) { A.data.picture = a; A.paint(); } };
@@ -713,7 +785,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   $('#replay').addEventListener('timeupdate', () => { if (A.data.timedWords) A.paint(); }); // a word with its own time lights up while it is said (21.11.)
   new MutationObserver(picture).observe($('#replay'), { attributes: true, attributeFilter: ['hidden'] });
   A.pictureAspect = () => A.data.picture ?? 1;
-  listen($('#screen'), (ev, e) => { A.calm.poke(); return g.onEvent(ev, e); }); // a touch is input: no start by itself under a finger
+  listen($('#screen'), (ev, e) => { try { bloom.event(ev); } catch { /* a ring never costs a gesture */ } A.calm.poke(); return g.onEvent(ev, e); }, (p) => { try { bloom.point(p); } catch { /* as above */ } }); // a touch is input: no start by itself under a finger · bloom shows it first
   const say = $('#say');
   say.addEventListener('input', () => {
     A.calm.poke();

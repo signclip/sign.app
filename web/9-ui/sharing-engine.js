@@ -20,6 +20,7 @@
 //            app is open, and after one tap on its card per session for permission); upkeep runs only while
 //            the app is open (native app: EXTEND(S10, background) a background task).
 
+import { work } from './bloom-work.js';
 import { connect } from '../2-storage/connect.js';
 import { note as debugNote } from './debug.js';
 import { tidePart } from './share-tide.js';
@@ -62,6 +63,7 @@ import { folders, canPick } from './folders.js';
 import { givePart, ownFolder } from './share-give.js';
 import { amberPart } from './share-amber.js';
 import { forPerson, linkOf, groupLink, towards, bornText } from './connections.js';
+import { stepOf } from './swipe.js';
 import { apiPart } from './share-api.js';
 import { contactsPart } from './share-contacts.js';
 import { nearSwarm } from './share-near.js';
@@ -195,6 +197,27 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   // loses nothing and holds nothing. A sharing point is named by its id (the number in the list may change).
   const alwaysTo = (n) => s.rules.find((r) => r.mark === 'always' && r.from == null && r.to === n);
   const shortly = (id, path) => `${s.entries.find((e) => e.id === id)?.label ?? id} ${path.slice(path.lastIndexOf('/') + 1).slice(-44)}`;
+  // what goes, seen where it goes (17.12., bloom-work.js): a take's card on the line and each card here fill as their jobs
+  // leave the list – total = the jobs that came since the list last held none for it, left = those still in it
+  const sendTotals = new Map(); // 'take path' or 'sp:<id>' → jobs since it last had none
+  const sendKeys = (j) => [j.take, `sp:${j.to}`];
+  function sendProgress() {
+    const left = new Map();
+    for (const j of sending.waiting) for (const k of sendKeys(j)) left.set(k, (left.get(k) ?? 0) + 1);
+    for (const [k, total] of sendTotals) {
+      const l = left.get(k) ?? 0;
+      if (!l) { sendTotals.delete(k); work.done(k, 'send'); } else work.step(k, 'send', Math.max(0, total - l), Math.max(total, l));
+    }
+  }
+  function sendCount(add) { // add: the jobs to come → after sending.add(add), the totals grow by what was really new
+    const before = new Map();
+    for (const j of sending.waiting) for (const k of sendKeys(j)) before.set(k, (before.get(k) ?? 0) + 1);
+    sending.add(add);
+    const after = new Map();
+    for (const j of sending.waiting) for (const k of sendKeys(j)) after.set(k, (after.get(k) ?? 0) + 1);
+    for (const [k, n] of after) { const fresh = n - (before.get(k) ?? 0); if (fresh > 0 || !sendTotals.has(k)) sendTotals.set(k, (sendTotals.get(k) ?? 0) + Math.max(0, fresh) || n); }
+    sendProgress();
+  }
   const sending = sendingOf({
     read: (path) => (own.blob ? own.blob(path) : piecesIn(own, path)), // the wavelet on the disk, unread: sending asks piece by piece (27.11.)
     target: (id) => {
@@ -207,7 +230,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     save: (list) => keep('sign.sending', list),
     allowed: () => !globalThis.navigator?.connection?.saveData,
     // the line as it really is, for the debug file: every wavelet of 1 MB or more with its speed
-    onSent: ({ to, path, bytes, ms }) => { if (bytes >= 1048576) debugNote({ method: 'sent', where: shortly(to, path), status: `${(bytes / 1048576).toFixed(1)} MB at ${((bytes * 8) / 1e6 / Math.max(0.001, ms / 1000)).toFixed(1)} Mbit/s`, ms }); },
+    onSent: ({ to, path, bytes, ms }) => { queueMicrotask(sendProgress); if (bytes >= 1048576) debugNote({ method: 'sent', where: shortly(to, path), status: `${(bytes / 1048576).toFixed(1)} MB at ${((bytes * 8) / 1e6 / Math.max(0.001, ms / 1000)).toFixed(1)} Mbit/s`, ms }); },
     onFailed: ({ to, path, error }) => debugNote({ method: 'send', where: shortly(to, path), error: error.slice(0, 200), ms: 0 }),
   });
   globalThis.addEventListener?.('online', () => { sending.wake(); sending.run().catch(() => {}); }); // the line is back: at once, not at the next rest's end
@@ -1039,7 +1062,10 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       const h = s.held, pile = s.piles?.[Number(a)]?.pile, go = pile === HELD_UP[h.pile] ? h.up : pile === HELD_DOWN[h.pile] ? h.down : null;
       if (go) {
         s.held = null; s.pulse = null; draw();
-        return go().then(() => { navigator.vibrate?.(20); return refreshTide(); }, async (err) => {
+        const goes = `pile:${pile}`; // the pile she goes to fills while it happens (17.12., bloom-work.js): hello → join = account and answer
+        if (!work.of(goes) || work.of(goes).kind !== 'welcome') work.set(goes, 'welcome', null);
+        return go().then(() => { navigator.vibrate?.(20); if (work.of(goes)?.state === 'running') work.done(goes, 'welcome'); return refreshTide(); }, async (err) => {
+          work.fail(goes, 'welcome');
           navigator.vibrate?.([40, 40, 40]);
           if (await needsConfirm(err)) { s.held = h; s.pulse = `hello:${a}`; s.retry = () => tapped(`hello:${a}`); return say(t('menu.confirm')); } // the Moon password once, in the browser; then this tap goes on by itself
           const why = String(err?.message ?? err).slice(0, 60);
@@ -1298,7 +1324,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     const hellos = s.piles;
     /** The tide's four piles by key (10.12., tide-motion.js): a hello by its path, an account by its folder – what moved since the last look flies. */
     function tideKeys() { return Object.fromEntries(['hello', 'join', 'within', 'quiet'].map((p) => [p, pileList(p).map((x) => { const key = x.helloPath ?? x.folder ?? x.path; return { key, name: x.name ?? '', wake: wakeOf(s.tideWakePath?.[key] ?? null) }; })])); }
-    onDraw({ cards: all().map((t) => (t.group ? { ...t, count: swarm.count(t.label) } : t)), found: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : byItself.list(), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, moon: s.moonN ?? null, pulse: s.pulse ?? null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, clipHint: Boolean(s.clipHint), tideKeys: ctx.moon ? tideKeys() : null, apps: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view() ?? mine.view() ?? here.view(), contacts: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? null : mine.count(), near: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' || !here.shown() ? null : here.count(), meaning: s.meaning, chosen: s.meaning === 'choose' ? [...chosen()] : [] });
+    onDraw({ cards: all().map((t) => ({ ...(t.group ? { ...t, count: swarm.count(t.label) } : t), workKey: s.entries[t.n - 1]?.id ? `sp:${s.entries[t.n - 1].id}` : null /* what goes there or is read there fills its edge (bloom-work.js, 17.12.) */ })), found: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : byItself.list(), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, moon: s.moonN ?? null, pulse: s.pulse ?? null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, clipHint: Boolean(s.clipHint), tideKeys: ctx.moon ? tideKeys() : null, tideExtra: ctx.moon ? { unchecked: s.helloJunk ?? 0, arriving: s.helloArriving ?? [] } : null, ownDue: Boolean(ctx.moon && [t('tide.made'), t('tide.notSigner')].includes(s.note)) /* the text for project.json is due: my circle breathes (17.12.) */, apps: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view() ?? mine.view() ?? here.view(), contacts: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? null : mine.count(), near: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' || !here.shown() ? null : here.count(), meaning: s.meaning, chosen: s.meaning === 'choose' ? [...chosen()] : [] });
 
     s.appear = false; // only the first drawing after opening builds up
     s.fresh.clear();
@@ -1306,7 +1332,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   }
 
   // ---------- touch: the role is read when the finger goes down ----------
-  let role = null, pinched = 1, spreadOn = null;
+  let role = null, pinchFrom = 1, spreadOn = null; // pinchFrom: the scale of this pinch where its last step was taken (swipe.js stepOf)
   const roleAt = (el) => el?.closest?.('[data-role]')?.dataset.role ?? null; // 20.11.: was named roleOf and hid flow.js roleOf — Moon, Atlas, Groups never had a role
   const circleOf = (r) => (r?.startsWith('sp:') ? Number(r.split(':')[1]) : null);
   const handlers = {
@@ -1407,28 +1433,28 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       }
       return apply(gestureOn(n, dir, s.rules));
     },
-    pinch: (factor) => { // two fingers on an account: apart = more space, together = less (steps of 25 %)
-      const groupN = role?.startsWith('sp:') && swarm.isGroup(Number(role.split(':')[1])) ? Number(role.split(':')[1]) : null;
+    pinch: (factor) => { // factor: the pinch's scale against where the fingers came down (swipe.js) · two fingers on an account: apart = more space, together = less (steps of 25 %)
+      // 17.12. (review): until then every move multiplied its whole scale in again – a spread of 10 % in 20 moves counted ≈ 2.7×: the swarm opened at a touch, an account took a step at every move
+      const groupN = role?.startsWith('sp:') && swarm.isGroup(Number(role.split(':')[1])) ? Number(role.split(':')[1]) : null, step = stepOf(factor, pinchFrom);
       if (swarm.opened() || groupN) { // a group's card spread = its swarm (26.11.); squeezed anywhere = the cards again
-        pinched *= factor;
-        if (pinched >= 1.25 && groupN && !swarm.opened()) { pinched = 1; return swarm.open(groupN); }
-        if (pinched <= 0.8 && swarm.opened()) { pinched = 1; return swarm.close(); }
+        if (step > 0 && groupN && !swarm.opened()) { pinchFrom = factor; return swarm.open(groupN); }
+        if (step < 0 && swarm.opened()) { pinchFrom = factor; return swarm.close(); }
         return null;
       }
       const cardN = role?.startsWith('sp:') && !s.accounts ? Number(role.split(':')[1]) : null;
       if (cardN != null) { spreadOn = { n: cardN, scale: factor }; return null; } // a card spread = what is inside (28.11., user); done when the fingers lift (pinchEnd), so the rest of the spread zooms nothing else
       if (role?.startsWith('person:') && factor > 1.2) { globalThis.signPersons?.switchTo(role.slice(7)); return location.reload(); } // a small person pulled big = that person (15.11.)
       if (!role?.startsWith('browse:') || !s.accounts) return null;
-      s.zoom = { role, scale: Math.max(0.7, Math.min(1.4, (s.zoom?.scale ?? 1) * factor)) }; // seen: the card follows the fingers
+      s.zoom = { role, scale: Math.max(0.7, Math.min(1.4, factor / pinchFrom)) }; // seen: the card follows the fingers, from its last step
       draw();
-      pinched *= factor;
-      if (pinched > 0.8 && pinched < 1.25) return null;
-      const by = pinched >= 1.25 ? +1 : -1;
-      pinched = 1;
-      return accountCards()[Number(role.split(':')[1])]?.more?.(by);
+      if (!step) return null;
+      pinchFrom = factor;
+      return accountCards()[Number(role.split(':')[1])]?.more?.(step);
     },
+    /** A touch lost (gestures-take.js letGo, 17.12.): a pinch that began here counts for nothing, the card settles. */
+    cancel: () => { pinchFrom = 1; spreadOn = null; if (s.zoom) { s.zoom = null; draw(); } },
     pinchEnd: () => { // the card settles back to its size (250 ms)
-      pinched = 1;
+      pinchFrom = 1;
       if (spreadOn) { const { n, scale } = spreadOn; spreadOn = null; if (scale >= 1.25) return inside(n); if (scale <= 0.8) return openCoveAt(n); } // zoomed together = cove (05.12.) // Similar opens with this sharing point as who (a group: its swarm, in pinch above)
       if (!s.zoom) return;
       const from = s.zoom.scale, start = performance.now();
@@ -1499,7 +1525,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   // and until 26.11. the take window, the gestures and the camera waited for the last of them to answer. Now the menu
   // is there at once, empty, and fills when the list is read; afterTake and the rules wait for it by themselves.
   firstLoad = load().then(() => { if (!panel.hidden) draw(); }, (err) => { debugNote({ method: 'load', where: 'sharing points', error: String(err?.message ?? err).slice(0, 200), ms: 0 }); });
-  firstLoad.then(() => sending.run()).catch(() => {}); // what was still owed when the app was closed
+  firstLoad.then(() => { sendCount([]); return sending.run(); }).catch(() => {}); // what was still owed when the app was closed – its cards fill from here
   // A stick, a drive, a folder I chose (06.12., user: „wird er mir dann automatisch beim nächsten einstecken gezeigt“): looked
   // at every DRIVES_MS while the menu is open and whenever the app comes to the front – iOS says nothing when a stick
   // comes or goes, Android does (folders.watch), both are asked. There again = its card full, its rules run; gone = waiting.
@@ -1611,7 +1637,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     async afterTake(paths) {
       await firstLoad; // a take made in the first seconds: sent once the list is read
       const take = paths.find((p) => p.endsWith('.chain.sign')) ?? paths.at(-1); // what belongs together: its chain goes last
-      sending.add(afterTakeTargets(s.rules, s.open, paths).map(({ n, path }) => ({ to: s.entries[n - 1]?.id, path, take })));
+      sendCount(afterTakeTargets(s.rules, s.open, paths).map(({ n, path }) => ({ to: s.entries[n - 1]?.id, path, take }))); // its card on the line fills as they go (bloom-work.js)
       await sending.run();
       return { waiting: sending.waiting.length };
     },

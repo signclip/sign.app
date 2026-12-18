@@ -19,7 +19,9 @@
 //                                     (b = null: to its end); a line can lay exactly these parts
 //              alongside(u, o)     → the takes of the same moment: their time in the world overlaps this one's and their
 //                                     dune shares its cell at a step – one moment seen from several devices
-// In / out:  askSenses(db) → { ask, count, moments, alongside } · q: { where, is = ['take'], chambers = false, order =
+//              line(q, by)         → the moments of the takes that answer q, ordered along the senses in by (18.12.):
+//                                     a timeline, a mapline, a lexicon of every word where it stands, or several at once
+// In / out:  askSenses(db) → { ask, count, moments, alongside, line } · q: { where, is = ['take'], chambers = false, order =
 //            { sense: 'date', dir: 'desc' }, most = 40, skip = 0, offset = 0 (minutes east of UTC, for time steps) }
 // Depends:   senses.js (SENSES, FORMS, cells) · a db from sqlite.js with the tables of tables.js
 // Test:      tests/senses.test.mjs
@@ -161,6 +163,70 @@ export function askSenses(db) {
       return takes.map((u) => ({ u, spans: spans.get(u) ?? [[0, null]] })).filter((m) => m.spans.length);
     },
 
+    /**
+     * A line laid along senses (18.12., user: „Mit MetadatenStrands-Line meine ich alle Strands in einer Dimensionskombination
+     * der Metadaten … nach den Metadaten lassen sich lines (multidimensionale lines) legen z.b. Timeline · Verallgemeinert
+     * abstrakt“): the senses in `by` span a room; every take that answers q stands in it with its moments (where every
+     * condition holds), split into the parts where one value of each sense holds; the line orders them by the first sense
+     * at its step, inside one step by its value, then by the next sense, then by the date the take was made.
+     *   by [{ sense: 'date' }]                         a timeline · [{ sense: 'dune', step: 4 }] a mapline
+     *   by [{ sense: 'context' }]                      every word where it is said or written, as a lexicon
+     *   by [{ sense: 'who' }, { sense: 'date', step: 'month' }]  each someone, inside by months …
+     * A take with two values of a sense (two someones, words at two moments) stands at each; one without stands last.
+     * → { parts: [{ u, a, b, at: [{ value, group }] }], runs: [{ depth, from, to, group }], n } – a part: a span of a take
+     *   (b null = to its end), at: per sense its value and its group at the step (null: the take has none) · runs: where
+     *   each step of each sense begins and ends along the line (from, to = indices of parts) · n: takes that answer q
+     */
+    async line(q = {}, by = [{ sense: 'date' }], { most = 200 } = {}) {
+      const dims = by.map((d) => (typeof d === 'string' ? { sense: d } : d));
+      for (const d of dims) { const f = FORMS[known(d.sense).form]; if (d.step != null && !f.steps.includes(d.step)) throw new Error(`no step ${d.step} in the form ${known(d.sense).form}`); }
+      const asked = await this.ask({ ...q, most }), takes = asked.takes.map((t) => t.u);
+      if (!takes.length) return { parts: [], runs: [], n: asked.n };
+      let parts = (await this.moments(q, takes)).flatMap((m) => m.spans.map(([a, b]) => ({ u: m.u, a, b, at: [] })));
+      const made = await rowsOf('date', takes);
+      for (const d of dims) {
+        const rows = await rowsOf(d.sense, takes), next = [];
+        for (const p of parts) {
+          const list = rows.get(p.u) ?? [];
+          if (!list.length) { next.push({ ...p, at: [...p.at, null] }); continue; }
+          for (const r of list) {
+            const piece = r.a < 0 ? [p.a, p.b] : overlap([p.a, p.b], [r.a, r.b ?? r.a]);
+            if (piece) next.push({ u: p.u, a: piece[0], b: piece[1], at: [...p.at, { raw: r, ...groupOf(d, r, q.offset ?? 0) }] });
+          }
+        }
+        parts = next;
+      }
+      const dateOf = (u) => made.get(u)?.[0]?.num ?? null;
+      parts.sort((x, y) => {
+        for (let i = 0; i < dims.length; i += 1) { const c = cmpAt(x.at[i], y.at[i]); if (c) return c; }
+        return cmp(dateOf(x.u), dateOf(y.u)) || cmp(x.a, y.a) || (x.u < y.u ? -1 : x.u > y.u ? 1 : 0);
+      });
+      const runs = [];
+      dims.forEach((d, depth) => {
+        let from = 0;
+        for (let i = 1; i <= parts.length; i += 1) {
+          const same = i < parts.length && parts[i].at.slice(0, depth + 1).every((g, k) => (g?.key ?? null) === (parts[i - 1].at[k]?.key ?? null));
+          if (!same) { runs.push({ depth, from, to: i - 1, group: parts[from].at[depth]?.group ?? null }); from = i; }
+        }
+      });
+      return { parts: parts.map((p) => ({ u: p.u, a: p.a, b: p.b, at: p.at.map((g) => (g ? { value: g.raw.value, group: g.group } : null)) })), runs, n: asked.n };
+
+      /** The rows of one sense for these takes → Map(take → [{ value, num, a, b }]), each once. */
+      async function rowsOf(sense, us) {
+        const s = known(sense), out = new Map(), seen = new Set();
+        const sql = s.on === 'store' ? `SELECT i.u AS take, i.store AS value, NULL AS num, -1 AS a, NULL AS b FROM sense i INDEXED BY sense_u WHERE i.sense = 'is' AND i.u IN (${marks(us)})`
+          : s.on === 'chain' ? `SELECT s.u AS take, s.value, s.num, s.a, s.b FROM sense s INDEXED BY sense_u WHERE s.sense = ? AND s.u IN (${marks(us)})`
+          : `SELECT r.u AS take, s.value, s.num, s.a, s.b FROM sense r INDEXED BY sense_u CROSS JOIN sense s INDEXED BY sense_u ON s.u = r.ref AND s.sense = ? WHERE r.sense = 'strand' AND r.ref <> '' AND r.u IN (${marks(us)})`;
+        for (const r of await db.all(sql, s.on === 'store' ? us : [sense, ...us])) {
+          const k = `${r.take}|${r.value}|${r.a}|${r.b}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          (out.get(r.take) ?? out.set(r.take, []).get(r.take)).push({ value: r.value, num: r.num == null ? null : Number(r.num), a: Number(r.a), b: r.b == null ? null : Number(r.b) });
+        }
+        return out;
+      }
+    },
+
     /** The takes of the same moment as u: their time in the world overlaps, their dune shares its cell at `step`. */
     async alongside(u, { step = 4, slack = 60000, most = 40 } = {}) {
       const [me] = await db.all("SELECT d.num AS t0, (SELECT max(l.num) FROM sense l WHERE l.u = d.u AND l.sense = 'length') AS len, (SELECT max(o.num) FROM sense o WHERE o.u = d.u AND o.sense = 'dune') AS path FROM sense d WHERE d.u = ? AND d.sense = 'date' LIMIT 1", [u]);
@@ -197,3 +263,20 @@ function merge(spans) {
   }
   return out;
 }
+
+/** Two spans (b null = open to the end) → the part both hold, or null. A point (a = b) inside a span counts. */
+function overlap([a1, b1], [a2, b2]) {
+  const end = (v) => (v == null ? Infinity : v), from = Math.max(a1, a2), to = Math.min(end(b1), end(b2));
+  if (to < from) return null;
+  return [from, to === Infinity ? null : to];
+}
+/** A row's group at the dimension's step, and what it is ordered by. */
+function groupOf(d, r, offset) {
+  const s = SENSES[d.sense] ?? { form: 'id' }, form = FORMS[s.form];
+  const raw = ['time', 'amount', 'cell'].includes(s.form) ? r.num : r.value;
+  if (raw == null || !form.group) return { key: String(r.value), group: r.value, order: r.value, within: r.value };
+  const g = s.form === 'time' ? form.group(raw, d.step ?? 'day', offset) : s.form === 'cell' ? form.group(raw, d.step ?? 5) : s.form === 'amount' ? form.group(raw, d.step ?? 'coarse') : s.form === 'word' ? form.group(raw, d.step ?? 'word') : raw;
+  return { key: String(g), group: shown(d.sense, d.step ?? (s.form === 'cell' ? 5 : s.form === 'amount' ? 'coarse' : null), g).value, order: g, within: raw };
+}
+function cmp(x, y) { if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return x < y ? -1 : x > y ? 1 : 0; }
+function cmpAt(x, y) { if (!x && !y) return 0; if (!x) return 1; if (!y) return -1; return cmp(x.order, y.order) || cmp(x.within, y.within); }

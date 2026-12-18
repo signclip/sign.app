@@ -115,11 +115,11 @@ export function sendingOf({ read, target, load = () => [], save = () => {}, allo
         try { await writePieces(t.store, job.path, pieces, { hash: false }); } catch (err) { if (!(err instanceof ExistsError)) throw err; } // there already = there
         drop(job); keepList();
         rest.delete(to);
-        onSent({ to, path: job.path, bytes: from.size, ms: now() - t0 });
+        onSent({ to, path: job.path, take: job.take, bytes: from.size, ms: now() - t0 });
       } catch (err) {
         if (here instanceof MissingError || here?.name === 'NotFoundError') { drop(job); keepList(); continue; } // no longer on this device
         const wavelet = Boolean(here) || aboutWavelet(err);
-        onFailed({ to, path: job.path, error: String(err?.message ?? err), file: wavelet });
+        onFailed({ to, path: job.path, take: job.take, error: String(err?.message ?? err), file: wavelet });
         if (wavelet) { for (const j of jobs) if (j.to === to && j.take === job.take) j.parked = now() + PARK_MS; keepList(); continue; } // this take rests, the next ones go on
         const tries = (rest.get(to)?.tries ?? 0) + 1;
         rest.set(to, { tries, until: now() + Math.min(REST_MAX_MS, REST_MS * 2 ** (tries - 1)) });

@@ -22,7 +22,9 @@ import { arrange, layoutOf, strandLines } from './similar-arrange.js';
 import { duneMapSvg, quickHtml, noDuneHex, noDuneCount, NO_DUNE_STRIP, shapesNow, nowIn, writeField, SIGN } from './paint-over.js';
 import { NO_DUNE } from './dune-map.js';
 import { outline, curve, pathOf } from './form.js';
-import { ARCS, GAP } from './layout.js';
+import { ARCS, GAP, landsPieces, isPoint } from './layout.js';
+import { landsSvg } from './paint.js';
+import { workBox } from './bloom-work.js';
 const WRITE_H = 26; // px at k = 1: the line to write a dune in, under the map (30.11.)
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -49,7 +51,7 @@ export function cardForm(s, L) {
 const fitFont = (word, w) => Math.max(9.5, Math.min(11.5, w / (0.66 * Math.max(1, word.length)))).toFixed(1);
 const wordsOf = (list) => (list ?? []).flatMap((w) => String(w).split(/\s+/)).filter((w, i, ws) => w && ws.indexOf(w) === i);
 
-export function similarHtml(st, entries, L, { compare = null, picked = null, search = null, reach = [], kindLagoon = null, searches = 0, asks = 0, templates = 0, duneMap = null, duneBase = null, dunes = [], here = null, marks = [], opened = null, looks = {}, marked: markedList = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, vecOf = null, soundOf = null, vectorsAt = 0, lagoon = null, pan = null, scene = null, reads = false, now = Date.now() } = {}) {
+export function similarHtml(st, entries, L, { singleLands = null, composition = null, work = null, compare = null, picked = null, search = null, reach = [], kindLagoon = null, searches = 0, asks = 0, templates = 0, duneMap = null, duneBase = null, dunes = [], here = null, marks = [], opened = null, looks = {}, marked: markedList = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, vecOf = null, soundOf = null, vectorsAt = 0, lagoon = null, pan = null, scene = null, reads = false, now = Date.now() } = {}) {
   if (st.similar === 'closed' || !L.similarBox) return '';
   const box = L.similarBox, f = lagoon?.of === st.filters ? lagoon.eff : st.filters, extra = lagoon?.of === st.filters ? lagoon.extra : null, /* all takes (29.11.): bundled by date when more than fit (similar-zoom.js autoGroup) */ out = [], k = L.k, single = st.similar === 'single' && L.singleBox;
   const lay = single ? { parts: lagoonParts(box, [], k), rails: [] } : layoutOf(box, f, k, duneMap, L.bottom), rails = lay.rails; // several rails at once (28.11.); the map that fills the lagoon is not drawn a second time as a band
@@ -61,6 +63,7 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
     // its words (26.11., user: "die Begriffe sehen"): all of them, along the lower edge of its window as the take's own lie in the take window – not cut by the window's form, a long row can be pushed sideways
     if (st.dstrands?.x !== false && (e?.words?.length || e?.heard?.length)) out.push(`<div class="single-words" data-key="single-words" data-role="sword:all" style="left:${px(d.x)};top:${px(d.y + d.h - 38 * k)};width:${px(d.w)}">${(e.words ?? []).flatMap((w) => String(w).split(/\s+/)).filter((w, i, ws) => w && ws.indexOf(w) === i).map((w, i) => `<span class="chip tag" data-role="sword:${i}">${esc(w)}</span>`).join('')}${(e.heard ?? []).map((w) => `<span class="chip tag heard">${esc(w)}</span>`).join('')}</div>`); // every word once (tapped: its context into the take window, 26.11.), each its own chip; what was said in it with a wave (26.11.)
     out.push(singleStrands(L, st.dstrands ?? {}, { v: Boolean(e?.at || e?.thumb || e?.pieces), x: Boolean(e?.words?.length || e?.heard?.length), a: Boolean(e?.sound) }));
+    if (singleLands && L.single) out.push(`<svg class="dlands" width="100%" height="100%">${landsSvg(landsPieces(L.single, singleLands, { k, off: 9 * k }), k)}</svg>`); // where the opened card lands, at it like its strands (18.12.)
   } else {
     // how the lagoon is arranged (28.11., similar-arrange.js): as found · by one sense (bubbles as large as they hold takes) · by two (a grid) · on the map
     const marked = new Set(markedList); // marked by a finger drawn over them (30.11.): grey behind them
@@ -145,6 +148,8 @@ export function similarHtml(st, entries, L, { compare = null, picked = null, sea
   if (asks && !search && !kindLagoon) out.push(`<span class="kind-bubble in-similar ask" data-role="kinds:ask" style="position:absolute;left:${px(corner.x + (searches ? 56 : 0) * k)};top:${px(corner.y)}"><em>↗</em><b>${asks}</b></span>`); // requests to pass on my takes: their own lagoon, ↑ / ↓ on the button decides (21.11.)
   const markedSet = new Set(markedList ?? []), chosenTakes = markedSet.size ? (all ?? entries).filter((e) => markedSet.has(e.key)) : []; // marked in the lagoon: their numbers on the rails (04.12.)
   for (const z of rails) if (parts.rails[z]) out.push(railHtml(z, parts.rails[z], f, all ?? entries, { chosenTakes, k, lang, reach, duneMap, duneBase, dunes, here, marks, opened, look: looks['rail-map'] ?? null })); // every open rail at its own edge
+  const sb = L.singleBox, whoBox = parts.rails?.who ?? (single && sb && L.button ? { x: box.x + 8 * k, y: sb.y + sb.h + 3 * k, w: box.w - 16 * k, h: Math.max(18 * k, Math.min(26 * k, L.button.y - L.button.r - 8 * k - (sb.y + sb.h))) } : null); // the single view: between it and the button
+  if (composition && whoBox) out.push(whoRailHtml(composition, whoBox, { k, work }));
   return out.join('');
 }
 
@@ -184,6 +189,28 @@ export function lettersFit(avail, n, k = 1) {
  * The rail of the open sense (26.11.). Upright bars: letters (left) and the calendar (right), the arrow on top;
  * lying: the dune's map (top), the arrow at the left end. What is chosen is filled. who has none (28.11.).
  */
+/**
+ * who's rail (18.12., user: „zusätzlich als Auswahl für similar mit Button Touch darüber Leiste in der steht was in
+ * Button ausgewählt wurde welche Sharingpoints und swarm“): over the button, what is chosen there – first the sharing
+ * points, mint with a folder's form (a folder, an area, the tide's folders; a thing upright), then the swarm, blue and
+ * round (someone one, a group three, a moment with a dashed ring) – layout.js isPoint; the rail's edge in the sand of the other
+ * rails. lit = what the lagoon shows comes from it · dashed = taken out · now = the opened take comes from it ·
+ * while it reads its edge fills (bloom-work) · tapped = out of the choice (the moon's search: out or back in) · + = who
+ * opens, to choose more (the button spread upright does the same). A long row scrolls sideways.
+ * comp: similar-view.js compositionOf · r: the rail's box · → HTML
+ */
+export function whoRailHtml(comp, r, { k = 1, work = null } = {}) {
+  if (!comp || !r) return '';
+  const icon = (kind) => `<svg class="rb" viewBox="0 0 12 12">${kind === 'who' ? '<circle cx="6" cy="6" r="3.6"/>'
+    : kind === 'swarm' || kind === 'group' ? '<circle cx="3.4" cy="7.6" r="2.3"/><circle cx="8.6" cy="7.6" r="2.3"/><circle cx="6" cy="3.6" r="2.3"/>'
+    : kind === 'moment' ? '<circle cx="6" cy="6" r="2.4"/><circle class="wave" cx="6" cy="6" r="4.8"/>'
+    : kind === 'device' ? '<rect x="3.3" y="1.6" width="5.4" height="8.8" rx="1.4"/>'
+    : '<rect x="1.6" y="2.8" width="8.8" height="6.4" rx="1.3"/>'}</svg>`;
+  const items = [...comp.from, ...comp.by], ordered = [...items.filter((x) => isPoint(x.kind)), ...items.filter((x) => !isPoint(x.kind))]; // sharing points first, then the swarm
+  const chip = (x) => `<span class="chip who-v ${isPoint(x.kind) ? 'point' : 'swarm-k'} ${x.kind ?? 'tide'}${x.on === false ? ' off' : ''}${x.found ? ' lit' : ''}${x.now ? ' now' : ''}" data-role="from:${esc(x.key)}">${icon(x.kind)}<b>${esc(x.label)}</b>${workBox(work?.(x.work ?? `from:${x.key}`) ?? null)}</span>`;
+  return `<div class="who-rail" data-key="rail:who" data-role="who-rail" style="left:${px(r.x)};top:${px(r.y)};width:${px(r.w)};height:${px(r.h)};--wh:${px(Math.max(16 * k, r.h - 8 * k))}"><div class="who-list">${ordered.map(chip).join('')}<span class="chip who-v add" data-role="from:add"><b>+</b></span></div></div>`;
+}
+
 export function railHtml(z, r, f, all, { chosenTakes = [], k, lang, reach, duneMap, duneBase, dunes, here = null, marks = [], opened = null, look = null }) {
   const mark = (n) => (n ? `<u class="mk">${n}</u>` : ''); // how many of what is marked in the lagoon lie here (04.12., cross-filter as in Embedding Atlas)
   const box = `left:${px(r.x)};top:${px(r.y)};width:${px(r.w)};height:${px(r.h)}`, turned = z === 'date' ? f.order.date === 'old' : (f.order[z] ?? 'az') === 'za';

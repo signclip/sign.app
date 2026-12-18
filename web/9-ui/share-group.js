@@ -15,6 +15,7 @@
 // Limits:    one hello per device and group; a renew reaches members on their next start.
 
 import { note as debugNote } from './debug.js';
+import { work } from './bloom-work.js';
 import { WebDavStore } from '../2-storage/webdav.js';
 import { webdavUrl } from '../2-storage/nextcloud.js';
 import { readWavelet } from '../1-model/wavelet.js';
@@ -282,8 +283,8 @@ export function projectTides(ctx, tide) {
 /** Is this store one of the project's tides (the Nextcloud one or one in a bucket)? */
 const isProjectTide = (ctx, store, tide) => store === tide || (ctx.tidesThere ?? [ctx.tideThere]).includes(store);
 
-export async function hellosToWelcome(ctx) {
-  const out = [];
+export async function hellosToWelcome(ctx, { onStep = null } = {}) { // onStep(checked, of): the hellos of the project's tide being checked (17.12.)
+  const out = [], junk = [], arriving = [];
   const tide = ctx.moon ? ctx.moonStore?.() : null; // the moon: the tide's folder (found from its links, 15.11.)
   const groupsAt = (label) => (ctx.groups ? new WebDavStore({ base: webdavUrl(ctx.groups.server, ctx.groups.user, label), user: ctx.groups.user, password: ctx.groups.password, name: label }) : null); // Groups (16.11.): its own folders, with rights to move and to honour remove requests
   const look = [...[...ctx.s.open].filter(([, sp]) => (sp.spec?.kind === 'nextcloud' || (sp.spec?.kind === 'gateway' && !/#(read|add)$/.test(sp.entry.path)) || (ctx.groups && sp.spec?.kind === 'link' && !sp.store?.dropOnly)) && groupOf(ctx, sp.entry.label)) // gateway: my own folder there, not the group's two cards.filter(([, sp], i, all) => all.findIndex(([, x]) => x.entry.label === sp.entry.label) === i) // one look per group
@@ -292,7 +293,8 @@ export async function hellosToWelcome(ctx) {
     ...(await groupsHere(ctx))];
   for (const [n, store] of look) {
     try {
-      const waiting = await waitingHellos(store);
+      const waiting = await waitingHellos(store, { onStep: isProjectTide(ctx, store, tide) ? onStep : null });
+      if (isProjectTide(ctx, store, tide)) { junk.push(...(waiting.junkPaths ?? [])); arriving.push(...(waiting.arriving ?? []).filter((x) => !arriving.some((y) => y.name === x.name))); } // what came, seen: unchecked hellos and hellos on their way (a spare tide holds the same: once)
       const taken = isProjectTide(ctx, store, tide) ? [] // the project's tide keeps its signer: an account is made there
         : await signerLook({ store, description: ctx.s.open.get(n)?.description, waiting, welcome: (helloPath) => welcome(ctx, { n, helloPath, store }) }).catch(() => []); // a group's swarm (26.11.): touches published, who is within by its rule welcomed without a tap
       const mirrored = (p) => isProjectTide(ctx, store, tide) && out.some((o) => o.helloPath === p && isProjectTide(ctx, o.store, tide)); // the same hello in a spare tide (mirror.js): once
@@ -300,6 +302,8 @@ export async function hellosToWelcome(ctx) {
       await groupUpkeep(store);
     } catch { /* not reachable now */ }
   }
+  Object.defineProperty(out, 'junk', { value: [...new Set(junk)] });
+  Object.defineProperty(out, 'arriving', { value: arriving });
   return out;
 }
 
@@ -358,30 +362,39 @@ export async function welcome(ctx, { n, helloPath, store = null }, { into } = {}
   const g = groupOf(ctx, sp.entry.label);
   const sharingPoints = g ? [g.read, g.drop].map((x) => ({ label: x.label, path: ctx.s.entries[x.n - 1].path, id: null })) : [];
   if (ctx.moon) { // the moon app (14.11.): an own account for the person (QUOTA), its app password ambered into the answer
+    // the moon sees it go (17.12., user: „die Bestätigung mit eigenem Konto anlegen und Rückgabe an die Person … visuell erkennbar: das in
+    // Arbeit und das fertig“): the join pile fills – the checks first (four of ten), then account, folder, password, answer
+    const at = (f) => work.set('pile:join', 'welcome', f), inner = (k, of) => at(0.4 + (0.6 * k) / Math.max(1, of));
+    at(0);
     if (!(await trustedHere(ctx, sp.store))) { // her device would refuse the answer: no account made for nothing (21.11.)
       debugNote({ method: 'join', where: 'welcome', error: `this device ${ctx.device} is not the project's signer`, ms: 0 });
+      work.fail('pile:join', 'welcome'); // grey and still: nothing was made
       return ctx.say(ctx.t('tide.notSigner'));
     }
+    at(0.1);
     await describeJoin(sp.store); // the signer's keys readable through the tide
+    at(0.2);
     await nameThisMoon(ctx, sp.store).catch((err) => debugNote({ method: 'join', where: 'moon viewKnot', error: String(err?.message ?? err).slice(0, 200), ms: 0 })); // and its view knot (30.11.): whoever consents with an ambered sharing point gives it her key
     const hello = readHello(new TextDecoder().decode(await sp.store.read(helloPath))), asker = hello.person;
+    at(0.3);
     const known = into !== undefined ? into : await knownFolder(sp.store, asker.label, asker.id); // the moon's choice in the single view (16.11.), else her ID (paper); her account, a new app password
     choices.set(helloPath, into); // join ↑ and the upkeep follow the same choice
     const user = known ? userOf(known) : asker.id.toLowerCase();
     await welcomeBack(ctx.moon, user, hello.device?.id ?? null, { gateway: await locateIn(ctx, ctx.project)(user).catch(() => null) }).catch(() => {}); // object storage: her account awake, this device counts (again)
+    at(0.4);
     if (!ctx.moon.server || (ctx.tidesThere ?? [ctx.tideThere]).includes(sp.store)) { // the object storage alone (27.11.): no Nextcloud account – her folder there and a grant for this device
       const gateway = (known ? await locateIn(ctx, ctx.project)(user).catch(() => null) : null) ?? sp.store?.gateway ?? ctx.gateway; // a known person's new device: her bucket; someone new: the bucket of the tide she came through (29.11.)
-      await welcomeThere({ tide: sp.store, helloPath, signer: await signerOf(ctx), gateway, user: known ? user : null, also: sharingPoints, whole: (await wholeHere(ctx))?.grant ?? null, key: known ? await herKey(ctx, user) : null });
+      await welcomeThere({ tide: sp.store, helloPath, signer: await signerOf(ctx), gateway, user: known ? user : null, also: sharingPoints, whole: (await wholeHere(ctx))?.grant ?? null, key: known ? await herKey(ctx, user) : null, onStep: inner });
       return ctx.say(`${ctx.t('share')} → ${/@\(([^)]*)\)/.exec(helloPath)?.[1] ?? ''}`);
     }
     // a hello through the Nextcloud tide makes a Nextcloud account – and nothing in a bucket (28.11., user: one person, one location;
     // to a bucket later only by a move, project.json "accounts", 8-join/move.js)
-    if (known) await welcomeDevice({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), also: sharingPoints, user: userOf(known), key: await herKey(ctx, userOf(known)) });
-    else await welcomeWithAccount({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), also: sharingPoints, quota: ctx.quota ?? QUOTA, atlas: ctx.atlasUser, group: ctx.group })
+    if (known) await welcomeDevice({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), also: sharingPoints, user: userOf(known), key: await herKey(ctx, userOf(known)), onStep: inner });
+    else await welcomeWithAccount({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), also: sharingPoints, quota: ctx.quota ?? QUOTA, atlas: ctx.atlasUser, group: ctx.group, onStep: inner })
       .catch(async (e) => { // the account is there already (welcomed once, sent back from join): only a new device app password
         const { person } = readHello(new TextDecoder().decode(await sp.store.read(helloPath)));
         if (!/exist/i.test(e.message)) throw e;
-        return welcomeDevice({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), also: sharingPoints, user: person.id.toLowerCase() });
+        return welcomeDevice({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), also: sharingPoints, user: person.id.toLowerCase(), onStep: inner });
       });
   } else if (sharingPoints.length) {
     const here = sp.spec?.kind === 'gateway' ? { gateway: { grants: await ownerChainFor(ctx, sp.entry.path) } } : {}; // object storage: her own grant, chained to mine (own folder or Groups)
