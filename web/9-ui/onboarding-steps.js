@@ -64,34 +64,43 @@ export function onboardingSeries({ name = '', dropped = false, nameSign = false,
  * the password gestures still to come: the two drawn words and, once it is being typed, one's own. What is taken is
  * unchanged (onboardingSeries: one take per word); this is only how the row looks. Colours as later: the take now full,
  * the next lighter, the ones after lighter still; the name, once its sign is taken, as what holds for all (sticky).
- * o: the onboarding state · live: what is being typed now ('' = nothing) · slot: 'name' | 'own' | null → row (chips.js)
+ * o: the onboarding state · live: what is being typed now ('' = nothing) · slot: 'name' | 'own' | null · caret: where the
+ * caret stands in what is typed (letters before it) while the keyboard is open, else null → row (chips.js)
+ * 18.12. (user: „der Marker ist hinter der schachtelung statt in dem grünen Feld“): the caret stands in the green field
+ * itself – in the empty chip before the first letter, between the letters after it – never behind the nest.
  */
-export function onboardingRow(o, live = '', slot = null) {
-  const name = slot === 'name' && live ? live : o.name, own = slot === 'own' && live ? live : o.own ?? '';
-  if (!name && !o.nameSign) return [];
+export function onboardingRow(o, live = '', slot = null, caret = null) {
+  const writing = slot && caret != null, name = slot === 'name' && (live || writing) ? live : o.name, own = slot === 'own' && (live || writing) ? live : o.own ?? '';
+  if (!name && !o.nameSign && !(writing && o.name)) return []; // the first name: only the chip in the window holds the caret · a name emptied while it is written on: its empty chip heads the nest
   // 02.12. (user: „der Name soll nicht die Farbe ändern … als Schachtelung dauerhaft davor stehen bleiben, auch bei den
   // Passwortgesten – jetzt ist er mal da und mal weg“ · „das freie Feld taucht random auf“): the name always heads the
   // nest in one colour; the nest stays until the end – what is still to take, then one's own word, or its empty chip
   // (FREE, dashed, breathing) from the start, not only while the keyboard is open; all taken = all three, in the name's colour
   const preset = (o.words ?? []).slice(0, PASSWORD_PARTS.length - 1), g = o.nameSign ? o.gestures ?? 0 : 0, all = g >= PASSWORD_PARTS.length;
   const rest = all ? [...preset, own].filter(Boolean) : [...preset.slice(g), own || FREE];
-  const row = seriesRow(fromField(`${name || 'Name'} (${rest.join(' ')})`));
+  const row = seriesRow(fromField(`${name || (writing ? FREE : 'Name')} (${rest.join(' ')})`));
   const TONE = ['now', 'next', 'later'], first = o.nameSign ? 0 : 1; // before the name sign the name sign itself is the take now
+  const at = (w, inSlot) => (writing && inSlot ? { caret: Math.max(0, Math.min(String(w.text).length, caret)) } : {}); // the caret, in the word being typed
+  const word = (w, tone, inSlot) => (w.text === FREE ? { text: '', tone, wait: true, ...at({ text: '' }, inSlot) } : { ...w, tone, ...at(w, inSlot) });
   const walk = (node) => {
-    if (node.bubble) return { ...node, keep: true, head: node.head.map((w) => ({ ...w, tone: 'sticky' })), children: node.children.map(walk) }; // keep: the nest stays drawn even when only the take now is in it
+    if (node.bubble) return { ...node, keep: true, head: node.head.map((w) => word(w, 'sticky', slot === 'name')), children: node.children.map(walk) }; // keep: the nest stays drawn even when only the take now is in it
     const i = (node.i ?? 0) + first, tone = all ? 'sticky' : TONE[Math.min(i, 2)];
-    const free = node.words.some((w) => w.text === FREE);
-    return { ...node, i, tone, ...(free || all ? { keep: true } : {}), words: node.words.map((w) => (w.text === FREE ? { text: '', tone, wait: true } : { ...w, tone })) }; // i: which take it is, counted from the take now (0)
+    const free = node.words.some((w) => w.text === FREE), mine = slot === 'own' && !all && node.words.some((w) => w.text === FREE || w.text === own);
+    return { ...node, i, tone, ...(free || all ? { keep: true } : {}), words: node.words.map((w) => word(w, tone, mine)) }; // i: which take it is, counted from the take now (0)
   };
   return row.map(walk);
 }
 const FREE = '＿'; // stands for one's own word while it is not typed (only inside onboardingRow)
 
-/** The green point typed into while onboarding: the name (while there is no name sign) or one's own password word. */
+/**
+ * The green point typed into while onboarding: the name (while there is no name sign) or one's own password word – also
+ * after it was written, until its take is kept (18.12., user: „Möchte auch nachdem ich etwas geschrieben habe erneut in das
+ * Feld tippen können“): tapped again, the word is in the field and written on where the finger came down.
+ */
 export function typingSlot(o) {
   if (!o?.on) return null;
   if (!o.nameSign) return 'name';
-  return o.gestures === PASSWORD_PARTS.length - 1 && !o.ownTyped ? 'own' : null;
+  return o.gestures === PASSWORD_PARTS.length - 1 ? 'own' : null;
 }
 
 /**

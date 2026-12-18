@@ -40,8 +40,12 @@ export const LADDERS = { date: ['decade', 'year', 'month', 'day', 'hour', 'minut
 export const RANGE = Object.freeze({ ranges: 9, range: 3 });
 /** Where a sense squeezed for the first time begins (13.12.): the step everybody knows. */
 export const START = Object.freeze({ date: 'year', initial: 'letter' });
-/** Where a sense stands that joins the lagoon as its second, third or fourth (openRail, 13.12.). */
-export const JOINS = Object.freeze({ date: 'day', initial: 'word' });
+/**
+ * Where a sense stands that joins the lagoon as its second, third or fourth (openRail, 13.12.): the day; the letters
+ * with all of A to Z, one under the other (18.12., user: „Wenn möglich die Leiste wie Context beginnt alle Buchstaben
+ * untereinander“ – before: the leading word, the rail full of words, written over one another).
+ */
+export const JOINS = Object.freeze({ date: 'day', initial: 'letter' });
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 /** The run a letter lies in: 'Ä' → 'A–C' at 3; '#' (a digit) stays '#'; a letter beyond A–Z stays itself. */
 export function rangeOf(letter, size) {

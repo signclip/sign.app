@@ -196,6 +196,13 @@ export function duneNear(entries, chosen, middleOf = () => null) {
 
 /** Px at k = 1: the row of the four senses at the top (quick), the gap at the other edges (side) and how much of its edge each open rail takes. */
 export const RAIL = Object.freeze({ quick: 34, side: 8, initial: 26, date: 26, duneShare: 0.42, duneMin: 110, cardsMin: 96, who: 34 }); // who: its sign is the button (28.11.); its rail lies at the lagoon's lower edge, over the button, while something is chosen there (18.12.)
+/**
+ * The letters' and the date's rail (18.12., user: „Am iPad … oben ein leicht transparenter Rand an Leiste wie diffuser Übergang“ ·
+ * „Leisten so weit wie geht an Rand“): exactly as wide as their sign – 30 CSS px and the rail's edge of 1.5 px each side, on
+ * every screen – so the sign is the rail's rounded top and nothing pale lies round it (before: 26 px × k, on an iPad 40 px
+ * round a 30 px sign, on a phone narrower than it); they stand RAIL_EDGE × k from the screen's edge, past the lagoon's margin.
+ */
+export const RAIL_W = 33, RAIL_EDGE = 4;
 
 /**
  * Where Similar's parts lie. At the top one row with the four senses (27.11., user: "Metadaten-Auswahl als
@@ -211,7 +218,8 @@ export const RAIL = Object.freeze({ quick: 34, side: 8, initial: 26, date: 26, d
  */
 export function lagoonParts(box, open = null, k = 1, bottom = null, who = false) {
   const q = RAIL.quick * k, g = RAIL.side * k, pad = 6 * k, list = (Array.isArray(open) ? open : [open]).filter(Boolean); // several rails at once (28.11., user): each keeps its own edge
-  const quick = { x: box.x + 6 * k, y: box.y + 3 * k, w: box.w - 12 * k, h: q - 6 * k }; // 28 px high, 3 px above and below; letters at its left end, the date at its right end (27.11.)
+  const out = Math.max(0, box.x - RAIL_EDGE * k), signL = box.x - out + RAIL_W / 2, signR = box.x + box.w + out - RAIL_W / 2; // where the letters' and the date's signs stand, open or shut: their rails at the screen's edge (18.12.)
+  const quick = { x: signL - 15, y: box.y + 3 * k, w: signR - signL + 30, h: q - 6 * k }; // 28 px high, 3 px above and below; letters at its left end, the date at its right end (27.11.) – each sign (30 px) over its rail
   const inner = { x: box.x + g, y: box.y + q, w: box.w - 2 * g, h: box.h - q - g }, rails = {};
   // the letters and the date (30.11., user: „in dem Icon, das ich antippe, direkt der Pfeil und darunter alle Buchstaben
   // · bei Datum dasselbe · die Karte dazwischen · die Leisten bis ganz nach unten“ – and then: „bleibt über dem Pfeil noch
@@ -220,10 +228,10 @@ export function lagoonParts(box, open = null, k = 1, bottom = null, who = false)
   // over the take window's edge; the map lies between them, its arrow right under ◎ (dune.mid: the sign's middle)
   // (30.11., then: „achte auf Zentrierung · kann der Pfeil und das Symbol direkt zusammen mit einem Hintergrund“): the
   // rail holds its sign at its top, the arrow under it, one background – centred on where the sign stands in the row
-  const top = quick.y - 2 * k, down = box.y + box.h, sign = 15 * k; // 06.12. (user: „soll unten das takefenster genauso groß bleiben“): the rails end with the lagoon, above the take // the sign: 30 px round, its middle 15 px in from the row's end · down: where they end with the keyboard open (layout.js takeLayout bottom, 02.12.), at least 120 px long
+  const top = quick.y - 2 * k, down = box.y + box.h; // 06.12. (user: „soll unten das takefenster genauso groß bleiben“): the rails end with the lagoon, above the take // the sign: 30 px round, its middle 15 px in from the row's end · down: where they end with the keyboard open (layout.js takeLayout bottom, 02.12.), at least 120 px long
   const left = list.includes('initial'), right = list.includes('date');
-  if (left) rails.initial = { x: quick.x + sign - (RAIL.initial * k) / 2, y: top, w: RAIL.initial * k, h: down - top, mid: quick.x + sign };
-  if (right) rails.date = { x: quick.x + quick.w - sign - (RAIL.date * k) / 2, y: top, w: RAIL.date * k, h: down - top, mid: quick.x + quick.w - sign };
+  if (left) rails.initial = { x: signL - RAIL_W / 2, y: top, w: RAIL_W, h: down - top, mid: signL };
+  if (right) rails.date = { x: signR - RAIL_W / 2, y: top, w: RAIL_W, h: down - top, mid: signR };
   const x0 = left ? rails.initial.x + rails.initial.w + pad : box.x + g, x1 = right ? rails.date.x - pad : box.x + box.w - g;
   if (list.includes('dune')) { // the map: 42 % of the lagoon, at least 110 px, but the cards keep 96 px
     const free = box.h - q - g - pad;

@@ -442,7 +442,11 @@ export async function joinProject(ctx, project, { reachable = tideAnswers, memor
     const answer = await reachable(d); // true · 'password' · false (a tide may be gone: revoked, moved)
     if (answer) { tide = d; locked = answer === 'password'; break; }
   }
-  if (!tide) { report(`join: tide does not answer (${tides.length})`); return false; } // 16.11.: said, no longer silent
+  if (!tide) { // 16.11.: said, no longer silent · 18.12. (user: „Es steht Tide does Not answer“): said in the app's language, with why
+    const why = reachable.why ?? 'error';
+    report(ctx.t?.(why === 'error' ? 'menu.noTide' : `menu.tide.${why}`) ?? `join: tide does not answer (${tides.length})`);
+    return false;
+  }
   const path = (url) => readPaste(url)?.path ?? url; // /s/<token> → its WebDAV path
   const readId = newSource(), dropId = newSource();
   for (const [id, url] of [[readId, tide.read], [dropId, tide.drop]]) { const grant = readPaste(url)?.grant; if (grant) await ctx.keychain.set(id, grant); } // a tide in the object storage: its two grants (read join/, add to hello/)
@@ -463,18 +467,33 @@ export async function helloToTide(ctx, label) {
   return joins.get(label);
 }
 
-/** Does a tide answer? → true · 'password' (it asks for one: 401) · false (revoked or moved). */
+/**
+ * Does a tide answer? → true · 'password' (it asks for one: 401) · false. Why not stands in tideAnswers.why (18.12.):
+ * 'gone' (404, 410: the link revoked or moved) · 'offline' (the device has no network) · 'browser' (the web app: the
+ * browser stopped the request before any answer – a Nextcloud without CORS for this page; the APK asks directly) · 'error'.
+ */
 async function tideAnswers(tide) {
+  tideAnswers.why = null;
   try {
     const p = readPaste(tide.read);
     const { store } = p?.kind === 'gateway' ? connect(p, { secret: p.grant, lineKnot }) : connect(p, {}); // object storage: the tide's read grant, asked with this device's line knot
     await store.list('');
     return true;
   } catch (err) {
-    if (/: 401\b/.test(String(err.message))) return 'password';
-    debugNote({ method: 'tide', where: 'read link', error: String(err?.message ?? err).slice(0, 300), ms: 0 }); // 16.11.: why, in sign-debug.txt (CORS in the browser shows here)
+    const text = String(err?.message ?? err);
+    if (/: 401\b/.test(text)) return 'password';
+    debugNote({ method: 'tide', where: 'read link', error: text.slice(0, 300), ms: 0 }); // 16.11.: why, in sign-debug.txt (CORS in the browser shows here)
+    tideAnswers.why = silenceOf(err);
     return false;
   }
+}
+/** Why a request came back without an answer (18.12.): 'gone' · 'offline' · 'browser' · 'error'. */
+export function silenceOf(err, { online = globalThis.navigator?.onLine, native = Boolean(globalThis.Capacitor?.isNativePlatform?.()) } = {}) {
+  const text = String(err?.message ?? err ?? '');
+  if (/: (404|410)\b/.test(text)) return 'gone';
+  if (online === false) return 'offline';
+  if (err?.name === 'TypeError' || /Failed to fetch|Load failed|NetworkError|network error/i.test(text)) return native ? 'offline' : 'browser'; // no answer at all: in a browser that is CORS (the page may not ask that server), in the app the network
+  return 'error';
 }
 
 /** A group's drop link, opened for writing: it only takes wavelets in and may refuse to be looked at (403), so it is not probed (14.11.). */

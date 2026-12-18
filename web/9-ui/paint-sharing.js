@@ -26,6 +26,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const f1 = (n) => Number(n).toFixed(1);
 const cut = (s, n = 12) => (String(s ?? '').length > n ? `${String(s).slice(0, n - 1)}…` : String(s ?? ''));
 const GLYPH = { save: '⤓', print: '⎙', mail: '✉', more: '⋯', messenger: '◍', bluetooth: 'ᛒ', nearby: '⌁' };
+/** The download's sign (18.12., user: „schönes Icon“): an arrow down into an open tray, drawn in the line of the app. */
+export const SAVE_SIGN = '<svg class="save-sign" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 15.5v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-2.5"/></svg>';
 
 /** The tide card (the project's hello) and its look. */
 export function tideOf(snap) {
@@ -39,7 +41,7 @@ export function tideOf(snap) {
 /** Everything of the menu: { html, svg, layout }. snap: engine snapshot · size { w, h } · drag: { from, x, y } while carrying */
 /** The clipboard's sign (10.12., Material „content_paste“, abstract): a board with its clip – copy first, then +. */
 export const CLIP_SIGN = '<svg class="clip-sign" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3h-4.2C14.4 1.8 13.3 1 12 1s-2.4.8-2.8 2H5c-1.1 0-2 .9-2 2v15c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 17H5V5h2v3h10V5h2v15z"/></svg>';
-export function sharingView(snap, size, { drag = null, rise = false, quick = null, work = null } = {}) { // quick (08.12., user: „Das Icon für die map und insgesamt alle Metadatenauswahlen soll immer gleich positioniert sein“): { box, html } – the row of the senses where it stands in Similar
+export function sharingView(snap, size, { drag = null, rise = false, quick = null, work = null, sheet = Boolean(globalThis.navigator?.share), saveLabel = 'Download', sides = null } = {}) { // sides (18.12.): { left, right } – where open rails stand over the menu // quick (08.12., user: „Das Icon für die map und insgesamt alle Metadatenauswahlen soll immer gleich positioniert sein“): { box, html } – the row of the senses where it stands in Similar
   const tide = tideOf(snap);
   const hiddenTide = tide.card && ['offer', 'sending', 'sent', 'accepted', 'loading'].includes(tide.look);
   const mark = (role) => `${snap.pulse === role ? ' breathe' : ''}${snap.flash === role ? ' flash' : ''}${snap.shake === role ? ' shake' : ''}${snap.fresh?.has?.(role) ? ' appear' : ''}`;
@@ -59,12 +61,12 @@ export function sharingView(snap, size, { drag = null, rise = false, quick = nul
   const piles = snap.hellos?.length && !snap.browse && !snap.swarm ? Object.fromEntries(snap.hellos.map((p) => [p.pile, p.count ?? 0])) : null;
   const native = picks ? [] // choosing who: nothing goes out, no row
     : snap.apps?.length ? snap.apps.slice(0, 5).map((a, i) => ({ id: a.glyph ?? (/mail|gm/i.test(a.pkg ?? '') ? 'mail' : /bluetooth/.test(a.pkg ?? '') ? 'bluetooth' : 'messenger'), label: a.label ?? a.glyph, i, role: `app:${i}` }))
-    : [{ id: 'save', role: 'web:save' }, { id: 'more', role: 'out:system' }]; // the web: save as download, the system's share sheet
-  const L = menuLayout({ accounts, cards, piles, native: snap.apps?.length ? [] : native, join: tide.look }, size, { under: quick ? quick.box.y + quick.box.h : 0 });
+    : [{ id: 'save', role: 'web:save', wide: true }, ...(sheet ? [{ id: 'more', role: 'out:system' }] : [])]; // the web: no row of apps (18.12., user: „dann Download in der Mitte … als etwas breiterer Button“) – the download centred at the bottom, the system's share sheet beside it where the browser has one
+  const L = menuLayout({ accounts, cards, piles, native: snap.apps?.length ? [] : native, join: tide.look }, size, { under: quick ? quick.box.y + quick.box.h : 0, left: sides?.left ?? 0, right: sides?.right ?? 0 });
   const html = [], svg = [];
   if (quick) html.push(quick.html);
   for (const a of L.accounts) html.push(`<span class="acc${a.square ? ' square' : ''}${a.current ? ' current' : ''}${a.joined === 'waiting' ? ' waiting' : ''}${mark(a.roleKey)}" data-role="${a.roleKey}" style="left:${f1(a.x - a.s / 2)}px;top:${f1(a.y - a.s / 2)}px;width:${f1(a.s)}px;height:${f1(a.s)}px">${esc(String(a.label ?? '?').charAt(0).toUpperCase())}${a.count ? `<sup>${Number(a.count)}</sup>` : ''}</span>`);
-  html.push(`<span class="plus${snap.clip === 'ready' ? ' ready' : ''}${snap.clipHint ? ' clip-hint' : ''}${mark('add:new')}" data-role="add:new" style="left:${f1(L.plus.x - L.plus.s / 2)}px;top:${f1(L.plus.y - L.plus.s / 2)}px;width:${f1(L.plus.s)}px;height:${f1(L.plus.s)}px">${snap.clipHint ? CLIP_SIGN : '+'}</span>`); // nothing on the clipboard (10.12.): its sign for a moment
+  html.push(`<span class="plus${snap.clip === 'ready' ? ' ready' : ''}${snap.clipHint ? ' clip-hint' : ''}${mark('add:new')}" data-role="add:new" style="left:${f1(L.plus.x - L.plus.s / 2)}px;top:${f1(L.plus.y - L.plus.s / 2)}px;width:${f1(L.plus.s)}px;height:${f1(L.plus.s)}px">${snap.clipHint || snap.clip === 'ready' ? CLIP_SIGN : '+'}</span>`); // nothing on the clipboard (10.12.): its sign for a moment · something on it the + can take: the clipboard's sign (18.12., user: „Konsistenz … statt plus anderes Icon“ – held, a field takes the clipboard too)
   const d = L.device;
   // my own (05.12., user): one circle with my name – carried = from now on, held and carried = all stored too; ↑ away from hello = the paper rises
   html.push(`<span class="bubble-acc self${chosen('own')}${mark('sp:0')}${rise ? ' rise' : ''}${snap.ownDue && snap.pulse !== 'sp:0' ? ' breathe' : ''}" data-role="sp:0" style="left:${f1(d.front.x - d.front.r)}px;top:${f1(d.front.y - d.front.r)}px;width:${f1(2 * d.front.r)}px;height:${f1(2 * d.front.r)}px">${esc(cut(self.label, 9))}</span>`);
@@ -99,7 +101,9 @@ export function sharingView(snap, size, { drag = null, rise = false, quick = nul
     for (const to of t.copyTo ?? []) { const o = L.cards.find((x) => x.n === to); if (o) svg.push(`<path class="flow new" d="${bridge(c, { x: o.x + o.s / 2, y: o.y + o.s / 2 })}"/>`); }
   }
   if (snap.swarm) { const v = swarmView(snap.swarm, size); html.push(v.html); svg.push(v.svg); }
-  for (const n of L.native) html.push(`<span class="native" data-role="${n.role}" style="left:${f1(n.x)}px;top:${f1(n.y)}px;width:${f1(n.s)}px;height:${f1(n.s)}px">${GLYPH[n.id] ?? esc(String(n.label ?? '').charAt(0))}</span>`);
+  for (const n of L.native) html.push(n.wide
+    ? `<span class="native wide" data-role="${n.role}" style="left:${f1(n.x)}px;top:${f1(n.y)}px;width:${f1(n.w)}px;height:${f1(n.s)}px">${SAVE_SIGN}<b>${esc(saveLabel)}</b></span>`
+    : `<span class="native" data-role="${n.role}" style="left:${f1(n.x)}px;top:${f1(n.y)}px;width:${f1(n.s)}px;height:${f1(n.s)}px">${GLYPH[n.id] ?? esc(String(n.label ?? '').charAt(0))}</span>`);
   if (snap.apps?.length) html.push(appRow(snap.apps, L.k)); // the native app: every app that takes a share, side by side, sliding (as until 16.11.)
   if (snap.confirm) html.push(confirmHtml(snap.confirm, size, L.k));
   if (snap.note) html.push(`<div class="menu-note" data-role="note">${esc(snap.note)}</div>`);

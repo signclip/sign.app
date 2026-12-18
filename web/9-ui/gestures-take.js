@@ -70,6 +70,7 @@ import { SECTORS, READY, wideOpen, stepRange } from './similar-range.js';
 import { insertGesture, fromField, contextTree, leadOf } from '../1-model/context.js';
 import { removeBefore, nestBetween, closeAt, unwrapAt, appendWord, toFront, takeOut, openAt, pickUp } from '../1-model/context-edit.js';
 import { typingSlot } from './onboarding-steps.js';
+import { clipboard } from './share-add.js';
 import { PASSWORD_PARTS } from '../8-join/flow.js';
 import { flipPicture, focusAt, mainLens } from './camera.js';
 import { BOW } from './paint.js';
@@ -119,6 +120,8 @@ export function gesturesOf(A) {
     return r;
   }
   function route(ev, e) {
+    if (A.data.landsHeld && ev.type !== 'hold') { A.data.landsHeld = null; A.paint(); if (ev.type === 'release') return null; } // a piece's name goes with the finger (18.12.)
+    if (ev.type === 'hold' && (ev.role ?? '').startsWith('lands:')) { const x = ev.role.slice(6); A.data.landsHeld = x.slice(x.indexOf(':') + 1); navigator.vibrate?.(6); return A.paint(); } // held: its name over it, outside the window
     if (/^(direct|dword|dsign):/.test(ev.role ?? '')) return A.direct?.gesture(ev) ?? null; // a bubble of a direct connection at the top, or one of her words (30.11.)
     if (shutByPinch) { if (ev.type === 'pinch') { if (ev.phase === 'end') shutByPinch = false; return null; } shutByPinch = false; } // the rest of the squeeze that closed the menu zooms nothing behind it
     if (A.st.full && A.L?.lines && !A.st.share) return lines(ev); // the clip's lines over the whole screen (15.12.): every touch is theirs – until who opens out of their button, then the menu's
@@ -130,7 +133,15 @@ export function gesturesOf(A) {
     if (ev.type === 'pinch') { const side = fullEdge(ev); if (side !== undefined) return side; } // the large map: spread at its left or right edge = the letters' or the date's rail (06.12.)
     if (ev.type === 'pinch') { const done = mapPinch(ev); if (done !== undefined) return done; } // two fingers on a map: it moves and grows (30.11.)
     // held on ◎ = the map large, as on A and ◷ (01.12., user: „konsistente UI“); the own position shows by itself, no switch on the map (02.12.)
-    if (ev.role === 'map:write') { if (ev.type === 'tap') { const el = document.elementFromPoint(ev.x, ev.y)?.closest?.('.map-write'); el?.focus(); } return null; } // the line under the map: the phone's keyboard (30.11.)
+    if (ev.role === 'map:write') { // the line under the map: the phone's keyboard (30.11.) – it lies right above it while written (app.js liftField, 18.12.)
+      const el = document.elementFromPoint(ev.x, ev.y)?.closest?.('.map-write');
+      if (ev.type === 'tap') el?.focus({ preventScroll: true });
+      if (ev.type === 'hold' && el) { // held (18.12., user: „Geste lange halten fügt aus Zwischenablage ein“ – as + held in the sharing menu): what is on the clipboard goes into it, the keyboard comes to finish it
+        navigator.vibrate?.(8);
+        clipboard().then((text) => { const v = String(text ?? '').trim(); if (v) { el.value = v; el.setSelectionRange?.(v.length, v.length); } el.focus({ preventScroll: true }); }, () => el.focus({ preventScroll: true }));
+      }
+      return null;
+    }
     if (ev.type === 'hold' && onMapRole(ev.role) && (A.st.filters.full === 'dune' || ev.role !== 'over')) { areaStroke = strokeOn(ev); if (areaStroke) { navigator.vibrate?.(8); areaStroke.wave = waveHere(ev, areaStroke.el, 'out'); return null; } } // held on the map: a finger drawn from here marks areas (02.12.); held on a chosen area: the rings of nearness run out (06.12.)
     if (areaStroke && ev.type === 'drag') { if (!areaStroke.moved) { areaStroke.moved = true; if (areaStroke.wave) stopWave(); markArea(areaStroke.at); } return markArea(ev); }
     if (areaStroke && (ev.type === 'release' || ev.type === 'drag-end' || ev.type === 'swipe')) { // let go: held still = the map fitted again (30.11.), after the rings: they run back in (06.12.) · held and drawn = what was marked counts (it ends as a move since 17.12., swipe.js)
@@ -1520,6 +1531,13 @@ export function gesturesOf(A) {
     if (!ev || !word || !globalThis.document) return word?.length ?? 0;
     const pos = document.caretPositionFromPoint?.(ev.x, ev.y), range = pos ? null : document.caretRangeFromPoint?.(ev.x, ev.y);
     const node = pos?.offsetNode ?? range?.startContainer, at = pos?.offset ?? range?.startOffset;
+    const chip = node?.nodeType === 3 ? node.parentElement?.closest?.('.chip') : null; // the letters of a chip with the caret among them lie in two pieces (18.12.): counted from the chip's start
+    if (chip && Number.isFinite(at)) {
+      let before = 0;
+      for (const n of chip.childNodes) { if (n === node) break; before += n.textContent?.length ?? 0; }
+      const all = chip.textContent ?? '', j = all.indexOf(word);
+      if (j >= 0 && before + at >= j && before + at <= j + word.length) return before + at - j;
+    }
     const text = node?.nodeType === 3 ? node.textContent ?? '' : '';
     const i = text.indexOf(word);
     return i >= 0 && Number.isFinite(at) && at >= i && at <= i + word.length ? at - i : word.length;
@@ -1533,6 +1551,12 @@ export function gesturesOf(A) {
   function openTyping(role, ev = null, at = undefined) {
     const o = A.st.onboard;
     A.data.openedAt = performance.now(); // a blur within FRESH_MS of this is the browser's, not mine (app.js)
+    if (o.on && typingSlot(o) && A.st.typing) { // 18.12. (user: „Möchte auch nachdem ich etwas geschrieben habe erneut in das Feld tippen können“): a tap while the green field is written – the caret goes where the finger came down; nothing is taken over, the word stays in the field
+      const word = A.data.typing ?? say.value.replace(ZW, '');
+      if (document.activeElement !== say) { if (A.data.touching && A.ios) say.dataset.want = '1'; else say.focus({ preventScroll: true }); }
+      intoField(word, tapOffset(ev, word));
+      return A.paint();
+    }
     if (o.on && !o.dropped && !o.name) A.dispatch({ type: 'onboard', patch: { dropped: true } });
     if (A.st.typing && say.value.replace(ZW, '').trim()) commit(); // a second tap while writing: what is written stays where it was, the caret moves on
     const take = !live(A.st) && !o.on ? A.st.lines.at(-1)?.takes[A.st.at] : null; // an earlier take in the button: its own context is written (21.11.)
@@ -1603,8 +1627,9 @@ export function gesturesOf(A) {
   function commit() {
     const text = say.value.replace(ZW, '').trim();
     say.value = ZW; A.data.typing = '';
-    if (!text) return A.paint();
     const o = A.st.onboard;
+    if (!text && o.on && o.nameSign && o.gestures === PASSWORD_PARTS.length - 1 && o.own) { A.dispatch({ type: 'onboard', patch: { own: '', ownTyped: false } }); return A.syncOnboard(); } // one's own word written away to nothing: the free field again (18.12.)
+    if (!text) return A.paint();
     if (o.on && !o.nameSign) {
       pocket.set('sign.name', text);
       A.person.label = text;

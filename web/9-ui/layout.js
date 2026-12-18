@@ -71,14 +71,17 @@ export function similarShare(t) {
  * Leisten maximal so lang wie wenn die Tastatur ausgeklappt ist, darunter die Schachtelung für context in der vollen
  * Breite“; before, 30.11.: down to the screen's edge). The keyboard: as it is now, else as high as it was last seen
  * (size.keyboardSeen), else KEYBOARD_GUESS of the screen's height. Above it the row of the context (#row, look.css: 64 px
- * high, the full width): while typing its middle sits ROW_LIFT = 26 px above the keyboard (lift below), so it begins
- * 26 + 32 px above it; the rails end ROW_GAP = 4 px higher.
+ * high, the full width): while typing its chips (30 px) end CHIP_GAP above the keyboard – the room two chips of the row
+ * leave between them (18.12., user: „Den Abstand den die Chips zwischeneinander haben sollen sie auch nach unten zum
+ * Bildschirmrand haben“; before, 26 px from the row's middle: 11 px) – so its middle sits ROW_LIFT = 15 + 18 = 33 px above
+ * it; the rails end ROW_GAP = 4 px above the row. CSS px whatever k is, as the row and its chips.
  */
-export const KEYBOARD_GUESS = 0.4, ROW_HEIGHT = 64, ROW_LIFT = 26, ROW_GAP = 4; // a phone upright: 0.4 × 844 ≈ 338 px, iOS and Gboard ≈ 290–340 px with their suggestions
+export const CHIP_GAP = 18; // look.css #row: a chip's margin 2 px, the gap behind a take 14 px, the next chip's 2 px
+export const KEYBOARD_GUESS = 0.4, ROW_HEIGHT = 64, ROW_LIFT = 15 + CHIP_GAP, ROW_GAP = 4; // a phone upright: 0.4 × 844 ≈ 338 px, iOS and Gboard ≈ 290–340 px with their suggestions
 export function takeLayout(size, similar = 'closed', form = { round: 1, aspect: 1 }, picture = 1, full = similar === 'full' ? 1 : 0) {
   const L = takeLayoutOf(size, similar, form, picture, full), h = size.h ?? 0;
   const keyboard = size.keyboard || size.keyboardSeen || Math.round(KEYBOARD_GUESS * h);
-  return { ...L, bottom: h - keyboard - ROW_LIFT * (L.k ?? 1) - ROW_HEIGHT / 2 - ROW_GAP }; // #row is 64 CSS px whatever k is
+  return { ...L, bottom: h - keyboard - ROW_LIFT - ROW_HEIGHT / 2 - ROW_GAP }; // #row is 64 CSS px whatever k is
 }
 function takeLayoutOf(size, similar = 'closed', form = { round: 1, aspect: 1 }, picture = 1, full = similar === 'full' ? 1 : 0) {
   if (full > 0) return fullOf(size, similar === 'full' ? 'many' : similar, form, picture, Math.min(1, full));
@@ -146,13 +149,13 @@ function takeLayoutOf(size, similar = 'closed', form = { round: 1, aspect: 1 }, 
     cy = manyBase - below - ry0 * scale; // the window's lower edge where it is alone at the most (the row under it)
     if (single) singleBox = { x: single.cx - single.rx, y: single.cy - single.ry, w: 2 * single.rx, h: 2 * single.ry };
   }
-  if (keyboard && scale === 1) { // the keyboard is up (17.11.): the whole take stays in what is left, smaller if it must
-    const need = 2 * ry0 + 1.8 * ring + 64 * k, room2 = h - keyboard - 6 * k;
-    if (need > room2) scale = Math.max(0.4, (room2 - 64 * k) / (2 * ry0 + 1.8 * ring));
+  if (keyboard && scale === 1) { // the keyboard is up – 18.12. (user: „Das takefenster soll wenn möglich genauso groß bleiben wenn sich die Tastatur hochschiebt“): the take keeps its size and is pushed up as one, what does not fit goes over the top edge; only when not even the window's lower half with its row fits above the keyboard does it get smaller (before, 17.11.: smaller as soon as the button no longer fitted)
+    const under = 34 * k + ROW_LIFT, room2 = h - keyboard; // from the window's lower edge to the keyboard: the row's middle 34 px under it, then ROW_LIFT
+    if (ry0 + under > room2) scale = Math.max(0.4, (room2 - under) / ry0);
   }
   const s = scale || 1, rx = rx0 * scale, ry = ry0 * scale, n = exponent(form.round);
   const queueY0 = cy + ry + 34 * k;
-  const lift = keyboard ? Math.max(0, queueY0 + ROW_LIFT * k - (h - keyboard)) : 0; // the typing row sits right above the keyboard
+  const lift = keyboard ? Math.max(0, queueY0 + ROW_LIFT - (h - keyboard)) : 0; // the typing row sits right above the keyboard, its chips CHIP_GAP above it
   const F = { cx, cy: cy - lift, rx, ry, n };
   const lineOff = ring * 0.8 * s; // through the button: it overlaps the window a little (08.11.)
   const [bx, by] = edge(F, 0, lineOff);
@@ -330,7 +333,8 @@ export const isPoint = (kind) => POINT_KINDS.includes(kind ?? 'sharing');
  * Strands direkt am Take … für swarm und sharingpoint der liegt“): on the window's upper edge, which the strands leave
  * free (picture 220–300°, sound 60–140°, the button at 0°) – left of the button the sharing points it lands at, right of
  * it its swarm (a swarm, someone, a device). A piece each, the first nearest the button, as the strands divide theirs;
- * its name inside the window under it. who's rail over the button keeps the choice for similar – this is the take's own.
+ * its name shown while a finger holds the piece (paint.js landsSvg). who's rail over the button keeps the choice for
+ * similar – this is the take's own.
  * In:  F – a form (cx, cy, rx, ry, n: the window L, or the single view L.single) · { left: [items], right: [items] }
  *      item { key, label, kind } · k · off – as the strands (7 px) · free – degrees kept round 0° for the button
  * Out: [{ ...item, side, d, mid, bead: [x, y], lx, ly }]
