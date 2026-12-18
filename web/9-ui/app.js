@@ -29,7 +29,7 @@ import { deviceKeys } from './device-keys.js';
 import { keychain } from './keychain.js';
 import { installDebug, note as debugNote } from './debug.js';
 import { initial, next } from './take-state.js';
-import { takeLayout, markedButton, wideButton, lineSlots } from './layout.js';
+import { takeLayout, markedButton, wideButton, lineSlots, CHIP_GAP, KEYBOARD_GUESS } from './layout.js';
 import { linesLayout, linesSvg } from './lines-full.js';
 import { lineTake, takeAt } from './line-clip.js';
 import { outline } from './form.js';
@@ -284,8 +284,9 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   A.shake = (role) => { const el = document.querySelector(`[data-role="${role}"]`); el?.classList.add('shake'); setTimeout(() => el?.classList.remove('shake'), 400); navigator.vibrate?.([40, 40, 40]); };
   A.say = (text, ms = 2600) => { A.data.note = text; A.paint(); setTimeout(() => { if (A.data.note === text) { A.data.note = ''; A.paint(); } }, ms); };
   // Safari clears what a page keeps after 7 days without use; on the home screen it stays (17.12., TODO Take): said once, at a start in Safari on an iPhone or iPad
+  // 18.12. (user: „Der Hinweis zu Beginn umgeschrieben in Existenz … Separat was in Cloud gelegt ist mit etwas Ladezeit dauerhaft wiederzufinden · Eine App wird … Speicherung/Syncronisation in Dateisystem … Connectivitat zwischen Geräten · Echtzeit“): three sentences that say what is – 14 s to read
   const onIos = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), installed = navigator.standalone === true || Boolean(globalThis.matchMedia?.('(display-mode: standalone)')?.matches);
-  if (onIos && !installed && !globalThis.Capacitor?.isNativePlatform?.()) { const seen = new Set(read('sign.seen', [])); if (!seen.has('home')) { seen.add('home'); keep('sign.seen', [...seen]); setTimeout(() => A.say(t('homeHint'), 9000), 4000); } }
+  if (onIos && !installed && !globalThis.Capacitor?.isNativePlatform?.()) { const seen = new Set(read('sign.seen', [])); if (!seen.has('home')) { seen.add('home'); keep('sign.seen', [...seen]); setTimeout(() => A.say(t('homeHint'), 14000), 4000); } }
   A.keepSettings = () => keep('sign.settings', settings);
   /** This device's card held (06.12.): the picker – the folder chosen holds all my takes from now on, everything so far moves over in the background. */
   A.chooseOwn = async () => {
@@ -544,6 +545,12 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     return markT;
   }
   const graphLinks = graphLinksOf(A), vectorsAt = vectorCount(A); // for the graph (10.12., review: inside, where A is known)
+  /** Where the caret stands in what is typed: the letters before it – the field's mark (ZW) and leading spaces not counted (18.12.). */
+  function caretInSay() {
+    const f = $('#say'), raw = f.value.replace(ZW, ''), lead = raw.length - raw.trimStart().length;
+    const sel = document.activeElement === f && f.selectionStart != null ? f.selectionStart : Number(f.dataset.sel ?? f.value.length);
+    return Math.max(0, sel - (f.value.startsWith(ZW) ? 1 : 0) - lead);
+  }
   function paint() {
     const st0 = A.st;
     const fromWork = (c) => c && { ...c, from: c.from.map((t) => (t.kind === 'sharing' ? { ...t, work: `sp:${(A.sources ?? []).find((x) => x.name === t.label)?.id ?? t.label}`, found: (A.data.entries ?? []).filter((e) => (e.sharing ?? []).includes(t.label)).length } : t)) }; // a sharing point's segment fills while the index reads it, lit while cards come from it (18.12.)
@@ -601,7 +608,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
       const by = c.head?.['@'], on = c.head?.id?.q;
       return landsSides({ sharing: [...new Set([c.from?.store, ...at].filter(Boolean))], person: by && by !== A.person?.label ? by : null, device: on && on !== A.device?.id ? on : null }); // mine, from here: told by LocalStorage alone
     }
-    const takeData = { lands: landsOfTake(st), work: work.of, windowPath: A.data.windowPath ?? null, singlePath: A.data.singlePath ?? null, /* what a touch set going, where it goes on (bloom-work.js, 17.12.) */ composition, /* something chosen at who: the button's ring in sand (18.12.) */ clip, w: innerWidth, fan: A.data.fan, fanOff: A.data.fanOff, fanShift: A.data.fanShift, stackDrag: A.data.stackDrag, stackOrder: A.data.stackOrder, /* the stacked lines follow the finger and the rails (27.11.) */ playing: Boolean(A.player?.playing), thumbs: A.data.thumbs, thumbOf: A.thumbOf, buttonPic: A.data.buttonPic, cut: A.data.cut, cutRow: A.data.cutRow, rests: A.data.rests, lineShift: A.data.lineShift, split: A.data.split, calm: A.data.calm, timers: A.data.timers, flow: A.heard?.state, auto: A.settings.restartMs != null, autoWaits: A.settings.restartMs != null && Boolean(A.calm?.waiting), meter: A.settings.restartMs != null || A.settings.stillEndMs > 0, range: st.filters.range ?? {}, ranging: A.data.ranging, series: isLive(st) && !st.typing ? A.data.kindCounts?.series ?? 0 : 0, linesN: isLive(st) && !st.typing && st.rec === 'idle' ? st.lines.filter((l) => l.takes?.length).length : 0 };
+    const takeData = { lands: landsOfTake(st), landsHeld: A.data.landsHeld ?? null, work: work.of, windowPath: A.data.windowPath ?? null, singlePath: A.data.singlePath ?? null, /* what a touch set going, where it goes on (bloom-work.js, 17.12.) */ composition, /* something chosen at who: the button's ring in sand (18.12.) */ clip, w: innerWidth, fan: A.data.fan, fanOff: A.data.fanOff, fanShift: A.data.fanShift, stackDrag: A.data.stackDrag, stackOrder: A.data.stackOrder, /* the stacked lines follow the finger and the rails (27.11.) */ playing: Boolean(A.player?.playing), thumbs: A.data.thumbs, thumbOf: A.thumbOf, buttonPic: A.data.buttonPic, cut: A.data.cut, cutRow: A.data.cutRow, rests: A.data.rests, lineShift: A.data.lineShift, split: A.data.split, calm: A.data.calm, timers: A.data.timers, flow: A.heard?.state, auto: A.settings.restartMs != null, autoWaits: A.settings.restartMs != null && Boolean(A.calm?.waiting), meter: A.settings.restartMs != null || A.settings.stillEndMs > 0, range: st.filters.range ?? {}, ranging: A.data.ranging, series: isLive(st) && !st.typing ? A.data.kindCounts?.series ?? 0 : 0, linesN: isLive(st) && !st.typing && st.rec === 'idle' ? st.lines.filter((l) => l.takes?.length).length : 0 };
     const svg = (L.lines?.t >= 1 ? '' : takeSvg(st, L, takeData)) // grown whole, the frame covers the take: only the lines are drawn
       + (L.lines ? linesSvg(st, L, clip, { pill: wideButton(Lm, st.wide, clip, st.wideMs, st.wideZoom ?? 1), pic: A.thumbOf?.(clip) ?? null, thumbOf: A.thumbOf, rests: A.data.rests, cut: A.data.cut, cutRow: A.data.cutRow,
         takes: st.wideLine ? st.lines.at(-1).takes : null, duneName, dayLabel, playing: Boolean(A.player?.playing), filming: Boolean(A.data.filming), picAt: A.thumbOf?.(st.wideLine ? st.lines.at(-1).takes[takeAt(st.lines.at(-1), st.wideMs).i] ?? clip : clip) ?? null }) : '');
@@ -611,7 +618,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const earlier = !isLive(st) ? st.lines.at(-1)?.takes[st.at] : null; // an earlier take in the button: its own context, in the window and to change (21.11.)
     const edit = earlier && A.data.edit?.id === earlier.id ? A.data.edit : null;
     const ctx = earlier ? (edit?.text ?? earlier.context ?? '') : ob?.series ?? st.context;
-    const row = earlier ? (st.typing ? seriesRow(ctx, '').map(asNow) : []) : ob ? onboardingRow(st.onboard, st.typing ? (A.data.typing ?? '').trim() : '', ob.slot) : seriesRow(ctx, st.sticky); // onboarding (30.11.): the name with the password gestures nested behind it
+    const live = st.typing ? (A.data.typing ?? '').trim() : '', slotCaret = ob?.slot && st.typing ? caretInSay() : null; // onboarding's green field: where its caret stands among the letters (18.12.)
+    const row = earlier ? (st.typing ? seriesRow(ctx, '').map(asNow) : []) : ob ? onboardingRow(st.onboard, live, ob.slot, slotCaret) : seriesRow(ctx, st.sticky); // onboarding (30.11.): the name with the password gestures nested behind it
     const rp = $('#replay'), atMs = earlier && rp && !rp.paused ? rp.currentTime * 1000 : null;
     const heardWords = earlier ? takeWords(earlier.heard ?? '') : st.rec !== 'idle' ? (A.data.heardNow ?? []) : []; // from the sound: kept with the take, or read live while it runs (heard.js, 26.11.)
     const lead = ob && st.onboard.nameSign && st.onboard.name ? `${st.onboard.name} ${st.sticky ?? ''}`.trim() : st.sticky; // onboarding (06.12., user: „der Name … wird danach unten im Kontext strand nicht weiter angezeigt“): the name stays in front in the window too, as in the row – shown, the password gesture takes keep their own word
@@ -619,6 +627,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const typingNow = st.typing && !ob?.series && !earlier && String(A.data.typing ?? '').trim() ? typingTone(row, { caret: st.caret, join: Boolean(A.data.join) }) === 'now' : false; // the word being typed into the take now shows in the window at once, letter by letter (10.12.)
     if (typingNow) shownWords.push({ text: String(A.data.typing).trim(), tone: 'now', typing: true });
     if (ob?.slot && st.typing && !ob.series) shownWords.splice(0, shownWords.length, { text: '', tone: 'now', wait: true }); // onboarding (30.11., user: „direkt in grünem Chip schreiben“): tapped, the green chip in the window holds the caret until the first letter
+    else if (ob?.slot && st.typing) { const i = shownWords.findIndex((w) => w.text === live); if (i >= 0) shownWords[i] = { ...shownWords[i], caret: Math.min(live.length, slotCaret ?? live.length) }; } // then among its letters (18.12.)
     A.data.timedWords = shownWords.some((w) => w.from != null);
     const nowText = st.strands.x ? nowHtml(shownWords, L, ob?.green ?? [], { len: earlier?.ms ?? 0, atMs, owned: ob?.owned ?? [] }) : '';
     if ($('#now').dataset.html !== nowText) { $('#now').innerHTML = nowText; $('#now').dataset.html = nowText; } // written only when it changed: the button's arc repaints often (calm.js)
@@ -629,14 +638,14 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     rowEl.classList.toggle('gone', !st.strands.x || Boolean(L.lines)); // the lines fill the screen (15.12.): the context lies there as a row
     $('#now').classList.toggle('gone', Boolean(L.lines));
     const rowText = rowHtml(row, { waiting: false, // one's own word: its empty chip stands in the nest from the start (onboardingRow, 02.12.; before: only while the keyboard was open, outside the nest)
-      all: st.typing, on: st.typing && !ob?.series, caret: st.caret, typing: st.typing && !ob?.series ? A.data.typing : '', offers: ob?.green ?? [], owned: ob?.owned ?? [], open: A.data.open ?? undefined, join: Boolean(A.data.join), known: A.index ? (w) => A.index.tables.context.has(w.normalize('NFC').toLowerCase()) : null });
+      all: st.typing, on: st.typing && !ob?.slot, caret: st.caret, typing: st.typing && !ob?.slot ? A.data.typing : '', offers: ob?.green ?? [], owned: ob?.owned ?? [], open: A.data.open ?? undefined, join: Boolean(A.data.join), known: A.index ? (w) => A.index.tables.context.has(w.normalize('NFC').toLowerCase()) : null });
     const nTemplates = A.data.kindCounts?.template ?? 0; // the templates' bubble at the end of the row (21.11.): spread or tap = their lagoon
     const hasContexts = st.lines.some((l) => l.takes?.some((t) => t.context)); // my earlier contexts' bubble (10.12., user: „irgendwo bei Kontext sollte auch noch diese gelbe Bubble sein“): tap or spread = them in Similar, by date
     const rowAll = rowText + (!earlier && !ob && !st.typing && hasContexts ? '<span class="kind-bubble" data-role="kinds:context"><em>▭</em></span>' : '') + (!earlier && !ob && !st.typing && nTemplates ? `<span class="kind-bubble" data-role="kinds:template"><em>_</em><b>${nTemplates}</b></span>` : '');
     if (rowEl.dataset.html !== rowAll) { rowEl.innerHTML = rowAll; rowEl.dataset.html = rowAll; }
     A.data.graphLinks ??= graphLinks; // the graph's links, also for a tap on a node (gestures-take.js arrangedNow)
     A.handFollow?.();
-    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), composition, work: work.of, singleLands: st.similar === 'single' ? landsSides(A.similar?.woher?.() ?? null) : null, looks: A.data.looks ?? {}, marked: [...(A.data.marked ?? [])], linksOf: graphLinks, vecOf: A.alike?.vecOf ?? null, soundOf: A.alike?.soundOf ?? null, vectorsAt: vectorsAt(), picked: A.data.picked ?? null, reads: A.notePage?.shown() ?? false, search: A.data.search ?? null, lang, kindLagoon: A.data.kindLagoon ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, templates: A.data.kindCounts?.template ?? 0, duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', lagoon: A.data.lagoon ?? null, pan: A.data.pan ?? null, scene: A.similar?.plane?.() ?? null });
+    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), composition, work: work.of, landsHeld: A.data.landsHeld ?? null, singleLands: st.similar === 'single' ? landsSides(A.similar?.woher?.() ?? null) : null, looks: A.data.looks ?? {}, marked: [...(A.data.marked ?? [])], linksOf: graphLinks, vecOf: A.alike?.vecOf ?? null, soundOf: A.alike?.soundOf ?? null, vectorsAt: vectorsAt(), picked: A.data.picked ?? null, reads: A.notePage?.shown() ?? false, search: A.data.search ?? null, lang, kindLagoon: A.data.kindLagoon ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, templates: A.data.kindCounts?.template ?? 0, duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', lagoon: A.data.lagoon ?? null, pan: A.data.pan ?? null, scene: A.similar?.plane?.() ?? null });
     const lagoon = $('#similar'), lagoonOpen = st.similar !== 'closed';
     if (lagoonOpen !== Boolean(A.data.lagoonOpen)) { // Similar appears and goes moving (26.11., user): it comes in while the take glides down, fades while it glides back
       A.data.lagoonOpen = lagoonOpen;
@@ -704,7 +713,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     if (!st.typing && A.data.wasTyping) toStart(rowEl); // done writing: a long row glides back to its start, the next words in sight (20.11.)
     A.data.wasTyping = st.typing;
     if (st.typing) { // the caret stays in sight in a long row (17.11.)
-      const c = rowEl.querySelector('.gap.caret') ?? rowEl.querySelector('.chip.typing'); // the caret, behind the word being typed (22.11.)
+      const c = rowEl.querySelector('.gap.caret') ?? rowEl.querySelector('.chip.typing') ?? rowEl.querySelector('.in-caret'); // the caret, behind the word being typed (22.11.) – or in the green field itself (18.12.)
       if (c) { const a = c.getBoundingClientRect(), box = rowEl.getBoundingClientRect(), mid = a.left + a.width / 2; if (mid < box.left + 40 || mid > box.right - 40) rowEl.scrollLeft += mid - (box.left + box.width / 2); } // within the row's own width (13.12.: beside Similar it lies under the take only)
     }
   }
@@ -719,8 +728,9 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   }
   function paintSharing() {
     if (!A.data.snap) return;
-    const qb = A.L?.similarBox ? layoutOf(A.L.similarBox, A.st.filters, A.L.k, A.data.duneMap ?? null, A.L.bottom).parts.quick : null; // the row of the senses: in the menu where it stands in Similar (08.12.)
-    const v = sharingView(A.data.snap, { w: innerWidth, h: innerHeight }, { work: work.of, drag: A.data.drag, rise: A.data.rise, quick: qb ? { box: qb, html: quickHtml(A.st.filters, qb, { here: hereNow() }) } : null });
+    const lay = A.L?.similarBox ? layoutOf(A.L.similarBox, A.st.filters, A.L.k, A.data.duneMap ?? null, A.L.bottom).parts : null, qb = lay?.quick ?? null; // the row of the senses: in the menu where it stands in Similar (08.12.)
+    const open = lay ? railsOpen(A.st.filters) : [], sides = { left: open.includes('initial') && lay.rails.initial ? lay.rails.initial.x + lay.rails.initial.w : 0, right: open.includes('date') && lay.rails.date ? innerWidth - lay.rails.date.x : 0 }; // the open rails stand over the menu (app.js shareRails): it lies between them (18.12.)
+    const v = sharingView(A.data.snap, { w: innerWidth, h: innerHeight }, { work: work.of, saveLabel: t('menu.download'), sides, drag: A.data.drag, rise: A.data.rise, quick: qb ? { box: qb, html: quickHtml(A.st.filters, qb, { here: hereNow(), opened: railsOpen(A.st.filters) }) } : null }); // an open rail holds its own sign at its top (18.12., user: the signs stood twice in the middle)
     A.data.sharing = v;
     $('#sharing').classList.toggle('choose', A.data.snap.meaning === 'choose');
     if ($('#sharing-svg').dataset.text !== v.svg) { $('#sharing-svg').innerHTML = v.svg; $('#sharing-svg').dataset.text = v.svg; }
@@ -792,8 +802,13 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     if (!say.value.includes(ZW)) { say.value = ZW + say.value; say.setSelectionRange?.(say.value.length, say.value.length); if (say.value === ZW) g.backspace(); } // the mark went: Backspace with nothing typed (21.11.)
     let now = say.value.replace(ZW, '');
     if (!A.st.onboard.on && /[\s()]/.test(now)) { now = g.typed(now); say.value = ZW + now; say.setSelectionRange?.(say.value.length, say.value.length); } // a word ends at a space or bracket: a chip at once (22.11.)
-    A.data.typing = now; A.similar.refresh(); A.paint();
+    A.data.typing = now;
+    if (!A.st.onboard.on) A.similar.refresh(); // 18.12. (user: „hängt die Tastatur eine ganze Zeit“): the onboarding's name and own word search nothing – no lagoon counted anew at every letter
+    A.paint();
   });
+  // the caret moved without a letter (a keyboard's arrows, iOS' space bar held): the green field shows it where it is (18.12.)
+  let caretWas = null;
+  document.addEventListener('selectionchange', () => { if (document.activeElement !== say || !A.st.typing || !A.st.onboard.on) return; const c = caretInSay(); if (c !== caretWas) { caretWas = c; A.paint(); } });
   say.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); A.endTyping(); } }); // Enter (and Escape on a keyboard of its own) = done: the keyboard goes, blur commits
   // a keyboard of its own (iPad, a laptop; 13.12.): a letter typed while nothing has the focus is written into the context
   // where the caret last stood (gestures-take.js keyed); a field of its own (thoughts, the map's line) keeps its keys
@@ -829,9 +844,25 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     if (!ending && A.st.typing && performance.now() - (A.data.openedAt ?? 0) < FRESH_MS && document.visibilityState === 'visible') { say.dataset.want = '1'; return; }
     if (A.st.typing) doneTyping(); else wordsBefore = null;
   });
-  const keyboardNow = () => { const px = measure(); if (px !== A.st.keyboard) A.dispatch({ type: 'keyboard', px }); else A.paint(); };
+  const keyboardNow = () => { const px = measure(); if (px !== A.st.keyboard) A.dispatch({ type: 'keyboard', px }); else A.paint(); liftField(); };
   globalThis.visualViewport?.addEventListener('resize', keyboardNow);
   globalThis.visualViewport?.addEventListener('scroll', keyboardNow);
+  // the field to write a town in under the map (18.12., user: „nur soweit hochrutschen, dass Tastatur darunter sichtbar … in hoch und
+  // querformat das Feld direkt über Tastatur sichtbar“): while it is written it lies right above the keyboard, the chips' gap between
+  // (CHIP_GAP) – only the field moves, the page stays; a field in sight anyway stays where it is. Before the keyboard is measured
+  // (its first 0.7 s) as high as it was last seen, else KEYBOARD_GUESS of the screen; a keyboard of its own (none on the screen): no lift.
+  function liftField() {
+    const el = document.activeElement, root = document.documentElement;
+    if (!el?.classList?.contains('map-write')) { if (root.style.getPropertyValue('--map-lift')) root.style.removeProperty('--map-lift'); return; }
+    if (scrollY) scrollTo(0, 0); // the browser scrolled the page to the field: back, the field comes up by itself
+    const vv = globalThis.visualViewport, seen = Math.max(0, Math.round(innerHeight - (vv ? vv.offsetTop + vv.height : innerHeight)));
+    const kb = seen || A.data.nativeKeyboard || (performance.now() - (A.data.mapFocusAt ?? 0) < 700 ? A.data.keyboardSeen || Math.round(KEYBOARD_GUESS * innerHeight) : 0); // the APK: its keyboard plugin says how tall
+    const was = parseFloat(root.style.getPropertyValue('--map-lift')) || 0, r = el.getBoundingClientRect(), top = r.top - was;
+    const want = Math.min(0, innerHeight - kb - CHIP_GAP - r.height - top);
+    if (Math.abs(want - was) > 0.5) root.style.setProperty('--map-lift', `${want.toFixed(1)}px`);
+  }
+  document.addEventListener('focusin', (e) => { if (!e.target?.classList?.contains('map-write')) return; A.data.mapFocusAt = performance.now(); liftField(); for (const ms of [300, 750]) setTimeout(liftField, ms); });
+  document.addEventListener('focusout', (e) => { if (e.target?.classList?.contains('map-write')) setTimeout(liftField, 0); });
   say.addEventListener('focus', () => setTimeout(keyboardNow, 300));
   addEventListener('resize', () => { edges = insets(); keyboardNow(); paintSharing(); });
   // Android's back button (native app; also lost in the rewrite): one step back — typing, the sharing menu's lists, the menu, Similar — then the app goes to the background

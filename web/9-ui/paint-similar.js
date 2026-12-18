@@ -17,14 +17,13 @@
 
 import { lagoonPoints, lagoonParts, fadeOf, planePoints, panWithin, seenOn } from './similar-view.js';
 import { ageInk } from './age.js';
-import { LADDERS, railValues, periodLabel, inSpan, shortLabel, railsOpen, periodRange, levelOf } from './similar-zoom.js';
+import { LADDERS, railValues, periodLabel, inSpan, shortLabel, railsOpen, periodRange, levelOf, rangeOf, RANGE } from './similar-zoom.js';
 import { arrange, layoutOf, strandLines } from './similar-arrange.js';
 import { duneMapSvg, quickHtml, noDuneHex, noDuneCount, NO_DUNE_STRIP, shapesNow, nowIn, writeField, SIGN } from './paint-over.js';
 import { NO_DUNE } from './dune-map.js';
 import { outline, curve, pathOf } from './form.js';
 import { ARCS, GAP, landsPieces, isPoint } from './layout.js';
 import { landsSvg } from './paint.js';
-import { workBox } from './bloom-work.js';
 const WRITE_H = 26; // px at k = 1: the line to write a dune in, under the map (30.11.)
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -51,7 +50,7 @@ export function cardForm(s, L) {
 const fitFont = (word, w) => Math.max(9.5, Math.min(11.5, w / (0.66 * Math.max(1, word.length)))).toFixed(1);
 const wordsOf = (list) => (list ?? []).flatMap((w) => String(w).split(/\s+/)).filter((w, i, ws) => w && ws.indexOf(w) === i);
 
-export function similarHtml(st, entries, L, { singleLands = null, composition = null, work = null, compare = null, picked = null, search = null, reach = [], kindLagoon = null, searches = 0, asks = 0, templates = 0, duneMap = null, duneBase = null, dunes = [], here = null, marks = [], opened = null, looks = {}, marked: markedList = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, vecOf = null, soundOf = null, vectorsAt = 0, lagoon = null, pan = null, scene = null, reads = false, now = Date.now() } = {}) {
+export function similarHtml(st, entries, L, { singleLands = null, landsHeld = null, composition = null, work = null, compare = null, picked = null, search = null, reach = [], kindLagoon = null, searches = 0, asks = 0, templates = 0, duneMap = null, duneBase = null, dunes = [], here = null, marks = [], opened = null, looks = {}, marked: markedList = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, vecOf = null, soundOf = null, vectorsAt = 0, lagoon = null, pan = null, scene = null, reads = false, now = Date.now() } = {}) {
   if (st.similar === 'closed' || !L.similarBox) return '';
   const box = L.similarBox, f = lagoon?.of === st.filters ? lagoon.eff : st.filters, extra = lagoon?.of === st.filters ? lagoon.extra : null, /* all takes (29.11.): bundled by date when more than fit (similar-zoom.js autoGroup) */ out = [], k = L.k, single = st.similar === 'single' && L.singleBox;
   const lay = single ? { parts: lagoonParts(box, [], k), rails: [] } : layoutOf(box, f, k, duneMap, L.bottom), rails = lay.rails; // several rails at once (28.11.); the map that fills the lagoon is not drawn a second time as a band
@@ -63,7 +62,7 @@ export function similarHtml(st, entries, L, { singleLands = null, composition = 
     // its words (26.11., user: "die Begriffe sehen"): all of them, along the lower edge of its window as the take's own lie in the take window – not cut by the window's form, a long row can be pushed sideways
     if (st.dstrands?.x !== false && (e?.words?.length || e?.heard?.length)) out.push(`<div class="single-words" data-key="single-words" data-role="sword:all" style="left:${px(d.x)};top:${px(d.y + d.h - 38 * k)};width:${px(d.w)}">${(e.words ?? []).flatMap((w) => String(w).split(/\s+/)).filter((w, i, ws) => w && ws.indexOf(w) === i).map((w, i) => `<span class="chip tag" data-role="sword:${i}">${esc(w)}</span>`).join('')}${(e.heard ?? []).map((w) => `<span class="chip tag heard">${esc(w)}</span>`).join('')}</div>`); // every word once (tapped: its context into the take window, 26.11.), each its own chip; what was said in it with a wave (26.11.)
     out.push(singleStrands(L, st.dstrands ?? {}, { v: Boolean(e?.at || e?.thumb || e?.pieces), x: Boolean(e?.words?.length || e?.heard?.length), a: Boolean(e?.sound) }));
-    if (singleLands && L.single) out.push(`<svg class="dlands" width="100%" height="100%">${landsSvg(landsPieces(L.single, singleLands, { k, off: 9 * k }), k)}</svg>`); // where the opened card lands, at it like its strands (18.12.)
+    if (singleLands && L.single) out.push(`<svg class="dlands" width="100%" height="100%">${landsSvg(landsPieces(L.single, singleLands, { k, off: 9 * k }), k, { held: landsHeld, form: L.single })}</svg>`); // where the opened card lands, at it like its strands (18.12.)
   } else {
     // how the lagoon is arranged (28.11., similar-arrange.js): as found · by one sense (bubbles as large as they hold takes) · by two (a grid) · on the map
     const marked = new Set(markedList); // marked by a finger drawn over them (30.11.): grey behind them
@@ -76,12 +75,14 @@ export function similarHtml(st, entries, L, { singleLands = null, composition = 
       const g = arr.groups[sp.i], small = sp.s < 60 * k, pics = small ? [] : g.entries.filter((e) => e.thumb).slice(0, 4), q = Math.max(8, (sp.s - 30) / 2); // 2 × 2 under the name
       if (g.entries.length === 1 && (g.n ?? 1) === 1 && !g.lantern && entries.includes(g.entries[0])) { out.push(cardAt(g.entries[0], entries.indexOf(g.entries[0]), sp.x, sp.y, sp.s)); continue; } // a bundle of one (29.11., user: „Clusterung … komisch“): the take itself where the bubble lay – its picture and words, tapped as any take
       const near = g.entries.reduce((m, e) => (e.near == null ? m : Math.max(m ?? 0, e.near)), null); // the nearest in it decides how strongly it shows (29.11.)
-      out.push(`<div class="bundle${small ? ' small' : ''}${g.lantern ? ' lantern' : ''}" data-key="bundle:${esc(g.key)}" data-role="bundle:${sp.i}" style="left:${px(sp.x - sp.s / 2)};top:${px(sp.y - sp.s / 2)};width:${px(sp.s)};height:${px(sp.s)};opacity:${fadeOf(near).toFixed(2)}"><b>${esc(title(g))}</b>${pics.map((e) => `<img src="${esc(e.thumb)}" alt="" style="width:${px(q)};height:${px(q)}">`).join('')}<i>${g.n ?? g.entries.length}</i></div>`);
+      // in the window's form too (18.12., user: „Die eingestellte Fensterform soll überall so sein … in der Kachel in similar wenn mehrere Takes zusammengefasst“): its aspect and its corners, the edge drawn like a card's
+      const tf = cardForm(sp.s, L);
+      out.push(`<div class="bundle${small ? ' small' : ''}${g.lantern ? ' lantern' : ''}" data-key="bundle:${esc(g.key)}" data-role="bundle:${sp.i}" style="left:${px(sp.x - tf.w / 2)};top:${px(sp.y - tf.h / 2)};width:${px(tf.w)};height:${px(tf.h)};clip-path:path('${tf.d}');opacity:${fadeOf(near).toFixed(2)}"><b>${esc(title(g))}</b>${pics.map((e) => `<img src="${esc(e.thumb)}" alt="" style="width:${px(q * Math.min(1, tf.w / sp.s))};height:${px(q * Math.min(1, tf.h / sp.s))}">`).join('')}<i>${g.n ?? g.entries.length}</i><svg class="card-edge bundle-edge" viewBox="0 0 ${tf.w.toFixed(1)} ${tf.h.toFixed(1)}"><path d="${tf.d}"/></svg></div>`);
     }
     else if (arr.kind === 'grid') { // two senses (28.11.): rows upright, columns across, in every cell a bubble as large as it holds takes
       const G = arr.at;
-      G.rows.forEach((r, i) => out.push(`<span class="axis row" data-key="axis:row:${esc(r.key)}" data-role="axis:row:${i}" style="left:${px(r.x)};top:${px(r.y)};width:${px(r.w)};height:${px(r.h)}">${esc(named(r.part, r.key))}</span>`));
-      G.cols.forEach((c, i) => out.push(`<span class="axis col" data-key="axis:col:${esc(c.key)}" data-role="axis:col:${i}" style="left:${px(c.x)};top:${px(c.y)};width:${px(c.w)};height:${px(c.h)}">${esc(named(c.part, c.key, G.cols[i - 1]?.key))}</span>`));
+      G.rows.forEach((r, i) => out.push(`<span class="axis row ${r.side ?? 'left'}" data-key="axis:row:${esc(r.key)}" data-role="axis:row:${i}" style="left:${px(r.x)};top:${px(r.y)};width:${px(r.w)};height:${px(r.h)}">${esc(named(r.part, r.key, G.rows[i - 1]?.key))}</span>`)); // the year only where it changes, as across
+      G.cols.forEach((c, i) => out.push(`<span class="axis col ${c.side ?? 'top'}" data-key="axis:col:${esc(c.key)}" data-role="axis:col:${i}" style="left:${px(c.x)};top:${px(c.y)};width:${px(c.w)};height:${px(c.h)}">${esc(named(c.part, c.key, G.cols[i - 1]?.key))}</span>`));
       for (const c of G.cells) out.push(`<div class="cell" data-key="cell:${esc(arr.grid.rows[c.r].key)}|${esc(arr.grid.cols[c.c].key)}" data-role="cell:${c.r}:${c.c}" style="left:${px(c.x - G.cell.w / 2)};top:${px(c.y - G.cell.h / 2)};width:${px(G.cell.w)};height:${px(G.cell.h)}"><i style="width:${px(c.s)};height:${px(c.s)}">${c.s >= 17 * k ? c.n : ''}</i></div>`);
     }
     else if (arr.kind === 'graph') { // three or four senses (28.11.): a graph in space – axes of metadata, lines by words, model, links; turned with the fingers
@@ -181,9 +182,9 @@ export function stepLabel(z, f, lang = 'de') {
  * ≥ 7 px, below that every second (third …) one and a dot. avail: px for the letters · n: how many · k: scale
  * → { cols, rowH, every, font }
  */
-export function lettersFit(avail, n, k = 1) {
-  const one = avail / Math.max(1, n), cols = one >= 7.5 * k ? 1 : 2, rowH = avail / Math.max(1, Math.ceil(n / cols));
-  return { cols, rowH, every: Math.max(1, Math.ceil((7 * k) / rowH)), font: Math.max(7 * k, Math.min(12 * k, rowH * 0.92, cols > 1 ? 10 * k : 12 * k)) };
+export function lettersFit(avail, n, k = 1) { // 18.12. (user: „alle Buchstaben untereinander“): one column as long as every letter can still be written there – ≥ 7 CSS px a row on any screen (before 7.5 × k: an iPad fell to two columns at rows of 11 px)
+  const one = avail / Math.max(1, n), cols = one >= 7 ? 1 : 2, rowH = avail / Math.max(1, Math.ceil(n / cols));
+  return { cols, rowH, every: Math.max(1, Math.ceil(7 / rowH)), font: Math.max(7, Math.min(12 * k, rowH * 0.92, cols > 1 ? 10 * k : 12 * k)) };
 }
 /**
  * The rail of the open sense (26.11.). Upright bars: letters (left) and the calendar (right), the arrow on top;
@@ -194,8 +195,9 @@ export function lettersFit(avail, n, k = 1) {
  * Button ausgewählt wurde welche Sharingpoints und swarm“): over the button, what is chosen there – first the sharing
  * points, mint with a folder's form (a folder, an area, the tide's folders; a thing upright), then the swarm, blue and
  * round (someone one, a group three, a moment with a dashed ring) – layout.js isPoint; the rail's edge in the sand of the other
- * rails. lit = what the lagoon shows comes from it · dashed = taken out · now = the opened take comes from it ·
- * while it reads its edge fills (bloom-work) · tapped = out of the choice (the moon's search: out or back in) · + = who
+ * rails. Its edge stays as its kind has it: taken out = grey · a small number = how many cards come from it · a line
+ * along its foot fills while it is read (bloom-work) · a dot = the opened take comes from it · tapped = out of the choice
+ * (the moon's search: out or back in) · + = who
  * opens, to choose more (the button spread upright does the same). A long row scrolls sideways.
  * comp: similar-view.js compositionOf · r: the rail's box · → HTML
  */
@@ -207,7 +209,11 @@ export function whoRailHtml(comp, r, { k = 1, work = null } = {}) {
     : kind === 'device' ? '<rect x="3.3" y="1.6" width="5.4" height="8.8" rx="1.4"/>'
     : '<rect x="1.6" y="2.8" width="8.8" height="6.4" rx="1.3"/>'}</svg>`;
   const items = [...comp.from, ...comp.by], ordered = [...items.filter((x) => isPoint(x.kind)), ...items.filter((x) => !isPoint(x.kind))]; // sharing points first, then the swarm
-  const chip = (x) => `<span class="chip who-v ${isPoint(x.kind) ? 'point' : 'swarm-k'} ${x.kind ?? 'tide'}${x.on === false ? ' off' : ''}${x.found ? ' lit' : ''}${x.now ? ' now' : ''}" data-role="from:${esc(x.key)}">${icon(x.kind)}<b>${esc(x.label)}</b>${workBox(work?.(x.work ?? `from:${x.key}`) ?? null)}</span>`;
+  // the state without a second edge (18.12., user: „Die Umrandung bei quiet und Join versteh ich nicht“): taken out = grey ·
+  // how many cards come from it = a small number · being read = a line along its foot that fills · the opened take comes
+  // from it = a dot in the colour of the take of the moment
+  const reads = (run) => (run ? `<i class="reads${run.f == null ? ' unknown' : ''}${run.state === 'failed' ? ' failed' : ''}" style="--f:${(run.f ?? 0.3).toFixed(2)}"></i>` : '');
+  const chip = (x) => `<span class="chip who-v ${isPoint(x.kind) ? 'point' : 'swarm-k'} ${x.kind ?? 'tide'}${x.on === false ? ' off' : ''}" data-role="from:${esc(x.key)}">${x.now ? '<i class="now-dot"></i>' : ''}${icon(x.kind)}<b>${esc(x.label)}</b>${x.found && x.on !== false ? `<em>${x.found}</em>` : ''}${reads(work?.(x.work ?? `from:${x.key}`) ?? null)}</span>`;
   return `<div class="who-rail" data-key="rail:who" data-role="who-rail" style="left:${px(r.x)};top:${px(r.y)};width:${px(r.w)};height:${px(r.h)};--wh:${px(Math.max(16 * k, r.h - 8 * k))}"><div class="who-list">${ordered.map(chip).join('')}<span class="chip who-v add" data-role="from:add"><b>+</b></span></div></div>`;
 }
 
@@ -222,17 +228,23 @@ export function railHtml(z, r, f, all, { chosenTakes = [], k, lang, reach, duneM
     // all of A to Z, one under the other, fitted – no scrolling (28.11., user); a letter without takes pale, it cannot
     // be chosen; Ä, #, … where they have takes. Rows lower than 11 px: every second (third …) letter written, the others
     // a dot, each still a row. Tapped = that letter, drawn along = from … to (as on the date's rail).
-    const { step, values } = railValues(all, f, 'initial'), on = f.value.initial ?? [], has = new Set(values.map((v) => v.key));
-    const keys = step === 'letter' ? [...new Set([...alphabetOf(lang), ...has])].sort((a, b) => (turned ? -1 : 1) * a.localeCompare(b, lang, { numeric: true })) : values.map((v) => v.key);
-    const { cols, rowH, every, font } = lettersFit(Math.max(1, r.h - 66 * k), keys.length, k); // phone upright (390 × 844): 249 px, 9.6 px a row → A to Z each written, one column; 360 × 640: two columns
-    const mv = chosenTakes.length ? railValues(chosenTakes, f, 'initial') : null, mk = mv?.step === step ? new Map(mv.values.map((v) => [v.key, v.n])) : new Map();
+    const { step, values } = railValues(all, f, 'initial'), on = f.value.initial ?? [], avail = Math.max(1, r.h - 66 * k);
+    let has = new Set(values.map((v) => v.key)), keys = step === 'letter' ? [...new Set([...alphabetOf(lang), ...has])].sort((a, b) => (turned ? -1 : 1) * a.localeCompare(b, lang, { numeric: true })) : values.map((v) => v.key);
+    // a short rail (18.12., user: „die metadatenleisten überlappen komisch“ – Safari, a low lagoon: the letters in two columns of
+    // rows under 9 px were written over one another): the runs of three, one under the other – A–C … Y–Z; a run is chosen as a
+    // letter is. One column while a row has ≥ 7 px (lettersFit), two while it has ≥ 9 px, else the runs
+    const runs = step === 'letter' && avail / keys.length < 7 && avail / Math.ceil(keys.length / 2) < 9 && alphabetOf(lang)[0] === 'A';
+    if (runs) { const run = (x) => rangeOf(x, RANGE.range); has = new Set([...has].map(run)); keys = [...new Set(keys.map(run))]; }
+    const isOn = (key) => on.includes(key) || (runs && on.some((x) => rangeOf(x, RANGE.range) === key));
+    const { cols, rowH, every, font } = lettersFit(avail, keys.length, k); // phone upright (390 × 844): 249 px, 9.6 px a row → A to Z each written, one column; 360 × 640: two columns
+    const mv = chosenTakes.length && !runs ? railValues(chosenTakes, f, 'initial') : null, mk = mv?.step === step ? new Map(mv.values.map((v) => [v.key, v.n])) : new Map();
     const row = (key, i) => {
-      if (on.includes(key)) return `<span class="on" data-role="initial:${esc(key)}"><b>${esc(key)}</b></span>`; // chosen: a pill of 16 px over its row, as the ends on the date's rail
+      if (isOn(key)) return `<span class="on" data-role="initial:${esc(key)}"><b>${esc(key)}</b></span>`; // chosen: a pill of 16 px over its row, as the ends on the date's rail
       const shown = i % every === 0 ? esc(key) : '·';
       return has.has(key) ? `<span data-role="initial:${esc(key)}">${shown}${mark(mk.get(key))}</span>` : `<span class="none">${shown}</span>`;
     };
     const grid = cols > 1 ? `;--rows:${Math.ceil(keys.length / cols)}` : '';
-    return `<div class="rail upright span letters${rowH < 14 * k ? ' tight' : ''}${cols > 1 ? ' dual' : ''}" data-key="rail:initial" data-role="rail:initial" style="${box};--lf:${f1(font)}px${grid}">${order}<div class="rail-list">${keys.map(row).join('')}</div></div>${stepHtml}`;
+    return `<div class="rail upright span letters${rowH < 14 * k ? ' tight' : ''}${cols > 1 ? ' dual' : ''}${runs ? ' runs' : ''}" data-key="rail:initial" data-role="rail:initial" style="${box};--lf:${f1(font)}px${grid}">${order}<div class="rail-list">${keys.map(row).join('')}</div></div>${stepHtml}`;
   }
   if (z === 'date') {
     // a narrow bar without numbers (28.11., user: "schmale Leiste"; only the first and last day of what is marked are

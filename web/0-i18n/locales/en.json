@@ -31,6 +31,7 @@
   "menu.confirm": "type the Moon password in the browser",
   "menu.secret": "paste password",
   "menu.native": "works in the app",
+  "menu.download": "Download",
   "give.link": "copy WebDAV address",
   "give.address": "to address",
   "menu.waiting": "not connected",
@@ -51,6 +52,9 @@
   "home.key": "Backup: copy the paper password, then drag again",
   "menu.wait": "…",
   "menu.noTide": "tide not found: sign-debug.txt",
+  "menu.tide.browser": "tide blocked in the browser (CORS) – the app works",
+  "menu.tide.gone": "tide link gone (404) – new link in project.json",
+  "menu.tide.offline": "tide: no connection – try again later",
   "tide.notSigner": "this device is not the signer yet – ↑ on my card = the text for project.json",
   "tide.made": "a new tide on this device – ↑ on my card = the text for project.json, then build anew; until then hellos go to the earlier one",
   "tide.unchecked": "{n} hello without a valid waveletmark – sign-debug.txt names them",
@@ -118,5 +122,5 @@
   "open.gesturesPair": "Gestures only beside device or thoughts",
   "open.wrong": "Still closed – once more",
   "open.wait": "Wrong too often – wait a moment",
-  "homeHint": "Add to Home Screen (Share → Add to Home Screen): otherwise Safari clears what Sign keeps here after 7 days without use."
+  "homeHint": "On the Home Screen (Share → Add to Home Screen) Safari keeps what Sign lays here beyond a week. What lies in the cloud stays for good, with a little loading time. The app adds keeping and syncing in the file system, device to device, and real time."
 }

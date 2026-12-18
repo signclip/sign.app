@@ -48,26 +48,31 @@ export const plusDoes = (clip) => (String(clip ?? '').trim() ? 'paste' : 'new-ac
  * → { k, accounts: [{ x, y, s, square, current }], plus, device: { x, y, s, front, back }, hello, join, cards: [{ n, x, y, s }],
  *     piles: [{ pile, x, y, s, n }], native: [{ id, x, y, s }] }
  */
-export function menuLayout(menu, { w, h }, { under = 0 } = {}) { // under (08.12.): where the row of the senses ends – the menu begins below it
+export function menuLayout(menu, { w, h }, { under = 0, left = 0, right = 0 } = {}) { // under (08.12.): where the row of the senses ends – the menu begins below it · left, right (18.12., user: „Siehst du die Überlappungen“): the open rails of letters and date stand over the menu there – it lies between them
   const k = Math.min(w / 390, h / 760);
-  const pad = 18 * k, top = Math.max(34 * k, under + 21 * k);
-  const accounts = (menu.accounts ?? []).slice(0, 8).map((a, i) => ({ ...a, x: pad + 14 * k + i * 34 * k, y: top, s: 26 * k, square: isRole(a) }));
-  const plus = { x: w - pad - 14 * k, y: top, s: 30 * k };
+  const pad = 18 * k, padL = Math.max(pad, left + 8 * k), padR = Math.max(pad, right + 8 * k), top = Math.max(34 * k, under + 21 * k), room = w - padL - padR;
+  const accounts = (menu.accounts ?? []).slice(0, 8).map((a, i) => ({ ...a, x: padL + 14 * k + i * 34 * k, y: top, s: 26 * k, square: isRole(a) }));
+  const plus = { x: w - padR - 14 * k, y: top, s: 30 * k };
   const cols = w >= 700 ? 5 : 3, gap = 14 * k;
-  const ts = Math.min(112 * k, (w - 2 * pad - gap * (cols - 1)) / cols);
+  const ts = Math.min(112 * k, (room - gap * (cols - 1)) / cols);
   const dy = top + 44 * k;
-  const device = { x: pad, y: dy + 22 * k, s: ts * 1.15 };
+  const device = { x: padL, y: dy + 22 * k, s: ts * 1.15 };
   device.front = { x: device.x + device.s * 0.5, y: device.y + device.s * 0.5, r: device.s * 0.42 }; // my own: one circle (05.12., user: „nur wie ein Kreis“)
   device.back = device.front; // everything stored and from now on start at the same circle; the line's look tells them apart
   const hello = { x: device.x + device.s + 54 * k, y: device.y - 4 * k, r: 24 * k };
   const join = { x: hello.x, y: hello.y + 66 * k, r: 24 * k };
   let y = device.y + device.s + 36 * k;
-  const piles = menu.piles ? PILES.map((pile, i) => ({ pile, n: menu.piles[pile] ?? 0, x: pad + i * ((w - 2 * pad) / 4), y, s: (w - 2 * pad) / 4 - gap })) : [];
+  const piles = menu.piles ? PILES.map((pile, i) => ({ pile, n: menu.piles[pile] ?? 0, x: padL + i * (room / 4), y, s: room / 4 - gap })) : [];
   if (piles.length) y += piles[0].s + 26 * k;
-  const cards = (menu.cards ?? []).map((t, i) => ({ ...t, x: pad + (i % cols) * (ts + gap), y: y + Math.floor(i / cols) * (ts + 26 * k), s: ts }));
+  const cards = (menu.cards ?? []).map((t, i) => ({ ...t, x: padL + (i % cols) * (ts + gap), y: y + Math.floor(i / cols) * (ts + 26 * k), s: ts }));
   const natives = (menu.native ?? []).slice(0, 5);
-  const ns = 46 * k, nGap = (w - 2 * pad - natives.length * ns) / Math.max(1, natives.length - 1);
-  const native = natives.map((n, i) => ({ ...n, x: pad + i * (ns + nGap), y: h - pad - ns - 8 * k, s: ns }));
+  const ns = 46 * k, nGap = (room - natives.length * ns) / Math.max(1, natives.length - 1), ny = h - pad - ns - 8 * k;
+  // the web (18.12., user: „Download in der Mitte … mittig unten als etwas breiterer Button“): the download a pill of 132 px
+  // centred at the bottom, the system's share sheet round beside it on the right, 12 px apart
+  const pill = natives.find((n) => n.wide), pw = 132 * k;
+  const native = pill
+    ? natives.map((n) => (n.wide ? { ...n, x: (w - pw) / 2, y: ny, s: ns, w: pw } : { ...n, x: (w + pw) / 2 + 12 * k, y: ny, s: ns }))
+    : natives.map((n, i) => ({ ...n, x: padL + i * (ns + nGap), y: ny, s: ns }));
   return { k, accounts, plus, device, hello, join, cards, piles, native };
 }
 

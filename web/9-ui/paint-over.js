@@ -22,7 +22,7 @@ import { baseSvg } from './basemap.js';
 import { railValues, periodLabel, inSpan, railsOpen, periodRange, LADDERS } from './similar-zoom.js';
 import { parentCell } from './similar-range.js';
 import { ring } from './connections.js';
-import { passes } from './similar-view.js';
+import { passes, RAIL_W } from './similar-view.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const px = (n) => `${Number(n).toFixed(1)}px`;
@@ -242,10 +242,10 @@ const ids = new WeakMap(); let next = 1;
 const identity = (o) => { if (!o) return '0'; if (!ids.has(o)) ids.set(o, next++); return ids.get(o); };
 
 /** HTML of the sense shown over everything, or ''. data: { all, reach, duneMap, duneBase, me, lang, k } */
-export const SIDE_W = 26; // px at k = 1: a rail beside the large map (as RAIL.initial, RAIL.date in similar-view.js)
+export const SIDE_W = RAIL_W; // CSS px: a rail beside the large map, as wide as its sign as in the lagoon (similar-view.js RAIL_W, 18.12.)
 /** The rails beside the large map (06.12.): the letters left, the date right, each when open; the map between them. → { initial?, date?, land: { x, w } } inside the panel */
 export function overSides(f, box, k = 1, top = (QUICK_H + 6) * k) {
-  const open = railsOpen(f), out = {}, gap = 6 * k, w = SIDE_W * k, h = box.h - top - gap;
+  const open = railsOpen(f), out = {}, gap = 6 * k, w = SIDE_W, h = box.h - top - gap;
   let x0 = 0, x1 = box.w;
   if (open.includes('initial')) { out.initial = { x: gap, y: top, w, h }; x0 = gap + w + gap; }
   if (open.includes('date')) { out.date = { x: box.w - gap - w, y: top, w, h }; x1 = box.w - gap - w - gap; }

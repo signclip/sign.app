@@ -210,17 +210,28 @@ export function rangeSvg(range, L) {
 /**
  * Where a take lands, at the take like its strands (18.12., layout.js landsPieces): left of the button its sharing points,
  * mint with a folder's form (a thing upright), right of it its swarm, blue and round (someone one, a group three, a moment
- * with a dashed ring); the name inside the window under it. A piece tapped = into the choice for similar (gestures-take.js lands:…).
+ * with a dashed ring); its name only while a finger holds it, outside the window. A piece tapped = into the choice for
+ * similar (gestures-take.js lands:…).
  */
-export function landsSvg(pieces, k = 1) {
+export function landsSvg(pieces, k = 1, { held = null, form = null, on = true } = {}) { // on = false: the pieces alone (takeSvg draws the held name last, over the takes)
   const f = (n) => Number(n).toFixed(1);
   const bead = (p) => { const [x, y] = p.bead, c = (cx, cy, r, cls = '') => `<circle class="land-bead${cls}" cx="${f(cx)}" cy="${f(cy)}" r="${f(r * k)}"/>`;
     if (p.kind === 'who') return c(x, y, 3.6); // someone
     if (p.kind === 'swarm' || p.kind === 'group') return c(x - 3.6 * k, y + 1.6 * k, 2.4) + c(x + 3.6 * k, y + 1.6 * k, 2.4) + c(x, y - 2.4 * k, 2.4); // a group: three together
-    if (p.kind === 'moment') return c(x, y, 2.6) + c(x, y, 5.2, ' wave'); // a moment: someone with a dashed ring round
+    if (p.kind === 'moment') return c(x, y, 2.6) + c(x, y, 5.2, ' wave'); // a moment: one with a dashed ring round
     if (p.kind === 'device') return `<rect class="land-bead" x="${f(x - 2.8 * k)}" y="${f(y - 4.4 * k)}" width="${f(5.6 * k)}" height="${f(8.8 * k)}" rx="${f(1.4 * k)}"/>`; // a thing: upright
     return `<rect class="land-bead" x="${f(x - 4.2 * k)}" y="${f(y - 3.2 * k)}" width="${f(8.4 * k)}" height="${f(6.4 * k)}" rx="${f(1.3 * k)}"/>`; }; // a folder, an area: rx = a fifth of its height
-  return pieces.map((p) => `<g class="lands ${isPoint(p.kind) ? 'point' : 'swarm-k'} ${p.kind ?? 'sharing'}"><path class="land-arc" d="${p.d}"/>${bead(p)}<path class="hit" data-role="lands:${p.kind ?? 'sharing'}:${esc(p.key)}" d="${p.d}"/><text class="land-name" x="${f(p.lx)}" y="${f(p.ly + 3.6 * k)}">${esc(p.label)}</text></g>`).join('');
+  const held1 = on && held && form ? pieces.find((p) => p.key === held) : null;
+  return pieces.map((p) => `<g class="lands ${isPoint(p.kind) ? 'point' : 'swarm-k'} ${p.kind ?? 'sharing'}"><path class="land-arc" d="${p.d}"/>${bead(p)}<path class="hit" data-role="lands:${p.kind ?? 'sharing'}:${esc(p.key)}" d="${p.d}"/></g>`).join('') + (held1 ? landNameSvg(held1, k, form) : '');
+}
+/**
+ * A piece's name while a finger holds it (18.12., user: „iwie komisch wenn Text in Fenster“): a label outside the window
+ * over the piece, in its kind's colour and form as on who's rail – for a moment; nothing is written over the picture.
+ * p: a piece of layout.js landsPieces · form: the window (or the single view) it lies on → SVG
+ */
+export function landNameSvg(p, k, form) {
+  const f = (n) => Number(n).toFixed(1), [x, y] = edge(form, p.mid, 30 * k), w = (String(p.label).length * 6.6 + 18) * k, h = 22 * k, point = isPoint(p.kind);
+  return `<g class="land-held ${point ? 'point' : 'swarm-k'}"><rect x="${f(x - w / 2)}" y="${f(y - h / 2)}" width="${f(w)}" height="${f(h)}" rx="${f(point ? h / 5 : h / 2)}"/><text x="${f(x)}" y="${f(y + 4 * k)}">${esc(p.label)}</text></g>`;
 }
 
 /** The SVG text of the take. data: { thumbs: { id: url }, thumbOf(take) → url (app.js: cut and joined takes too), buttonPic, cut (0…1 past the widest), cutRow (the same with a strand grabbed, 15.12.), split, calm, timers, auto (calm.js: it starts anew by itself), autoWaits (it waits for a touch or motion: the ring dashed, 28.11.), meter (calm.js: a ring inside the button shows motion now) } */
@@ -276,7 +287,8 @@ export function takeSvg(st, L, data = {}) {
     }
   }
   out.splice(at0, 0, ...bands);
-  if (data.lands && !L.full) out.push(landsSvg(landsPieces(L, data.lands, { k: L.k, off: 7 * L.k * sc }), L.k)); // where the take in the button lands, at its window like its strands (18.12.)
+  const lands = data.lands && !L.full ? landsPieces(L, data.lands, { k: L.k, off: 7 * L.k * sc }) : null;
+  if (lands) out.push(landsSvg(lands, L.k, { on: false })); // where the take in the button lands, at its window like its strands (18.12.)
   if (st.strands.a && L.scale) out.push(soundSvg(L)); // the level on the audio arc (21.11.), its pieces set by level.js
   if (data.flow?.on && !L.full) out.push(flowSvg(L, data.flow)); // sound → context by Whisper (26.11.)
 
@@ -337,6 +349,8 @@ export function takeSvg(st, L, data = {}) {
   if (data.ranging && st.similar !== 'closed') out.push(rangeSvg(data.range, L)); // the rings with sectors, over the take (21.11.)
   if (L.stackRows && st.lines.length > 1) out.push(stackSvg(st, L, data)); // the older lines between the button and the window (27.11.)
   out.push(...dots);
+  const heldPiece = lands?.find((p) => p.key === data.landsHeld);
+  if (heldPiece) out.push(landNameSvg(heldPiece, L.k, L)); // a piece held: its name last, over the takes (18.12.)
   return out.join('');
 }
 
@@ -373,13 +387,17 @@ export function stackSvg(st, L, data = {}) {
  * at its bottom shows where in the take it is said (len = the take's ms), and it lights up while the take plays there
  * (atMs). → HTML
  */
+/** The caret inside a chip (18.12., user: „der Marker … in dem grünen Feld“): a thin bar between the letters, where they are typed. */
+const CARET_IN = '<i class="in-caret"></i>';
+/** A word's letters with the caret among them, when it has one (w.caret = letters before it). → HTML */
+const withCaret = (w) => (w.caret == null ? esc(w.text) : `${esc(String(w.text).slice(0, w.caret))}${CARET_IN}${esc(String(w.text).slice(w.caret))}`);
 export function nowHtml(words, L, offers = [], { len = 0, atMs = null, owned = [] } = {}) {
-  const widths = words.map((w) => (w.wait ? Math.round(56 * L.k) : chipWidth(w.text, L.k * 0.95))); // a waiting chip (onboarding): room for the caret
+  const widths = words.map((w) => (w.wait ? Math.round(56 * L.k) : chipWidth(w.text, L.k * 0.95) + (w.caret != null ? Math.round(4 * L.k) : 0))); // a waiting chip (onboarding): room for the caret · the caret among the letters: 4 px more
   return words.map((w, i) => {
     const s = nowChipDune(L, widths, i), timed = w.from != null && len > 0;
     const said = timed && atMs != null && atMs >= w.from && atMs <= w.to;
     const bar = timed ? `<i class="when" style="left:${((100 * w.from) / len).toFixed(1)}%;width:${Math.max(4, (100 * (w.to - w.from)) / len).toFixed(1)}%"></i>` : '';
-    return `<span class="chip ${w.tone} in${offers.includes(w.text) || w.wait ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${w.wait ? ' wait' : ''}${timed ? ' timed' : ''}${said ? ' said' : ''}${w.heard ? ' heard' : ''}${w.maybe ? ' maybe' : ''}${w.typing ? ' typing' : ''}" data-role="chip:${esc(w.text)}" style="left:${f1(s.x)}px;top:${f1(s.y)}px;width:${widths[i]}px;height:${f1(26 * L.k)}px;font-size:${f1(13 * L.k)}px;transform:translate(-50%,-50%) rotate(${f1(s.rot)}deg)">${esc(w.text)}${bar}</span>`;
+    return `<span class="chip ${w.tone} in${offers.includes(w.text) || w.wait ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${w.wait ? ' wait' : ''}${timed ? ' timed' : ''}${said ? ' said' : ''}${w.heard ? ' heard' : ''}${w.maybe ? ' maybe' : ''}${w.typing ? ' typing' : ''}${w.caret != null ? ' here' : ''}" data-role="chip:${esc(w.text)}" style="left:${f1(s.x)}px;top:${f1(s.y)}px;width:${widths[i]}px;height:${f1(26 * L.k)}px;font-size:${f1(13 * L.k)}px;transform:translate(-50%,-50%) rotate(${f1(s.rot)}deg)">${withCaret(w)}${bar}</span>`;
   }).join('');
 }
 
@@ -429,7 +447,7 @@ export function rowHtml(row, { caret = null, typing = '', offers = [], owned = [
     return `${mine && typing ? typed : ''}<i class="gap${mine ? ' caret' : ''}" data-role="gap:${how}:${(at ?? []).join('.')}"></i>`;
   };
   const hidden = (n) => !all && !n.keep && (n.take ? n.i === 0 : n.children.every(hidden)); // the take now shows inside the window; the row: what comes. keep: onboarding's name nest and its empty chip stay (02.12.)
-  const chip = (w) => w.wait ? `<span class="chip offer wait" data-role="context"></span>` : `<span class="chip ${w.tone}${offers.includes(w.text) ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${known && !known(w.text) ? ' new' : ''}">${esc(w.text)}</span>`; // new = no take with it yet (27.11.)
+  const chip = (w) => w.wait ? `<span class="chip offer wait${w.caret != null ? ' here' : ''}" data-role="context">${w.caret != null ? CARET_IN : ''}</span>` : `<span class="chip ${w.tone}${offers.includes(w.text) ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${known && !known(w.text) ? ' new' : ''}${w.caret != null ? ' here' : ''}"${w.caret != null ? ' data-role="context"' : ''}>${withCaret(w)}</span>`; // new = no take with it yet (27.11.) · here = the caret stands in it (onboarding's green field, 18.12.)
   const edge = (c) => (c == null ? '' : ` style="--nc:${c}"`); // the edge says which main nesting, darker inside (20.11., 27.11.)
   /** A level's elements, each with its gap behind; the open bracket wraps the rest of its level. */
   const list = (nodes, path) => {

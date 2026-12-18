@@ -286,6 +286,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
    */
   let joining = null; // one at a time (17.11.): every change of the list loads anew and asked again, three hellos went out side by side
   const joinTide = () => (joining ??= joinTideOnce().finally(() => { joining = null; }));
+  globalThis.addEventListener?.('online', () => { if (!ctx.role && s.note) { s.note = null; joinTide().catch((err) => joinNote(`join: ${err?.message ?? err}`)); } }); // the network back (18.12.): the tide asked again, the note goes
   async function joinTideOnce() {
     const label = project?.label || 'Sign';
     if (await joinProject(ctx, project, { report: joinNote })) await load();

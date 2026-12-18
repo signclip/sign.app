@@ -40,12 +40,17 @@ import { axesOf, space, project, axisEnd, rotate, fitOf, DEPTH } from './graph-s
 import { mapView, NO_DUNE } from './dune-map.js';
 import { MANY, lagoonParts } from './similar-view.js';
 
-export const UPRIGHT_FIRST = ['initial', 'who', 'dune', 'date']; // of two senses the earlier one lies upright
+// of two senses the earlier one lies upright – the date first (18.12., user: „Wenn Datum und Context Anfangsbuchstabe offen dann
+// in der Mitte die Dimensionen so dass vertikal rechts Datum und unten horizontal die Contexte stehen“): the date upright, its
+// names at the right as its rail stands there; what runs across has its names at the bottom (before, 28.11.: letters upright, time across)
+export const UPRIGHT_FIRST = ['date', 'initial', 'who', 'dune'];
+/** Where a grid's names stand: the rows' on the side of their rail (the date right, the others left), the columns' at the bottom. */
+export const sidesOf = (rowsBy) => ({ rowSide: rowsBy === 'date' ? 'right' : 'left', colSide: 'bottom' });
 export const CELL = 26, COL_LABEL = 16, PARTS = 4;
 export const BEHIND = 0.35; // a sense behind the two in front still counts this much in the graph's nearness
 /** The lagoon turned one step on through its senses (+1) or back (−1): a grid swaps its directions, a graph brings the next sense to the front. → filters */
 export const turned = (f, by = 1) => ({ ...f, turn: (f.turn ?? 0) + by });
-const ROW_LABEL = { letter: 22, two: 28, word: 64, sharing: 58, person: 58 };
+const ROW_LABEL = { letter: 22, two: 28, word: 64, sharing: 58, person: 58, decade: 36, year: 34, month: 42, day: 38, hour: 40, minute: 40, second: 40 }; // the date upright (18.12.): room for „16.12.“, „Sep ’26“
 
 /** The step a group stands at (dune: the map's areas – region, surroundings). */
 export const stepOf = (g) => (g.by === 'dune' ? `area${Math.max(0, Math.min(2, g.level))}` : LADDERS[g.by]?.[g.level]);
@@ -113,19 +118,21 @@ export function gridFits(box, k = 1, rowLabel = 30) {
 }
 
 /**
- * Where a grid lies in a box: the names of the rows at the left, of the columns on top, a cell at most 96 px, the whole
- * centred. A cell's bubble: its area by how many it holds – the most = the whole cell, never under 34 % of it across.
- * → { cells: [{ …cell, x, y, s }], rows: [{ …, x, y, w, h }], cols: […], cell: { w, h }, box }
+ * Where a grid lies in a box: the names of the rows at the left or right (rowSide), of the columns on top or at the bottom
+ * (colSide), a cell at most 96 px, the whole centred. A cell's bubble: its area by how many it holds – the most = the
+ * whole cell, never under 34 % of it across.
+ * → { cells: [{ …cell, x, y, s }], rows: [{ …, x, y, w, h, side }], cols: […], cell: { w, h }, box }
  */
-export function gridPoints(grid, box, { k = 1, rowLabel = 30 } = {}) {
+export function gridPoints(grid, box, { k = 1, rowLabel = 30, rowSide = 'left', colSide = 'top' } = {}) {
   const lw = rowLabel * k, lh = COL_LABEL * k, nR = Math.max(1, grid.rows.length), nC = Math.max(1, grid.cols.length);
   const cw = Math.min(96 * k, (box.w - lw) / nC), ch = Math.min(96 * k, (box.h - lh) / nR), d0 = Math.max(8 * k, Math.min(cw, ch) - 4 * k);
   const gw = lw + cw * nC, gh = lh + ch * nR, x0 = box.x + (box.w - gw) / 2, y0 = box.y + (box.h - gh) / 2;
+  const cx0 = x0 + (rowSide === 'right' ? 0 : lw), cy0 = y0 + (colSide === 'bottom' ? 0 : lh); // where the cells begin
   return {
     cell: { w: cw, h: ch }, box: { x: x0, y: y0, w: gw, h: gh },
-    cells: grid.cells.map((c) => ({ ...c, x: x0 + lw + (c.c + 0.5) * cw, y: y0 + lh + (c.r + 0.5) * ch, s: d0 * Math.max(0.34, Math.sqrt(c.n / grid.most)) })),
-    rows: grid.rows.map((r, i) => ({ ...r, x: x0, y: y0 + lh + i * ch, w: lw, h: ch })),
-    cols: grid.cols.map((c, i) => ({ ...c, x: x0 + lw + i * cw, y: y0, w: cw, h: lh })),
+    cells: grid.cells.map((c) => ({ ...c, x: cx0 + (c.c + 0.5) * cw, y: cy0 + (c.r + 0.5) * ch, s: d0 * Math.max(0.34, Math.sqrt(c.n / grid.most)) })),
+    rows: grid.rows.map((r, i) => ({ ...r, x: rowSide === 'right' ? cx0 + cw * nC : x0, y: cy0 + i * ch, w: lw, h: ch, side: rowSide })),
+    cols: grid.cols.map((c, i) => ({ ...c, x: cx0 + i * cw, y: colSide === 'bottom' ? cy0 + ch * nR : y0, w: cw, h: lh, side: colSide })),
   };
 }
 
@@ -372,7 +379,7 @@ export function arrange(entries, f, box, { k = 1, shapes = null, near = null, tu
   if (a.kind === 'graph') return { ...a, ...graphInSpace(entries, f, a.by, box, { k, turn: turn ?? TURN, linksOf, vecOf, soundOf, view, vectorsAt }) }; // the whole box (10.12.: the row of switches is gone, the strands say which lines)
   if (a.kind === 'grid') {
     const rowLabel = ROW_LABEL[stepOf(a.rows)] ?? 30, fits = gridFits(box, k, rowLabel), grid = gridOf(entries, f, a.rows, a.cols, { maxRows: fits.rows, maxCols: fits.cols });
-    return { ...a, grid, at: gridPoints(grid, box, { k, rowLabel }) };
+    return { ...a, grid, at: gridPoints(grid, box, { k, rowLabel, ...sidesOf(a.rows.by) }) };
   }
   const groups = withLantern(bundlesOf(entries, f, { near }) ?? [], f, extra);
   return { ...a, kind: 'bundles', by: f.group.by, groups, points: bubblePoints(groups.map((g) => g.n ?? g.entries.length), box, { k }) };
