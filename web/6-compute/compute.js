@@ -104,7 +104,7 @@ export async function strandOf({ blob, of, engine, frames, mask = true, masks = 
 /**
  * One take. item: from pendingLandmarks · stores: Map name → store (as the index was built) · own: where the echo and its
  * chain go · engine + frames: computed here (strandOf) – or make({ blob, of }) → { bytes, frames } with its label: computed
- * elsewhere (a server hands the visual to its browser, gateway/compute.mjs) · mask: false = landmarks only
+ * elsewhere (a server hands the visual to its browser, gateway [Code SharingPoints]/compute.mjs) · mask: false = landmarks only
  * → { echo, chain, mask (path | null), frames, bytes }
  */
 export async function computeLandmarks({ item, stores, own, engine = null, frames = null, make = null, label = engine?.label, mask = true, device, person, markKnot = null, now = Date.now(), signal = null, onFrame = null }) {

@@ -1,5 +1,5 @@
 // sharing-engine.js — what the sharing menu does, without drawing it (16.11., taken over from share-mount.js of the
-// version until 16.11., done/4-first-ui/): the list in force, its rules, the opened sharing points, upkeep,
+// version until 16.11., done [............]/4-first-ui/): the list in force, its rules, the opened sharing points, upkeep,
 // join and the moon's tide. paint-sharing.js draws the snapshot it hands to onDraw and calls its handlers with the
 // same roles as before ('sp:N', 'account:i', 'person:id', 'hello:i', 'own:N', 'app:i', 'add:new', 'sp-kind:N:k', 'bridge:a:b').
 //
@@ -351,7 +351,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     const now = tideLabel ? states.get(tideLabel) ?? null : null;
     if (now !== before) { onTide(now); if (now === 'ready') navigator.vibrate?.([20, 60, 20]); } // the answer is there: felt, and the button shows the way
     if (!panel.hidden) draw();
-    pinsDue(ctx).then((n) => { if (n != null && !panel.hidden) draw(); }, () => {}); // keys waiting in my folders (29.11., gateway/pins.mjs): at most every 5 min
+    pinsDue(ctx).then((n) => { if (n != null && !panel.hidden) draw(); }, () => {}); // keys waiting in my folders (29.11., gateway [Code SharingPoints]/pins.mjs): at most every 5 min
     return states;
   }, () => s.joinStates).finally(() => { looking = null; }));
   const waitsForAnswer = () => [...(s.joinStates?.values?.() ?? [])].some((st) => st === 'hello');

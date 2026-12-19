@@ -13,7 +13,7 @@
 //              engine  loaded with the first take that needs it (library ≈ 15 MB, model ≈ 14 MB, both beside the
 //                      app), and with it the code of 6-compute. No model beside the app: nothing happens, said once
 //                      in the console.
-//              off     settings.flowsOff holds 'v>l' (toggle()); no gesture switches it yet (md/TODO.md)
+//              off     settings.flowsOff holds 'v>l' (toggle()); no gesture switches it yet (md [Overview]/TODO.md)
 // In / out:  computedOf(A, { load, frames }) → { on(), toggle(), after(out), idle(), state: { status, done, failed } }
 //            A: the app (store, device, person, index, reindex, engine, amberKey, st.rec, settings, keepSettings)
 // Depends:   6-compute (compute, holistic, frames), 1-model/ids

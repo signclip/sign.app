@@ -16,7 +16,7 @@
 //            Not built: an adapter that asks a service itself (e.g. Comscore Movies – a service for subscribers;
 //            its key would lie at the gateway, never in the repo or the app). Its records would come in the same shape.
 //            Where they are kept: on this device (LocalStorage), as my description – never written into a sharing
-//            point (that would need an addition to the schema, md/TODO.md „Karte: wer wo wann“).
+//            point (that would need an addition to the schema, md [Overview]/TODO.md „Karte: wer wo wann“).
 // In / out:  readTable(text, { name }) → [record] · asWheres(records, { source }) → what the map reads beside the
 //            swarms (dune-map.js swarmMarks: arrivals) · ADAPTERS
 // Test:      tests/ui.test.mjs ("via API …")

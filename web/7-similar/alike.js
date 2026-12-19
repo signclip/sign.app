@@ -31,7 +31,7 @@
 //            heapsInWorker(points) → the same, its worker ended after
 // Depends:   the library in lib/embedding-atlas/ (embedding-atlas 0.26.0: umap.js and its one chunk ≈ 1.3 MB, clustering.worker.js
 //            ≈ 0.27 MB; IMPORTS.md) – loaded only when a layout or heaps are asked for
-// Test:      tests/alike.test.mjs (a library of the test's own; the real one when it lies in app/lib/)
+// Test:      tests/alike.test.mjs (a library of the test's own; the real one when it lies in app [Code Mobile - Sync to Repo Sign.App]/lib/)
 // Limits:    measured 02.12. in Node 22 on one core, 256 numbers per vector: 300 takes ≈ 0.85 s for the whole anneal
 //            (start 0.06 s), 1,000 ≈ 2.2 s (start 0.14 s), 3,000 ≈ 6 s (start 0.5 s); a phone ≈ 3–5 × that (estimate);
 //            three dimensions instead of two ≈ 10 % more,

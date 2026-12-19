@@ -22,7 +22,7 @@
 //            the wavelet (Nextcloud nc:upload_time, an object storage's own time). `at` (WebDAV getlastmodified) can be set
 //            by whoever writes (X-OC-MTime) and counts only where the storage names nothing else.
 // Limits:    a wavelet moved inside the same storage keeps its `stored`: laid somewhere else 48 h earlier and moved in, a
-//            certificate counts at once (needs the paper and the moon's account 48 h ahead; open, md/TODO.md).
+//            certificate counts at once (needs the paper and the moon's account 48 h ahead; open, md [Overview]/TODO.md).
 //            ≤ 200 certificates read, ≤ 10 links in a chain · the paper key: PBKDF2-SHA-256, 200 000 rounds (≈ 0.3 s on a
 //            phone, guessing stays slow), code 26 Base32 characters (≈ 130 bit) · a certificate ≈ 0.4 KB.
 

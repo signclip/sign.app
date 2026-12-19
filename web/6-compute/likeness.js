@@ -17,7 +17,7 @@
 //              likenessOf                    one visual → faces (engine + stills given in, as compute.js does)
 //              pendingLikeness / computeLikeness   as landmarks: what is due, one take written as an echo into `own`
 //            Where it is computed: by whoever computes for that sharing point – this device for its own takes
-//            (9-ui/likeness-flow.js), the server for an export folder (gateway/likeness.mjs). The wavelet lies with
+//            (9-ui/likeness-flow.js), the server for an export folder (gateway [Code SharingPoints]/likeness.mjs). The wavelet lies with
 //            the take, so its groups and names stay with the sharing point the pictures are in.
 // In / out:  see each function · faces: [{ t (ms), box: [x, y, w, h] (0…1 of the picture), v: Float32Array(128) }]
 // Depends:   4-save/add-echo.js, compute.js (pendingLandmarks) · given in: engine { label, detect(image) → [{ box, v }] }

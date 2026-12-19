@@ -3,7 +3,7 @@
 //
 // Purpose:   Beyond: "weitere Kanäle (Stimme, Videogeste, Brille) als Zuordnung" (WAVES „Struktur von Beyond“). Until
 //            28.11. the meaning of a gesture on the button was code (take-state.js buttonMeaning, an if-chain); since
-//            16.11. the table lived only in done/4-first-ui/gestures.js. Now three layers, each data:
+//            16.11. the table lived only in done [............]/4-first-ui/gestures.js. Now three layers, each data:
 //              situation   what the screen is doing, in seven facts read from the state (situationOf)
 //              BUTTON      rows { g, if, do, far, step, what }: the first row whose gesture and facts fit gives the
 //                          meaning; `far` is the meaning when the gesture went far (missing = the same as near);
@@ -31,7 +31,7 @@ export function situationOf(s, live) {
   return { still: !live, lineChosen: s.chosenLine != null, rec, running, ready, chosen, picture: Boolean(s.strands?.v) && !s.onboard?.on, written: Boolean(s.context) };
 }
 
-/** The button (16.11.–28.11., md/DESIGN.md „button“). The order is part of the meaning: the first row that fits. */
+/** The button (16.11.–28.11., md [Overview]/DESIGN.md „button“). The order is part of the meaning: the first row that fits. */
 export const BUTTON = Object.freeze([
   // tap: ▶ another take · ▶ a chosen line through · ● start · ❚❚ pause · ● on
   { g: 'tap', if: { still: true }, do: 'play' },

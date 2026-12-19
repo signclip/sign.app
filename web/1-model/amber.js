@@ -2,7 +2,7 @@
 //            wavelet keys kept by a view all.
 //
 // Purpose:   a group's wavelets are ambered on the device before they leave; Nextcloud, Hetzner, the gateway and the
-//            moon see sizes, times and month folders only. Three levels (md/infrastructure-setup.svg §9):
+//            moon see sizes, times and month folders only. Three levels (md [Overview]/infrastructure-setup.svg §9):
 //              view knot (P-256, crypto.js)  opens the view all once: it came ambered in the hello back
 //              view all (AES-256, 32 bytes)  opens the group's runs (2-storage/amber-store.js), which hold the wavelet keys
 //              wavelet key (AES-256, 32 bytes)   drawn new for every wavelet; opens that wavelet's pieces, nothing else

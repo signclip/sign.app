@@ -10,7 +10,7 @@
 // Depends:   gateway-ask.js (the signed wish, gateway-2 and -3 to fall back on), memory.js (ExistsError, MissingError),
 //            spec.js (gatewayParts), fetch, crypto.subtle
 // Test:      tests/gateway.test.mjs (with the gateway and an object storage in memory)
-//            Above 16 MiB a write goes in pieces (gateway/multipart.mjs): 8 MiB each (more above 80 GiB), 3 at once, each
+//            Above 16 MiB a write goes in pieces (gateway [Code SharingPoints]/multipart.mjs): 8 MiB each (more above 80 GiB), 3 at once, each
 //            with its own link and SHA-256; a piece that fails is sent again (3 tries); if the write still fails, the
 //            next write of the same path goes on with the pieces that arrived (partlist).
 //            writeFrom(path, pieces) (26.11., pieces.js): the same for a wavelet that never lies whole in memory – the

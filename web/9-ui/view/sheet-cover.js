@@ -8,7 +8,7 @@
 //            on one path, "du bist hier" in wave 1.
 // Depends:   1-model/pdf.js, view/sheet-charts.js (INK, arcs, appArc, short)
 // Test:      tests/model.test.mjs (emergency sheet)
-// Limits:    one page · the waves come from md/WAVES.md (written here as text: a new wave = one line in WAVES below).
+// Limits:    one page · the waves come from md [Overview]/WAVES.md (written here as text: a new wave = one line in WAVES below).
 
 
 

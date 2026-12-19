@@ -5,7 +5,7 @@
 //            data-role, with a wide invisible twin to hit), HTML for the picture and the chips. Colour is never alone:
 //            off = thin and grey, chosen = thick, waiting = dashed. Strands differ only by their point around the window.
 // Depends:   browser; layout.js, chips.js
-// Test:      the positions are tested in tests/ui.test.mjs; this needs a browser (screenshots in md/design-screen.svg).
+// Test:      the positions are tested in tests/ui.test.mjs; this needs a browser (screenshots in md [Overview]/design-screen.svg).
 // Limits:    one SVG of ≈ 40 shapes per paint (< 1 ms); the SVG is only replaced when its text changed, so running
 //            CSS animations (pulse, dots) keep their phase.
 
