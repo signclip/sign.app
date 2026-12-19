@@ -445,7 +445,8 @@ export async function joinProject(ctx, project, { reachable = tideAnswers, memor
   let silent = null;
   if (!tide) { // 16.11.: said, no longer silent · 18.12. (user: „Es steht Tide does Not answer“): said in the app's language, with why
     const why = reachable.why ?? 'error';
-    report(ctx.t?.(why === 'error' ? 'menu.noTide' : `menu.tide.${why}`) ?? `join: tide does not answer (${tides.length})`);
+    const code = why === 'error' && reachable.code ? ` (${reachable.code})` : ''; // 19.12. (user: „Warum nicht gefunden“): what the server answered, in the note itself
+    report((ctx.t?.(why === 'error' ? 'menu.noTide' : `menu.tide.${why}`) ?? `join: tide does not answer (${tides.length})`) + code);
     // 19.12. (user: „bubble wird gar nicht angezeigt“): blocked in the browser or no network = the tide still comes in as
     // the hello bubble, the hello goes once it answers (sharing-engine asks again); a link gone (404) stays out
     if (why !== 'browser' && why !== 'offline') return false;
@@ -479,7 +480,7 @@ export async function helloToTide(ctx, label) {
  * browser stopped the request before any answer – a Nextcloud without CORS for this page; the APK asks directly) · 'error'.
  */
 async function tideAnswers(tide) {
-  tideAnswers.why = null;
+  tideAnswers.why = null; tideAnswers.code = null;
   try {
     const p = readPaste(tide.read);
     const { store } = p?.kind === 'gateway' ? connect(p, { secret: p.grant, lineKnot }) : connect(p, {}); // object storage: the tide's read grant, asked with this device's line knot
@@ -490,6 +491,7 @@ async function tideAnswers(tide) {
     if (/: 401\b/.test(text)) return 'password';
     debugNote({ method: 'tide', where: 'read link', error: text.slice(0, 300), ms: 0 }); // 16.11.: why, in sign-debug.txt (CORS in the browser shows here)
     tideAnswers.why = silenceOf(err);
+    tideAnswers.code = /: (\d{3})\b/.exec(text)?.[1] ?? (err?.name && err.name !== 'Error' ? err.name : null); // the status, else the kind of error
     return false;
   }
 }

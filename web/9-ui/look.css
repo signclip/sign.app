@@ -655,3 +655,15 @@ canvas.lagoon-dots { position: absolute; pointer-events: none; }
 .pile .unchecked { position: absolute; right: 7px; top: 5px; font-style: normal; font-size: 11px; color: var(--mut); } /* hellos that came without a valid waveletmark (17.12.) */
 @media (prefers-reduced-motion: reduce) { .work.unknown { animation: none; } .work.done { animation: none; opacity: 0; } }
 body.rail-shuts .rail { opacity: .45; transition: opacity .12s; } /* squeezed below half on a rail (18.12.): lifted now = it shuts */
+
+/* the question at the web app's start (19.12., start-ask.js): every person a circle with her name, a dashed + beside them */
+#start-ask { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: var(--bg); }
+#start-ask .start-row { display: flex; flex-wrap: wrap; gap: 28px; justify-content: center; max-width: 90vw; }
+#start-ask .start-c { width: 120px; height: 120px; border-radius: 50%; border: 2px solid var(--b-next); background: var(--c-later); color: var(--ink); font: 600 17px Inter, system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#start-ask .start-c.current { background: var(--c-now); border-color: var(--b-now); }
+#start-ask .start-c span { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#start-ask .start-c small { font-size: 12px; font-weight: 500; color: var(--mut); }
+#start-ask .start-c.current small { color: var(--ink); }
+#start-ask .start-c.add { border: 2px dashed var(--mint-b); background: var(--mint); color: #085041; }
+#start-ask .start-c.add .sa-plus { font-size: 40px; font-weight: 300; line-height: 1; }
+#start-ask .start-c.shake { animation: shake .4s; }

@@ -17,6 +17,8 @@
   "kind.l": "landmarks",
   "kind.m": "mask",
   "take.name": "Name",
+  "start.keep": "go on",
+  "start.add": "new account",
   "take.password": "password gestures",
   "join.waiting": "waiting for join",
   "join.done": "join done",

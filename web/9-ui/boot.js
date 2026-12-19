@@ -17,6 +17,13 @@ else if ('serviceWorker' in navigator && location.protocol === 'https:') navigat
 // 17.12.: the app's modules loaded here, not by a static import – if one fails (two versions mixed in a cache, a module
 // missing), the page says so instead of standing still, empties the caches and loads once more by itself
 try {
+  // 19.12. (user: „Neue webapp die in Safari fragt ob bisheriges behalten wie neues onboarding neues konto“): the persons of this
+  // device first, then the question – on as one of them, or + = a new person from the first step (start-ask.js)
+  await import('./persons-boot.js');
+  const { askAtStart } = await import('./start-ask.js');
+  const L = (navigator.language ?? '').toLowerCase().startsWith('de') ? de : en;
+  const answer = await askAtStart({ native, words: { keep: L['start.keep'], add: L['start.add'] } });
+  if (answer === 'reload') await new Promise(() => {}); // the page opens anew as the person chosen, or as the new one
   const { start } = await import('./app.js');
   sessionStorage.removeItem('sign-reloaded');
   start({ locales: { de, en } });
