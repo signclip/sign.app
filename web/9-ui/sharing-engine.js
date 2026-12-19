@@ -56,7 +56,7 @@ import { addNew, bringIn, peek, pickFolder, loginAt, resumeLogin, giveOut, giveT
 import { readHello, devicesOf, quietDevice, takeWavelets } from '../8-join/join.js';
 import { helloTakes, accountTakes, firstPieces, knownFolder } from '../8-join/known.js';
 import { tideView, toWithin, backToHello, moveAccount, deleteFolder } from '../8-join/tide.js';
-import { moonsOfTide, makeOrRenew, hellosToWelcome, welcome, followJoins, joinProject, helloToTide, checkKey, withdrawHello, ensureGroupsHere, ensureMoonHere, wholeHere, tideThereOf, tidesThereLinks, groupOf, takeMove, tidesThereOf, locateIn, pinsDue, answerPin } from './share-group.js';
+import { moonsOfTide, makeOrRenew, hellosToWelcome, welcome, followJoins, joinProject, helloToTide, checkKey, withdrawHello, ensureGroupsHere, ensureMoonHere, wholeHere, tideThereOf, tidesThereLinks, groupOf, takeMove, tidesThereOf, locateIn, pinsDue, answerPin, silenceOf } from './share-group.js';
 import { TIDE_THERE, tidesOf, gatewayOf, gatewaysOf, tideText } from '../8-join/group.js';
 import { askRemove } from '../8-join/remove-request.js';
 import { folders, canPick } from './folders.js';
@@ -284,18 +284,28 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
    * (joinProject); if no hello went out yet and the tide is open, the hello goes with name sign and password gestures.
    * Tapping or dragging onto the hello bubble stays a second way (a tide with a password waits for it first).
    */
+  let again = null; // a tide that is silent (19.12.): asked again every 30 s while its bubble waits, one timer at a time
+  const askAgain = () => { again ??= setTimeout(() => { again = null; joinTide().catch((err) => joinNote(`join: ${err?.message ?? err}`)); }, 30_000); };
   let joining = null; // one at a time (17.11.): every change of the list loads anew and asked again, three hellos went out side by side
   const joinTide = () => (joining ??= joinTideOnce().finally(() => { joining = null; }));
   globalThis.addEventListener?.('online', () => { if (!ctx.role && s.note) { s.note = null; joinTide().catch((err) => joinNote(`join: ${err?.message ?? err}`)); } }); // the network back (18.12.): the tide asked again, the note goes
   async function joinTideOnce() {
     const label = project?.label || 'Sign';
     if (await joinProject(ctx, project, { report: joinNote })) await load();
+    if (s.tideSilent) askAgain(); // the bubble is there, the tide still silent: asked again in 30 s
     if (!tidesOf(project).length || (await joins.get(label).catch(() => null))) return draw();
     if (!ctx.s.entries.some((e) => e.label === label) || ctx.s.waitSecret) return draw(); // not in the list, or waiting for its password
     const ready = await helloTakes({ tide: true }).catch(() => []);
     if (ready.length < 4) return draw(); // name sign + 3 password gestures first (flow.js); until then the bubble waits
-    const m = await helloToTide(ctx, label).catch((err) => joinNote(`hello: ${err?.message ?? err}`));
-    if (!m) return joinNote('hello: nothing went out');
+    const m = await helloToTide(ctx, label).catch((err) => { // the tide silent (19.12., user: „Upload zu hello … Tide nicht erreichbar“): said with why, asked again
+      const why = silenceOf(err);
+      if (why !== 'browser' && why !== 'offline') return joinNote(`hello: ${err?.message ?? err}`);
+      s.tideSilent = why; askAgain();
+      debugNote({ method: 'hello', where: label, error: String(err?.message ?? err).slice(0, 300), ms: 0 });
+      s.note = t(`menu.tide.${why}`); if (!panel.hidden) draw(); return null;
+    });
+    if (!m) return s.tideSilent ? draw() : joinNote('hello: nothing went out');
+    s.tideSilent = null;
     (s.joinStates ??= new Map()).set(label, m.state); s.fresh.add(label); onHello(); onTide(m.state);
     return draw();
   }
@@ -1009,7 +1019,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     if (what === 'sp' && s.joinStates.get(ctx.cardOf(Number(a))?.label) === 'tide') { // onboarding: tap the hello bubble = hello (14.11.)
       const label = ctx.cardOf(Number(a)).label;
       s.sending = role; s.sent = 0; navigator.vibrate?.(10); draw(); // on its way: the line runs, a dot per wavelet (name sign, gestures)
-      return helloToTide(ctx, label).catch(() => null).then((m) => {
+      return helloToTide(ctx, label).catch((err) => { const why = silenceOf(err); if (why === 'browser' || why === 'offline') { s.tideSilent = why; s.note = t(`menu.tide.${why}`); askAgain(); } return null; }).then((m) => { // silent: it shakes and says why (19.12.)
         s.sending = null;
         if (m) { s.joinStates.set(label, m.state); s.fresh.add(label); onHello(); navigator.vibrate?.(20); } else { s.shake = role; navigator.vibrate?.([40, 40, 40]); } // sent: the dotted line builds up · nothing went out: it shakes
         draw(); setTimeout(() => { s.shake = null; draw(); }, 400);

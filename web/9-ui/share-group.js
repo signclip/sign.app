@@ -442,16 +442,22 @@ export async function joinProject(ctx, project, { reachable = tideAnswers, memor
     const answer = await reachable(d); // true · 'password' · false (a tide may be gone: revoked, moved)
     if (answer) { tide = d; locked = answer === 'password'; break; }
   }
+  let silent = null;
   if (!tide) { // 16.11.: said, no longer silent · 18.12. (user: „Es steht Tide does Not answer“): said in the app's language, with why
     const why = reachable.why ?? 'error';
     report(ctx.t?.(why === 'error' ? 'menu.noTide' : `menu.tide.${why}`) ?? `join: tide does not answer (${tides.length})`);
-    return false;
+    // 19.12. (user: „bubble wird gar nicht angezeigt“): blocked in the browser or no network = the tide still comes in as
+    // the hello bubble, the hello goes once it answers (sharing-engine asks again); a link gone (404) stays out
+    if (why !== 'browser' && why !== 'offline') return false;
+    tide = tides[0]; silent = why;
   }
   const path = (url) => readPaste(url)?.path ?? url; // /s/<token> → its WebDAV path
   const readId = newSource(), dropId = newSource();
   for (const [id, url] of [[readId, tide.read], [dropId, tide.drop]]) { const grant = readPaste(url)?.grant; if (grant) await ctx.keychain.set(id, grant); } // a tide in the object storage: its two grants (read join/, add to hello/)
   await ctx.edit({ add: { label, path: path(tide.read), id: readId }, marks: ['show'] });
   await ctx.edit({ add: { label, path: path(tide.drop), id: dropId } });
+  if (silent) { ctx.s.tideSilent = silent; return true; } // drawn as a hello bubble that waits; no hello into a tide that is silent
+  ctx.s.tideSilent = null;
   if (locked) { // a password given privately: paste it on +, then the hello goes out (share-add.js waitSecret)
     ctx.s.waitSecret = readId;
     ctx.s.waitSecretAlso = [dropId]; // both links of the tide open with the same password
