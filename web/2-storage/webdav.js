@@ -51,6 +51,9 @@ export class WebDavStore {
     this.fetch = fetch;
     this.name = name;
     this.uploads = uploadsOf(this.base);
+    // a public link (/public.php/dav): Nextcloud lets anything but GET through only from "AJAX" when federation is off
+    // (apps/dav/appinfo/v2/publicremote.php, X-Requested-With) – said on every request, harmless where it is on (19.12.)
+    this.ajax = /\/public\.php\//.test(this.base) ? { 'X-Requested-With': 'XMLHttpRequest' } : {};
     this.known = new Set(); // folders known to be there (asked once before a wavelet goes in pieces)
     if (this.uploads) this.writeFrom = (path, pieces, how) => this.writeInPieces(path, pieces, how); // a store without it gets a wavelet whole (pieces.js)
   }
@@ -60,7 +63,7 @@ export class WebDavStore {
   }
 
   async request(method, path, { body, headers = {} } = {}) {
-    return this.fetch(this.url(path), { method, body, headers: { Authorization: this.auth, ...headers } });
+    return this.fetch(this.url(path), { method, body, headers: { Authorization: this.auth, ...this.ajax, ...headers } });
   }
 
   async list(prefix = '') {
