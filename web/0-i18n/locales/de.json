@@ -17,6 +17,8 @@
   "kind.l": "landmarks",
   "kind.m": "Maske",
   "take.name": "Name",
+  "start.keep": "weiter",
+  "start.add": "neues Konto",
   "take.password": "Passwort-Gesten",
   "join.waiting": "wartet auf join",
   "join.done": "join erledigt",
