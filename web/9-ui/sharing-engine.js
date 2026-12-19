@@ -157,6 +157,21 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     if (!shared && !globalThis.Capacitor?.isNativePlatform?.()) { try { const a = document.createElement('a'); a.href = URL.createObjectURL(wavelet); a.download = 'sign-debug.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); shared = true; } catch { /* no download */ } }
     return say(t('debug.copied'));
   }
+  /** The log as text over the menu (19.12.): selectable in every browser – a long press there = Select All · Copy; tapped beside = gone. */
+  async function showLog() {
+    const { logFile } = await import('./debug.js');
+    const text = await logFile(globalThis.SIGN_VERSION ?? '').text();
+    copy(text).catch(() => null); // where the browser lets it: in the clipboard at once
+    const el = document.createElement('div');
+    el.id = 'log-view';
+    const area = document.createElement('textarea');
+    area.readOnly = true; area.value = text; area.setAttribute('aria-label', 'sign-debug.txt');
+    el.appendChild(area);
+    el.addEventListener('click', (ev) => { if (ev.target === el) el.remove(); });
+    document.body.appendChild(el);
+    area.focus(); area.select(); area.setSelectionRange?.(0, text.length);
+    return null;
+  }
   async function debugFile() { const { logFile } = await import('./debug.js'); const wavelet = logFile(globalThis.SIGN_VERSION ?? ''); await copy(await wavelet.text()).catch(() => null); return wavelet; }
 
 
@@ -954,6 +969,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   async function tapped(role) {
     if (!role) return show(false); // a tap beside the sheet = back
     if (role === 'sheet' || role === 'row-area') return null; // the sheet itself, the row's strip
+    if (role === 'note') return showLog(); // 19.12. (user, iPadOS: „Txt lässt sich nicht durch halten kopieren“): the note tapped = the log, to read and copy
     if (mine.opened() && (role === 'swarm' || role.startsWith('swarm:'))) return mine.tap(role); // my contacts (29.11.): a group = its people, the number = the next ones
     if (here.opened() && (role === 'swarm' || role.startsWith('swarm:'))) { // who is here (30.11.): waiting = connect or yes · connected = the take in the button goes to her
       if (here.tap(role) !== 'give') return null;
