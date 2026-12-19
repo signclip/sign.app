@@ -667,3 +667,7 @@ body.rail-shuts .rail { opacity: .45; transition: opacity .12s; } /* squeezed be
 #start-ask .start-c.add { border: 2px dashed var(--mint-b); background: var(--mint); color: #085041; }
 #start-ask .start-c.add .sa-plus { font-size: 40px; font-weight: 300; line-height: 1; }
 #start-ask .start-c.shake { animation: shake .4s; }
+
+/* the log over the menu (19.12., sharing-engine.js showLog): the note tapped; selectable text, tapped beside = gone */
+#log-view { position: fixed; inset: 0; z-index: 30; touch-action: auto; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--bg) 70%, transparent); }
+#log-view textarea { width: min(92vw, 720px); height: 70vh; box-sizing: border-box; padding: 12px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--card); color: var(--fg); font: 11px/1.45 ui-monospace, Menlo, monospace; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; touch-action: pan-y; }
