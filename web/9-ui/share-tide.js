@@ -11,9 +11,9 @@
 
 import { readHello, withHello } from '../8-join/join.js';
 import { helloTakes, firstPieces, knownFolder } from '../8-join/known.js';
-import { tideView, toWithin, backToHello, moveAccount, deleteFolder } from '../8-join/tide.js';
+import { tideView, toWithin, backToHello, moveAccount, deleteFolder, fromQuiet } from '../8-join/tide.js';
 import { renames, adoptRename, declineRename } from '../8-join/rename.js';
-import { sharedWithMe, makeFolder } from '../8-join/provision.js';
+import { sharedWithMe, makeFolder, userExists } from '../8-join/provision.js';
 import { setDisplayName, setEnabled, deleteAccount } from '../8-join/accounts.js'; // Nextcloud, the object storage, or both (27.11.)
 import { hellosToWelcome, welcome, choices, trustedHere, signerOfText, movesDue, mirrorDue, quietDue, projectTides } from './share-group.js';
 import { certificatesIn, pendingSigners, verdict } from '../8-join/signers.js';
@@ -135,10 +135,16 @@ export function tidePart(ctx, { panel, onLookAll }) {
       const from = x.store ?? store ?? s.open.get(x.n)?.store; // the item's own tide first
       if (!from) continue;
       const group = x.helloPath ?? x.folder;
-      const steps = name === 'hello' ? { up: (pick = {}) => welcome(ctx, x, pick), down: () => backToHello(from, x.helloPath) } // ↑ with the single view's choice (16.11.) · ↓ = quiet, the device says hello anew
+      const steps = name === 'hello' ? { up: (pick = {}) => welcome(ctx, x, pick) } // ↑ with the single view's choice (16.11.) · no ↓ (20.12., user: „Von hello zu quiet soll nicht“): a hello waits until the moon welcomes her
         : name === 'join' ? { up: () => toWithin(from, x.helloPath, { into: choices.get(x.helloPath), onStep: (k, of) => work.step('pile:within', 'welcome', k, of) }), down: () => takeBack(from, x) } // her wavelets into her folder: within fills as they move (17.12.)
         : name === 'within' ? { down: () => moveAccount(from, x.folder, 'within', 'quiet').then(() => setEnabled(ctx.moon, userOfFolder(x.folder), false, only(from)).catch(() => {})) }
-        : { up: () => moveAccount(from, x.folder, 'quiet', 'within').then(() => setEnabled(ctx.moon, userOfFolder(x.folder), true, only(from)).catch(() => {})),
+        : { up: async () => { // quiet ↑ (20.12., user: „Quiet zu Join entspricht quasi zu within“): an account = within again; none (she went quiet from hello) = welcomed now – account and answer, she lands in join
+            const user = userOfFolder(x.folder), o = only(from);
+            const has = o.thereOnly || !ctx.moon?.server ? true : await userExists(ctx.moon, user).catch(() => true);
+            const helloPath = has ? null : await fromQuiet(from, x.folder);
+            if (helloPath) return welcome(ctx, { n: ctx.s.moonN, store: from, helloPath }, {});
+            return moveAccount(from, x.folder, 'quiet', 'within').then(() => setEnabled(ctx.moon, user, true, o).catch(() => {}));
+          },
           down: async (choices = {}) => { // ↓ = it asks (Backup · Modell as chips); ↓ again within 15 s = deleted for good: account and wavelets (GDPR, 15.11.)
             if (!(s.armed?.folder === x.folder && Date.now() - s.armed.at < 15000)) { s.armed = { folder: x.folder, at: Date.now() }; return 'wait'; }
             s.armed = null;

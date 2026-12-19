@@ -671,3 +671,6 @@ body.rail-shuts .rail { opacity: .45; transition: opacity .12s; } /* squeezed be
 /* the log over the menu (19.12., sharing-engine.js showLog): the note tapped; selectable text, tapped beside = gone */
 #log-view { position: fixed; inset: 0; z-index: 30; touch-action: auto; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--bg) 70%, transparent); }
 #log-view textarea { width: min(92vw, 720px); height: 70vh; box-sizing: border-box; padding: 12px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--card); color: var(--fg); font: 11px/1.45 ui-monospace, Menlo, monospace; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; touch-action: pan-y; }
+
+/* the moon looked at a person: where she can go lights up (20.12.) – on (↑) coral as everything going in, back (↓) grey dashed as going out */
+.pile.target { opacity: 1; } .pile.target.up { border: 3px solid var(--rc-stroke); box-shadow: 0 0 0 5px color-mix(in srgb, var(--rc-stroke) 28%, transparent); } .pile.target.down { border: 2.5px dashed var(--mut); box-shadow: 0 0 0 4px color-mix(in srgb, var(--mut) 18%, transparent); }
