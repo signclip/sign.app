@@ -783,7 +783,7 @@ export function similarFlow(A) {
     // ↑ on a hello: the sharing menu opens, join breathes; the account is made when join is tapped there. Only then is
     // she decided (17.11.: the line carried into the window stayed after the account was made).
     const decided = async (run) => { const r = await run(); done(e); return r; };
-    if (dir === 'up' && pile === 'hello') { A.engine.show(true); A.engine.hold({ pile, up: () => decided(() => at.up(into)), down: () => decided(() => at.down({})) }); A.dispatch({ type: 'share', open: true }); return true; }
+    if (dir === 'up' && pile === 'hello') { A.engine.show(true); A.engine.hold({ pile, up: () => decided(() => at.up(into)), down: at.down ? () => decided(() => at.down({})) : null }); A.dispatch({ type: 'share', open: true }); return true; }
     const go = dir === 'up' ? at.up : at.down;
     if (!go) return false;
     try { await go(dir === 'down' ? {} : undefined); navigator.vibrate?.(dir === 'up' ? 20 : [12, 50, 12]); } catch (err) { navigator.vibrate?.([40, 40, 40]); A.say(String(err?.message ?? err).slice(0, 60)); }

@@ -115,7 +115,9 @@ async function clipboardText() {
  */
 /** Where a person looked at may go by a tap on a pile (16.11.): on and back. within ↓ quiet goes by carry (it asks first), quiet ↓ never by tap. */
 const HELD_UP = { hello: 'join', join: 'within', quiet: 'within' };
-const HELD_DOWN = { hello: 'quiet', join: 'hello' };
+const HELD_DOWN = { join: 'hello', within: 'quiet' }; // within ↓ quiet from the menu too · hello has no way down (20.12., user: „Von hello zu quiet soll nicht“)
+/** Where a person looked at can go from her pile (20.12., user: „Soll sich visuell hervorheben wohin ich etwas bringen kann“): on (↑) and back (↓). */
+export const heldTargets = (pile) => ({ up: HELD_UP[pile] ?? null, down: HELD_DOWN[pile] ?? null });
 
 /** Hours a device's question still waits (48 h from its hello, share-amber.js ASK_MS), at least 1. */
 const hoursLeft = (x) => Math.max(1, Math.ceil(((x.until ?? Date.now()) - Date.now()) / 3600e3));
@@ -1186,8 +1188,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     const why = String(err?.message ?? err);
     if (!ctx.moon?.server || !/confirm|\b403\b|\b401\b|997/i.test(why)) return false; // only a Nextcloud administrator has a password to confirm
     const had = await keychain.get(confirmId(ctx.moon)).catch(() => null);
-    if (had && /confirm/i.test(why)) return false; // it was sent and still refused: said as it is
-    if (had) await keychain.remove?.(confirmId(ctx.moon)); // a wrong one: asked anew
+    if (had) await keychain.remove?.(confirmId(ctx.moon)); // sent and refused (20.12., user: „kommt direkt Password required ohne daß sich etwas dafür öffnet“): asked anew, the window opens again
     if (!had && !/confirm/i.test(why)) return false;
     askPassword();
     return true;
@@ -1351,7 +1352,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     const hellos = s.piles;
     /** The tide's four piles by key (10.12., tide-motion.js): a hello by its path, an account by its folder – what moved since the last look flies. */
     function tideKeys() { return Object.fromEntries(['hello', 'join', 'within', 'quiet'].map((p) => [p, pileList(p).map((x) => { const key = x.helloPath ?? x.folder ?? x.path; return { key, name: x.name ?? '', wake: wakeOf(s.tideWakePath?.[key] ?? null) }; })])); }
-    onDraw({ cards: all().map((t) => ({ ...(t.group ? { ...t, count: swarm.count(t.label) } : t), workKey: s.entries[t.n - 1]?.id ? `sp:${s.entries[t.n - 1].id}` : null /* what goes there or is read there fills its edge (bloom-work.js, 17.12.) */ })), found: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : byItself.list(), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, moon: s.moonN ?? null, pulse: s.pulse ?? null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, clipHint: Boolean(s.clipHint), tideKeys: ctx.moon ? tideKeys() : null, tideExtra: ctx.moon ? { unchecked: s.helloJunk ?? 0, arriving: s.helloArriving ?? [] } : null, ownDue: Boolean(ctx.moon && [t('tide.made'), t('tide.notSigner')].includes(s.note)) /* the text for project.json is due: my circle breathes (17.12.) */, apps: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view() ?? mine.view() ?? here.view(), contacts: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? null : mine.count(), near: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' || !here.shown() ? null : here.count(), meaning: s.meaning, chosen: s.meaning === 'choose' ? [...chosen()] : [] });
+    onDraw({ cards: all().map((t) => ({ ...(t.group ? { ...t, count: swarm.count(t.label) } : t), workKey: s.entries[t.n - 1]?.id ? `sp:${s.entries[t.n - 1].id}` : null /* what goes there or is read there fills its edge (bloom-work.js, 17.12.) */ })), found: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : byItself.list(), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, moon: s.moonN ?? null, pulse: s.pulse ?? null, targets: s.held ? heldTargets(s.held.pile) : null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, clipHint: Boolean(s.clipHint), tideKeys: ctx.moon ? tideKeys() : null, tideExtra: ctx.moon ? { unchecked: s.helloJunk ?? 0, arriving: s.helloArriving ?? [] } : null, ownDue: Boolean(ctx.moon && [t('tide.made'), t('tide.notSigner')].includes(s.note)) /* the text for project.json is due: my circle breathes (17.12.) */, apps: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view() ?? mine.view() ?? here.view(), contacts: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? null : mine.count(), near: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' || !here.shown() ? null : here.count(), meaning: s.meaning, chosen: s.meaning === 'choose' ? [...chosen()] : [] });
 
     s.appear = false; // only the first drawing after opening builds up
     s.fresh.clear();
@@ -1643,7 +1644,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     back,
     /**
      * Moon (16.11.): the person just looked at, when the menu opens: the pile she may go on to breathes, a tap moves her
-     * (hello → join = account + answer in join/, join → within, quiet → within; back: hello → quiet, join → hello).
+     * (hello → join = account + answer in join/, join → within, quiet → within; back: join → hello, within → quiet).
      */
     hold(held) {
       s.held = held?.pile ? held : null;

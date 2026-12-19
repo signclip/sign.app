@@ -30,7 +30,20 @@ export const GROUP = 'Sign'; // the Nextcloud group of every Sign account (14.11
 /** OCS answers HTTP 200 also when it refused (16.11.): v1 says yes only with 100, v2 with 200; 101–107 = no (102 = exists, 104 = no such group). */
 export const okCode = (c) => c == null || c === 100 || c === 200;
 
+/**
+ * A fresh login for what changes accounts (20.12., user: „Fenster zur Eingabe Passwort … Password required in hello geblieben“):
+ * in the APK every request shares the WebView's cookies (CapacitorHttp). A Nextcloud session begun with the app password
+ * stays in its cookie, and Nextcloud then never looks at the Moon password sent along – the account is refused with
+ * „Password confirmation is required“. So the project server's cookies go before each such request: Nextcloud logs in
+ * anew with what is sent. The browser sends none to another address anyway. → true when cleared
+ */
+export async function freshSession(server, g = globalThis) {
+  if (!g.Capacitor?.isNativePlatform?.()) return false;
+  try { await g.Capacitor?.Plugins?.CapacitorCookies?.clearCookies?.({ url: String(server).replace(/\/$/, '') }); return true; } catch { return false; }
+}
+
 export async function createAccount(moon, person, { groups = [GROUP], quota = QUOTA, fetch = globalThis.fetch } = {}) {
+  await freshSession(moon.server);
   const user = person.id.toLowerCase();
   const password = newPassword() + newPassword(); // 52 chars, never shown, never stored
   const body = new URLSearchParams({ userid: user, password, displayName: person.label });
@@ -48,6 +61,15 @@ export async function createAccount(moon, person, { groups = [GROUP], quota = QU
   return { user, password };
 }
 
+/** Has this Nextcloud an account by that name? (20.12.: quiet ↑ – an account again, or a welcome from the start) → true · false; throws when it cannot say */
+export async function userExists(moon, user, { fetch = globalThis.fetch } = {}) {
+  const res = await fetch(`${base(moon.server)}/ocs/v1.php/cloud/users/${encodeURIComponent(user)}?format=json`, { headers: ocsHeaders(basic(moon.user, moon.password)) });
+  const d = await res.json().catch(() => ({})), c = d.ocs?.meta?.statuscode;
+  if (res.ok && okCode(c)) return true;
+  if (c === 998 || c === 404 || res.status === 404) return false; // OCS: 998 = no such user
+  throw new Error(`users/${user}: ${d.ocs?.meta?.message || c || res.status}`);
+}
+
 /** An app password for one device, asked as the new user. → app password (into the ambered answer). */
 export async function appPasswordFor({ server, user, password }, { fetch = globalThis.fetch } = {}) {
   const res = await fetch(`${server.replace(/\/$/, '')}/ocs/v2.php/core/getapppassword?format=json`, { headers: ocsHeaders(basic(user, password)) });
@@ -57,6 +79,7 @@ export async function appPasswordFor({ server, user, password }, { fetch = globa
 
 const base = (server) => server.replace(/\/$/, '');
 const ocs = async (moon, path, { method = 'GET', body = null, fetch = globalThis.fetch } = {}) => {
+  if (method !== 'GET') await freshSession(moon.server); // what changes an account: a fresh login with the Moon password (20.12.)
   const res = await fetch(`${base(moon.server)}/ocs/v1.php/cloud/${path}${path.includes('?') ? '&' : '?'}format=json`, {
     method, headers: { ...ocsHeaders(basic(moon.user, moon.password)), ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) }, body,
   });

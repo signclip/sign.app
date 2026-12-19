@@ -63,6 +63,28 @@ export async function backToHello(store, helloPath, { now = Date.now() } = {}) {
   await store.write(`join/${note}`, enc.encode(`:chain't(${timeLabel(now)})\n((again))\n`));
   return `join/${note}`;
 }
+/**
+ * quiet ↑ for someone who never had an account (20.12., user: „Quiet zu Join entspricht quasi zu within“): her hello and its
+ * takes back into hello/, as they came – the hello named hello again, a take without other words the name sign "(hello)",
+ * every other take without the quiet word. Then the moon welcomes her as from hello (account + answer in join/).
+ * → the hello's path in hello/, or null (no hello in that folder). Limits: one hello per folder (the newest).
+ */
+export async function fromQuiet(store, folder, base = 'quiet') {
+  const paths = (await store.list(`${base}/`)).map((f) => f.path).filter((p) => p.startsWith(`${base}/${folder}/`) && p.split('/').length === 3);
+  const hellos = [];
+  for (const p of paths.filter((x) => x.endsWith('.chain.sign'))) { try { readHello(dec.decode(await store.read(p))); hellos.push(p); } catch { /* a take's chain, an answer */ } }
+  const hello = hellos.sort((a, b) => (readName(nameOf(b))?.time ?? '').localeCompare(readName(nameOf(a))?.time ?? ''))[0];
+  if (!hello) return null;
+  const back = (p, isHello) => {
+    const n = readName(nameOf(p)), rest = n.words[0] === base ? n.words.slice(1) : n.words;
+    return `hello/${buildName({ ...n, words: isHello ? ['hello', ...rest] : rest.length ? rest : ['hello'] })}`;
+  };
+  for (const p of await withHello(store, hello)) await store.move(p, back(p, false)); // the takes first, the hello last (as it came)
+  const to = back(hello, true);
+  await store.move(hello, to);
+  return to;
+}
+
 /** Is this answer an again-note? (device: say hello anew) */
 export const isAgain = (answerPath) => Boolean(readName(nameOf(answerPath ?? ''))?.words.includes('again'));
 
