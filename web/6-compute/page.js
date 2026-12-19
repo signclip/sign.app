@@ -1,4 +1,4 @@
-// page.js — the engine's side of a server that computes: a page with no face, opened by gateway/compute.mjs.
+// page.js — the engine's side of a server that computes: a page with no face, opened by gateway [Code SharingPoints]/compute.mjs.
 //
 // Purpose:   a server has no camera and no screen, but a browser without a window runs the very code a device runs
 //            (27.11., user: "Baue so"): one way of computing, one form of the result. The server's program keeps the

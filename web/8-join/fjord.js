@@ -3,7 +3,7 @@
 //
 // Purpose:   the same zoom on an account that moves its Nextcloud quota moves its fjord in the object storage: the
 //            account's first folder there (<user>/, where its Sign/ lies) gets the same number of bytes. The gateway
-//            keeps it in the bucket (gateway/fjords.mjs); without one, QUOTA_BYTES of gateway.env counts.
+//            keeps it in the bucket (gateway [Code SharingPoints]/fjords.mjs); without one, QUOTA_BYTES of gateway.env counts.
 //            The moon asks with a grant it ambers for itself over the whole bucket (rw ''): only the project's signer
 //            can make one that counts, and it gives nothing the signer could not already give.
 // Depends:   2-storage/gateway-ask.js, 2-storage/spec.js, grant.js
@@ -48,7 +48,7 @@ export const setFjord = (where, root, bytes) => ask(where, 'fjord', root, bytes 
 /** What a root holds and may hold. → { root, used, fjord (null = no limit), rests } */
 export const fjordHeld = (where, root) => ask(where, 'held', root);
 
-/** The streams in a span of days (05.12., gateway/flows.mjs): from, to = 'YYYY-MM-DD', ≤ 31 days. Per hour, device → account
+/** The streams in a span of days (05.12., gateway [Code SharingPoints]/flows.mjs): from, to = 'YYYY-MM-DD', ≤ 31 days. Per hour, device → account
  *  (in) and account → device (out). → { from, to, entries: [{ t, root, device, in, out, reads, writes }], total } */
 export const flowsThere = (where, from, to = from) => ask(where, 'flows', from, to);
 

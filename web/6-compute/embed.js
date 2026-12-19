@@ -20,7 +20,7 @@
 // Depends:   the library in lib/litert-lm/ (@litert-lm/core 0.20.0; its helper @litertjs/wasm-utils through the
 //            page's import map, page.html) and the model wavelet beside it – loaded only when loadEmbed is called
 // Test:      tests/compute.test.mjs (a library of the test's own, the vectors table of 3-index) · the real library:
-//            `node gateway/compute.mjs try` in a browser on the server
+//            `node "gateway [Code SharingPoints]/compute.mjs" try` in a browser on the server
 // Limits:    on the page itself, not in a worker (the library names its helper by a bare name; only a page's import
 //            map resolves that) – right for a server's page, a device needs another way in first · the library's
 //            runtime is 23–36 MB (four of them, 116 MB, the browser picks one), the model several hundred MB: beside

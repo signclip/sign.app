@@ -3,7 +3,7 @@
 // Purpose:   the index of a sharing point is its parts (parts.js): index/<folder>.json, one per folder, written
 //            into the sharing point itself, so every reader gets a folder with one read. Whoever may write there
 //            may build them — a device while it reads (buildIndex with write), or a builder that runs where the
-//            sharing point lies: first on the server of the gateway, beside the object storage (gateway/index.mjs).
+//            sharing point lies: first on the server of the gateway, beside the object storage (gateway [Code SharingPoints]/index.mjs).
 //            Both write the same wavelet by the same rule; a part is a cache, so two builders never disagree for long.
 //              often    only the folders of this month (and of the last, in its first two days): where new Takes land
 //              rarely   everything: finds new sharing points in the store, repairs parts of older months

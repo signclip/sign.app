@@ -1,6 +1,6 @@
 // basemap.js — the land under Similar's dunes (26.11., user: "Ort … Karte im Hintergrund").
 //
-// Purpose:   reads the tiles in app/basemap/ (made once from Natural Earth 1:10m, public domain – basemap/make.mjs),
+// Purpose:   reads the tiles in app [Code Mobile - Sync to Repo Sign.App]/basemap/ (made once from Natural Earth 1:10m, public domain – basemap/make.mjs),
 //            only those the map needs, each once per session, and draws them in the projection of the hexagons
 //            (dune-map.js mapView): land pale, lakes and rivers blue, borders dashed, towns as a dot with their name.
 //            How much it shows follows how near the map is (px per degree): far = big rivers and big towns, near =

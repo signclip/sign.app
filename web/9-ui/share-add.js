@@ -57,7 +57,7 @@ export async function clipboard() { // at most 1 s: a clipboard that asks and ne
  */
 const SIGNER_KEY = /^q_[0-9A-Z]{16}\s+z_[0-9A-Z]{40,60}$/i, PERSON_CODE = /^sign-person\s+(n_[0-9A-Z]{16})$/i;
 const PAPER = /^(?:[0-9A-HJKMNP-TV-Z]{4}[\s-]*){6}[0-9A-HJKMNP-TV-Z]{2}$/i; // the paper password as printed: 26 Crockford Base32 characters in groups of 4 (01.12.)
-const MOON_LINE = /^q_[0-9A-Z]{16}\s+z_[0-9A-Z]{40,60}\s+[0-9A-Z]{100,108}$/i; // a device that reads for the moon: its check key and its view knot (gateway/compute.mjs prints it)
+const MOON_LINE = /^q_[0-9A-Z]{16}\s+z_[0-9A-Z]{40,60}\s+[0-9A-Z]{100,108}$/i; // a device that reads for the moon: its check key and its view knot (gateway [Code SharingPoints]/compute.mjs prints it)
 const usable = (s, text) => Boolean(s.waitSecret || s.giveTo || text.includes('\n') || readPaste(text) || MOON_LINE.test(text.trim()) || PAPER.test(text.trim()) || SIGNER_KEY.test(text.trim()) || PERSON_CODE.test(text.trim()));
 
 /**
@@ -279,7 +279,7 @@ export async function addSigner(ctx, text, { quiet = false, thoughts = null } = 
 
 /**
  * Moon (30.11.): a device that reads for the project without being a person – the service that computes for atlas
- * prints "q_… z_… <view knot>" at its start (gateway/compute.mjs, index.mjs). This device names it in the tide's
+ * prints "q_… z_… <view knot>" at its start (gateway [Code SharingPoints]/compute.mjs, index.mjs). This device names it in the tide's
  * description (8-join/key-for.js nameMoon): from then on an ambered sharing point whose person consents gives it her key.
  * It gets no certificate: it answers no hello and ambers nothing the join believes.
  */

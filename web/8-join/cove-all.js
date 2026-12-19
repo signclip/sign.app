@@ -6,7 +6,7 @@
 //              given · used   Nextcloud: its accounts as listed (provision.js, quota) · bucket: fjord and what it holds
 //                             (accounts.js, the gateway's held) · on days gone by: atlas's count of that day (its summary)
 //              streams        bucket: the gateway counted every link per hour, device → account and back
-//                             (gateway/flows.mjs) · Nextcloud: each device left a day's sums as a name in the account
+//                             (gateway [Code SharingPoints]/flows.mjs) · Nextcloud: each device left a day's sums as a name in the account
 //                             (2-storage/flow-count.js), atlas read them into its summary – the index
 //              total          Nextcloud: used + the free room its serverinfo tells (only to its administrator) ·
 //                             bucket: TOTAL_BYTES of the gateway (what is paid for) · told by nobody: null

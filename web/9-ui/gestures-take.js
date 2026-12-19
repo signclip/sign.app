@@ -323,7 +323,7 @@ export function gesturesOf(A) {
     return null;
   }
 
-  /** ← → on a result in the single view: the next / the one before (done/flows-until-2026-12-04.md „Similar“). */
+  /** ← → on a result in the single view: the next / the one before (done [............]/flows-until-2026-12-04.md „Similar“). */
   function nextResult(dir) {
     const list = A.data.entries ?? [], i = list.findIndex((e) => e.key === A.st.pick);
     if (i < 0 || list.length < 2) return null;
@@ -443,7 +443,7 @@ export function gesturesOf(A) {
   /**
    * The lagoon or the element shown single chosen (26.11., user: as for a line): the words written now onto it (←
    * far) or out of it (↓ far). The element: a new chain of mine on top of it (take-flow wordsOnElement). The lagoon:
-   * every element would need its own chain – not yet (a shake; md/TODO.md).
+   * every element would need its own chain – not yet (a shake; md [Overview]/TODO.md).
    */
   function chosenContext(what, without) {
     const words = nowWords(A.st.context, '').map((w) => w.text);

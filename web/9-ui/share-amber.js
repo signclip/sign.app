@@ -64,7 +64,7 @@
 //            device keeps the newest 8 of its own and the newest 8 that only open (DOLPHINS) · a dolphin dated more
 //            than 10 min ahead of this device's clock is left where it lies · a device with no dolphin of its own
 //            takes the first one a signer of a sharing point of my own hands it, unasked (the new phone shows no
-//            card for it yet: md/TODO.md) · a lost phone this device trusts hands on dolphins as my own for as long
+//            card for it yet: md [Overview]/TODO.md) · a lost phone this device trusts hands on dolphins as my own for as long
 //            as its notes count: out of the signers first, then the renewal ·
 //            look = 1 listing of amber/knot/ per storage, ≤ 40 storages, when the list loads and on → · with no paper
 //            printed and no other device within, ONLY this device opens the storage: lost = unreadable for good

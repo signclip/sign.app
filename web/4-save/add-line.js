@@ -11,7 +11,7 @@
 //              -(Essen)({:chain.2} {:chain.3})'t(…) that context out of all of them (- = without)
 //              {{:v.1't(0_1200)'(0_1200) :v.2't(1200_3000)'(300_2100)} {:a.1't(400_3000)'(0_2600)}}
 //                                                        a take whose strands are free in time (15.12., 9-ui/strands.js;
-//                                                        proposed, md/TODO.md decide): one bracket = the take, inside it
+//                                                        proposed, md [Overview]/TODO.md decide): one bracket = the take, inside it
 //                                                        a bracket per strand, the picture in front first; each part says
 //                                                        when it lies in the take 't(from_to) and which part of its strand
 //                                                        it is '(from_to), both in ms. Its strands are defined by where

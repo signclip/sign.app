@@ -1,10 +1,11 @@
 // sw.js — the web app starts offline: the shell and all modules are kept on the device.
 // Limits: the cache is the app (≈ 200 KB); Takes never go here (they live in OPFS / sharing points).
-// Network first (14.11.): a new version is used at once; the cache answers only when the network does not (offline).
+// Network first (14.11.): a new version is used at once; the cache answers only when the network does not (offline);
+// the browser's own cache is asked to check again (no-cache, 19.12.).
 // 17.12. (user: „iwie hält die Seite beim Öffnen“): it answered after 3 s too – on a slow network some modules came from
 // the cache, older than the rest, and the page stood still at an import of something they did not have yet. Now: only
 // offline. Older caches are deleted, so modules of two versions never mix.
-const SHELL = 'sign-shell-19';
+const SHELL = 'sign-shell-20';
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['./', './index.html', './manifest.json', './icons/icon.svg', './icons/icon-192.png', './9-ui/look.css']))); });
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys()
   .then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== 'sign-shared').map((k) => caches.delete(k))))
@@ -29,7 +30,9 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  const fresh = fetch(e.request).then((res) => {
+  // 19.12. (user: „In Safari funktioniert das noch nicht · Cache löschen?“): the browser's own cache held a module up to 10 min
+  // (GitHub Pages: max-age 600) – every module is asked again (no-cache: a short 304 when it is the same), so a new build is there at the next opening
+  const fresh = fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }).then((res) => {
     if (res.ok) { const copy = res.clone(); caches.open(SHELL).then((c) => c.put(e.request, copy)); }
     return res;
   });

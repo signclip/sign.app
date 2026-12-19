@@ -4,7 +4,7 @@
 // Purpose:   the browser's key store has a fixed name of its own (window's lower-case localStorage, set by the HTML
 //            standard, it cannot be renamed). Sign's term LocalStorage means something else: storage on this device or
 //            plugged in, as a sharing point (2-storage/local-storage.js). So that the two never mix, every other wavelet
-//            reaches the key store only through pocket; terms.test refuses the browser's name anywhere else in app/.
+//            reaches the key store only through pocket; terms.test refuses the browser's name anywhere else in app [Code Mobile - Sync to Repo Sign.App]/.
 //              pocket.get(key)          → string | null
 //              pocket.set(key, value)   → true | false (full, private mode, blocked); a value not a string is kept as JSON
 //              pocket.remove(key)

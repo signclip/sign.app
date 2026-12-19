@@ -2,7 +2,7 @@
 //            written anew), English by its plural endings. Same stem = same word: Äpfel → apfel, Bananen → bana.
 //
 // Purpose:   two layers ask for it – similar (7-similar/words.js expand) and the index's atolls (3-index/atolls.js).
-//            In the model it serves both; a lower number never reaches up (app/README.md).
+//            In the model it serves both; a lower number never reaches up (app [Code Mobile - Sync to Repo Sign.App]/README.md).
 // In / out:  stem(word, lang = 'de') → the stem, lower case, umlauts folded
 // Depends:   nothing (pure)
 // Test:      tests/similar.test.mjs ("words")

@@ -762,7 +762,7 @@ export async function withdrawHello(ctx, who, { own, takeWavelets, askRemove }) 
 }
 
 /**
- * Keys that wait in her folders (29.11., gateway PIN=on, gateway/pins.mjs): a key the moon gave past her waits for her
+ * Keys that wait in her folders (29.11., gateway PIN=on, gateway [Code SharingPoints]/pins.mjs): a key the moon gave past her waits for her
  * yes or no, else counts after 14 days. Asked at every own gateway card without a side in an account folder, at most
  * every 5 min. → how many wait (in ctx.s.pinsWaiting: key → { root, key, by, since, api, grant }), or null when not due.
  * Limits: one ask per own folder per look; a gateway without PIN answers 400, taken as nothing waiting.

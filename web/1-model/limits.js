@@ -4,7 +4,7 @@
 // Purpose:   before, each module carried its own number (8 MiB here, 50 there): to change one meant a new build.
 //            Now a module asks limit('piece') at the moment it starts something, and the table answers with
 //              the preselection the value written here, tried and measured (the modules' headers say how)
-//              the project's    app/project.json "limits": { "piece": "16 MiB" } – one preselection for every device
+//              the project's    app [Code Mobile - Sync to Repo Sign.App]/project.json "limits": { "piece": "16 MiB" } – one preselection for every device
 //              the server's     gateway.env LIMITS=gateway.asks=6000,gateway.nonces=2000000
 //              the device's     one value for this device alone (9-ui keeps it under sign.limits)
 //            the last one given counts, in this order (ORDER). Each value has a least and a most: outside them it
@@ -70,15 +70,15 @@ export const LIMITS = Object.freeze({
   'swell.chips': one(6, 1, 12, N, '9-ui/direct.js', 'recognised signs shown at once in her picture'),
   'swell.shown': one(20000, 5000, 60000, 'ms', '9-ui/direct.js', 'how long a recognised sign stays in her picture'),
   // the gateway (gateway.env LIMITS=)
-  'gateway.asks': one(3000, 300, 60000, 'per minute', 'gateway/gateway.mjs', 'asks one key may make, and all who hold one tide together'),
-  'gateway.nonces': one(1e6, 1e5, 1e7, N, 'gateway/gateway.mjs', 'asks remembered so that none counts twice (≈ 100 B each)'),
+  'gateway.asks': one(3000, 300, 60000, 'per minute', 'gateway [Code SharingPoints]/gateway.mjs', 'asks one key may make, and all who hold one tide together'),
+  'gateway.nonces': one(1e6, 1e5, 1e7, N, 'gateway [Code SharingPoints]/gateway.mjs', 'asks remembered so that none counts twice (≈ 100 B each)'),
   // fixed, and why
   'ambered.piece': fixed(8 * MiB, B, '1-model/amber.js', 'part of the ambered form: every reader cuts an ambered file by it'),
   'shares': fixed(255, N, '1-model/shares.js', 'a key in parts has at most 255 of them (one byte counts them)'),
-  's3.piece.least': fixed(5 * MiB, B, 'gateway/multipart.mjs', 'the object storage takes no smaller piece but the last'),
-  's3.piece.most': fixed(512 * MiB, B, 'gateway/multipart.mjs', 'the gateway signs no larger piece'),
-  's3.pieces': fixed(10000, N, 'gateway/multipart.mjs', 'the object storage joins no more pieces'),
-  's3.put': fixed(5 * GiB, B, 'gateway/gateway.mjs', 'the object storage takes no larger file in one body'),
+  's3.piece.least': fixed(5 * MiB, B, 'gateway [Code SharingPoints]/multipart.mjs', 'the object storage takes no smaller piece but the last'),
+  's3.piece.most': fixed(512 * MiB, B, 'gateway [Code SharingPoints]/multipart.mjs', 'the gateway signs no larger piece'),
+  's3.pieces': fixed(10000, N, 'gateway [Code SharingPoints]/multipart.mjs', 'the object storage joins no more pieces'),
+  's3.put': fixed(5 * GiB, B, 'gateway [Code SharingPoints]/gateway.mjs', 'the object storage takes no larger file in one body'),
 });
 
 const given = new Map(ORDER.map((by) => [by, new Map()])); // by → name → value

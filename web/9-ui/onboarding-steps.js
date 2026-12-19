@@ -83,12 +83,19 @@ export function onboardingRow(o, live = '', slot = null, caret = null) {
   const at = (w, inSlot) => (writing && inSlot ? { caret: Math.max(0, Math.min(String(w.text).length, caret)) } : {}); // the caret, in the word being typed
   const word = (w, tone, inSlot) => (w.text === FREE ? { text: '', tone, wait: true, ...at({ text: '' }, inSlot) } : { ...w, tone, ...at(w, inSlot) });
   const walk = (node) => {
-    if (node.bubble) return { ...node, keep: true, head: node.head.map((w) => word(w, 'sticky', slot === 'name')), children: node.children.map(walk) }; // keep: the nest stays drawn even when only the take now is in it
+    if (node.bubble) return { ...node, keep: true, head: node.head.map((w) => word(w, 'sticky', slot === 'name' && o.nameSign)), children: node.children.map(walk) }; // keep: the nest stays drawn even when only the take now is in it
     const i = (node.i ?? 0) + first, tone = all ? 'sticky' : TONE[Math.min(i, 2)];
     const free = node.words.some((w) => w.text === FREE), mine = slot === 'own' && !all && node.words.some((w) => w.text === FREE || w.text === own);
     return { ...node, i, tone, ...(free || all ? { keep: true } : {}), words: node.words.map((w) => word(w, tone, mine)) }; // i: which take it is, counted from the take now (0)
   };
-  return row.map(walk);
+  const nest = row.map(walk);
+  if (o.nameSign || !nest[0]?.bubble) return nest;
+  // 19.12. (user: „Name als einzelne schachtelung zu Beginn und dann die Schachtelung mit passwortgesten“): the name sign is a
+  // take of its own (loom G4e) – first the name alone in its nest, the take now, holding the caret while it is written;
+  // then the nest of the password gestures with the name in front. Once the name sign is taken, its nest goes like every take kept
+  const n0 = nest[0], typed = nest[0].head[0] ?? { text: FREE };
+  const alone = { take: true, i: 0, tone: 'now', keep: true, nest: n0.list, words: [word(typed, 'now', slot === 'name')] }; // drawn as a nest of its own (bubble inner), the take now
+  return [alone, ...nest];
 }
 const FREE = '＿'; // stands for one's own word while it is not typed (only inside onboardingRow)
 
