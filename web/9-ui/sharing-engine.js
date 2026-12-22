@@ -26,7 +26,7 @@ import { note as debugNote } from './debug.js';
 import { tidePart } from './share-tide.js';
 import { accountPart } from './share-accounts.js';
 import { swarmPart } from './share-swarm.js';
-import { pilesOf, roleOf, accountsOf } from '../8-join/flow.js';
+import { pilesOf, roleOf, accountsOf, PASSWORD_PARTS } from '../8-join/flow.js';
 import { findList, changeList, rulesOf } from '../2-storage/list.js';
 import { readList } from '../2-storage/sharing-point.js';
 import { openAll, afterTakeTargets, afterTakeWants, sources, runRules, reconnect } from '../2-storage/sharing-points.js';
@@ -123,7 +123,7 @@ export const heldTargets = (pile) => ({ up: HELD_UP[pile] ?? null, down: HELD_DO
 const hoursLeft = (x) => Math.max(1, Math.ceil(((x.until ?? Date.now()) - Date.now()) / 3600e3));
 const DRIVES_MS = 2000; // how often a folder card is looked at while the menu is open (≈ 1 question to the phone per folder card)
 
-export async function mountSharing({ panel, chosen = () => [], onChoose = () => {}, onInside = () => {}, onCove = () => {}, onDraw = () => {}, own, keychain, person, device, t, lastChain, selection = () => KINDS, once = () => null, onSources = () => {}, nameSign = async () => null, helloTakes = async () => [], project = null, onHello = () => {}, onTide = () => {}, onRole = () => {}, onOwnFolder = async () => false, onReadFolder = async () => false, onLook = () => {}, onLookAll = () => {}, wakeOf = () => null, words = () => [], context = () => '', index = () => null, direct = () => null, near = () => null }) {
+export async function mountSharing({ panel, chosen = () => [], onChoose = () => {}, onInside = () => {}, onCove = () => {}, onDraw = () => {}, own, keychain, person, device, t, lastChain, selection = () => KINDS, once = () => null, onSources = () => {}, nameSign = async () => null, helloTakes = async () => [], onRegister = () => {}, project = null, onHello = () => {}, onTide = () => {}, onRole = () => {}, onOwnFolder = async () => false, onReadFolder = async () => false, onLook = () => {}, onLookAll = () => {}, wakeOf = () => null, words = () => [], context = () => '', index = () => null, direct = () => null, near = () => null }) {
   const s = {
     entries: [], // the sharing points of the list in force
     rules: [], // its rules (list.js rulesOf)
@@ -303,6 +303,8 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
    */
   let again = null; // a tide that is silent (19.12.): asked again every 30 s while its bubble waits, one timer at a time
   const askAgain = () => { again ??= setTimeout(() => { again = null; joinTide().catch((err) => joinNote(`join: ${err?.message ?? err}`)); }, 30_000); };
+  /** Everything a hello to a tide carries is taken: the name sign and the password gestures (flow.js: 1 + 3 takes). */
+  const helloReady = async () => (await helloTakes({ tide: true }).catch(() => [])).length >= 1 + PASSWORD_PARTS.length;
   let joining = null; // one at a time (17.11.): every change of the list loads anew and asked again, three hellos went out side by side
   const joinTide = () => (joining ??= joinTideOnce().finally(() => { joining = null; }));
   globalThis.addEventListener?.('online', () => { if (!ctx.role && s.note) { s.note = null; joinTide().catch((err) => joinNote(`join: ${err?.message ?? err}`)); } }); // the network back (18.12.): the tide asked again, the note goes
@@ -312,8 +314,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     if (s.tideSilent) askAgain(); // the bubble is there, the tide still silent: asked again in 30 s
     if (!tidesOf(project).length || (await joins.get(label).catch(() => null))) return draw();
     if (!ctx.s.entries.some((e) => e.label === label) || ctx.s.waitSecret) return draw(); // not in the list, or waiting for its password
-    const ready = await helloTakes({ tide: true }).catch(() => []);
-    if (ready.length < 4) return draw(); // name sign + 3 password gestures first (flow.js); until then the bubble waits
+    if (!(await helloReady())) return draw(); // name sign + 3 password gestures first (flow.js); until then the bubble waits
     const m = await helloToTide(ctx, label).catch((err) => { // the tide silent (19.12., user: „Upload zu hello … Tide nicht erreichbar“): said with why, asked again
       const why = silenceOf(err);
       if (why !== 'browser' && why !== 'offline') return joinNote(`hello: ${err?.message ?? err}`);
@@ -1036,6 +1037,10 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     }
     if (what === 'sp' && s.joinStates.get(ctx.cardOf(Number(a))?.label) === 'tide') { // onboarding: tap the hello bubble = hello (14.11.)
       const label = ctx.cardOf(Number(a)).label;
+      // 18.12. (user: „wie kann ich mich später nochmal eintragen, in Sharingpoint auf hello tippen dann beginnt“): the hello
+      // carries the name sign and the password gestures – while one of them is still to take, the tap begins them (app.js
+      // startRegistration: the series stands in the context), and the hello goes by itself after the last one (joinTide)
+      if (!(await helloReady())) { navigator.vibrate?.(10); return onRegister(label); }
       s.sending = role; s.sent = 0; navigator.vibrate?.(10); draw(); // on its way: the line runs, a dot per wavelet (name sign, gestures)
       return helloToTide(ctx, label).catch((err) => { const why = silenceOf(err); if (why === 'browser' || why === 'offline') { s.tideSilent = why; s.note = t(`menu.tide.${why}`); askAgain(); } return null; }).then((m) => { // silent: it shakes and says why (19.12.)
         s.sending = null;
@@ -1097,9 +1102,10 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
           work.fail(goes, 'welcome');
           navigator.vibrate?.([40, 40, 40]);
           if (await needsConfirm(err)) { s.held = h; s.pulse = `hello:${a}`; s.retry = () => tapped(`hello:${a}`); return say(t('menu.confirm')); } // the Moon password once, in the browser; then this tap goes on by itself
-          const why = String(err?.message ?? err).slice(0, 60);
+          const why = String(err?.message ?? err).slice(0, 200);
           debugNote({ method: 'tide', where: `${h.pile} → ${pile}`, error: why, ms: 0 });
-          say(why);
+          s.held = h; s.pulse = `hello:${a}`; // she stays in the line and join lit: tapped again it is tried again (22.12.)
+          say(why); draw();
         });
       }
     }
@@ -1519,7 +1525,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       if (from && roleAt(el)?.startsWith('swarm:')) return pointFor(from, roleAt(el)); // a card onto someone in an open group: she receives there (29.11.)
       if (from === 0 && onto && s.joinStates.get(ctx.cardOf(onto)?.label) === 'tide') { // me onto the tide's hello bubble = hello
         const label = ctx.cardOf(onto).label;
-        return helloToTide(ctx, label).then((m) => { if (m) s.joinStates.set(label, m.state); onHello(); draw(); });
+        return helloReady().then((ready) => (ready ? helloToTide(ctx, label).then((m) => { if (m) s.joinStates.set(label, m.state); onHello(); draw(); }) : onRegister(label))); // not everything taken yet (18.12.): the series begins, as a tap on hello
       }
       if (from && onto === 0) return home(from); // onto this device: bring its wavelets here (a backup is restored)
       if (from && ctx.cardOf(from)?.canGive && roleAt(el) === 'add:new') return makeOrRenew(ctx, from); // my Nextcloud onto + = a group (read + drop link)

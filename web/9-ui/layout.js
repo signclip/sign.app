@@ -77,6 +77,36 @@ export function similarShare(t) {
  * it; the rails end ROW_GAP = 4 px above the row. CSS px whatever k is, as the row and its chips.
  */
 export const CHIP_GAP = 18; // look.css #row: a chip's margin 2 px, the gap behind a take 14 px, the next chip's 2 px
+/**
+ * The letters' and the date's rail (18.12., user: „Am iPad … ein leicht transparenter Rand an Leiste wie diffuser Übergang“ ·
+ * „Leisten so weit wie geht an Rand“): exactly as wide as their sign – 30 CSS px and the rail's edge of 1.5 px each side, on
+ * every screen – so the sign is the rail's rounded top; they stand RAIL_EDGE × k from the screen's edge, past the lagoon's margin.
+ */
+export const RAIL_W = 33, RAIL_EDGE = 4;
+/** Where the letters' and the date's rails stand, left and right of Similar's box: [x0, x1] each. */
+export function railSides(box, k = 1) {
+  const out = Math.max(0, box.x - RAIL_EDGE * k);
+  return { left: [box.x - out, box.x - out + RAIL_W], right: [box.x + box.w + out - RAIL_W, box.x + box.w + out] };
+}
+/** Where who's rail ends (22.12., user: „soll den Button berührt“): at the upper edge of the button's ring; null = the button stands beside Similar. */
+export const railFoot = (L) => (L.button && L.similarBox && !L.wide ? L.button.y - L.button.r * RAIL_TOUCH : null);
+const RAIL_GAP = 24, RAIL_TOUCH = 1.16; // what the single view gives the rail · the button's ring in sand lies 16 % outside it
+
+/**
+ * How far down each rail may reach (18.12., user: „Die Leisten können weiter nach unten gehen“): past the lagoon, down beside
+ * the take to just above the first thing of the take beside it – the line with its takes (≈ 22 px round), a strand's arc with
+ * its stroke – 8 px clear; at most L.bottom, where they end with the keyboard open (the row under them the full width,
+ * 02.12.). Measured on the take's outline every 3°. L: takeLayout · → { left, right } (y) or null without Similar
+ */
+export function railFloor(L) {
+  const box = L?.similarBox;
+  if (!box || L.full) return null;
+  const k = L.k ?? 1, s = L.scale || 1, F = { cx: L.cx, cy: L.cy, rx: L.rx, ry: L.ry, n: L.n }, pts = [];
+  for (let d = -180; d < 180; d += 3) pts.push(edge(F, d, d >= -90 && d <= 90 ? (L.lineOff ?? 0) + 24 * k * s : 13 * k * s)); // the line and its takes above, the strands' arcs below
+  const floor = ([x0, x1]) => { const ys = pts.filter(([x]) => x >= x0 - 4 * k && x <= x1 + 4 * k).map(([, y]) => y); return Math.max(box.y + box.h, Math.min(L.bottom ?? Infinity, ys.length ? Math.min(...ys) - 8 * k : Infinity)); };
+  const sides = railSides(box, k);
+  return { left: floor(sides.left), right: floor(sides.right) };
+}
 export const KEYBOARD_GUESS = 0.4, ROW_HEIGHT = 64, ROW_LIFT = 15 + CHIP_GAP, ROW_GAP = 4; // a phone upright: 0.4 × 844 ≈ 338 px, iOS and Gboard ≈ 290–340 px with their suggestions
 export function takeLayout(size, similar = 'closed', form = { round: 1, aspect: 1 }, picture = 1, full = similar === 'full' ? 1 : 0) {
   const L = takeLayoutOf(size, similar, form, picture, full), h = size.h ?? 0;
@@ -141,7 +171,7 @@ function takeLayoutOf(size, similar = 'closed', form = { round: 1, aspect: 1 }, 
       single = { cx: left + rx0 * scale, cy: h - below - ry0 * scale, rx: rx0 * scale, ry: ry0 * scale, n };
       similarBox = { x: 12 * k, y: 10 * k, w: cx - rx0 * scale - side - 20 * k, h: h - 20 * k };
     } else { // one above the other: the single under Similar's selection views, the take under it
-      const gap = 14 * k;
+      const gap = (14 + (size.rail ? RAIL_GAP : 0)) * k; // who's rail stands between the single and the button (22.12.)
       scale = Math.min(1, (h - 10 * k - HEAD * k - gap - 6 - below) / (4 * ry0 + 1.8 * ring));
       single = { cx: w / 2, cy: 10 * k + HEAD * k + ry0 * scale, rx: rx0 * scale, ry: ry0 * scale, n };
       similarBox = { x: 8 * k, y: 10 * k, w: w - 16 * k, h: HEAD * k + 2 * ry0 * scale };
