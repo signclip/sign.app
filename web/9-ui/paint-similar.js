@@ -15,7 +15,7 @@
 // Limits:    ≤ 40 cards; a rail lists ≤ 24 values before it takes a coarser step; ≤ 6 persons shown in a sharing point's
 //            bubble; ≤ 16 dunes in the strip that stands in for the map.
 
-import { RAIL, lagoonPoints, lagoonParts, fadeOf, planePoints, panWithin, seenOn } from './similar-view.js';
+import { RAIL, lagoonPoints, lagoonParts, fadeOf, planePoints, panWithin, seenOn, asideRow } from './similar-view.js';
 import { ageInk } from './age.js';
 import { LADDERS, railValues, periodLabel, inSpan, shortLabel, railsOpen, periodRange, levelOf, rangeOf, RANGE } from './similar-zoom.js';
 import { arrange, layoutOf, strandLines } from './similar-arrange.js';
@@ -25,6 +25,7 @@ import { outline, curve, pathOf } from './form.js';
 import { ARCS, GAP, landsPieces, isPoint, railFoot } from './layout.js';
 import { landsSvg } from './paint.js';
 const WRITE_H = 26; // px at k = 1: the line to write a dune in, under the map (30.11.)
+const ASIDE_FADE = 0.62; // how strongly a hello set aside shows beside those waiting (22.12.)
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const px = (n) => `${Number(n).toFixed(1)}px`;
@@ -50,7 +51,7 @@ export function cardForm(s, L) {
 const fitFont = (word, w) => Math.max(9.5, Math.min(11.5, w / (0.66 * Math.max(1, word.length)))).toFixed(1);
 const wordsOf = (list) => (list ?? []).flatMap((w) => String(w).split(/\s+/)).filter((w, i, ws) => w && ws.indexOf(w) === i);
 
-export function similarHtml(st, entries, L, { singleLands = null, landsHeld = null, composition = null, work = null, compare = null, picked = null, search = null, reach = [], kindLagoon = null, searches = 0, asks = 0, templates = 0, duneMap = null, duneBase = null, dunes = [], here = null, marks = [], opened = null, looks = {}, marked: markedList = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, vecOf = null, soundOf = null, vectorsAt = 0, lagoon = null, pan = null, scene = null, reads = false, now = Date.now() } = {}) {
+export function similarHtml(st, entries, L, { singleLands = null, landsHeld = null, composition = null, work = null, compare = null, picked = null, search = null, reach = [], kindLagoon = null, searches = 0, asks = 0, templates = 0, duneMap = null, duneBase = null, dunes = [], here = null, marks = [], opened = null, looks = {}, marked: markedList = [], all = null, lang = 'de', near = null, arranged = null, me = '', linksOf = null, vecOf = null, soundOf = null, vectorsAt = 0, lagoon = null, pan = null, scene = null, reads = false, apart = 0, now = Date.now() } = {}) {
   if (st.similar === 'closed' || !L.similarBox) return '';
   const box = L.similarBox, f = lagoon?.of === st.filters ? lagoon.eff : st.filters, extra = lagoon?.of === st.filters ? lagoon.extra : null, /* all takes (29.11.): bundled by date when more than fit (similar-zoom.js autoGroup) */ out = [], k = L.k, single = st.similar === 'single' && L.singleBox;
   const lay = single ? { parts: lagoonParts(box, [], k), rails: [] } : layoutOf(box, f, k, duneMap, L.bottom), rails = lay.rails; // several rails at once (28.11.); the map that fills the lagoon is not drawn a second time as a band
@@ -58,7 +59,7 @@ export function similarHtml(st, entries, L, { singleLands = null, landsHeld = nu
   if (single) {
     const d = L.singleBox, e = (picked?.key === st.pick ? picked : null) ?? entries.find((x) => x.key === st.pick); // picked: still there when typing filters it out
     const clip = outline(L.single, 0, d.x, d.y); // the take's form (20.11.)
-    out.push(`<div class="single${reads ? ' reads' : ''}" style="left:${px(d.x)};top:${px(d.y)};width:${px(d.w)};height:${px(d.h)};clip-path:path('${clip}')" data-role="single"><svg class="single-edge" viewBox="0 0 ${d.w.toFixed(1)} ${d.h.toFixed(1)}"><path d="${clip}"/></svg>${compare ? `<div class="who"><b>${esc(compare.label)}</b><small>${esc(compare.id)}</small>${compare.n > 1 ? `<i>${Array.from({ length: compare.n }, (_, i) => (i === compare.i ? '●' : '○')).join('')}</i>` : ''}</div>` : ''}</div>`);
+    out.push(`<div class="single${reads ? ' reads' : ''}${e?.aside ? ' aside' : ''}" style="left:${px(d.x)};top:${px(d.y)};width:${px(d.w)};height:${px(d.h)};clip-path:path('${clip}')" data-role="single"><svg class="single-edge" viewBox="0 0 ${d.w.toFixed(1)} ${d.h.toFixed(1)}"><path d="${clip}"/></svg>${compare ? `<div class="who"><b>${esc(compare.label)}</b><small>${esc(compare.id)}</small>${compare.n > 1 ? `<i>${Array.from({ length: compare.n }, (_, i) => (i === compare.i ? '●' : '○')).join('')}</i>` : ''}</div>` : ''}</div>`);
     // its words (26.11., user: "die Begriffe sehen"): all of them, along the lower edge of its window as the take's own lie in the take window – not cut by the window's form, a long row can be pushed sideways
     if (st.dstrands?.x !== false && (e?.words?.length || e?.heard?.length)) out.push(`<div class="single-words" data-key="single-words" data-role="sword:all" style="left:${px(d.x)};top:${px(d.y + d.h - 38 * k)};width:${px(d.w)}">${(e.words ?? []).flatMap((w) => String(w).split(/\s+/)).filter((w, i, ws) => w && ws.indexOf(w) === i).map((w, i) => `<span class="chip tag" data-role="sword:${i}">${esc(w)}</span>`).join('')}${(e.heard ?? []).map((w) => `<span class="chip tag heard">${esc(w)}</span>`).join('')}</div>`); // every word once (tapped: its context into the take window, 26.11.), each its own chip; what was said in it with a wave (26.11.)
     out.push(singleStrands(L, st.dstrands ?? {}, { v: Boolean(e?.at || e?.thumb || e?.pieces), x: Boolean(e?.words?.length || e?.heard?.length), a: Boolean(e?.sound) }));
@@ -67,7 +68,7 @@ export function similarHtml(st, entries, L, { singleLands = null, landsHeld = nu
     // how the lagoon is arranged (28.11., similar-arrange.js): as found · by one sense (bubbles as large as they hold takes) · by two (a grid) · on the map
     const marked = new Set(markedList); // marked by a finger drawn over them (30.11.): grey behind them
     const heapTone = new Map(); // a card in a heap: the heap's tone as its ground (02.12., similar-alike.js)
-    const cardAt = (e, i, x, y, s) => { const t = cardForm(s, L); return `<div class="card${s < 60 * k ? ' small' : ''}${e.key === st.pick ? ' picked' : ''}${marked.has(e.key) ? ' marked' : ''}${e.kind ? ` chain-${e.kind}` : ''}" data-key="card:${esc(e.key)}" data-role="card:${i}" style="left:${px(x - t.w / 2)};top:${px(y - t.h / 2)};width:${px(t.w)};height:${px(t.h)};clip-path:path('${t.d}');--r:${(L.round ?? 1).toFixed(2)};opacity:${fadeOf(e.near).toFixed(2)};--age:${ageInk(e.t, now)}${heapTone.has(e.key) ? `;--heap:${heapTone.get(e.key)}` : ''}">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}${e.kind ? `<em class="sign">${KIND_SIGN[e.kind] ?? ''}</em>` : ''}<div class="tags">${wordsOf(e.words).slice(0, s < 60 * k ? 1 : 4).map((w) => `<span class="chip tag" data-role="tword:${i}" style="font-size:${fitFont(w, s < 60 * k ? t.w - 4 : t.w * (1 - 0.28 * (L.round ?? 0)) - 18)}px">${esc(w)}</span>`).join('')}${(e.words?.length ? [] : e.heard ?? []).slice(0, 3).map((w) => `<span class="chip tag heard">${esc(w)}</span>`).join('')}</div><svg class="card-edge" viewBox="0 0 ${t.w.toFixed(1)} ${t.h.toFixed(1)}"><path d="${t.d}"/></svg></div>`; }; // a take's card in the window's form (21.11.): its aspect and its corners
+    const cardAt = (e, i, x, y, s) => { const t = cardForm(s, L); return `<div class="card${s < 60 * k ? ' small' : ''}${e.key === st.pick ? ' picked' : ''}${marked.has(e.key) ? ' marked' : ''}${e.aside ? ' aside' : ''}${e.kind ? ` chain-${e.kind}` : ''}" data-key="card:${esc(e.key)}" data-role="card:${i}" style="left:${px(x - t.w / 2)};top:${px(y - t.h / 2)};width:${px(t.w)};height:${px(t.h)};clip-path:path('${t.d}');--r:${(L.round ?? 1).toFixed(2)};opacity:${(fadeOf(e.near) * (e.aside ? ASIDE_FADE : 1)).toFixed(2)};--age:${ageInk(e.t, now)}${heapTone.has(e.key) ? `;--heap:${heapTone.get(e.key)}` : ''}">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}${e.kind ? `<em class="sign">${KIND_SIGN[e.kind] ?? ''}</em>` : ''}<div class="tags">${wordsOf(e.words).slice(0, s < 60 * k ? 1 : 4).map((w) => `<span class="chip tag" data-role="tword:${i}" style="font-size:${fitFont(w, s < 60 * k ? t.w - 4 : t.w * (1 - 0.28 * (L.round ?? 0)) - 18)}px">${esc(w)}</span>`).join('')}${(e.words?.length ? [] : e.heard ?? []).slice(0, 3).map((w) => `<span class="chip tag heard">${esc(w)}</span>`).join('')}</div><svg class="card-edge" viewBox="0 0 ${t.w.toFixed(1)} ${t.h.toFixed(1)}"><path d="${t.d}"/></svg></div>`; }; // a take's card in the window's form (21.11.): its aspect and its corners
     const arr = arranged ?? arrange(entries, { ...f, lines: strandLines(st.strands, st.chosenLine != null) }, inner, { k, shapes: duneMap, near, turn: st.turn3 ?? null, view: st.view3 ?? null, linksOf, vecOf, soundOf, vectorsAt, extra }), step = f.group ? LADDERS[f.group.by]?.[f.group.level] : null;
     const title = (g) => (f.group?.by === 'date' ? periodLabel(g.key, lang, { year: step !== 'day' }) + (step === 'day' ? ` ${periodLabel(g.key.slice(0, 7), lang)}` : '') : g.label);
     const named = (part, key, prev = null) => (key === '…' || key === '–' ? key : part.by === 'date' ? shortLabel(key, lang) + (part.step === 'month' && prev?.slice(0, 4) !== key.slice(0, 4) ? ` ’${key.slice(2, 4)}` : '') : part.by === 'dune' ? '◎' : key === 'own' ? me || '●' : key); // own = my own takes: my name
@@ -108,19 +109,22 @@ export function similarHtml(st, entries, L, { singleLands = null, landsHeld = nu
     else {
       // more than the box holds: all of them on a larger plane that moves (29.11., user: „statt +n weiter scrollen oder mich
       // bewegen wie in einer größeren Ebene“) – drawn are only the cards in sight, cut at the box's edge
-      const opts = { beside: L.wide && !L.full, k }, few = lagoonPoints(entries.length, inner, opts);
-      const C = few.length < entries.length && scene?.lagoon ? scene : null; // the lagoon of likeness (04.12., similar-lagoon.js): points, cards where there is room
-      const P = C ?? (few.length < entries.length ? planePoints(entries.length, inner, opts) : null), at = P ? panWithin(pan, P.range) : null;
-      const points = P ? seenOn(P, inner, at).map((p) => ({ ...p, x: p.x + at.x, y: p.y + at.y })) : few;
-      if (P) out.push(`<div class="plane" data-key="plane" style="clip-path:polygon(${px(inner.x)} ${px(inner.y)},${px(inner.x + inner.w)} ${px(inner.y)},${px(inner.x + inner.w)} ${px(inner.y + inner.h)},${px(inner.x)} ${px(inner.y + inner.h)})">`);
+      // those set aside stand apart (22.12., user: „andere Hellos gesondert beiseite“): a row of their own away from the take, the others have the rest – apart: how many, the last ones (similar-flow.js apart)
+      const opts = { beside: L.wide && !L.full, k }, n = entries.length - apart, row = asideRow(apart, inner, opts), room = row.rest;
+      const few = lagoonPoints(n, room, opts);
+      const C = few.length < n && scene?.lagoon ? scene : null; // the lagoon of likeness (04.12., similar-lagoon.js): points, cards where there is room
+      const P = C ?? (few.length < n ? planePoints(n, room, opts) : null), at = P ? panWithin(pan, P.range) : null;
+      const points = P ? seenOn(P, room, at).map((p) => ({ ...p, x: p.x + at.x, y: p.y + at.y })) : few;
+      for (const p of row.points) out.push(cardAt(entries[n + p.i], n + p.i, p.x, p.y, p.s));
+      if (P) out.push(`<div class="plane" data-key="plane" style="clip-path:polygon(${px(room.x)} ${px(room.y)},${px(room.x + room.w)} ${px(room.y)},${px(room.x + room.w)} ${px(room.y + room.h)},${px(room.x)} ${px(room.y + room.h)})">`);
       if (C) { // the points and the glows of the heaps on one canvas (app.js draws it after this paint); a card takes its heap's tone
-        out.push(`<canvas class="lagoon-dots" data-key="lagoon-dots" data-role="plane" style="left:${px(inner.x)};top:${px(inner.y)};width:${px(inner.w)};height:${px(inner.h)}"></canvas>`);
+        out.push(`<canvas class="lagoon-dots" data-key="lagoon-dots" data-role="plane" style="left:${px(room.x)};top:${px(room.y)};width:${px(room.w)};height:${px(room.h)}"></canvas>`);
         C.tones.forEach((t, i) => { if (t) heapTone.set(entries[i]?.key, t); });
       }
       for (const sp of points) {
       out.push(cardAt(entries[sp.i], sp.i, sp.x, sp.y, sp.s));
       }
-      for (const l of C?.labels ?? []) { const x = l.x + at.x, y = l.y + at.y; if (x > inner.x && x < inner.x + inner.w && y > inner.y && y < inner.y + inner.h) out.push(`<span class="chip heap-name" data-role="heap-name" style="left:${px(x)};top:${px(y)}">${esc(l.name)}</span>`); } // a heap's name where its takes are, in sight
+      for (const l of C?.labels ?? []) { const x = l.x + at.x, y = l.y + at.y; if (x > room.x && x < room.x + room.w && y > room.y && y < room.y + room.h) out.push(`<span class="chip heap-name" data-role="heap-name" style="left:${px(x)};top:${px(y)}">${esc(l.name)}</span>`); } // a heap's name where its takes are, in sight
       if (P) out.push('</div>');
     }
     // nothing found: the lagoon stays empty, no sign in its middle (27.11., user)

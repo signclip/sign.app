@@ -61,6 +61,7 @@ export function cards(entries, rules, open = new Map(), runs = new Map()) {
     else if (entry.path?.startsWith('cloud:')) state = 'cloud'; // an account whose shares to me are taken in
     else if (sp?.error) state = 'error';
     else if (sp?.waiting) state = 'waiting'; // a disk not plugged in
+    else if (sp?.refused) state = 'closed'; // it lets me in no more: my account there rests (quiet), or its access was taken back (22.12.)
     else if (sp?.store) state = 'ok';
     const readOnly = Boolean(sp?.store?.readOnly);
     const show = ruleOf(rules, n, 'show');

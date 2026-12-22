@@ -85,12 +85,12 @@ export function calmOf(A) {
     // count only with the take window – the newest point, Similar closed or one result (the live picture under it), no
     // sharing, timeline, typing, settings, stacked lines or chosen line – and with a sense on: the picture or sound
     // strand, the camera running. Elsewhere nothing shows; back, the countdown begins anew and a take's stillness too.
-    const here = live(st) && (st.similar === 'closed' || st.similar === 'single') && !st.share && st.wide < 0.02 && !st.typing && !setting && !A.data.timers && !A.data.fan && st.chosenLine == null && !document.hidden;
+    const here = live(st) && (st.similar === 'closed' || st.similar === 'single') && !st.share && st.wide < 0.02 && !st.typing && !setting && !A.data.timers && !A.data.fan && st.chosenLine == null && !A.colours?.open && !A.closing?.on && !document.hidden; // nor while my colours are open or the app closes (22.12.)
     const sensing = (st.strands.v || st.strands.a) && Boolean(A.take.camera?.getTracks?.().some((k) => k.readyState === 'live'));
     const near = here && sensing, idle = st.rec === 'idle' && near;
     if ((idle && !wasIdle) || st.typing) free = now; // free again (kept, dropped, the newest point, back): the countdown begins
     wasIdle = idle;
-    if (st.rec === 'recording' && !near) still = now; // away: the take runs on; not still while you are elsewhere
+    if (st.rec === 'recording' && (!near || A.data.holding)) still = now; // away: the take runs on; not still while you are elsewhere · held: as long as the finger stays (22.12.)
     sense(on(s));
     const waits = held || !armed; // the start by itself waits for a touch (or motion): its ring dashed (28.11.)
     if (waits !== wasWaiting) { wasWaiting = waits; A.paint(); }

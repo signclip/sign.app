@@ -32,10 +32,11 @@ const textOf = (bytes) => (typeof bytes === 'string' ? bytes : dec.decode(bytes)
  * first: an index to begin with (empty: the start does not wait for the first build; what is written meanwhile is
  * found in it at once) · onIndex(index, { all }): the index is current again – a build came in (all: true), or
  * reindex() after own writes (all: false) · onChange(path): a wavelet was written, removed or moved here (17.12.: the
- * tables follow its folder, tables.js followFolders).
+ * tables follow its folder, tables.js followFolders) · build({ early }): early(index) hands over the first index as soon as it is
+ * read, onEarly(index) is told once (22.12.).
  * → { index, follow(store), reindex({ all }), building }
  */
-export function followIndex({ build, name = 'own', first = null, onIndex = () => {}, onChange = () => {} }) {
+export function followIndex({ build, name = 'own', first = null, onIndex = () => {}, onChange = () => {}, onEarly = () => {} }) {
   let index = first, stale = true, building = null, again = false, started = 0;
   let recent = []; // [{ file: { path, text? }, at: builds started when it was written }]
   let adding = Promise.resolve(); // own wavelets on their way into the index, one after another
@@ -50,6 +51,10 @@ export function followIndex({ build, name = 'own', first = null, onIndex = () =>
     return adding;
   }
 
+  /** The very first build, read but its ambers not checked yet (22.12.): shown now, the rest follows. A later build is shown whole only. */
+  let shown = false;
+  const early = (next) => { if (shown) return; shown = true; index = next; adding = adding.then(() => addFiles(next, name, recent.map((r) => r.file))).catch(() => {}); onEarly(next); };
+
   /** Read every sharing point again. One build at a time; calls that come meanwhile get one more build after it. */
   function rebuild() {
     if (building) { again = true; return building; }
@@ -60,10 +65,10 @@ export function followIndex({ build, name = 'own', first = null, onIndex = () =>
         started += 1;
         const mine = started;
         let next;
-        try { next = await build(); } catch (err) { stale = true; throw err; } // not built: still due
+        try { next = await build({ early }); } catch (err) { stale = true; throw err; } // not built: still due
         await addFiles(next, name, recent.map((r) => r.file)); // written before or while it was listed: in either way (adding twice changes nothing)
         recent = recent.filter((r) => r.at >= mine); // written while this build ran: kept for the next one too
-        index = next;
+        index = next; shown = true;
         onIndex(index, { all: true });
       } while (again);
       return index;

@@ -16,7 +16,7 @@ import { readWavelet, headLine, defLine, waveletText } from '../1-model/wavelet.
 import { newId, writeId, uOf } from '../1-model/ids.js';
 import { hashBytes } from '../1-model/hash.js';
 import { signed } from '../1-model/crypto.js';
-import { timeLabel, readName } from '../1-model/wavelet-name.js';
+import { timeLabel, readName, ownName } from '../1-model/wavelet-name.js';
 import { pathOf, partsOf } from '../2-storage/layout.js';
 import { KINDS, inOrder } from '../1-model/symbols.js';
 
@@ -26,7 +26,7 @@ const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 /** Paths of a strand in a store, found by the u_ in the wavelet name. */
 export async function pathsOfStrand(store, id) {
   const u = uOf(id);
-  return (await store.list()).map((f) => f.path).filter((p) => readName(p.slice(p.lastIndexOf('/') + 1))?.u === u);
+  return (await store.list()).map((f) => f.path).filter((p) => readName(ownName(p.slice(p.lastIndexOf('/') + 1)).name)?.u === u); // and every copy a Nextcloud's drop made of it (22.12.)
 }
 
 async function copyChecked(from, to, path, toPath = path) {

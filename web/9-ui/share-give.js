@@ -44,9 +44,10 @@ import { packGrant } from '../2-storage/spec.js';
 export const GROUPS = 6, GIVEN = 500, TAKEN = 200, CARDS = 200;
 const KINDS = ['v', 'a', 'x', 'l'];
 
-/** My own folder in the object storage: the card of mine there whose chain ends in my own grant (w, for my key alone). */
-export async function ownFolder(entries, keychain) {
-  for (const entry of entries) {
+/** My own folder in the object storage: the card of mine there whose chain ends in my own grant (w, for my key alone). at (22.12.): a path in the bucket that comes first when I have a folder in several. */
+export async function ownFolder(entries, keychain, { at = null } = {}) {
+  const base = gatewayParts(at ?? '')?.base, there = (e) => Number(gatewayParts(e.path ?? '')?.base === base);
+  for (const entry of base ? [...entries].sort((a, b) => there(b) - there(a)) : entries) {
     const parts = gatewayParts(entry.path ?? '');
     if (!parts || parts.side) continue;
     const kept = await Promise.resolve(keychain.get(entry.id)).catch(() => null), chain = chainOf(kept), grant = readGrant(chain.at(-1) ?? '');
@@ -98,7 +99,7 @@ export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, 
 
   /** Hold on her: always ↔ off. → 'always' | 'off' | 'no' (no folder of mine there, or her hello names no line knot) */
   async function hold(label, id) {
-    const c = card(id), tide = tideOf(label), mine = await ownFolder(ctx.s.entries, ctx.keychain);
+    const c = card(id), tide = tideOf(label), mine = await ownFolder(ctx.s.entries, ctx.keychain, { at: pathOf(label) });
     if (!mine) return 'no';
     const k = await keys(), all = given(), had = all[id];
     if (had) { // held again: that grant counts no longer
@@ -217,7 +218,7 @@ export function givePart(ctx, { own, keys, lastChain, once = () => null, sides, 
 
   /** My grant for my own folder to her device, as a chain – to hand over directly (30.11.); remembered like hold's. → chain | null */
   async function chainFor(label, id) {
-    const c = card(id), mine = await ownFolder(ctx.s.entries, ctx.keychain);
+    const c = card(id), mine = await ownFolder(ctx.s.entries, ctx.keychain, { at: pathOf(label) });
     if (!mine || !c?.lineKnot) return null;
     const k = await keys(), at = now();
     const chain = await alwaysFor({ mine: mine.chain, signer: { device: ctx.device, person: ctx.person, markKnot: k.markKnot }, to: { lineKnot: c.lineKnot, device: { label: c.label, id: c.id, key: c.key } }, now: at });

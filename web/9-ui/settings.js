@@ -2,7 +2,7 @@
 //
 // Purpose:   ready (always ready) on/off · which strands record by themselves · wait times for quick
 //            automatic takes · which strands feed the combined Similar · camera front/back ·
-//            onboarding shown or not · the button's two times (start anew by itself, end when still). No settings area (14.11.): each is set by a gesture where it acts, kept on the device.
+//            onboarding shown or not · the button's two times (start anew by itself, end when still) · my colours. No settings area (14.11.): each is set by a gesture where it acts, kept on the device.
 //            Settings live on the device only; they are no data and never shared.
 // Depends:   1-model/symbols (KINDS)
 // Test:      tests/ui.test.mjs
@@ -11,6 +11,7 @@
 
 import { KINDS } from '../1-model/symbols.js';
 import { clampAspect } from './form.js';
+import { tonesOf } from './colours.js';
 
 /** The window's form (form.js, 20.11.): round 0…1, aspect 0.4…2.5. */
 const formOf = (x) => (x && typeof x === 'object' ? { round: Math.max(0, Math.min(1, Number(x.round ?? 1))), aspect: clampAspect(Number(x.aspect ?? 1)) } : { round: 1, aspect: 1 });
@@ -57,6 +58,7 @@ export function normalize(input = {}) {
     restartMs: Number.isFinite(input.restartMs) ? timeOf(input.restartMs) : null,
     stillEndMs: ((t) => (t > 0 ? Math.max(1000, t) : 0))(timeOf(input.stillEndMs, d.stillEndMs)), // 0 = off, else at least 1 s (26.11.)
     own: input.own && typeof input.own.folder === 'string' ? { folder: input.own.folder, name: String(input.own.name ?? '').slice(0, 120) } : null, // where my own takes lie (06.12.): a folder I chose (folders.js key) · null = the app's private storage
+    colours: tonesOf(input.colours), // the tone I gave a thing (22.12., colours.js): { take: { h, s } … }; not in it = as look.css has it
     showHere: typeof input.showHere === 'boolean' ? input.showHere : true, // this device's own position as a dot on its own map (29.11.); off = no dot (a take keeps its cell o_ as before)
   };
 }

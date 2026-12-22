@@ -21,8 +21,8 @@
 //            rest is counted as junk (set a small quota on the drop's account so a flood cannot fill more).
 
 import { keyText } from '../1-model/amber.js';
-import { helloBack, answerFor, readHello } from './join.js';
-import { nameOf } from './state.js';
+import { helloBack, answered, readHello } from './join.js';
+import { nameOf, isAside } from './state.js';
 import { readName } from '../1-model/wavelet-name.js';
 import { msOf } from '../1-model/time.js';
 import { checkWitness } from '../1-model/crypto.js';
@@ -140,20 +140,27 @@ export const invitation = (label, group) => (group.gateway
 
 /**
  * Hellos in the group folder still without an answer in join/. store: the folder as the signer reaches
- * it. → [helloPath]
+ * it. → [helloPath], with .aside = those the moon set aside (22.12., tide.js setAside; they wait for nothing by themselves). Of
+ * what one device said for one person the newest counts: an earlier try is not shown, it goes where the newest goes.
  */
 export async function waitingHellos(store, { onStep = null, now = Date.now() } = {}) { // onStep(checked, of): the moon sees the hellos being checked (17.12., bloom-work.js)
   const listed = await store.list(), paths = listed.map((f) => f.path), size = new Map(listed.map((f) => [f.path, f.size]));
-  const named = paths.filter((p) => p.startsWith('hello/') && p.endsWith('.chain.sign') && /\(hello /.test(p) && !answerFor(paths, p));
+  const named = paths.filter((p) => p.startsWith('hello/') && p.endsWith('.chain.sign') && /\(hello /.test(p));
   // the drop is open to anyone (spam): every hello is read, each once (once.js, 29.11.: all, one after another),
   // newest first; only a hello waveletmarked by the mark knot it names counts; everything else is only counted (junk)
   const newest = named.sort((a, b) => (readName(nameOf(b))?.time ?? '').localeCompare(readName(nameOf(a))?.time ?? ''));
-  const out = [], junk = [];
-  onStep?.(0, newest.length);
+  const out = [], aside = [], junk = [], said = new Set();
+  let checked = 0;
+  const asks = newest.filter((h) => !answered(paths, h)).length; // an answered one is read only to know what came before it
+  onStep?.(0, asks);
   for (const h of newest) {
-    if (await once(store, { path: h, size: size.get(h) }, async () => waveletmarkedHello(dec.decode(await store.read(h))))) out.push(h); else junk.push(h);
-    onStep?.(out.length + junk.length, newest.length);
+    const from = await once(store, { path: h, size: size.get(h) }, async () => saidBy(dec.decode(await store.read(h)))), waits = !answered(paths, h);
+    if (waits) onStep?.(checked += 1, asks);
+    if (!from) { if (waits) junk.push(h); continue; }
+    if (waits && !said.has(from)) (isAside(h) ? aside : out).push(h);
+    said.add(from);
   }
+  Object.defineProperty(out, 'aside', { value: aside });
   Object.defineProperty(out, 'junk', { value: junk.length }); // named like a hello, but not one
   Object.defineProperty(out, 'junkPaths', { value: junk }); // which ones (17.12.: said in sign-debug.txt, so the moon sees what came)
   Object.defineProperty(out, 'arriving', { value: arrivingHellos(paths, now) });
@@ -169,12 +176,14 @@ export const ARRIVING_MS = 15 * 60_000;
  */
 export function arrivingHellos(paths, now = Date.now()) {
   const here = paths.filter((p) => p.startsWith('hello/') && p.indexOf('/', 6) < 0);
-  const helloOf = new Set(here.filter((p) => p.endsWith('.chain.sign') && /\(hello /.test(p)).map((p) => readName(nameOf(p))?.person).filter(Boolean));
+  const helloOf = new Map(); // name → the time of her newest hello: a take from before it came with it, a later one is on its way (22.12.: a hello set aside stays for long)
+  const second = (n) => (n.time ?? '').slice(0, 19); // a take's time carries its length behind
+  for (const n of here.filter((p) => p.endsWith('.chain.sign') && /\(hello /.test(p)).map((p) => readName(nameOf(p)))) if (n?.person && !(helloOf.get(n.person) > second(n))) helloOf.set(n.person, second(n));
   const by = new Map();
   for (const p of here) {
     if (/\(hello |\(join |\(quiet |\(rename /.test(p) || p.endsWith('.chain.sign')) continue; // hellos, markers, requests: not a take on its way
     const n = readName(nameOf(p));
-    if (!n?.person || helloOf.has(n.person)) continue;
+    if (!n?.person || second(n) <= (helloOf.get(n.person) ?? '')) continue;
     const at = n.time ? msOf(n.time.split(' ').slice(0, 2).join(' ')) : NaN;
     if (!Number.isFinite(at) || now - at > ARRIVING_MS) continue; // left behind long ago: an upload that broke off, not one coming
     by.set(n.person, (by.get(n.person) ?? 0) + 1);
@@ -183,8 +192,10 @@ export function arrivingHellos(paths, now = Date.now()) {
 }
 
 /** A hello counts only when it is waveletmarked (y_) by the mark knot it carries (it can only come from that device). */
-export async function waveletmarkedHello(text) {
-  try { return await checkWitness(readHello(text).device.key, text); } catch { return false; }
+export async function waveletmarkedHello(text) { return Boolean(await saidBy(text)); }
+/** Which device said a hello for whom: "z_ n_" of a hello that counts – by the key, so nobody else can say one that stands before hers –, else false. */
+async function saidBy(text) {
+  try { const h = readHello(text); return (await checkWitness(h.device.key, text)) && `${h.device.key} ${h.person.id}`; } catch { return false; }
 }
 
 /** A copy of the folder's description in join/: a tide's read link shows only join/, and the signer's keys are in it. */

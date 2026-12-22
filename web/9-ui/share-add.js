@@ -3,7 +3,8 @@
 // Purpose:   in:  ← paste: a link, a WebDAV address, a Nextcloud or Sciebo server (one click, then
 //                  choose: ganzes Konto or one folder, step by step into subfolders), a password
 //                  when one was asked for (straight into the keychain, never shown) ·
-//                  Ordner wählen: a folder or a disk (folders.js), read and write.
+//                  Ordner wählen: a folder or a disk (folders.js), read and write · a sharing point with a moon
+//                  (22.12., 8-join/tides.js): its domain, its link or its project.json – its hello comes, a tap says it.
 //            out: a Nextcloud folder of mine, whole or only the strands that go there (its mini arcs), read-only:
 //                  WebDAV-Adresse kopieren (to bring it in elsewhere; one per folder) · an Adresse (paste a
 //                  cloud id: Sciebo, another Nextcloud; in the PWA too, via WebAppPassword). iCloud, Google Drive, OneDrive have no
@@ -22,6 +23,7 @@ import { connect, takeIn, acceptPage, pendingPage, myCloudId, cloudIdParts } fro
 import { newSource } from '../1-model/ids.js';
 import { userId, appPasswordFor } from '../8-join/provision.js';
 import { roleOf } from '../8-join/flow.js';
+import { pointOf, pointAt, projectAddress } from '../8-join/tides.js';
 import { timeLabel } from '../1-model/wavelet-name.js';
 import { describeNew } from '../2-storage/sharing-points.js';
 import { deviceKeys } from './device-keys.js';
@@ -58,7 +60,7 @@ export async function clipboard() { // at most 1 s: a clipboard that asks and ne
 const SIGNER_KEY = /^q_[0-9A-Z]{16}\s+z_[0-9A-Z]{40,60}$/i, PERSON_CODE = /^sign-person\s+(n_[0-9A-Z]{16})$/i;
 const PAPER = /^(?:[0-9A-HJKMNP-TV-Z]{4}[\s-]*){6}[0-9A-HJKMNP-TV-Z]{2}$/i; // the paper password as printed: 26 Crockford Base32 characters in groups of 4 (01.12.)
 const MOON_LINE = /^q_[0-9A-Z]{16}\s+z_[0-9A-Z]{40,60}\s+[0-9A-Z]{100,108}$/i; // a device that reads for the moon: its check key and its view knot (gateway [Code SharingPoints]/compute.mjs prints it)
-const usable = (s, text) => Boolean(s.waitSecret || s.giveTo || text.includes('\n') || readPaste(text) || MOON_LINE.test(text.trim()) || PAPER.test(text.trim()) || SIGNER_KEY.test(text.trim()) || PERSON_CODE.test(text.trim()));
+const usable = (s, text) => Boolean(s.waitSecret || s.giveTo || text.includes('\n') || readPaste(text) || pointOf(text) || MOON_LINE.test(text.trim()) || PAPER.test(text.trim()) || SIGNER_KEY.test(text.trim()) || PERSON_CODE.test(text.trim()));
 
 /**
  * Without a tap (14.11.): is there something the + could take? → 'ready' | 'ghost'. The native app reads the clipboard;
@@ -120,10 +122,15 @@ export function splitSecret(pasted) {
   return { text: rest.join('\n'), secret };
 }
 
+/** Moon, Atlas or Groups – of the project, or of a further sharing point whose server this is (22.12.). */
+const roleHere = (ctx, { server, user }) => (ctx.roleAt ? ctx.roleAt({ server, user })?.role ?? null : roleOf(user, ctx.project ?? {}));
+
 export async function bringIn(ctx, given = null) { // given: a text instead of the clipboard (a moved sharing point followed, 15.11.)
   const { s, keychain, edit, say, t } = ctx;
   let pasted = '';
   try { pasted = given ?? await clipboard(); } catch { return say(t('notReachable')); }
+  const point = !s.waitSecret && ctx.bringPoint ? pointOf(pasted) : null; // a sharing point with a moon (22.12., 8-join/tides.js): its link, or its project.json as text
+  if (point) return ctx.bringPoint(point);
   const { text, secret } = s.waitSecret ? { text: pasted, secret: null } : splitSecret(pasted); // link and password in one text
   if (text.includes('\n') && await bringInvitation(ctx, text, secret)) return say(t('share')); // a group invitation: name, read link, drop link
   if (s.waitSecret) { // the password a sharing point asked for (given privately): straight into the keychain, never shown
@@ -149,12 +156,18 @@ export async function bringIn(ctx, given = null) { // given: a text instead of t
   const back = PERSON_CODE.exec(text.trim())?.[1]?.toUpperCase().replace(/^N_/, 'n_'); // a person comes back from her paper (15.11.): her ID here, the hello carries it, the moon finds her account by it
   if (back) return globalThis.signPersons?.adopt(back) ? location.reload() : say(t('notReachable'));
   const what = readPaste(text);
+  if (!secret && ctx.bringPoint && (!what || ['login', 'webdav'].includes(what.kind)) && projectAddress(text)) { // a domain or a page (22.12.): the sharing point it names, else what stands there itself
+    s.flash = 'add:new'; ctx.draw();
+    const there = await pointAt(text) ?? await ctx.bucketOfMine?.(text) ?? null;
+    s.flash = null; ctx.draw();
+    if (there) return ctx.bringPoint(there);
+  }
   if (!what) return say(t('menu.paste'));
   if (what.kind === 'cloud') { // a cloud id brought in: its shares to me are taken in by themselves
     const host = what.cloudId.slice(what.cloudId.lastIndexOf('@') + 1);
     return edit({ add: { label: host, path: `cloud:${what.cloudId}`, id: newSource() } });
   }
-  if (what.kind === 'nextcloud' && !what.folder && secret && roleOf(what.user, ctx.project ?? {})) return bringRole(ctx, what, secret); // Atlas, Groups: made in the browser, brought in with their own password (20.11.)
+  if (what.kind === 'nextcloud' && !what.folder && secret && roleHere(ctx, what)) return bringRole(ctx, what, secret); // Atlas, Groups: made in the browser, brought in with their own password (20.11.)
   const id = newSource();
   if (what.kind === 'gateway') { // object storage (22.11.): a folder inside my own sharing point there opens with my grant
     const mine = s.entries.find((e) => { const p = gatewayParts(e.path), q = gatewayParts(what.path); return p && q && !p.side && p.base === q.base && q.prefix.startsWith(p.prefix); });
@@ -233,7 +246,7 @@ async function finishLogin(ctx, got, id) {
   globalThis.Capacitor?.Plugins?.Browser?.close?.().catch?.(() => {}); // logged in: back to the app by itself
   await keychain.set(id, got.appPassword);
   got = { ...got, user: await userId({ server: got.server, user: got.user, password: got.appPassword }) }; // the id, not the typed login (16.11.): the WebDAV path needs it
-  if (roleOf(got.user, ctx.project ?? {})) { // Moon, Atlas, Groups (16.11.): an account, no folder to choose; it shows as its circle upper left
+  if (roleHere(ctx, got)) { // Moon, Atlas, Groups (16.11.): an account, no folder to choose; it shows as its circle upper left
     await edit({ add: { label: got.user, path: webdavUrl(got.server, got.user, ''), id } });
     ctx.show?.(true);
     return say(t('menu.account'));
@@ -338,7 +351,8 @@ export function browseChips(ctx) {
   const take = (at) => {
     s.browse = null;
     const folder = at.replace(/\/$/, '');
-    return edit({ add: { label: at ? nameOf(at) : b.user, path: webdavUrl(b.server, b.user, folder), id: b.id }, marks: ['show', 'write'] });
+    return edit({ add: { label: at ? nameOf(at) : b.user, path: webdavUrl(b.server, b.user, folder), id: b.id }, marks: ['show', 'write'] })
+      .then((r) => { ctx.loggedIn?.({ server: b.server, user: b.user }); return r; }); // a sharing point with a moon (22.12.): I am within, no hello is needed
   };
   const into = async (at) => { b.at = at; b.inside = await b.store.folders(at); ctx.draw(); };
   return [

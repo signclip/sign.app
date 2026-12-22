@@ -8,8 +8,12 @@
 //            across as its clip, its round ends show the takes before and after, slide = the moment, slid past a round
 //            end = that take, still across (28.11.), past
 //            its widest = the mark bends into two round ends, cut there · squeezed below 70 % = the bubble again (21.11.) ·
+//            held = every strand that is on runs as long as the finger stays, let go = kept; paused before = paused again
+//            (22.12.; the open clip held stays its own: drawn = shorter) ·
 //            spread on the empty button: left = a new take by itself (a little: at once,
 //            past the catch: after a countdown), right past the catch = stillness until the take ends (calm.js)
+//   ground   the free surface round the take held = my colours, a tone per thing (colour-ring.js) · held on = the app
+//            closes (closing.js) (22.12.); on the lagoon's own ground holding marks
 //   arcs     tap = that strand on/off · the audio arc dragged onto the context arc = words from the sound (Whisper)
 //            on/off, a wave across their seam shows it (26.11., heard.js); a tap on the wave = off
 //   line     tap the line or an older line's small arc = chosen (outlined) · tap a take = look at it ·
@@ -41,7 +45,8 @@
 //            held = grabbed, pushed down = out, spread over the mark = parted; the ruler and the ground move the moment.
 // Limits:    the moment slides ± 3 s across the spread button; a cut needs ≥ 200 ms on both sides (line.js).
 
-import { buttonMeaning, live, count, lineChosen } from './take-state.js';
+import { buttonMeaning, situation, live, count, lineChosen } from './take-state.js';
+import { GROUND, meaningIn } from './gesture-table.js';
 import { withContext, nestStep, MIN_PART_MS } from './line.js';
 import { strandsOf, lengthOf, partAt, partUnder, endOf as partEnd, laterBy, cutStrand, moveStrand, edgeTo, dropPart, frontFrom, cutTakeAt, joinTakesAt, withTake, marksOf, snapTo, catchMove, restsOfSound, restsIn, softEdge, turnPart, doublePart, stretchPart, loudPart, fitPart, nowOf, trimTake } from './strands.js';
 import { lineTake, takesBack, takeAt } from './line-clip.js';
@@ -112,6 +117,9 @@ export function gesturesOf(A) {
   const SHUT = 0.75; // a squeeze below this in one go closes the sharing menu
   const MAP_SHUT = 0.4; // the map: only a squeeze this far in one go closes it, less zooms (02.12., user: „die Spanne größer … erst wenn ich ganz weit zusammenzoome“)
   function onEvent(ev, e) {
+    if (holding) return heldOn(ev); // the button is held, its strands run (22.12.)
+    if (ev.type !== 'hold') A.closing?.stop(); // the ground is held no longer: the circle runs back out (22.12.)
+    if (A.colours?.open) return A.colours.gesture(ev); // my colours are open: every touch is theirs
     if (ev.type === 'cancel') return letGo(); // the touch was lost (touch.js): nothing that began goes on with the next one
     if (peeking && ev.type !== 'pinch') unpeek();
     const r = route(ev, e);
@@ -163,6 +171,7 @@ export function gesturesOf(A) {
     if (lasso && ['drag', 'drag-end', 'swipe', 'tap'].includes(ev.type)) return drawLasso(ev); // drawn round in the lagoon (04.12.)
     if (ev.type === 'hold' && lagoonHere(ev) && ['screen', 'plane', ''].includes(ev.role ?? '')) { stopGlide(); lasso = [{ x: ev.x, y: ev.y }]; lassoTo = null; A.data.lasso = lasso; brushOver(lasso[0], lasso[0]); navigator.vibrate?.(8); return A.paint(); } // held on the lagoon's ground: what the finger then swipes over is marked (04.12., user: „Bei Lasso halten und drüber wischen ist markieren“ – as on the map)
     if (planeGlide && ['tap', 'hold', 'drag', 'pinch'].includes(ev.type)) { const wasTap = ev.type === 'tap'; stopGlide(); if (wasTap) return null; } // a touch stops the gliding plane; a tap only stops it
+    if (ev.type === 'hold' && ['screen', ''].includes(ev.role ?? '')) return groundHeld(ev); // my colours · held on: the app closes (22.12.)
     if (ev.type === 'pinch' && panning(ev)) return panBy(ev, 'pinch');
     if (ev.type === 'pinch') return pinch(ev);
     const r = /^n(link|embed):/.test(ev.role ?? '') && ev.type !== 'tap' && ev.type !== 'double' ? 'single' : ev.role ?? ''; // inside a note (05.12.): only a tap means the link or the embedded take – a swipe begun on it means the note, as anywhere on it
@@ -343,6 +352,53 @@ export function gesturesOf(A) {
       setTimeout(() => el.classList.remove('flick-left', 'flick-down', 'far'), 300);
     }
   }
+  /**
+   * The button held (22.12., user: „halten ist doch solange aufnehmen die Strands wie gehalten“, as on 08.11.): every strand that
+   * is on, for as long as the finger stays. Let go = as before it: the take kept (as ← a little), the button ready for the
+   * next; a paused take paused again. Moved before it lifts = what that way means while a take runs (← → ↑ ↓). A second
+   * finger that comes and lifts ends it too; a touch that is lost pauses it, so nothing is gone. Let go within SHORT of being
+   * held it was a tap that took its time: the take runs on; a way begun as soon is the way alone, the take dropped. Let go
+   * while the camera still opens, nothing ran under the finger: nothing is kept.
+   */
+  const SHORT = 400; // ms after it counts as held (swipe.js HOLD_MS): 0.85 s since the finger came down
+  let holding = null; // while a finger holds it: { paused: what the button was before, t0: since when it counts as held, way: when the finger set out }
+  function heldButton(ev, begin = () => { A.similar.dropGuest(); return A.take.start(); }) {
+    const m = buttonMeaning(A.st, ev);
+    if (!m || ev.via) return null; // a voice holds nothing · a hand in the air rests while a take runs
+    if (A.st.typing) A.endTyping(); // what is written is taken over first, as a tap does it
+    const o = A.st.onboard;
+    if (o.on && !o.name && !o.nameSign) { A.shake('context'); return openTyping('context'); } // first the name, then its sign
+    holding = { paused: m.do === 'resume-held', t0: performance.now(), way: null };
+    A.data.holding = true;
+    if (holding.paused) A.take.resume(); else begin();
+    return A.paint();
+  }
+  /** What comes while it is held: on its way the finger only shows what it would mean (bloom.js), lifted it counts. */
+  function heldOn(ev) {
+    const lost = ev.type === 'cancel', { paused } = holding, mine = holding;
+    if (ev.type === 'drag') mine.way ??= performance.now();
+    if (!lost && (ev.type === 'pinch' ? ev.phase !== 'end' : !['release', 'drag-end', 'swipe'].includes(ev.type))) return null;
+    holding = null; A.data.holding = false; A.paint();
+    const until = (ev.type === 'swipe' && mine.way) || performance.now(), ran = !A.take.busy, then = () => { // ran: its strands ran under the finger
+      const short = until - mine.t0 < SHORT, drop = (short || !ran) && !paused;
+      if (ev.type === 'swipe') return drop ? A.take.anew().then(() => button(ev)) : button(ev);
+      if (lost) return drop ? A.take.anew() : A.take.pause();
+      return short ? null : paused ? A.take.pause() : ran ? A.take.keep('inner') : A.take.anew();
+    };
+    return A.take.busy ? A.take.settled().then(then) : then(); // let go while the camera still opens: once the take runs
+  }
+  /**
+   * The ground held – the free surface round the take, where no thing lies (22.12., user: „Halten auf freie fläche“): my colours open
+   * where the finger is, and it counts on – held still to CLOSES the app closes. On Similar's own ground holding marks (the
+   * lagoon), there it stays so. A voice has no finger to hold: it says which one.
+   */
+  function groundHeld(ev) {
+    const b = A.L?.similarBox, m = meaningIn(GROUND, situation(A.st), ev);
+    if (A.st.onboard.on || (!ev.via && A.st.similar !== 'closed' && b && ev.x > b.x && ev.x < b.x + b.w && ev.y > b.y && ev.y < b.y + b.h)) return null;
+    if (m?.do === 'close') return A.closing?.close();
+    if (m?.do === 'colours') A.colours?.show(ev.via ? null : { x: ev.x, y: ev.y });
+    return ev.via ? null : A.closing?.begin();
+  }
   function button(ev) {
     const st = A.st;
     if (st.wide > 0.02 && st.grab != null) { // a strand is grabbed (15.12.): what the clip knows is done to it alone
@@ -367,6 +423,7 @@ export function gesturesOf(A) {
       if (ev.type === 'swipe' || ev.type === 'drag-end') { scrubFrom = null; return null; }
       return null;
     }
+    if (ev.type === 'hold') return heldButton(ev);
     if (ev.type === 'swipe' && (ev.dir === 'up' || ev.dir === 'down') && A.data.kindLagoon === 'ask' && st.similar === 'single') return A.pass.decide(ev.dir === 'up'); // a request to pass on my take: ↑ allowed, ↓ not (21.11.)
     if (ev.type === 'swipe' && (ev.dir === 'up' || ev.dir === 'down') && (A.similar.carried || (A.similar.looking && st.pick))) return A.similar.decide(ev.dir);
     if (ev.type === 'tap' && A.similar.carried && !live(st)) return play(); // the guest in the window: tap = it stops / plays on
@@ -1139,6 +1196,7 @@ export function gesturesOf(A) {
     }
     if (r.startsWith('row:xs') || r.startsWith('span:')) return xRow(ev, take, r);
     if (r === 'button') {
+      if (ev.type === 'hold') return !filming && atEnd(A.st, take) ? heldButton(ev, takeAfter) : null; // the button free at the end: the next take of the line, as long as held
       if (ev.type === 'tap') return filming ? filmOut(take) : atEnd(A.st, take) ? takeAfter() : A.player.playing ? A.player.pause() : runTrue();
       if (ev.type === 'swipe' && (ev.dir === 'up' || ev.dir === 'down')) {
         lineDrag = null; lineScrub = null;

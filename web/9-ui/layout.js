@@ -91,6 +91,10 @@ export function railSides(box, k = 1) {
 /** Where who's rail ends (22.12., user: „soll den Button berührt“): at the upper edge of the button's ring; null = the button stands beside Similar. */
 export const railFoot = (L) => (L.button && L.similarBox && !L.wide ? L.button.y - L.button.r * RAIL_TOUCH : null);
 const RAIL_GAP = 24, RAIL_TOUCH = 1.16; // what the single view gives the rail · the button's ring in sand lies 16 % outside it
+/** Who's rail: how high it is, and how far inside Similar's box it stands, px at k = 1 (similar-view.js RAIL). */
+export const RAIL_H = 34, RAIL_SIDE = 8;
+/** Who's rail over the lagoon in many, no other rail open: its lower edge touches the button – Similar beside the take: at the lagoon's lower edge. → { x, y, w, h } */
+export const whoRailBox = (L) => ({ x: L.similarBox.x + RAIL_SIDE * L.k, y: (railFoot(L) ?? L.similarBox.y + L.similarBox.h - RAIL_SIDE * L.k) - RAIL_H * L.k, w: L.similarBox.w - 2 * RAIL_SIDE * L.k, h: RAIL_H * L.k });
 
 /**
  * How far down each rail may reach (18.12., user: „Die Leisten können weiter nach unten gehen“): past the lagoon, down beside

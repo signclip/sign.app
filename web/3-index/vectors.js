@@ -29,7 +29,7 @@
 //            one reader per database at a time, as sqlite.js says (a second tab keeps its vectors in memory).
 // EXTEND(S14, index): beyond ~10⁷ vectors in one reader the bits go into clusters (only the nearest clusters are read).
 
-import { keepForm } from './sqlite.js';
+import { keepForm, aloneOn } from './sqlite.js';
 
 export const NEAR_FIRST = 1000;
 
@@ -112,7 +112,7 @@ async function inDatabase(db) {
       await db.run(`DELETE FROM vector_fine WHERE id IN (SELECT id FROM vector WHERE ${column} = ?)`, [value]);
       return (await db.run(`DELETE FROM vector WHERE ${column} = ?`, [value])).changes;
     },
-    async batch(work) { await db.exec('BEGIN'); try { const out = await work(); await db.exec('COMMIT'); return out; } catch (err) { await db.exec('ROLLBACK'); throw err; } },
+    batch(work) { return aloneOn(db)(async () => { await db.exec('BEGIN'); try { const out = await work(); await db.exec('COMMIT'); return out; } catch (err) { await db.exec('ROLLBACK'); throw err; } }); }, // in turn with the tables (22.12.)
   };
 }
 

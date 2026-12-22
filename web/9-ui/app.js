@@ -73,6 +73,9 @@ import { live as isLive, count as takesOn, buttonMeaning } from './take-state.js
 import { thumbKey } from './line.js';
 import { gesturesOf, ZW } from './gestures-take.js';
 import { calmOf } from './calm.js';
+import { coloursOf } from './colour-ring.js';
+import { closingOf } from './closing.js';
+import { applyTones } from './colours.js';
 import { levelMeter } from './level.js';
 import { heardOf } from './heard.js';
 import { computedOf } from './computed.js';
@@ -87,6 +90,7 @@ import { installDavFetch } from '../2-storage/dav-fetch.js';
 import { adjustAll, limitsNow, limit } from '../1-model/limits.js';
 import { keptLimits, keepLimit } from './limits-kept.js';
 import { pocket } from '../2-storage/pocket.js';
+import { MissingError } from '../2-storage/memory.js';
 import { openAsk, passkeyOf } from './open-ask.js';
 import { askThoughts } from './thoughts-ask.js';
 
@@ -101,6 +105,8 @@ const read = (key, d) => pocket.json(key, d);
 export async function start({ locales, lang = navigator.language.slice(0, 2) }) {
   const t = translator(locales, lang);
   const settings = normalize(read('sign.settings', {}));
+  applyTones(settings.colours); // my colours, before anything shows (22.12.) – and again when the phone goes dark or light
+  globalThis.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyTones(settings.colours));
   const person = { id: kept('sign.person', newPerson), label: pocket.get('sign.name') || '' };
   const device = kept('sign.device', newSource);
   // My own takes (06.12., user: „den Speicher … auswählen … auch ein Ordner irgendwo dateisystem“): in the app's private
@@ -121,7 +127,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // The index follows this device (26.11., user: the app hung): a take just written is in it when the write returns –
   // no build after every take. A.reindex() after own writes only waits for those; A.reindex({ all: true }) reads every
   // sharing point again (start, every SYNC_MS, new sharing points, something written elsewhere), one build at a time.
-  const asked = new Map(); // small pictures asked for (A.thumbOf below)
+  const asked = new Map(), looked = new Map(); // small pictures asked for (A.thumbOf below)
   // A sharing point without atolls lands in the tables of the SQLite database on this device (30.11. the large ones,
   // user: „was ist mit dem Index auf dem Gerät“; since 04.12. every one, user: „gerne überall SQL“ – limit('index.memory'),
   // 0 = all; 3-index/tables.js inTables, fillSource, asks): filled folder by folder beside the app, asked like a far
@@ -138,34 +144,51 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const began = Date.now();
     fillingOwn = A.ownTables.fill().catch((err) => debugNote({ method: 'sqlite', where: 'tables own', error: String(err?.message ?? err).slice(0, 200), ms: Date.now() - began })).finally(() => { fillingOwn = null; });
   };
-  const keptOf = async (s) => {
+  const DB_MS = 4000; // how long a sharing point waits for the database of this device to open at the start (≈ 0.3–0.6 s); then it is read as before
+  const keptOf = async (s, { fill = true } = {}) => { // fill: false = only what the tables hold already, nothing asked from the sharing point (22.12.)
+    if (!A.tables && A.dbReady) await Promise.race([A.dbReady, new Promise((go) => setTimeout(go, DB_MS))]);
     if (!A.tables || !A.merged) return null;
     const cache = { store: A.merged.store, prefix: cachePrefix(s.id ?? s.name) };
     const memory = limit('index.memory');
-    if (!inTables(memory ? await partsSize(s.store, cache) : 0, memory)) return null; // 0: no size read, every one lands in the tables
-    if (!filling.has(s.name)) {
+    if (!inTables(memory && fill ? await partsSize(s.store, cache) : 0, memory && fill ? memory : 0)) return null; // 0: no size read, every one lands in the tables
+    if (fill && !filling.has(s.name)) {
       const began = Date.now();
-      filling.set(s.name, fillSource(A.tables, s, { cache: A.merged.store, pause: () => new Promise((go) => setTimeout(go, 12)) })
-        .then((r) => { if (r.changed || r.gone) A.reindex?.({ all: true }).catch(() => {}); }, // what came new is counted and shown at the next build (it starts no filling again: nothing changed then)
+      filling.set(s.name, fillSource(A.tables, s, { cache: A.merged.store, pause: () => new Promise((go) => setTimeout(go, 12)), onSome: () => A.lantern.renew(s.name) }) // the newest month shows while the others still come (22.12.)
+        .then((r) => (r.changed || r.gone ? A.lantern.renew(s.name) : null), // what came new is counted and shown (22.12.: from the tables alone; before, the whole index of this device was built again for it)
           (err) => debugNote({ method: 'sqlite', where: `tables ${s.name}`, error: String(err?.message ?? err).slice(0, 200), ms: Date.now() - began }))
         .finally(() => filling.delete(s.name)));
     }
-    return A.tables.asks(s.name, { keys: async () => [new TextDecoder().decode(await s.store.read('sharing-point.sign'))] });
+    return A.tables.asks(s.name, { keys: () => keysOf(s) });
   };
+  /**
+   * Who signs at a sharing point (its sharing-point.sign), kept beside its parts on this device (22.12.): every answer of the tables needs
+   * it, and until then it was read over the network each time – 0.3 s per question, and nothing at all from one that stayed silent.
+   * Known = at once, asked again beside it once per session; not known = at most KEYS_MS.
+   */
+  const KEYS_MS = 3000, keysKnown = new Map(), keysAsked = new Map(); // id → its text · id → the asking under way or done
+  async function keysOf(s) {
+    const id = s.id ?? s.name, at = `${cachePrefix(id)}sharing-point.sign`, dec = new TextDecoder();
+    if (!keysKnown.has(id)) { const had = await A.merged.store.read(at).then((b) => dec.decode(b), () => null); if (had !== null && !keysKnown.has(id)) keysKnown.set(id, had); }
+    const learnt = async (text) => { if (keysKnown.get(id) === text) return; keysKnown.set(id, text); await A.merged.store.remove(at).catch(() => {}); await A.merged.store.write(at, text).catch(() => {}); };
+    if (!keysAsked.has(id)) keysAsked.set(id, s.store.read('sharing-point.sign').then((b) => learnt(dec.decode(b)), (err) => (err instanceof MissingError ? learnt('') : void setTimeout(() => keysAsked.delete(id), 60_000)))); // '' = nobody described it · not reachable: asked again in a minute
+    if (!keysKnown.has(id)) await Promise.race([keysAsked.get(id), new Promise((go) => setTimeout(go, KEYS_MS))]);
+    return keysKnown.get(id) ? [keysKnown.get(id)] : [];
+  }
   A.lantern = lanternOf(A, { kept: keptOf, all: true }); // a sharing point not read whole is asked word by word (29.11., lantern.js) · all: every take of a search comes, page after page (04.12., user: „similar dauerhaft, sobald ich etwas suche“)
   const follower = followIndex({
     first: new Index(), // empty until the first build is in: the start does not wait for it
-    build: async () => { // the index follows (17.12., bloom-work.js): Similar's top edge fills sharing point by sharing point, each card in the menu while it is read
+    build: async ({ early }) => { // the index follows (17.12., bloom-work.js): Similar's top edge fills sharing point by sharing point, each card in the menu while it is read
       indexedAt = Date.now();
       const { near } = await A.lantern.split(A.sources);
       const seen = (read, of, sp) => { work.step('index', 'index', read, of); const k = sp.id ? `sp:${sp.id}` : null; if (k) (sp.done ? (sp.failed ? work.fail(k, 'read') : work.done(k, 'read')) : work.set(k, 'read', null)); };
-      try { const r = A.lantern.again(await buildIndex(near, { keys: ownKeys, cache: A.merged?.store ?? store, onStore: seen })); work.done('index', 'index'); return r; }
+      try { const r = A.lantern.again(await buildIndex(near, { keys: ownKeys, cache: A.merged?.store ?? store, onStore: seen, onRead: early })); work.done('index', 'index'); return r; }
       catch (err) { work.fail('index', 'index'); throw err; }
     },
+    onEarly: (index) => { A.index = index; looked.clear(); asked.clear(); A.similar?.refresh(); A.paint?.(); }, // read, its ambers still being checked (22.12.): the line and Similar show it already
     onIndex: (index, { all }) => {
       A.index = index;
       A.similar?.refresh();
-      if (all) { asked.clear(); A.pass?.scan().catch(() => {}); A.paint?.(); ownInTables(); } // pictures that waited for the index are asked again · requests to pass on her takes (21.11.) · the own folders in the tables (17.12.)
+      if (all) { asked.clear(); looked.clear(); keepWakes(); A.pass?.scan().catch(() => {}); A.paint?.(); ownInTables(); } // pictures that waited for the index are asked again · requests to pass on her takes (21.11.) · the own folders in the tables (17.12.)
     },
     onChange: (path) => A.ownTables?.changed(path), // what this device writes: its folder into the tables a little later (17.12.)
   });
@@ -182,6 +205,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   const SYNC_MS = 5 * 60 * 1000, freshen = (after) => { if (document.visibilityState === 'visible' && A.st.rec === 'idle' && Date.now() - indexedAt > after) A.reindex({ all: true }).catch(() => {}); };
   setInterval(() => freshen(SYNC_MS), 60 * 1000);
   document.addEventListener('visibilitychange', () => freshen(60 * 1000));
+  let wakes = read('sign.wakes', {}) ?? {}; // a small picture's key (line.js thumbKey) → where it lies on this device
+  const WAKES_KEPT = 80;
   A.index = follower.index;
   A.reindex({ all: true }).catch(() => {}); // beside the start, never in its way (26.11.)
   A.media = mediaOf(store, () => A);
@@ -204,7 +229,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
    * cut, a join the first take's. One that is not there yet is asked for here, whenever it is painted without one
    * (again after ASK_AGAIN_MS at the earliest), and painted when it arrives. → URL or null
    */
-  const ASK_AGAIN_MS = 15_000, looked = new Map();
+  const ASK_AGAIN_MS = 15_000;
   A.thumbOf = (take) => {
     if (!take) return null;
     const k = thumbKey(take), have = A.data.thumbs[k.key] ?? (k.at ? null : A.data.thumbs[take.id]);
@@ -215,10 +240,16 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     // just kept) is looked for again a second later – before, the 15 s pause began before anything was asked, the line stayed black
     if (Date.now() - (looked.get(k.key) ?? 0) < 1000) return A.data.thumbs[take.id] ?? null;
     looked.set(k.key, Date.now());
+    if (wakes[k.key]) { // seen before (22.12., user: „lines direkt verfügbar wakes ansehbar“): read from where it lies, no index needed – with 600 takes the line stayed black for 3–11 s
+      const path = wakes[k.key];
+      asked.set(k.key, Date.now());
+      A.media.picAt(path).then((url) => { if (url) { A.data.thumbs[k.key] = url; A.paint(); } else { delete wakes[k.key]; asked.delete(k.key); looked.delete(k.key); A.paint(); } }); // gone from there: found anew through the index
+      return A.data.thumbs[take.id] ?? null;
+    }
     const chain = A.chainAt(k.id), where = chain && A.media.visualOf(chain);
     if (!where) return A.data.thumbs[take.id] ?? null;
     asked.set(k.key, Date.now());
-    A.media.picOf(where, k.at).then((url) => { if (url) { A.data.thumbs[k.key] = url; A.paint(); } else asked.delete(k.key); }, () => asked.delete(k.key)); // no picture yet (its wavelet still coming): asked again at the next paint, a second later
+    A.media.picOf(where, k.at).then((url) => { if (url) { A.data.thumbs[k.key] = url; A.paint(); keepWakes(); } else asked.delete(k.key); }, () => asked.delete(k.key)); // no picture yet (its wavelet still coming): asked again at the next paint, a second later
     return A.data.thumbs[take.id] ?? null;
   };
 
@@ -233,7 +264,27 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   st = { ...st, onboard: { ...st.onboard, on: settings.onboarding && (!nameSign || gestures < PASSWORD_PARTS.length), name: person.label, nameSign, gestures, words } };
   if (st.onboard.on) st = { ...st, context: onboardingSeries({ ...st.onboard, own: '' }) };
   A.st = st;
-  A.keepLines = () => keep('sign.lines', A.st.lines.filter((l) => !l.guest).map((l) => ({ ...l, takes: l.takes.filter((x) => !x.saving).map(({ thumb, ...x }) => x) }))); // a take still being written is not kept: it has no wavelet yet (27.11.)
+  /**
+   * Where the small pictures of the lines lie on this device (22.12.), kept beside the lines: the next start reads them from there.
+   * Of the newest takes, WAKES_KEPT in all (≈ 200 B each); a take whose path is not known yet is asked for once the index is there.
+   */
+  let wakesTimer = 0;
+  function keepWakes() {
+    clearTimeout(wakesTimer);
+    wakesTimer = setTimeout(async () => {
+      const on = [...new Map(A.st.lines.filter((l) => !l.guest).flatMap((l) => l.takes.slice(-WAKES_KEPT)).filter((x) => !x.saving).map((x) => { const k = thumbKey(x); return [k.key, k]; })).values()].slice(-WAKES_KEPT);
+      const next = {};
+      for (const k of on) {
+        if (wakes[k.key]) { next[k.key] = wakes[k.key]; continue; }
+        const chain = A.chainAt(k.id), where = chain && A.media.visualOf(chain);
+        if (where && !A.media.wakePath(where, k.at)) await A.media.picOf(where, k.at).catch(() => null);
+        const path = where && A.media.wakePath(where, k.at);
+        if (path) next[k.key] = path;
+      }
+      if (JSON.stringify(next) !== JSON.stringify(wakes)) { wakes = next; keep('sign.wakes', wakes); }
+    }, 1500);
+  }
+  A.keepLines = () => { keepWakes(); return keep('sign.lines', A.st.lines.filter((l) => !l.guest).map((l) => ({ ...l, takes: l.takes.filter((x) => !x.saving).map(({ thumb, ...x }) => x) }))); }; // a take still being written is not kept: it has no wavelet yet (27.11.)
 
   let frame = 0, up = false; // up: the start is through (26.11.: the index or a sharing point may answer before the first paint)
   A.paint = () => { if (up && !frame) frame = requestAnimationFrame(() => { frame = 0; paint(); }); };
@@ -356,6 +407,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   setInterval(() => { const open = (A.direct?.open().length ?? 0) > 0; if (open && !swell) swell = swellWords(A); else if (!open && swell) { swell.stop(); swell = null; } }, 1500);
   A.pass = passFlow(A); // passing on others' takes: free, or a request to the author (21.11.)
   A.calm = calmOf(A); // the button's times: start when calm, end by itself (20.11.)
+  A.colours = coloursOf(A); // the ground held: my colours, a tone per thing (22.12.)
+  A.closing = closingOf(A); // held on: the app closes (22.12.)
   A.level = levelMeter(A); // the sound level on the audio arc while audio is on (21.11.)
   A.player = playerOf(A, $('#replay'));
   /** The window shows what the button holds: live, or the earlier take's picture (17.11.). */
@@ -412,7 +465,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
 
   // ---------- the sharing menu ----------
   const panel = $('#sharing');
-  const project = await fetch(new URL('../project.json', import.meta.url)).then((r) => r.json()).catch(() => null);
+  const preset = await fetch(new URL('../project.json', import.meta.url)).then((r) => r.json()).catch(() => null);
+  const home = read('sign.home', null), project = home ? { limits: preset?.limits, ice: preset?.ice, web: preset?.web, ...home } : preset; // an account that plays a role at a further sharing point is at home there (22.12., 8-join/tides.js)
   // limits (27.11., 1-model/limits.js): the project's preselection, then what this device was given for itself
   for (const r of [...adjustAll(project?.limits, 'project').refused, ...adjustAll(keptLimits(), 'device').refused]) console.warn(`limits: ${r.refused}`);
   A.limits = { now: limitsNow, keep: keepLimit };
@@ -425,11 +479,17 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     onCove: (src) => A.cove?.open(src), // a card zoomed together: cove where similar lies (05.12., cove-app.js)
     lastChain: async () => A.take.lastChain(),
     selection: () => Object.keys(A.st.strands).filter((k) => A.st.strands[k]),
-    onSources: async (list) => {
+    onSources: async (list, { kept = [] } = {}) => {
       const key = (x) => x.id ?? x.name, gone = A.sources.filter((o) => !list.some((x) => key(x) === key(o)));
       A.sources = list;
-      for (const g of gone) A.merged?.forget(cachePrefix(key(g))).catch(() => {}); // access ended: its parts leave the device
-      await A.reindex({ all: true });
+      for (const g of gone) if (!kept.includes(key(g))) A.merged?.forget(cachePrefix(key(g))).catch(() => {}); // access ended: its parts leave the device – not when it only does not answer, or a stick is out (22.12.)
+      // 22.12.: this device's own takes are in the index already and follow every write; the others answer from their tables. So a
+      // change of the list, or a sharing point that opened, builds nothing anew – only one that has to be read whole, or one that left, does
+      const { near } = await A.lantern.split(list);
+      if (gone.length || near.some((x) => x.name !== 'own')) return A.reindex({ all: true });
+      asked.clear(); looked.clear();
+      A.similar?.refresh(); A.paint?.();
+      return null;
     },
     words: () => (A.st.onboard.on ? [] : nowWords(A.st.context, A.st.sticky).map((w) => w.text)), // the onboarding's own words ("Name", the drawn ones) find nobody
     onTide: (state) => { A.data.tide = state; A.paint(); },
@@ -446,11 +506,13 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     },
     onHello: () => A.syncOnboard(),
     onRegister: () => A.startRegistration(), // a tide's hello tapped before everything for it is taken (18.12.): the series begins
-    onLook: () => {}, onLookAll: (items) => { A.engine.show(false); A.similar.lookAt(items); },
+    onLook: () => {}, onLookAll: (items) => { A.engine.show(false); return A.similar.lookAt(items); },
     wakeOf: (path) => A.similar?.wakeOf?.(path) ?? null, // a pile's card flies with her wake (tide-motion.js, 10.12.)
   }).catch((err) => { console.warn('sharing', err); return null; });
   // a direct connection, device to device (30.11., direct.js): calls lie at the tides of my groups, or come as a link
   A.direct = directPart(A, { tides: () => A.engine?.directTides?.() ?? [], keys: deviceKeys, ice: Array.isArray(project?.ice) ? project.ice : DEFAULT_ICE, base: project?.web ?? '', onChange: () => { A.engine?.nearChanged?.(); if (A.st.filters.full === 'dune') A.paint(); } }); // a dune in the moment moved (08.12.): her card on the large map follows
+  const tideLink = () => { if (/[#&]tide=/.test(location.hash)) { const h = location.hash; location.hash = ''; A.engine?.bringLink(h); } }; // a sharing point's link opened in the browser (22.12.): its hello comes into the menu
+  tideLink(); addEventListener('hashchange', tideLink);
   if (/[#&]direct=/.test(location.hash)) { const h = location.hash; location.hash = ''; A.direct.fromLink(h).catch(() => {}); }
   addEventListener('hashchange', () => { if (/[#&]direct=/.test(location.hash)) { const h = location.hash; location.hash = ''; A.direct.fromLink(h).catch(() => {}); } });
   // nearby without a net (30.11., near.js): in the app only, while it is in front; a touched card (#near=) also in the browser
@@ -470,6 +532,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // count: the tallest window seen at this width is the screen, what is missing below is the keyboard.
   const full = { w: 0, h: 0 };
   let edges = insets(); // the edges a phone keeps for itself: home bar, notch (safe.js)
+  A.edges = () => edges;
   noPageZoom(); // Safari's own two-finger zoom of the page: every zoom here is a gesture of the app
   const measure = () => {
     if (full.w !== innerWidth) { full.w = innerWidth; full.h = 0; } // turned: measured anew
@@ -600,6 +663,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const grown = clip ? linesStep(st.full ? 1 : 0, A.data.growing ?? 0) : linesStep(0) * 0;
     const L = grown > 0 ? linesLayout(Lm, size(), clip, ease(Math.min(1, grown))) : Lm; // size(): above the home bar, clear of the notch (safe.js)
     A.L = L;
+    A.colours?.follow(); // my colours: the screen turned, they turn with it (22.12.)
     if (composition && st.similar === 'many') whoRailOut(true, railFoot(L)); // its lower edge touches the button (22.12.)
     railFloorOut(st.similar === 'many' || st.similar === 'full' ? railFloor(L) : null); // the rails reach down beside the take as far as it leaves room (18.12.) – told once, so every layoutOf agrees
     A.direct?.layout(); // her big picture lies over the take window: it moves with it (30.11.)
@@ -630,7 +694,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
       const by = c.head?.['@'], on = c.head?.id?.q;
       return landsSides({ sharing: [...new Set([c.from?.store, ...at].filter(Boolean))], person: by && by !== A.person?.label ? by : null, device: on && on !== A.device?.id ? on : null }); // mine, from here: told by LocalStorage alone
     }
-    const takeData = { lands: landsOfTake(st), landsHeld: A.data.landsHeld ?? null, work: work.of, windowPath: A.data.windowPath ?? null, singlePath: A.data.singlePath ?? null, /* what a touch set going, where it goes on (bloom-work.js, 17.12.) */ composition, /* something chosen at who: the button's ring in sand (18.12.) */ clip, w: innerWidth, fan: A.data.fan, fanOff: A.data.fanOff, fanShift: A.data.fanShift, stackDrag: A.data.stackDrag, stackOrder: A.data.stackOrder, /* the stacked lines follow the finger and the rails (27.11.) */ playing: Boolean(A.player?.playing), thumbs: A.data.thumbs, thumbOf: A.thumbOf, buttonPic: A.data.buttonPic, cut: A.data.cut, cutRow: A.data.cutRow, rests: A.data.rests, lineShift: A.data.lineShift, split: A.data.split, calm: A.data.calm, timers: A.data.timers, flow: A.heard?.state, auto: A.settings.restartMs != null, autoWaits: A.settings.restartMs != null && Boolean(A.calm?.waiting), meter: A.settings.restartMs != null || A.settings.stillEndMs > 0, range: st.filters.range ?? {}, ranging: A.data.ranging, series: isLive(st) && !st.typing ? A.data.kindCounts?.series ?? 0 : 0, linesN: isLive(st) && !st.typing && st.rec === 'idle' ? st.lines.filter((l) => l.takes?.length).length : 0 };
+    const takeData = { holding: A.data.holding, lands: landsOfTake(st), landsHeld: A.data.landsHeld ?? null, work: work.of, windowPath: A.data.windowPath ?? null, singlePath: A.data.singlePath ?? null, /* what a touch set going, where it goes on (bloom-work.js, 17.12.) */ composition, /* something chosen at who: the button's ring in sand (18.12.) */ clip, w: innerWidth, fan: A.data.fan, fanOff: A.data.fanOff, fanShift: A.data.fanShift, stackDrag: A.data.stackDrag, stackOrder: A.data.stackOrder, /* the stacked lines follow the finger and the rails (27.11.) */ playing: Boolean(A.player?.playing), thumbs: A.data.thumbs, thumbOf: A.thumbOf, buttonPic: A.data.buttonPic, cut: A.data.cut, cutRow: A.data.cutRow, rests: A.data.rests, lineShift: A.data.lineShift, split: A.data.split, calm: A.data.calm, timers: A.data.timers, flow: A.heard?.state, auto: A.settings.restartMs != null, autoWaits: A.settings.restartMs != null && Boolean(A.calm?.waiting), meter: A.settings.restartMs != null || A.settings.stillEndMs > 0, range: st.filters.range ?? {}, ranging: A.data.ranging, series: isLive(st) && !st.typing ? A.data.kindCounts?.series ?? 0 : 0, linesN: isLive(st) && !st.typing && st.rec === 'idle' ? st.lines.filter((l) => l.takes?.length).length : 0 };
     const svg = (L.lines?.t >= 1 ? '' : takeSvg(st, L, takeData)) // grown whole, the frame covers the take: only the lines are drawn
       + (L.lines ? linesSvg(st, L, clip, { pill: wideButton(Lm, st.wide, clip, st.wideMs, st.wideZoom ?? 1), pic: A.thumbOf?.(clip) ?? null, thumbOf: A.thumbOf, rests: A.data.rests, cut: A.data.cut, cutRow: A.data.cutRow,
         takes: st.wideLine ? st.lines.at(-1).takes : null, duneName, dayLabel, playing: Boolean(A.player?.playing), filming: Boolean(A.data.filming), picAt: A.thumbOf?.(st.wideLine ? st.lines.at(-1).takes[takeAt(st.lines.at(-1), st.wideMs).i] ?? clip : clip) ?? null }) : '');
@@ -667,7 +731,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     if (rowEl.dataset.html !== rowAll) { rowEl.innerHTML = rowAll; rowEl.dataset.html = rowAll; }
     A.data.graphLinks ??= graphLinks; // the graph's links, also for a tap on a node (gestures-take.js arrangedNow)
     A.handFollow?.();
-    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), composition, work: work.of, landsHeld: A.data.landsHeld ?? null, singleLands: st.similar === 'single' ? landsSides(A.similar?.woher?.() ?? null) : null, looks: A.data.looks ?? {}, marked: [...(A.data.marked ?? [])], linksOf: graphLinks, vecOf: A.alike?.vecOf ?? null, soundOf: A.alike?.soundOf ?? null, vectorsAt: vectorsAt(), picked: A.data.picked ?? null, reads: A.notePage?.shown() ?? false, search: A.data.search ?? null, lang, kindLagoon: A.data.kindLagoon ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, templates: A.data.kindCounts?.template ?? 0, duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', lagoon: A.data.lagoon ?? null, pan: A.data.pan ?? null, scene: A.similar?.plane?.() ?? null });
+    const sim = similarHtml(st, A.data.entries ?? [], L, { ...(A.data.similarLists ?? {}), composition, apart: A.similar?.apart ?? 0, work: work.of, landsHeld: A.data.landsHeld ?? null, singleLands: st.similar === 'single' ? landsSides(A.similar?.woher?.() ?? null) : null, looks: A.data.looks ?? {}, marked: [...(A.data.marked ?? [])], linksOf: graphLinks, vecOf: A.alike?.vecOf ?? null, soundOf: A.alike?.soundOf ?? null, vectorsAt: vectorsAt(), picked: A.data.picked ?? null, reads: A.notePage?.shown() ?? false, search: A.data.search ?? null, lang, kindLagoon: A.data.kindLagoon ?? null, searches: A.data.kindCounts?.search ?? 0, asks: (A.data.asks ?? []).length, templates: A.data.kindCounts?.template ?? 0, duneMap: A.data.duneMap ?? null, duneBase: A.data.duneBase ?? null, near: A.take?.here?.() ?? null, here: hereNow(), me: A.person?.label ?? '', lagoon: A.data.lagoon ?? null, pan: A.data.pan ?? null, scene: A.similar?.plane?.() ?? null });
     const lagoon = $('#similar'), lagoonOpen = st.similar !== 'closed';
     if (lagoonOpen !== Boolean(A.data.lagoonOpen)) { // Similar appears and goes moving (26.11., user): it comes in while the take glides down, fades while it glides back
       A.data.lagoonOpen = lagoonOpen;
@@ -781,7 +845,9 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   const bloomMeaning = ({ role, dir, far }) => {
     const st = A.st;
     const pile = role === 'button' && (A.similar?.carried || (A.similar?.looking && st.pick)) ? A.similar?.deciding?.() : null; // the moon deciding about someone (17.12.): ↑ on, ↓ back
+    if (pile === 'aside' && (dir === 'up' || dir === 'down')) return dir === 'up' ? { do: 'tide-back', pile } : null; // set aside (22.12.): ↑ = she waits again, there is no further down
     if (pile && (dir === 'up' || dir === 'down')) return { do: dir === 'up' ? 'tide-up' : 'tide-down', pile };
+    if (A.colours?.open) return null; // the finger glides over the tones: it is no swipe
     if (role !== 'button' || !dir || st.wide > 0.02 || A.similar?.carried || (A.similar?.looking && st.pick) || (A.data.kindLagoon === 'ask' && st.similar === 'single')) return null;
     if ((dir === 'left' || dir === 'right') && st.rec === 'idle' && takesOn(st) && st.chosenLine == null && !(isLive(st) && dir === 'left')) return null; // the line follows the finger: what it shows is what comes
     if (st.onboard?.on && !st.onboard.name && !st.onboard.nameSign) return null; // first the name: the row shakes instead
@@ -817,7 +883,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   $('#replay').addEventListener('timeupdate', () => { if (A.data.timedWords) A.paint(); }); // a word with its own time lights up while it is said (21.11.)
   new MutationObserver(picture).observe($('#replay'), { attributes: true, attributeFilter: ['hidden'] });
   A.pictureAspect = () => A.data.picture ?? 1;
-  listen($('#screen'), (ev, e) => { try { bloom.event(ev); } catch { /* a ring never costs a gesture */ } A.calm.poke(); return g.onEvent(ev, e); }, (p) => { try { bloom.point(p); } catch { /* as above */ } }); // a touch is input: no start by itself under a finger · bloom shows it first
+  listen($('#screen'), (ev, e) => { try { bloom.event(ev); } catch { /* a ring never costs a gesture */ } A.calm.poke(); return g.onEvent(ev, e); }, (p) => { if (p.phase === 'down' && A.colours?.open) return; try { bloom.point(p); } catch { /* as above */ } }); // on the ring the dots answer themselves // a touch is input: no start by itself under a finger · bloom shows it first
   const say = $('#say');
   say.addEventListener('input', () => {
     A.calm.poke();
@@ -889,6 +955,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   addEventListener('resize', () => { edges = insets(); keyboardNow(); paintSharing(); });
   // Android's back button (native app; also lost in the rewrite): one step back — typing, the sharing menu's lists, the menu, Similar — then the app goes to the background
   globalThis.Capacitor?.Plugins?.App?.addListener?.('backButton', () => {
+    if (A.colours?.open) return A.colours.shut();
     if (A.st.typing) return A.endTyping();
     if (A.st.share) return A.engine?.back?.() ? null : A.engine?.show(false);
     if (A.st.filters.full) return A.dispatch({ type: 'filters', filters: { ...A.st.filters, full: null } }); // a sense over everything: back to its rail (26.11.)

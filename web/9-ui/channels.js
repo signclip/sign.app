@@ -39,7 +39,7 @@ import { similarAct, applyAct } from './voice-similar.js';
 import { turned } from './similar-arrange.js';
 import { twisted } from './similar-lagoon.js';
 import { loadHolistic } from '../6-compute/holistic.js';
-import { gestureFromWords } from './gesture-table.js';
+import { gestureFromWords, GROUND } from './gesture-table.js';
 import { isJipp } from './heard.js';
 import { situation } from './take-state.js';
 
@@ -90,9 +90,9 @@ export function markOn(doc) {
 }
 
 /** A gesture of a channel as the button's event (swipe.js form): the same handler as a finger. */
-export function asEvent(g, via) {
+export function asEvent(g, via, role = 'button') {
   const [dx, dy] = g.type === 'swipe' ? dxy[g.dir] : [0, 0];
-  return { type: g.type, dir: g.dir, far: Boolean(g.far), dx, dy, role: 'button', via };
+  return { type: g.type, dir: g.dir, far: Boolean(g.far), dx, dy, role, via };
 }
 
 export function channelsOf(A, {
@@ -103,10 +103,10 @@ export function channelsOf(A, {
   const s = { voice: null, hands: null, handsFailed: false, timer: null };
   const visible = () => (globalThis.document?.visibilityState ?? 'visible') === 'visible';
 
-  function fire(g, via, label) {
+  function fire(g, via, label, role) {
     navigator.vibrate?.(8);
     A.say?.(label);
-    return A.gesture?.(asEvent(g, via));
+    return A.gesture?.(asEvent(g, via, role));
   }
 
   // ---------- voice ----------
@@ -136,9 +136,9 @@ export function channelsOf(A, {
         A.data.said = [...(A.data.said ?? []), { from: me.tap.startedAt + cmd.from, to: me.tap.startedAt + cmd.to, phrase: cmd.phrase, acted: true }].slice(-SAID);
         return similarVoice(act, cmd.phrase);
       }
-      const g = gestureFromWords(cmd.phrase, situation(A.st), { lang: A.lang ?? 'de' });
+      const here = situation(A.st), lang = A.lang ?? 'de', onButton = gestureFromWords(cmd.phrase, here, { lang }), g = onButton ?? gestureFromWords(cmd.phrase, here, { lang, table: GROUND }); // „Farben“, „beenden“: what the ground means (22.12.)
       A.data.said = [...(A.data.said ?? []), { from: me.tap.startedAt + cmd.from, to: me.tap.startedAt + cmd.to, phrase: cmd.phrase, acted: Boolean(g) }].slice(-SAID);
-      if (g) fire(g, 'voice', cmd.phrase); else A.say?.(`? ${cmd.phrase}`); // the call word was heard, the rest named nothing that can be done now
+      if (g) fire(g, 'voice', cmd.phrase, onButton ? 'button' : 'screen'); else A.say?.(`? ${cmd.phrase}`); // the call word was heard, the rest named nothing that can be done now
     } catch (err) { console.warn('voice', err?.message ?? err); } finally { me.busy = false; }
   }
   function voiceOff() { s.voice?.tap?.stop(); s.voice = null; }

@@ -49,7 +49,7 @@
 //            person and month of a cut one (10,000 dunes ≈ 0.3 MB – read once per 5 min by every device that asks).
 
 import { readThroughParts, PARTS } from './parts.js';
-import { announcedKeys } from './index.js';
+import { announcedKeys, belowOf, isBare } from './index.js';
 import { readWavelet } from '../1-model/wavelet.js';
 import { idKey, uOf } from '../1-model/ids.js';
 import { readName, flatWords } from '../1-model/wavelet-name.js';
@@ -95,6 +95,7 @@ export function leavesUnder(prefix, wavelets) {
 export function atollsFrom(wavelets, { now = Date.now(), parts = 0, size = limit('index.atoll') } = {}) {
   const byU = new Map(); // u_ → paths: where the wavelets of a strand lie
   for (const f of wavelets) { const u = readName(nameOf(f.path))?.u; if (u) push(byU, u, f.path); }
+  const bare = new Map(), worded = new Set(); // a take without context: its chain's key → what a take with one gives (22.12.) · chains whose chamber above carries a context
   const xs = new Map(), chainsOf = new Map(), keys = []; // x key → { path, words } · x key → [{ path, wavelets }]
   for (const f of wavelets) {
     if (f.text == null) continue;
@@ -110,9 +111,14 @@ export function atollsFrom(wavelets, { now = Date.now(), parts = 0, size = limit
     } else if (wavelet.kind === 'chain') {
       const own = [];
       for (const d of wavelet.defs.values()) if (d.id) for (const p of byU.get(uOf(d.id)) ?? []) if (p !== f.path) own.push(p);
-      for (const d of wavelet.defs.values()) if (d.id && d.kind === 'x') push(chainsOf, idKey(d.id), { path: f.path, files: own });
+      let words = false;
+      for (const d of wavelet.defs.values()) if (d.id && d.kind === 'x') { words = true; push(chainsOf, idKey(d.id), { path: f.path, files: own }); }
+      const below = belowOf(wavelet);
+      if (words && below) worded.add(below);
+      if (isBare(wavelet)) bare.set(idKey(wavelet.head.id), { path: f.path, files: own, o: wavelet.head.id.o ?? null, n: wavelet.head.id.n ?? null });
     }
   }
+  for (const [k, b] of bare) if (!worded.has(k)) { xs.set(k, { path: b.path, words: new Set(), o: b.o, n: b.n }); push(chainsOf, k, { path: b.path, files: b.files }); } // found by time, dune and person
   const byWord = new Map(); // word → x keys
   for (const [k, x] of xs) for (const w of x.words) push(byWord, w, k);
   const hitOf = (k) => { const x = xs.get(k), out = [x.path]; for (const c of chainsOf.get(k) ?? []) out.push(c.path, ...c.files); return [...new Set(out)]; };
@@ -318,7 +324,8 @@ async function filesOf(store, layers, takes) {
   const base = layers.find((l) => l.into === ATOLLS) ?? layers[0];
   let keys = [];
   if (base) { if (!m.keys.has(base.man.built)) m.keys.set(base.man.built, (await readJson(store, `${base.into}${KEYS}`))?.texts ?? []); keys = m.keys.get(base.man.built); }
-  const wavelets = paths.map((p) => (p.endsWith('.sign') ? (m.texts.get(p) != null ? { path: p, text: m.texts.get(p) } : null) : { path: p })).filter(Boolean);
+  const bare = new Set(takes.map((t) => t[0]).filter((p) => p?.endsWith('.chain.sign'))); // a take without context is named by its chain (22.12.)
+  const wavelets = paths.map((p) => (p.endsWith('.sign') ? (m.texts.get(p) != null ? { path: p, text: m.texts.get(p), ...(bare.has(p) ? { bare: true } : {}) } : null) : { path: p })).filter(Boolean);
   return { files: wavelets, keys };
 }
 

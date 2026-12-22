@@ -17,6 +17,7 @@ import { edge, curve, outline, pathOf } from './form.js';
 import { partsOf } from './line.js';
 import { strandsOf, endOf, wordsIn, restsIn, softOf } from './strands.js';
 import { chipWidth } from './chips.js';
+import { worn } from './colours.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const f1 = (n) => Number(n).toFixed(1);
@@ -340,7 +341,7 @@ export function takeSvg(st, L, data = {}) {
   } else {
     if (data.calm) out.push(calmSvg(data.calm, L));
     const who = data.composition && !L.full && st.similar !== 'full' ? ' carries' : ''; // something chosen at who (28.11., user: the button is who): its ring in the sand of the metadata selection, filled as a sign in the row is (18.12.); what is chosen stands on who's rail over it (paint-similar.js whoRailHtml)
-    out.push(`<g data-role="button" class="button-g ${st.rec}${data.auto && live ? ' auto' : ''}${data.autoWaits && live ? ' waits' : ''}${who}${toAll ? ' all' : ''}"><circle class="button" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r)}"/>`);
+    out.push(`<g data-role="button" class="button-g ${st.rec}${data.holding && st.rec === 'recording' ? ' held' : ''}${data.auto && live ? ' auto' : ''}${data.autoWaits && live ? ' waits' : ''}${who}${toAll ? ' all' : ''}"><circle class="button" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r)}"/>`);
     if (pic && (st.rec !== 'idle' || !live)) out.push(`<image href="${esc(pic)}" x="${f1(b.x - b.r)}" y="${f1(b.y - b.r)}" width="${f1(2 * b.r)}" height="${f1(2 * b.r)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#cb)" class="button-pic"/>`);
     if (data.meter && live) out.push(`<circle class="motion" cx="${f1(b.x)}" cy="${f1(b.y)}" r="${f1(b.r - 4 * L.k)}"/>`); // motion now, set by calm.js every 0.1 s
     const still = !live && st.chosenLine == null && line?.takes[st.at]?.ms === 0 && st.rec === 'idle'; // a picture in the button (13.12., user: „Bei einem Bild soll der Button kein Playsymbol anzeigen“): it plays nothing – only the picture
@@ -450,7 +451,7 @@ export function rowHtml(row, { caret = null, typing = '', offers = [], owned = [
   };
   const hidden = (n) => !all && !n.keep && (n.take ? n.i === 0 : n.children.every(hidden)); // the take now shows inside the window; the row: what comes. keep: onboarding's name nest and its empty chip stay (02.12.)
   const chip = (w) => w.wait ? `<span class="chip offer wait${w.caret != null ? ' here' : ''}" data-role="context"${slotOf(w)}>${w.caret != null ? CARET_IN : ''}</span>` : `<span class="chip ${w.tone}${offers.includes(w.text) ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${known && !known(w.text) ? ' new' : ''}${w.caret != null ? ' here' : ''}"${w.caret != null ? ' data-role="context"' : ''}${slotOf(w)}>${withCaret(w)}</span>`; // new = no take with it yet (27.11.) · here = the caret stands in it (onboarding's green field, 18.12.) · data-slot: which of the onboarding's fields a tap on it writes
-  const edge = (c) => (c == null ? '' : ` style="--nc:${c}"`); // the edge says which main nesting, darker inside (20.11., 27.11.)
+  const edge = (c) => (c == null ? '' : ` style="--nc:${worn(c, 'context')}"`); // the edge says which main nesting, darker inside (20.11., 27.11.)
   /** A level's elements, each with its gap behind; the open bracket wraps the rest of its level. */
   const list = (nodes, path) => {
     const items = nodes.map((c) => node(c) + (c.at && !hidden(c) ? gap(c.at) : ''));

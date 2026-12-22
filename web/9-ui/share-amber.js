@@ -269,6 +269,12 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
     if (!signers) { locked.add(id); return 'locked'; } // notes, but nobody this device can check them against
     const { viewKnot } = await keys();
     const got = await openKeys({ store, signers, device: ctx.device, viewKnotPrivate: viewKnot.privateKey, paper: word ?? await paper(), dolphins: await myDolphins() }).catch(() => null);
+    return inTurn(() => keepFound(n, id, was, sp, signers, got));
+  }
+  /** What a look found is kept one after the other: two at once would each write my dolphins and keys over the other's. → as look() says */
+  let turn = Promise.resolve();
+  const inTurn = (work) => { const r = turn.then(work); turn = r.catch(() => {}); return r; };
+  async function keepFound(n, id, was, sp, signers, got) {
     await adopt(got, n); // my dolphin came with my line: this device keeps it, and opens with it wherever something was ambered for it
     const have = new Set((await kc(id)).map((k) => k.key)), fresh = (got?.keys ?? []).filter((k) => !have.has(keyText(k.key)));
     const views = (got?.views ?? []).filter((v) => v.by !== ctx.device && !have.has(keyText(v.key))); // shown to me by someone else
@@ -282,14 +288,17 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
     return was ? 'more' : 'in';
   }
 
-  /** Every open storage looked at once (when the list has loaded). → [n] that changed */
-  async function lookAll() {
-    const changed = [];
-    for (const [n, sp] of [...s.open].slice(0, 40)) {
-      if (!sp?.store || twinOf(n)) continue;
-      const r = await look(n).catch(() => 'open');
-      if (r === 'in' || r === 'more' || r === 'view') changed.push(n);
-    }
+  /**
+   * Every open storage looked at once (when the list has loaded), side by side (22.12.: one after another, a silent sharing point held the
+   * key notes of all behind it). each(n): this one opens now. A dolphin that came with one may open another: those still
+   * locked are looked at once more. → [n] that changed
+   */
+  async function lookAll({ each = () => {} } = {}) {
+    const all = [...s.open].slice(0, 40).filter(([n, sp]) => sp?.store && !twinOf(n)).map(([n]) => n), changed = [];
+    const one = async (n) => { if (['in', 'more', 'view'].includes(await look(n).catch(() => 'open'))) { changed.push(n); each(n); } };
+    const had = (await dolphinsKept()).length;
+    await Promise.all(all.map(one));
+    if ((await dolphinsKept()).length > had) await Promise.all(all.filter((n) => locked.has(idOf(n))).map(one));
     return changed;
   }
   const twinOf = (n) => [...s.open.keys()].some((m) => m < n && twins(m).includes(n)); // looked at with its first

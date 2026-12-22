@@ -11,7 +11,8 @@
 //                         echoes), then sound, then picture, the chain last – so nothing ever points into nothing
 //                         at the sharing point (SCHEMA B5: originals first, chain last)
 //              lanes      one wavelet at a time per sharing point, at most LANES sharing points at once; a wavelet is read
-//                         from the device when its turn comes, not before
+//                         from the device when its turn comes, not before · each sharing point its own lane (22.12.): one that
+//                         stands still for STILL_MS lets the next one go, so a silent one holds only itself
 //              pieces     27.11.: a wavelet goes piece by piece (pieces.js): read from the device's disk as far as the
 //                         sharing point asks, never whole in memory where the sharing point takes pieces (Nextcloud,
 //                         object storage); after a break such a sharing point goes on where it stopped
@@ -40,6 +41,16 @@ import { ExistsError, MissingError } from './memory.js';
 import { piecesOf, writePieces, TooLargeError } from './pieces.js';
 
 export const LANES = 2, MAX_JOBS = 5000, REST_MS = 30_000, REST_MAX_MS = 15 * 60_000, PARK_MS = 60 * 60_000;
+export const STILL_MS = 4000, SILENT_MS = 60_000, SLOWEST = 16 * 1024; // a lane without a sign of life counts no longer as moving · a write without one is given up: 60 s, and as long as its piece takes at 16 KiB/s
+
+/** A write watched for signs of life: on(bytes) = a piece of so many bytes goes now. silent rejects when nothing came for SILENT_MS and the time that piece may take. */
+function stalled() {
+  let timer = null, give = () => {};
+  const silent = new Promise((_ok, no) => { give = no; });
+  silent.catch(() => {}); // raced only while a write runs
+  const off = () => clearTimeout(timer);
+  return { silent, off, on(bytes) { off(); timer = setTimeout(() => give(new Error(`no answer for ${Math.round(SILENT_MS / 1000)} s`)), SILENT_MS + (bytes / SLOWEST) * 1000); timer.unref?.(); } };
+}
 
 /** Where a wavelet stands inside its take: the higher, the later it goes. The chain always last. */
 export function weightOf(path) {
@@ -71,11 +82,10 @@ export function aboutWavelet(err) {
  * onFailed({ to, path, error, wavelet }).
  * → { add(jobs), run(), forget(to), waiting }
  */
-export function sendingOf({ read, target, load = () => [], save = () => {}, allowed = () => true, now = () => Date.now(), onSent = () => {}, onFailed = () => {}, lanes = LANES }) {
+export function sendingOf({ read, target, load = () => [], save = () => {}, allowed = () => true, now = () => Date.now(), onSent = () => {}, onFailed = () => {}, lanes = LANES, still = STILL_MS }) {
   let jobs = [];
   try { const had = load(); if (Array.isArray(had)) jobs = had.filter((j) => j && j.to && j.path); } catch { /* nothing kept */ }
   const rest = new Map(); // to → { until, tries }: a sharing point that did not answer
-  let running = null, again = false;
   const keepList = () => { try { save(jobs.map(({ to, path, take, parked }) => ({ to, path, take, ...(parked ? { parked } : {}) }))); } catch { /* not kept: the list lives as long as the app */ } };
   const drop = (job) => { jobs = jobs.filter((j) => j !== job); };
 
@@ -87,21 +97,25 @@ export function sendingOf({ read, target, load = () => [], save = () => {}, allo
     keepList();
   }
 
-  /** Everything of one sharing point that can go now, one wavelet after another. */
-  async function lane(to) {
+  /** The next wavelet of a sharing point that may go, or null: parked, or held back while the phone saves data. */
+  function nextOf(to) {
+    const waits = new Set(); // takes of which a wavelet stays behind in this pass: nothing later of them goes (the chain least of all)
+    for (const j of orderOf(jobs.filter((x) => x.to === to))) {
+      if (waits.has(j.take)) continue;
+      if ((j.parked ?? 0) > now() || (isLarge(j.path) && !allowed())) { waits.add(j.take); continue; }
+      return j;
+    }
+    return null;
+  }
+
+  /** Everything of one sharing point that can go now, one wavelet after another. alive(): a sign that it moves. */
+  async function lane(to, alive) {
     for (;;) {
       const t = target(to);
       if (t === undefined) { jobs = jobs.filter((j) => j.to !== to); keepList(); return; } // no longer in the list
       if (!t?.store) return; // not open now: tried with the next run
       if ((rest.get(to)?.until ?? 0) > now()) return;
-      const mine = orderOf(jobs.filter((j) => j.to === to));
-      const waits = new Set(); // takes of which a wavelet stays behind in this pass: nothing later of them goes (the chain least of all)
-      let job = null;
-      for (const j of mine) {
-        if (waits.has(j.take)) continue;
-        if ((j.parked ?? 0) > now() || (isLarge(j.path) && !allowed())) { waits.add(j.take); continue; }
-        job = j; break;
-      }
+      const job = nextOf(to);
       if (!job) return;
       if (t.accepts && !t.accepts(job.path)) { drop(job); keepList(); continue; } // this sharing point does not take this kind (its description says so)
       const t0 = now();
@@ -109,10 +123,14 @@ export function sendingOf({ read, target, load = () => [], save = () => {}, allo
       try {
         let from;
         try { from = piecesOf(await read(job.path)); } catch (err) { here = err; throw err; }
+        const watch = stalled(); // a server that takes the call and says nothing (22.12.): it rests like one that is not there
         const pieces = { size: from.size, async slice(a, b) { // as far as the sharing point asks: one piece, or the whole wavelet where it takes no pieces
+          alive(); watch.on(b - a);
           try { const bytes = await from.slice(a, b); if (bytes.length !== Math.min(b, from.size) - a) throw new Error(`${job.path}: ${bytes.length} bytes read instead of ${Math.min(b, from.size) - a}`); return bytes; } catch (err) { here = err; throw err; }
         } };
-        try { await writePieces(t.store, job.path, pieces, { hash: false }); } catch (err) { if (!(err instanceof ExistsError)) throw err; } // there already = there
+        watch.on(0);
+        try { await Promise.race([writePieces(t.store, job.path, pieces, { hash: false }), watch.silent]); } catch (err) { if (!(err instanceof ExistsError)) throw err; } finally { watch.off(); } // there already = there
+        alive();
         drop(job); keepList();
         rest.delete(to);
         onSent({ to, path: job.path, take: job.take, bytes: from.size, ms: now() - t0 });
@@ -128,19 +146,30 @@ export function sendingOf({ read, target, load = () => [], save = () => {}, allo
     }
   }
 
-  /** Send what can go now. One run at a time; a call that comes meanwhile gets one more after it. → Promise */
-  function run() {
-    if (running) { again = true; return running; }
-    running = (async () => {
-      do {
-        again = false;
-        const targets = [...new Set(jobs.map((j) => j.to))];
-        let next = 0;
-        const worker = async () => { while (next < targets.length) await lane(targets[next++]); };
-        await Promise.all(Array.from({ length: Math.max(1, Math.min(lanes, targets.length)) }, worker));
-      } while (again);
-    })().finally(() => { running = null; });
-    return running;
+  // Every sharing point has its own lane (22.12.; before, one pass went over all of them, and a sharing point that stayed silent kept the
+  // takes of every other one waiting): at most `lanes` of them move at once, and one that stands still for STILL_MS no longer counts.
+  const flying = new Map(); // to → { done, moved: when it last showed a sign of life }
+  let timer = null;
+  function start() {
+    clearTimeout(timer); timer = null;
+    for (const to of new Set(jobs.map((j) => j.to))) {
+      if (flying.has(to)) continue;
+      if ([...flying.values()].filter((f) => now() - f.moved < still).length >= lanes) { timer = setTimeout(start, still); return; } // looked at again when a lane ends, or once one of them stands still
+      const f = { moved: now() };
+      f.done = lane(to, () => { f.moved = now(); }).finally(() => { flying.delete(to); });
+      flying.set(to, f);
+    }
+  }
+  /** Send what can go now. A call that comes while a lane runs is heard: its jobs go with it, or with one more pass after it. → Promise (nothing more can go now) */
+  async function run() {
+    start();
+    while (flying.size) { await Promise.race([...flying.values()].map((f) => f.done)); if (jobs.some((j) => !flying.has(j.to) && canGo(j.to))) start(); }
+  }
+  /** Is this one worth another pass: open, not at rest, and something of it may go? */
+  function canGo(to) {
+    if ((rest.get(to)?.until ?? 0) > now()) return false;
+    const t = target(to);
+    return t === undefined || Boolean(t?.store && nextOf(to));
   }
 
   return {
@@ -150,6 +179,6 @@ export function sendingOf({ read, target, load = () => [], save = () => {}, allo
     /** A sharing point is reachable again (online, opened anew): its rest ends. */
     wake(to = null) { if (to == null) rest.clear(); else rest.delete(to); },
     get waiting() { return jobs.map((j) => ({ ...j })); },
-    get running() { return Boolean(running); },
+    get running() { return flying.size > 0; },
   };
 }

@@ -10,7 +10,7 @@
 //            erst in der Weltstufe“): the world lies under everything, the tiles' squares cut out of it.
 //            Town names in the app's language (de, else en); none lies on a hexagon (avoid).
 // In / out:  tilesFor(view) → keys · baseOf(view, { get }) → Promise(base) · baseSvg(base, at, { scale, box }) → SVG text
-//            townsOf() → Promise(every town of the tiles) · townNamed(towns, word) → town or null (29.11.: a dune by its name) ·
+//            townsOf() → Promise(every town of the tiles, from basemap/towns.json) · townNamed(towns, word) → town or null (29.11.: a dune by its name) ·
 //            townNear(lat, lon) → Promise({ name, lat, lon, km } | null) (17.12.: a dune named by the town nearest its middle)
 // Depends:   view/earth.js (RINGS, the world at 1°)
 // Test:      tests/ui.test.mjs (tiles of a view, merging, what shows at which nearness, names apart)
@@ -81,16 +81,22 @@ export async function middleOf({ list = null } = {}) {
   return [(Math.min(...lats) + Math.max(...lats) + TILE) / 2, (Math.min(...lons) + Math.max(...lons) + TILE) / 2];
 }
 
-let everyTown = null; // Promise([{ lat, lon, rank, name }]): the towns of every listed tile, read once
+let everyTown = null; // Promise([{ lat, lon, rank, name }]): every town, read once
 const fold = (x) => String(x ?? '').normalize('NFD').replace(/\p{M}/gu, '').replace(/ß/g, 'ss').toLocaleLowerCase('de').trim();
+/** All towns as one wavelet, basemap/towns.json (22.12.): [lat, lon, rank, name] in thousandths of a degree; the name a text, or { de, en } where they differ. */
+export const packTowns = (towns) => ({ v: 1, q: 1000, towns: towns.map((t) => [Math.round(t.lat * 1000), Math.round(t.lon * 1000), t.rank, t.name.en && t.name.en !== t.name.de ? t.name : t.name.de]) });
+export const unpackTowns = (all) => (all?.towns ?? []).map(([lat, lon, rank, name]) => ({ lat: lat / (all.q ?? 1000), lon: lon / (all.q ?? 1000), rank, name: typeof name === 'string' ? { de: name } : name }));
+const fetchTowns = () => fetch(new URL('../basemap/towns.json', import.meta.url)).then((r) => (r.ok ? r.json() : null)).then(unpackTowns);
 /**
  * Every town the base map knows (29.11., user: „nach Ortsbezeichnungen suchen“ · „Instagram-Export … meist Ortsnamen“):
- * for finding a dune by its name without asking any server. Reads every listed tile once (today 12 tiles = 168 KB,
- * 276 towns: Germany and its neighbours – what is not among them is no town here). → Promise([{ lat, lon, rank, name }]), the biggest first
+ * for finding a dune by its name without asking any server. One wavelet since 22.12. (7,342 towns, 239 KB): it read every
+ * tile, and since the tiles cover the world (06.12.) that was 1,435 requests and 5.4 MB four seconds after each start –
+ * the wakes and the sharing points waited behind them. list and get given = from those tiles (basemap/make.mjs, tests).
+ * → Promise([{ lat, lon, rank, name }]), the biggest first
  */
-export function townsOf({ get = fetchTile, list = null } = {}) {
-  const read = async () => merge(await Promise.all([...(await (list ? list() : (listed ??= fetchList())))].map((k) => (list ? get(k) : (tiles.has(k) ? tiles.get(k) : tiles.set(k, get(k)).get(k)))))).town;
-  return list ? read() : (everyTown ??= read().catch(() => []));
+export function townsOf({ get = fetchTile, list = null, all = fetchTowns } = {}) {
+  if (list) return (async () => merge(await Promise.all([...(await list())].map((k) => get(k)))).town)();
+  return (everyTown ??= all().catch(() => { everyTown = null; return []; }));
 }
 /** A written name → the town called so (in any language the map names it in; capitals and accents aside) – the biggest of that name; else null. */
 export function townNamed(towns, word) {

@@ -2,11 +2,12 @@
 //
 // Purpose:   index.html names this wavelet instead of carrying the lines itself (27.11., audit M9): the page's
 //            Content-Security-Policy allows scripts from the app's own wavelets only, none written into a page.
-// Depends:   9-ui/app.js (start), 0-i18n/locales
+// Depends:   9-ui/app.js (start), 0-i18n/locales, 9-ui/rest.js (closed by the ground held on: one point, until it is touched)
 // Test:      tests/ui.test.mjs (the pages carry no script of their own); the start itself in Chrome
 // Limits:    two languages are read before anything shows (≈ 10 KB each).
 
 
+const rested = await import('./rest.js').then((m) => m.atRest(), () => null); // 22.12.: the app was closed here – nothing of it is loaded before a touch
 const load = (l) => fetch(new URL(`../0-i18n/locales/${l}.json`, import.meta.url)).then((r) => r.json());
 const [de, en] = await Promise.all([load('de'), load('en')]);
 // 30.11.: not inside the APK – its wavelets lie in the app itself, and a service worker there only stood between the app and
@@ -27,8 +28,10 @@ try {
   const { start } = await import('./app.js');
   sessionStorage.removeItem('sign-reloaded');
   start({ locales: { de, en } });
+  if (rested) (await import('./closing.js')).openFrom(rested); // it opens out of the point it rested in
 } catch (err) {
   console.error('start', err);
+  rested?.el.remove();
   if (!sessionStorage.getItem('sign-reloaded')) {
     sessionStorage.setItem('sign-reloaded', '1');
     await Promise.all([

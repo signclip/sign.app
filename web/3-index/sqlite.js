@@ -20,6 +20,16 @@
 
 export const SQLITE_LIBRARY = new URL('../lib/sqlite/index.mjs', import.meta.url).href; // beside the app (27.11., IMPORTS.md)
 
+const queues = new WeakMap(); // db → what holds it now
+/**
+ * One transaction at a time on a database (22.12.): a transaction is many awaits, and the tables, the vectors of the sound
+ * and every sharing point's filling write into the same database – a BEGIN inside another one was refused, and that
+ * sharing point's takes were missing until the next build, 5 min later. → alone(job) → Promise(what job gives)
+ */
+export function aloneOn(db) {
+  return (job) => { const run = (queues.get(db) ?? Promise.resolve()).then(job, job); queues.set(db, run.catch(() => {})); return run; };
+}
+
 /** The same calls over a node:sqlite DatabaseSync (tests). */
 export function fromNode(db) {
   return {
@@ -46,29 +56,50 @@ export async function keepForm(db, group, form, tables) {
   return had;
 }
 
+/** The waits before the database is asked for again when another page still holds it (22.12.), in ms: 6 s in all. */
+export const AGAIN_MS = [0, 150, 300, 600, 1200, 1800, 2000];
+/** Is it held by another page: the app just reloaded (another person of this device, a new build) lets go of it only a moment later. */
+export const heldElsewhere = (err) => /access ?handle|NoModificationAllowed/i.test(String(err?.message ?? err));
+
 /** The database of this device in the browser. name: its wavelet in OPFS. → { all, run, exec, close } */
 export function openDevice(name = 'sign-index.sqlite', { timeoutMs = 15000, library = SQLITE_LIBRARY } = {}) {
-  const worker = new Worker(new URL('./sqlite-worker.js', import.meta.url), { type: 'module' });
   const waiting = new Map();
-  let n = 0;
+  let n = 0, worker = null, closed = false;
   const failAll = (msg) => { for (const w of waiting.values()) w.no(new Error(msg)); waiting.clear(); };
-  worker.onmessage = ({ data }) => {
-    const w = waiting.get(data.id);
-    if (!w) return;
-    waiting.delete(data.id);
-    if (data.error) w.no(new Error(data.error)); else w.ok(data.result);
+  const begin = () => {
+    worker = new Worker(new URL('./sqlite-worker.js', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data }) => {
+      const w = waiting.get(data.id);
+      if (!w) return;
+      waiting.delete(data.id);
+      if (data.error) w.no(new Error(data.error)); else w.ok(data.result);
+    };
+    worker.onerror = (e) => failAll(`sqlite worker: ${e.message || 'failed'}`);
   };
-  worker.onerror = (e) => failAll(`sqlite worker: ${e.message || 'failed'}`);
-  const call = (op, sql, params) => new Promise((ok, no) => {
+  const ask = (op, sql, params) => new Promise((ok, no) => {
     const id = ++n;
     waiting.set(id, { ok, no });
     worker.postMessage({ id, op, sql, params, name, library });
     setTimeout(() => { if (waiting.delete(id)) no(new Error(`sqlite: no answer in ${timeoutMs} ms`)); }, timeoutMs);
   });
+  // a failed start stays failed in its worker: a new one tries again (22.12.: after a reload the whole session went without
+  // the tables – nothing of any sharing point in Similar)
+  const ready = (async () => {
+    let last = null;
+    for (const ms of AGAIN_MS) {
+      if (ms) await new Promise((go) => setTimeout(go, ms));
+      if (closed) break;
+      begin();
+      try { await ask('exec', 'SELECT 1', []); return; } catch (err) { last = err; worker.terminate(); if (!heldElsewhere(err)) break; }
+    }
+    throw last ?? new Error('closed');
+  })();
+  ready.catch(() => {}); // every call says so
+  const call = (op, sql, params) => ready.then(() => ask(op, sql, params));
   return {
     all: (sql, params = []) => call('all', sql, params),
     run: (sql, params = []) => call('run', sql, params),
     exec: (sql) => call('exec', sql, []),
-    close: async () => { failAll('closed'); worker.terminate(); },
+    close: async () => { closed = true; failAll('closed'); worker?.terminate(); },
   };
 }

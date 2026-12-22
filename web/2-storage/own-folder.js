@@ -53,7 +53,7 @@ export function ownFolder(far, near, { onAway = null } = {}) {
   };
   const lost = (err) => { if (err instanceof ExistsError) throw err; there = null; onAway?.(err); }; // never over a file: that stays an answer
   const store = {
-    near, chosen: true,
+    near, chosen: true, names: Boolean(near.names), // the names alone, as LocalStorage gives them
     get far() { return there; },
     get away() { return !there; },
     /** The folder is back: writes go there again at once; call fill() (in the background) for what came meanwhile. */
@@ -63,9 +63,9 @@ export function ownFolder(far, near, { onAway = null } = {}) {
       if (there) return typeof there.blob === 'function' ? blobOf : undefined;
       return typeof near.blob === 'function' ? (path) => near.blob(path) : undefined;
     },
-    async list(prefix = '') {
+    async list(prefix = '', opts = undefined) {
       const all = new Map();
-      for (const f of await near.list(prefix)) if (!f.path.startsWith(AWAY)) all.set(f.path, f);
+      for (const f of await near.list(prefix, opts)) if (!f.path.startsWith(AWAY)) all.set(f.path, f);
       if (!prefix.startsWith(AWAY)) for (const [p, s] of await stubs(prefix)) if (!all.has(p)) all.set(p, { path: p, size: s.size });
       return [...all.values()].sort((a, b) => a.path.localeCompare(b.path));
     },

@@ -37,7 +37,8 @@ export function personStep({ name = '', nameSign = false, gestures = 0, joinStat
 /** The moon's piles and what a swipe in the Doppel does there (null = nothing). ↓↓ = delete (backup/model first). */
 export const PILES = ['hello', 'join', 'within', 'quiet'];
 export const MOON_MOVES = {
-  hello: { up: 'welcome', down: 'quiet', downTwice: null },
+  hello: { up: 'welcome', down: 'aside', downTwice: null }, // 22.12.: aside stays in hello/, quiet holds earlier withins only
+  aside: { up: 'hello', down: null, downTwice: null }, // a hello set aside: ↑ = among those waiting again
   join: { up: 'within', down: 'hello', downTwice: null },
   within: { up: null, down: 'quiet', downTwice: null },
   quiet: { up: 'within', down: null, downTwice: 'delete' },

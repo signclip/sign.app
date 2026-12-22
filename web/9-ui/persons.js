@@ -17,7 +17,8 @@ import { browserStore } from '../2-storage/pocket.js';
 
 export const PERSONAL = new Set(['sign.person', 'sign.name', 'sign.settings', 'sign.onboard', 'sign.sticky', 'sign.nameSign', 'sign.removeLater',
   'sign.upkeep', 'sign.confirmed', 'sign.atlasAt', 'sign.apps', 'sign.photo', 'sign.passwords',
-  'sign.lines', 'sign.series', 'sign.words']); // 16.11.: the line, the series and the drawn password words of the new surface
+  'sign.lines', 'sign.series', 'sign.words', // 16.11.: the line, the series and the drawn password words of the new surface
+  'sign.wakes', 'sign.points', 'sign.home']); // 22.12.: where the small pictures of her lines lie on this device · the sharing points with a moon she brought in · where a role account is at home (8-join/tides.js)
 const REG = 'sign.persons', CUR = 'sign.current', BASE = 'sign.base', MAX = 12;
 
 /** The storage seen by the app for the current person. raw: a Storage (the browser's key store) → a Storage-like object. */

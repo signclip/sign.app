@@ -40,12 +40,12 @@
 // EXTEND(S14, index): the same tables as wavelets that never change inside a sharing point (step 3), read from outside
 //            page by page (step 4).
 
-import { Index } from './index.js';
+import { Index, isBare } from './index.js';
 import { folderOf, readThroughParts, cachePrefix, PARTS, BESIDE } from './parts.js';
 import { readName } from '../1-model/wavelet-name.js';
 import { readWavelet } from '../1-model/wavelet.js';
 import { uOf } from '../1-model/ids.js';
-import { keepForm } from './sqlite.js';
+import { keepForm, aloneOn } from './sqlite.js';
 import { SENSES, chainIs, chainRows, contextRows, likenessRows } from './senses.js';
 import { askSenses } from './ask-senses.js';
 
@@ -57,7 +57,7 @@ import { askSenses } from './ask-senses.js';
 export const inTables = (size, memory) => memory === 0 || size > memory;
 
 /** The form of the tables below: raise it by one with every change to TABLES or COLUMNS (sqlite.js keepForm). */
-export const TABLES_FORM = 4; // 2 (17.12.): the table flow · 3 (17.12.): the table sense instead of context, entry.u · 4 (17.12.): the senses echo and shared – raise it as well when a reader in senses.js changes
+export const TABLES_FORM = 5; // 2 (17.12.): the table flow · 3 (17.12.): the table sense instead of context, entry.u · 4 (17.12.): the senses echo and shared · 5 (22.12.): entry.flags says bare and words – raise it as well when a reader in senses.js changes
 
 export const TABLES = [
   'CREATE TABLE IF NOT EXISTS folder (store TEXT NOT NULL, folder TEXT NOT NULL, stamp TEXT NOT NULL, PRIMARY KEY (store, folder)) WITHOUT ROWID',
@@ -119,7 +119,8 @@ export function rowsOf(store, folder, wavelets) {
     if (u && s.kind === 'x' && s.from?.text) senses(u, contextRows(s.from.text));
   }
   for (const c of chains.values()) {
-    const u = uOfKey(c.key), flags = [takes.has(c.key) && 'take', similar.has(c.key) && 'similar'].filter(Boolean).join(' ') || null;
+    const u = uOfKey(c.key), flags = [takes.has(c.key) && 'take', similar.has(c.key) && 'similar'].filter(Boolean).join(' ')
+      || (isBare({ defs: c.defs, rows: c.lines }) ? 'bare' : c.below && [...c.defs.values()].some((d) => d.kind === 'x' && d.id) ? 'words' : null); // bare: a take without context · words: a chamber above that carries the context (22.12., asks)
     rows.entry.push([c.key, store, folder, u, 'chain', ...head(c), c.below, c.lines[0]?.text ?? null, null, flags, c.from?.text ?? null]);
     if (u) senses(u, chainRows(c, chainIs(c, { waiting: takes.has(c.key), similar: similar.has(c.key), flow: flows.has(c.key) })));
   }
@@ -154,9 +155,9 @@ export async function tablesOf(db) {
     if (touched) for (const r of await db.all('SELECT DISTINCT u FROM sense WHERE store = ? AND folder = ? UNION SELECT u FROM copy WHERE store = ? AND folder = ? AND u IS NOT NULL', [store, folder, store, folder])) touched.add(r.u);
     for (const t of KEPT) await db.run(`DELETE FROM ${t} WHERE store = ? AND folder = ?`, [store, folder]);
   };
-  // one writer at a time (17.12.): fills of several sharing points run side by side (app.js), each a transaction of many awaits
-  let writing = Promise.resolve();
-  const alone = (job) => { const run = writing.then(job, job); writing = run.catch(() => {}); return run; };
+  // one writer at a time (17.12.): fills of several sharing points run side by side (app.js), each a transaction of many awaits;
+  // the vectors in the same database wait in the same row (22.12., sqlite.js aloneOn)
+  const alone = aloneOn(db);
 
   const shaped = (r) => ({
     key: r.key, kind: r.kind === 'chain' ? undefined : r.kind, chain: r.kind === 'chain',
@@ -302,30 +303,46 @@ export async function tablesOf(db) {
      * tables (fillSource) and asked here, through the same surface (9-ui/lantern.js). Nothing is read from the sharing
      * point for an answer, and memory holds only what was asked: a take's .sign texts come from the rows.
      * keys: () → the texts of the descriptions that announce keys there (lantern.js learns them before the takes count).
+     * A take = its context (.x.sign), or – kept without a word – its chain (22.12.: before, such a take was seen by nobody else).
      * Differences to atolls: a word counts as written or, while typing, as the beginning of the last word – the same
      * stem („Kaffees“ for „Kaffee“) is not added; letters are counted by the first character as written, lower case.
      */
     asks(store, { keys = async () => [] } = {}) {
       const X = "e.store = ? AND e.kind = 'x' AND e.text IS NOT NULL";
-      /** Every wavelet of these takes: its :x, the chains that define it, the wavelets of their strands (as a hit of a atoll). */
+      // every take: by its context, or by its chain when it has none and got none later (a chamber above with words)
+      const TAKE = "e.store = ? AND e.text IS NOT NULL AND (e.kind = 'x' OR (e.flags = 'bare' AND NOT EXISTS (SELECT 1 FROM entry b WHERE b.below = e.key AND b.flags = 'words')))";
+      /**
+       * Every wavelet of these takes: its :x, the chains that define it, the wavelets of their strands (as a hit of a atoll) – of a take
+       * without context its chain and the chambers above. Asked
+       * together (22.12.): five statements for all of them – before, about eight per take, each a message to the database's thread
+       * (48 takes ≈ 400 messages ≈ 1 s).
+       */
       const filesOf = async (xKeys) => {
+        if (!xKeys.length) return [];
+        const some = async (sql, list, before = [], after = []) => { const rows = []; for (let k = 0; k < list.length; k += 500) { const part = list.slice(k, k + 500); rows.push(...await db.all(sql(marks(part)), [...before, ...part, ...after])); } return rows; };
+        const xs = new Map((await some((m) => `SELECT e.key, e.path, e.text, e.kind FROM entry e WHERE ${TAKE} AND e.key IN (${m})`, xKeys, [store])).map((r) => [r.key, r]));
+        const bare = [...xs.values()].filter((r) => r.kind === 'chain').map((r) => r.key);
+        const chainsOf = new Map(); // take → its chains, from its key to them by weave (CROSS JOIN and + keep that order: 0.1 ms instead of every entry of the sharing point)
+        for (const c of await some((m) => `SELECT DISTINCT w.key AS x, e.path, e.text FROM weave w CROSS JOIN entry e ON e.key = w.by WHERE w.key IN (${m}) AND +w.store = ? AND +e.store = w.store AND e.kind = 'chain' AND e.text IS NOT NULL`, xKeys, [], [store])) (chainsOf.get(c.x) ?? chainsOf.set(c.x, []).get(c.x)).push(c);
+        for (const key of bare) chainsOf.set(key, [{ path: xs.get(key).path, text: xs.get(key).text, bare: true }]);
+        if (bare.length) for (const c of await some((m) => `WITH RECURSIVE up(x, key, n) AS (SELECT e.key, e.key, 0 FROM entry e WHERE e.key IN (${m}) AND +e.store = ? UNION SELECT up.x, b.key, up.n + 1 FROM up CROSS JOIN entry b ON b.below = up.key WHERE up.n < 100)
+          SELECT DISTINCT up.x, e.path, e.text FROM up CROSS JOIN entry e ON e.key = up.key WHERE up.n > 0 AND +e.store = ? AND e.text IS NOT NULL`, bare, [], [store, store])) chainsOf.get(c.x)?.push(c);
+        const usOf = new Map(); // a chain's text → the u_ it names
+        for (const list of chainsOf.values()) for (const c of list) { try { usOf.set(c.path, [...new Set([...readWavelet(c.text).defs.values()].filter((d) => d.id).map((d) => uOf(d.id)))]); } catch { usOf.set(c.path, []); } } // a chain this build cannot read names no file
+        const copies = new Map(); // u_ → the wavelets of that name
+        for (const r of await some((m) => `SELECT u, path FROM copy WHERE store = ? AND u IN (${m})`, [...new Set([...usOf.values()].flat())], [store])) (copies.get(r.u) ?? copies.set(r.u, []).get(r.u)).push(r.path);
+        const signs = [...new Set([...copies.values()].flat())].filter((p) => p.endsWith('.sign'));
+        const texts = new Map((await some((m) => `SELECT e.path, e.text FROM entry e WHERE e.store = ? AND e.u IN (${m}) AND e.text IS NOT NULL`, [...new Set(signs.map((p) => readName(nameOf(p))?.u).filter(Boolean))], [store])).map((r) => [r.path, r.text]));
         const wavelets = new Map();
-        const text = async (path) => (await db.all('SELECT text FROM entry WHERE store = ? AND folder = ? AND path = ? AND text IS NOT NULL LIMIT 1', [store, folderOf(path), path]))[0]?.text ?? null;
         for (const key of xKeys) {
-          const [x] = await db.all(`SELECT e.path, e.text FROM entry e WHERE e.key = ? AND ${X} LIMIT 1`, [key, store]);
+          const x = xs.get(key);
           if (!x) continue;
-          wavelets.set(x.path, { path: x.path, text: x.text });
-          const chains = await db.all("SELECT DISTINCT e.path, e.text FROM weave w CROSS JOIN entry e ON e.key = w.by WHERE w.key = ? AND +w.store = ? AND +e.store = w.store AND e.kind = 'chain' AND e.text IS NOT NULL", [key, store]); // from the take to its chains by their keys (CROSS JOIN and + keep that order: 0.1 ms instead of every entry of the sharing point)
-          for (const c of chains) {
-            wavelets.set(c.path, { path: c.path, text: c.text });
-            let us = [];
-            try { us = [...new Set([...readWavelet(c.text).defs.values()].filter((d) => d.id).map((d) => uOf(d.id)))]; } catch { /* a chain this build cannot read names no file */ }
-            if (!us.length) continue;
-            for (const r of await db.all(`SELECT path FROM copy WHERE store = ? AND u IN (${marks(us)})`, [store, ...us])) {
-              if (wavelets.has(r.path)) continue;
-              if (!r.path.endsWith('.sign')) { wavelets.set(r.path, { path: r.path }); continue; }
-              const t = await text(r.path);
-              if (t != null) wavelets.set(r.path, { path: r.path, text: t });
+          if (x.kind === 'x') wavelets.set(x.path, { path: x.path, text: x.text });
+          for (const c of chainsOf.get(key) ?? []) {
+            wavelets.set(c.path, { path: c.path, text: c.text, ...(c.bare ? { bare: true } : {}) });
+            for (const u of usOf.get(c.path) ?? []) for (const path of copies.get(u) ?? []) {
+              if (wavelets.has(path)) continue;
+              if (!path.endsWith('.sign')) wavelets.set(path, { path }); else if (texts.get(path) != null) wavelets.set(path, { path, text: texts.get(path) });
             }
           }
         }
@@ -349,11 +366,11 @@ export async function tablesOf(db) {
         },
         /** How many takes per month. → [{ when: '2026.11', n }] */
         async times() {
-          return (await db.all(`SELECT substr(e.t, 1, 7) AS w, count(DISTINCT e.key) AS n FROM entry e WHERE ${X} AND e.t IS NOT NULL GROUP BY w ORDER BY w`, [store])).map((r) => ({ when: r.w, n: Number(r.n) }));
+          return (await db.all(`SELECT substr(e.t, 1, 7) AS w, count(DISTINCT e.key) AS n FROM entry e WHERE ${TAKE} AND e.t IS NOT NULL GROUP BY w ORDER BY w`, [store])).map((r) => ({ when: r.w, n: Number(r.n) }));
         },
         /** The takes of a year, month or day ('2026' · '2026.11' · '2026.11.03'), newest first. → { wavelets, keys, n, days: Map(day → n) } */
         async time(within, { skip = 0, most = 39 } = {}) {
-          const w = String(within), span = [store, w, after(w)], T = `${X} AND e.t >= ? AND e.t < ?`;
+          const w = String(within), span = [store, w, after(w)], T = `${TAKE} AND e.t >= ? AND e.t < ?`;
           const days = new Map((await db.all(`SELECT substr(e.t, 1, 10) AS d, count(DISTINCT e.key) AS n FROM entry e WHERE ${T} GROUP BY d ORDER BY d DESC`, span)).map((r) => [r.d, Number(r.n)]));
           const rows = most > 0 ? await db.all(`SELECT e.key FROM entry e WHERE ${T} GROUP BY e.key ORDER BY e.t DESC, e.key LIMIT ? OFFSET ?`, [...span, most, skip]) : [];
           return answer(rows.map((r) => r.key), [...days.values()].reduce((a, b) => a + b, 0), { days });
@@ -362,19 +379,19 @@ export async function tablesOf(db) {
         async bys(what) {
           const rows = what === 'letters'
             ? await db.all("SELECT substr(c.value, 1, 1) AS k, count(DISTINCT c.u) AS n FROM sense c WHERE c.sense = 'context' AND c.store = ? GROUP BY k ORDER BY k", [store])
-            : by[what] ? await db.all(`SELECT e.${by[what]} AS k, count(DISTINCT e.key) AS n FROM entry e WHERE ${X} AND e.${by[what]} IS NOT NULL GROUP BY k ORDER BY n DESC, k`, [store]) : [];
+            : by[what] ? await db.all(`SELECT e.${by[what]} AS k, count(DISTINCT e.key) AS n FROM entry e WHERE ${TAKE} AND e.${by[what]} IS NOT NULL GROUP BY k ORDER BY n DESC, k`, [store]) : [];
           return new Map(rows.map((r) => [r.k, Number(r.n)]));
         },
         /** The takes of one dune or one person, newest first. what: 'dune' | 'who' → { wavelets, keys, n } */
         async by(what, key, { skip = 0, most = 39 } = {}) {
           if (!by[what]) throw new Error(`no takes by ${what}`);
-          const W = `${X} AND e.${by[what]} = ?`;
+          const W = `${TAKE} AND e.${by[what]} = ?`;
           const [{ n }] = await db.all(`SELECT count(DISTINCT e.key) AS n FROM entry e WHERE ${W}`, [store, key]);
           const rows = most > 0 ? await db.all(`SELECT e.key FROM entry e WHERE ${W} GROUP BY e.key ORDER BY e.t DESC, e.key LIMIT ? OFFSET ?`, [store, key, most, skip]) : [];
           return answer(rows.map((r) => r.key), n);
         },
         /** How many takes of this sharing point the tables hold now (0 while its first filling has not come far). */
-        async takes() { return Number((await db.all(`SELECT count(DISTINCT e.key) AS n FROM entry e WHERE ${X}`, [store]))[0].n); },
+        async takes() { return Number((await db.all(`SELECT count(DISTINCT e.key) AS n FROM entry e WHERE ${TAKE}`, [store]))[0].n); },
       };
     },
 
@@ -519,27 +536,36 @@ export function followFolders(tables, { name, store, write = false, id = null },
   };
 }
 
+const monthIn = (folder) => /\d{4}\.\d{2}/.exec(folder)?.[0] ?? '';
+const FIRST = ['chain', 'take/x']; // what a take is found by; the names of its picture, sound and wake after it
+const rank = (folder) => { const i = FIRST.findIndex((f) => folder.startsWith(`${f}/`)); return i < 0 ? FIRST.length : i; };
+/** Folders in the order they are read (22.12.): the newest month first, in it the chains and the words – before, every month of words came first and the chains last, so a sharing point showed nothing until all of it was in. */
+export const newestFirst = (folders) => [...folders].sort((a, b) => monthIn(b).localeCompare(monthIn(a)) || rank(a) - rank(b) || a.localeCompare(b));
+
 /**
  * One large sharing point into the tables, folder by folder (30.11.): one listing of its names and sizes, then only
  * the folders whose stamp changed are read through their parts, `at` folders a time – memory holds those folders'
  * texts, never the sharing point's (buildTables reads all of it at once: ≈ 1.7 KB per take). A folder no longer
  * listed leaves. source: { name, store, write?, id? } · cache: where this reader keeps parts · pause: () → awaited
- * between the steps (the page gets its turn). → { folders, changed, gone, read, skipped }
+ * between the steps (the page gets its turn) · onSome (22.12.): awaited after every step while more follow – the newest month is
+ * there first and can be shown. → { folders, changed, gone, read, skipped }
  */
-export async function fillSource(tables, { name, store, write = false, id = null }, { cache = null, at = 12, pause = null } = {}) {
-  const byFolder = new Map();
-  for (const f of (await store.list()).filter((x) => x.path.includes('/') && !x.path.startsWith(PARTS) && !x.path.startsWith(BESIDE))) (byFolder.get(folderOf(f.path)) ?? byFolder.set(folderOf(f.path), []).get(folderOf(f.path))).push(f);
+export async function fillSource(tables, { name, store, write = false, id = null }, { cache = null, at = 12, pause = null, onSome = null } = {}) {
+  const byFolder = new Map(), listed = await store.list();
+  for (const f of listed.filter((x) => x.path.includes('/') && !x.path.startsWith(PARTS) && !x.path.startsWith(BESIDE))) (byFolder.get(folderOf(f.path)) ?? byFolder.set(folderOf(f.path), []).get(folderOf(f.path))).push(f);
   const known = await tables.folders(name), out = { folders: byFolder.size, changed: 0, gone: 0, read: 0, skipped: [] };
   for (const folder of known.keys()) if (!byFolder.has(folder)) { await tables.drop(name, folder); out.gone += 1; }
-  const due = [...byFolder].filter(([folder, list]) => known.get(folder) !== stampOf(list)).map(([folder]) => folder).sort().reverse(); // the newest months first: what is asked most comes soonest
-  for (let i = 0; i < due.length; i += at) {
-    const some = due.slice(i, i + at);
+  const due = newestFirst([...byFolder].filter(([folder, list]) => known.get(folder) !== stampOf(list)).map(([folder]) => folder)); // what is asked most comes soonest
+  const months = [...new Set(due.map(monthIn))], parts = []; // whole months together: a take is there with everything it names
+  for (const m of months) { const mine = due.filter((f) => monthIn(f) === m), last = parts.at(-1); if (last && parts.length > 1 && last.length + mine.length <= at) last.push(...mine); else parts.push(mine); } // the newest month alone, so it shows first
+  for (const some of parts) {
     try {
-      const got = await readThroughParts(store, { write, under: some.map((f) => `${f}/`), cache: cache ? { store: cache, prefix: cachePrefix(id ?? name) } : null });
+      const got = await readThroughParts(store, { write, listed, under: some.map((f) => `${f}/`), cache: cache ? { store: cache, prefix: cachePrefix(id ?? name) } : null }); // the listing is here (22.12.: every folder was listed a second time)
       const mine = new Set(some), filled = await tables.fill(name, got.files.filter((f) => mine.has(folderOf(f.path))), { whole: false, settle: false });
       out.read += got.read; out.changed += filled.changed;
       out.skipped.push(...[...got.skipped, ...filled.skipped].map((s) => ({ store: name, ...s })));
     } catch (err) { out.skipped.push({ store: name, folders: some, error: String(err.message ?? err) }); }
+    if (some !== parts.at(-1) && out.changed) await onSome?.(out);
     await pause?.();
   }
   if (out.changed || out.gone) await tables.settle(); // once, after all its folders (17.12.)

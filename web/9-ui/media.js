@@ -7,6 +7,9 @@
 //              wake     the take's small picture, fastest first: the copy on this device (index/wake/<u_>.jpg) · its echo
 //                       .w.jpg beside it (echo/w/<month>/ or the same folder, e.g. hello/; :~w since 26.11.) · else drawn
 //                       from the video (frame.js)
+//                       22.12.: the chain names it (:~w.1~(wake :v.1)), so its copies are read at once, without a listing; a
+//                       sharing point that stays silent for LATE_MS is passed over for the next one that holds the take;
+//                       where it lay on this device is told (wakePath), so the line shows it at the next start before the index is there
 //                       26.11.: also at a moment inside the video (picOf(where, ms): the right half of a cut), kept
 //                       as index/wake/<u_>.<ms>.jpg; a dark frame is shown but not kept, so it is drawn anew next
 //                       time; a folder's listing is asked again when a wake is missing (≥ LIST_AGAIN_MS later).
@@ -74,15 +77,27 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
     const src = now().sources.find((x) => x.name === name);
     return src ? { store: src.store, path: rest.join(':') } : null;
   };
-  /** The first picture or video of a chain (or of the chains it lays on): { store, path } or null. */
+  /**
+   * Every copy of a wavelet: this device's first, then the sharing points as the index has them – one that did not answer
+   * just now goes last (22.12.: the same take lies at several; the first one silent = the next one shows it).
+   */
+  const copiesOf = (id, ends) => now().index.sharingPoints(writeId(id)).filter((x) => ends.test(x)).map(at).filter(Boolean)
+    .sort((a, b) => Number(b.store === store) - Number(a.store === store) || Number(quiet(a.store)) - Number(quiet(b.store)));
+  const quietUntil = new WeakMap(); // store → until when it counts as not answering
+  const quiet = (s) => (quietUntil.get(s) ?? 0) > Date.now();
+  /** The first picture or video of a chain (or of the chains it lays on): { store, path, wakes: [its small picture, every copy] } or null. */
   function visualOf(chain) {
     const { index } = now();
     const refs = [...chain.defs.values()];
-    const inside = (list) => list.map((d) => index.chain(writeId(d.id))).flatMap((c) => (c ? [...c.defs.values()] : [])).find((d) => d.kind === 'v' && !d.echo);
-    const visual = refs.find((d) => d.kind === 'v' && !d.echo)
+    const own = (c) => { const d = c && [...c.defs.values()].find((x) => x.kind === 'v' && !x.echo); return d ? { d, c } : null; };
+    const inside = (list) => { for (const x of list) { const hit = own(index.chain(writeId(x.id))); if (hit) return hit; } return null; };
+    const hit = own(chain)
       ?? inside(refs.filter((d) => d.kind === 'chain' && d.name !== 'chain.1'))
       ?? (isEcho(chain) ? inside(refs.filter((d) => d.name === 'chain.1')) : null); // an echo on top of a take (26.11.): the take's picture
-    return visual ? at(index.sharingPoints(writeId(visual.id)).find((x) => /\.v\.(mp4|webm|png)$/.test(x))) : null; // webm: a browser without MP4 recording (settings.js pickVideoType)
+    const where = hit ? copiesOf(hit.d.id, /\.v\.(mp4|webm|png)$/)[0] : null; // webm: a browser without MP4 recording (settings.js pickVideoType)
+    if (!where) return null;
+    const w = [...hit.c.defs.values()].find((x) => x.kind === 'w' && x.id && String(x.echo ?? '').split(' ').includes(`:${hit.d.name}`)); // :~w.1~(wake :v.1) – named in the chain (since 26.11.), so no folder has to be listed for it (22.12.)
+    return { ...where, wakes: w ? copiesOf(w.id, /\.w\.jpg$/) : [] };
   }
   /** The sound of a take chain (its :a strand, a .a.wav beside the picture, 20.11.): { store, path } or null. */
   function soundOf(chain) {
@@ -179,17 +194,28 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
     if (!have || (fresh && Date.now() - have.at > LIST_AGAIN_MS)) m.set(folder, { at: Date.now(), job: where.list(folder).then((fs) => Object.assign(fs.map((f) => f.path), { sizes: new Map(fs.map((f) => [f.path, f.size])) }), () => []) }); // the paths; their sizes ride along (27.11.)
     return m.get(folder).job;
   }
+  const wakesHere = new Map(); // key (as pics) → where on this device this small picture lies: read from there at the next start, before there is an index (22.12.)
+  const keyOf = (p, ms) => (!p.path.endsWith('.png') && ms > 0 ? `${p.path}@${ms}` : p.path);
+  const LATE_MS = 5000, QUIET_MS = 30_000;
+  /** A small picture from one sharing point, or null: not there, or nothing came for LATE_MS – then this one is asked last for QUIET_MS. */
+  const wakeFrom = async (w) => {
+    let timer = 0;
+    const late = new Promise((go) => { timer = setTimeout(() => { quietUntil.set(w.store, Date.now() + QUIET_MS); go(null); }, LATE_MS); });
+    try { return await Promise.race([w.store.read(w.path).then((b) => { quietUntil.delete(w.store); return b; }), late]); } catch { return null; } finally { clearTimeout(timer); }
+  };
   async function wakeOf(p, ms = 0) {
-    const n = readName(p.path.slice(p.path.lastIndexOf('/') + 1));
+    const n = readName(p.path.slice(p.path.lastIndexOf('/') + 1)), key = keyOf(p, ms);
     const cached = n?.u && `index/wake/${n.u}${ms > 0 ? `.${ms}` : ''}.jpg`;
     const asUrl = (b) => URL.createObjectURL(new Blob([b], { type: 'image/jpeg' }));
-    if (cached) { const b = await store.read(cached).catch(() => null); if (b) return asUrl(b); }
-    const keep = (b) => { if (cached && p.store !== store) store.write(cached, b).catch(() => {}); return asUrl(b); };
+    if (!ms && p.wakes?.[0]?.store === store) { const b = await store.read(p.wakes[0].path).catch(() => null); if (b) { wakesHere.set(key, p.wakes[0].path); return asUrl(b); } } // named by its chain, on this device
+    if (cached) { const b = await store.read(cached).catch(() => null); if (b) { wakesHere.set(key, cached); return asUrl(b); } }
+    const keep = (b) => { if (cached && p.store !== store) store.write(cached, b).then(() => wakesHere.set(key, cached), () => {}); return asUrl(b); };
+    if (!ms) for (const w of p.wakes ?? []) { if (w.store === store) continue; const b = await wakeFrom(w); if (b) return keep(b); } // named by its chain, at the sharing points that have it, one after another
     if (n?.time && !ms) { // the take's own wake (its first picture, :~w), written beside it when it was made
       const beside = (list) => list.find((x) => x.endsWith('.w.jpg') && (({ echo, time, person } = readName(x.slice(x.lastIndexOf('/') + 1)) ?? {}) => echo === 'wake' && time === n.time && person === n.person)());
       for (const folder of new Set([p.path.slice(0, p.path.lastIndexOf('/') + 1), `echo/w/${n.time.slice(0, 7)}/`])) {
         const hit = beside(await listOnce(p.store, folder)) ?? beside(await listOnce(p.store, folder, { fresh: true })); // made after the folder was listed: asked again
-        if (hit) { const b = await p.store.read(hit).catch(() => null); if (b) return keep(b); }
+        if (hit) { const b = await p.store.read(hit).catch(() => null); if (b) { if (p.store === store) wakesHere.set(key, hit); return keep(b); } }
       }
     }
     // the wavelet itself: the playable copy if it is there already (a take just looked at) · on this device the wavelet on
@@ -203,13 +229,14 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
       if (!near && !ms && (here || p.store.readPiece)) f = await Promise.resolve(here ?? p.store.readPiece(p.path, 0, WAKE_FIRST)).then((bytes) => frame(new Blob([bytes], { type: typeOf(p.path) }), { path: p.path, at: 0 })).catch(() => null);
       if ((!f?.url || f.dark) && (near || allowed())) f = (await frame(await whole(), { path: p.path, at: ms / 1000 })) ?? f;
     } catch (err) { debugNote({ method: 'frame', where: p.path, error: `read: ${err?.message ?? err}`, ms: 0 }); throw err; }
-    if (f?.url && cached && !f.dark) fetch(f.url).then((r) => r.arrayBuffer()).then((b) => store.write(cached, new Uint8Array(b))).catch(() => {}); // a dark frame is not kept: drawn anew next time
+    if (f?.url && cached && !f.dark) fetch(f.url).then((r) => r.arrayBuffer()).then((b) => store.write(cached, new Uint8Array(b))).then(() => wakesHere.set(key, cached)).catch(() => {}); // a dark frame is not kept: drawn anew next time
     return f?.url ?? null;
   }
   /** A small picture of a picture or video wavelet (ms: at that moment of a video), once per path and moment. → object URL or null */
   async function picOf(p, ms = 0) {
     if (!p) return null;
-    const picture = p.path.endsWith('.png'), key = !picture && ms > 0 ? `${p.path}@${ms}` : p.path;
+    const picture = p.path.endsWith('.png'), key = keyOf(p, ms);
+    if (picture && p.store === store) wakesHere.set(key, p.path);
     if (pics.has(key)) return pics.get(key);
     const job = (picture ? p.store.read(p.path).then((b) => URL.createObjectURL(new Blob([b], { type: 'image/png' }))) : wakeOf(p, ms)).catch(() => null);
     pics.set(key, job);
@@ -247,5 +274,9 @@ export function mediaOf(store, now, { frame = frameOf, Source = globalThis.Media
       else wavelets.ahead([w]);
     }
   };
-  return { visualOf, soundOf, contextTextOf, heardOf, noteOf, noteText, picOf, playable, ahead, at };
+  /** Where on this device the small picture of p (at ms) lies, once it was shown: a path of the own store, or null. */
+  const wakePath = (p, ms = 0) => (p ? wakesHere.get(keyOf(p, ms)) ?? null : null);
+  /** The small picture at such a path, before there is an index (22.12.): one read from this device. → object URL | null */
+  const picAt = (path) => store.read(path).then((b) => URL.createObjectURL(new Blob([b], { type: path.endsWith('.png') ? 'image/png' : 'image/jpeg' })), () => null);
+  return { visualOf, soundOf, contextTextOf, heardOf, noteOf, noteText, picOf, wakePath, picAt, playable, ahead, at };
 }

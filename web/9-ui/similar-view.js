@@ -68,7 +68,7 @@ export const MANY = 40;
 import { inArea, NO_DUNE } from './dune-map.js';
 import { parentCell } from './similar-range.js';
 import { fitsInitial } from './similar-zoom.js'; // 13.12.: the letters' runs, the leading word, the context
-import { RAIL_W, railSides } from './layout.js';
+import { RAIL_W, RAIL_H, RAIL_SIDE, railSides } from './layout.js';
 
 export const FILTERS = ['v', 'x', 'a', 'date', 'initial', 'sharing', 'dune']; // who = sharing (27.11.): persons are sharing points
 export const ORDERED = ['date', 'initial', 'who', 'dune']; // each view has its arrow (22.11., user: sorting direction everywhere)
@@ -196,7 +196,7 @@ export function duneNear(entries, chosen, middleOf = () => null) {
 }
 
 /** Px at k = 1: the row of the four senses at the top (quick), the gap at the other edges (side) and how much of its edge each open rail takes. */
-export const RAIL = Object.freeze({ quick: 34, side: 8, initial: 26, date: 26, duneShare: 0.42, duneMin: 110, cardsMin: 96, who: 34 }); // who: its sign is the button (28.11.); its rail lies at the lagoon's lower edge, over the button, while something is chosen there (18.12.)
+export const RAIL = Object.freeze({ quick: 34, side: RAIL_SIDE, initial: 26, date: 26, duneShare: 0.42, duneMin: 110, cardsMin: 96, who: RAIL_H }); // who: its sign is the button (28.11.); its rail lies at the lagoon's lower edge, over the button, while something is chosen there (18.12.)
 export { RAIL_W, RAIL_EDGE } from './layout.js'; // the letters' and the date's rail as wide as their sign, at the screen's edge (18.12.)
 
 /**
@@ -264,11 +264,44 @@ export function initialsOf(entries, order = 'az') {
   return order === 'az' ? out : out.reverse();
 }
 
-/** Group entries by person (the moon's piles: a hello is one line per person). → [{ person, entries }] */
+/**
+ * Group entries by person (the moon's piles). Where an entry says which hello or account it belongs to (group), that decides
+ * (22.12.: two persons of one name are two cards, not one heap of which only the first was decided). → [{ person, entries }]
+ */
 export function byPerson(entries) {
   const m = new Map();
-  for (const e of entries) { const k = e.person ?? ''; if (!m.has(k)) m.set(k, []); m.get(k).push(e); }
-  return [...m].map(([person, list]) => ({ person, entries: list }));
+  for (const e of entries) { const k = e.group ?? e.person ?? ''; if (!m.has(k)) m.set(k, []); m.get(k).push(e); }
+  return [...m.values()].map((list) => ({ person: list[0].person ?? '', entries: list }));
+}
+
+/**
+ * The cards of a pile in order (22.12., user: „hellos in similar nach Name geclustert“ · „andere Hellos gesondert beiseite“):
+ * one name side by side, those set aside behind all others.
+ */
+export function pileOrder(cards) {
+  const names = new Map();
+  for (const c of cards) { const k = `${c.aside ? 1 : 0} ${c.person}`; if (!names.has(k)) names.set(k, []); names.get(k).push(c); }
+  const all = [...names.values()].flat();
+  return [...all.filter((c) => !c.aside), ...all.filter((c) => c.aside)];
+}
+
+/** How many of the cards shown stand apart (set aside); while someone lies in the line the cards are what was found for her: none (compose: similar-flow.js A.data.compose). */
+export const apartOf = (cards, compose = null) => (compose?.carried ? 0 : cards.filter((c) => c.aside).length);
+
+/**
+ * Those set aside stand apart (22.12.): small cards in a row at the lagoon's far side from the take – along its top, or down its
+ * left where Similar stands beside the take or is more than twice as wide as high –, closer together the more they are; the
+ * others have the rest of the box. n: how many · → { rest: the box of the others, points: [{ i, x, y, s }] }
+ * Limits: 36–54 px a card at k = 1 (a fifth of the box's shorter side) · up to two rows, then they lie over one another.
+ */
+export function asideRow(n, box, { beside = false, k = 1 } = {}) {
+  if (!n) return { rest: box, points: [] };
+  const left = beside || box.w > 2 * box.h, along = left ? box.h : box.w, across = left ? box.w : box.h, gap = 8 * k;
+  const s = Math.max(36 * k, Math.min(54 * k, box.w / 5, box.h / 5)), fit = Math.max(1, Math.floor((along + gap) / (s + gap)));
+  const rows = Math.min(across > 5 * (s + gap) ? 2 : 1, Math.ceil(n / fit)), per = Math.ceil(n / rows), step = per > 1 ? Math.min(s + gap, (along - s) / (per - 1)) : 0;
+  const points = Array.from({ length: n }, (_, i) => { const a = s / 2 + (i % per) * step, b = s / 2 + Math.floor(i / per) * (s + gap); return { i, x: box.x + (left ? b : a), y: box.y + (left ? a : b), s }; });
+  const away = rows * (s + gap) + gap;
+  return { rest: left ? { ...box, x: box.x + away, w: Math.max(40 * k, box.w - away) } : { ...box, y: box.y + away, h: Math.max(40 * k, box.h - away) }, points };
 }
 
 /**
