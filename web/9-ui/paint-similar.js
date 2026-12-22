@@ -15,14 +15,14 @@
 // Limits:    ≤ 40 cards; a rail lists ≤ 24 values before it takes a coarser step; ≤ 6 persons shown in a sharing point's
 //            bubble; ≤ 16 dunes in the strip that stands in for the map.
 
-import { lagoonPoints, lagoonParts, fadeOf, planePoints, panWithin, seenOn } from './similar-view.js';
+import { RAIL, lagoonPoints, lagoonParts, fadeOf, planePoints, panWithin, seenOn } from './similar-view.js';
 import { ageInk } from './age.js';
 import { LADDERS, railValues, periodLabel, inSpan, shortLabel, railsOpen, periodRange, levelOf, rangeOf, RANGE } from './similar-zoom.js';
 import { arrange, layoutOf, strandLines } from './similar-arrange.js';
 import { duneMapSvg, quickHtml, noDuneHex, noDuneCount, NO_DUNE_STRIP, shapesNow, nowIn, writeField, SIGN } from './paint-over.js';
 import { NO_DUNE } from './dune-map.js';
 import { outline, curve, pathOf } from './form.js';
-import { ARCS, GAP, landsPieces, isPoint } from './layout.js';
+import { ARCS, GAP, landsPieces, isPoint, railFoot } from './layout.js';
 import { landsSvg } from './paint.js';
 const WRITE_H = 26; // px at k = 1: the line to write a dune in, under the map (30.11.)
 
@@ -130,6 +130,12 @@ export function similarHtml(st, entries, L, { singleLands = null, landsHeld = nu
     const pad = 18 * k, S = L.single, x0 = S.cx - S.rx - pad, y0 = S.cy - S.ry - pad;
     out.unshift(`<svg class="single-chosen" style="left:${px(x0)};top:${px(y0)};width:${px(2 * (S.rx + pad))};height:${px(2 * (S.ry + pad))}"><path fill-rule="evenodd" d="${outline(S, pad, x0, y0)} ${outline(S, 0, x0, y0)}"/></svg>`);
   }
+  // who's rail (22.12.: in the single view too, user: „weitere similar dazu in within oder quiet gesucht (auf Leiste sichtbar)“ – it was
+  // left out there, so whoever carried someone into the line saw no folder of the search): its lower edge touches the button;
+  // Similar beside the take (wide): at the lagoon's lower edge, over the button there is no room
+  const foot = railFoot(L), whoH = RAIL.who * k * (single ? 0.76 : 1), whoBox = !composition ? null
+    : single && foot != null ? { x: box.x + 8 * k, y: foot - whoH, w: box.w - 16 * k, h: whoH } : parts.rails.who ?? null;
+  if (whoBox) out.push(whoRailHtml(composition, whoBox, { k, work }));
   if (single) return out.join(''); // one result large: the lagoon's grips and rails wait until it is small again
 
   // ---------- the four senses: one row at the top, their rails at the lagoon's four edges ----------
@@ -149,8 +155,6 @@ export function similarHtml(st, entries, L, { singleLands = null, landsHeld = nu
   if (asks && !search && !kindLagoon) out.push(`<span class="kind-bubble in-similar ask" data-role="kinds:ask" style="position:absolute;left:${px(corner.x + (searches ? 56 : 0) * k)};top:${px(corner.y)}"><em>↗</em><b>${asks}</b></span>`); // requests to pass on my takes: their own lagoon, ↑ / ↓ on the button decides (21.11.)
   const markedSet = new Set(markedList ?? []), chosenTakes = markedSet.size ? (all ?? entries).filter((e) => markedSet.has(e.key)) : []; // marked in the lagoon: their numbers on the rails (04.12.)
   for (const z of rails) if (parts.rails[z]) out.push(railHtml(z, parts.rails[z], f, all ?? entries, { chosenTakes, k, lang, reach, duneMap, duneBase, dunes, here, marks, opened, look: looks['rail-map'] ?? null })); // every open rail at its own edge
-  const sb = L.singleBox, whoBox = parts.rails?.who ?? (single && sb && L.button ? { x: box.x + 8 * k, y: sb.y + sb.h + 3 * k, w: box.w - 16 * k, h: Math.max(18 * k, Math.min(26 * k, L.button.y - L.button.r - 8 * k - (sb.y + sb.h))) } : null); // the single view: between it and the button
-  if (composition && whoBox) out.push(whoRailHtml(composition, whoBox, { k, work }));
   return out.join('');
 }
 

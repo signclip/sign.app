@@ -389,6 +389,8 @@ export function stackSvg(st, L, data = {}) {
  */
 /** The caret inside a chip (18.12., user: „der Marker … in dem grünen Feld“): a thin bar between the letters, where they are typed. */
 const CARET_IN = '<i class="in-caret"></i>';
+/** The onboarding's field a chip belongs to (18.12.: its name, its own word d): a tap on it writes that field (gestures-take.js openTyping). */
+const slotOf = (w) => (w.slot ? ` data-slot="${w.slot}"` : '');
 /** A word's letters with the caret among them, when it has one (w.caret = letters before it). → HTML */
 const withCaret = (w) => (w.caret == null ? esc(w.text) : `${esc(String(w.text).slice(0, w.caret))}${CARET_IN}${esc(String(w.text).slice(w.caret))}`);
 export function nowHtml(words, L, offers = [], { len = 0, atMs = null, owned = [] } = {}) {
@@ -397,7 +399,7 @@ export function nowHtml(words, L, offers = [], { len = 0, atMs = null, owned = [
     const s = nowChipDune(L, widths, i), timed = w.from != null && len > 0;
     const said = timed && atMs != null && atMs >= w.from && atMs <= w.to;
     const bar = timed ? `<i class="when" style="left:${((100 * w.from) / len).toFixed(1)}%;width:${Math.max(4, (100 * (w.to - w.from)) / len).toFixed(1)}%"></i>` : '';
-    return `<span class="chip ${w.tone} in${offers.includes(w.text) || w.wait ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${w.wait ? ' wait' : ''}${timed ? ' timed' : ''}${said ? ' said' : ''}${w.heard ? ' heard' : ''}${w.maybe ? ' maybe' : ''}${w.typing ? ' typing' : ''}${w.caret != null ? ' here' : ''}" data-role="chip:${esc(w.text)}" style="left:${f1(s.x)}px;top:${f1(s.y)}px;width:${widths[i]}px;height:${f1(26 * L.k)}px;font-size:${f1(13 * L.k)}px;transform:translate(-50%,-50%) rotate(${f1(s.rot)}deg)">${withCaret(w)}${bar}</span>`;
+    return `<span class="chip ${w.tone} in${offers.includes(w.text) || w.wait ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${w.wait ? ' wait' : ''}${timed ? ' timed' : ''}${said ? ' said' : ''}${w.heard ? ' heard' : ''}${w.maybe ? ' maybe' : ''}${w.typing ? ' typing' : ''}${w.caret != null ? ' here' : ''}" data-role="chip:${esc(w.text)}"${slotOf(w)} style="left:${f1(s.x)}px;top:${f1(s.y)}px;width:${widths[i]}px;height:${f1(26 * L.k)}px;font-size:${f1(13 * L.k)}px;transform:translate(-50%,-50%) rotate(${f1(s.rot)}deg)">${withCaret(w)}${bar}</span>`;
   }).join('');
 }
 
@@ -447,7 +449,7 @@ export function rowHtml(row, { caret = null, typing = '', offers = [], owned = [
     return `${mine && typing ? typed : ''}<i class="gap${mine ? ' caret' : ''}" data-role="gap:${how}:${(at ?? []).join('.')}"></i>`;
   };
   const hidden = (n) => !all && !n.keep && (n.take ? n.i === 0 : n.children.every(hidden)); // the take now shows inside the window; the row: what comes. keep: onboarding's name nest and its empty chip stay (02.12.)
-  const chip = (w) => w.wait ? `<span class="chip offer wait${w.caret != null ? ' here' : ''}" data-role="context">${w.caret != null ? CARET_IN : ''}</span>` : `<span class="chip ${w.tone}${offers.includes(w.text) ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${known && !known(w.text) ? ' new' : ''}${w.caret != null ? ' here' : ''}"${w.caret != null ? ' data-role="context"' : ''}>${withCaret(w)}</span>`; // new = no take with it yet (27.11.) · here = the caret stands in it (onboarding's green field, 18.12.)
+  const chip = (w) => w.wait ? `<span class="chip offer wait${w.caret != null ? ' here' : ''}" data-role="context"${slotOf(w)}>${w.caret != null ? CARET_IN : ''}</span>` : `<span class="chip ${w.tone}${offers.includes(w.text) ? ' offer' : ''}${owned.includes(w.text) ? ' own' : ''}${known && !known(w.text) ? ' new' : ''}${w.caret != null ? ' here' : ''}"${w.caret != null ? ' data-role="context"' : ''}${slotOf(w)}>${withCaret(w)}</span>`; // new = no take with it yet (27.11.) · here = the caret stands in it (onboarding's green field, 18.12.) · data-slot: which of the onboarding's fields a tap on it writes
   const edge = (c) => (c == null ? '' : ` style="--nc:${c}"`); // the edge says which main nesting, darker inside (20.11., 27.11.)
   /** A level's elements, each with its gap behind; the open bracket wraps the rest of its level. */
   const list = (nodes, path) => {

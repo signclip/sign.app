@@ -11,7 +11,7 @@
 
 import { readHello, withHello } from '../8-join/join.js';
 import { helloTakes, firstPieces, knownFolder } from '../8-join/known.js';
-import { tideView, toWithin, backToHello, moveAccount, deleteFolder, fromQuiet } from '../8-join/tide.js';
+import { tideView, oneView, toWithin, backToHello, moveAccount, deleteFolder, fromQuiet } from '../8-join/tide.js';
 import { renames, adoptRename, declineRename } from '../8-join/rename.js';
 import { sharedWithMe, makeFolder, userExists } from '../8-join/provision.js';
 import { setDisplayName, setEnabled, deleteAccount } from '../8-join/accounts.js'; // Nextcloud, the object storage, or both (27.11.)
@@ -42,13 +42,10 @@ export function tidePart(ctx, { panel, onLookAll }) {
   const tidesHere = () => projectTides(ctx, moonStore());
   const only = (store) => ({ thereOnly: (ctx.tidesThere ?? [ctx.tideThere]).filter(Boolean).includes(store), gateway: store?.gateway ?? null }); // an account of a bucket's tide has no Nextcloud account
   async function viewAll() {
-    const out = { hello: [], join: [], within: [], quiet: [] }, seen = new Set(); // a step in both tides (mirrored): once
-    let reached = 0;
-    for (const store of tidesHere()) {
-      try { const v = await tideView(store); reached += 1; for (const k of Object.keys(out)) out[k].push(...v[k].filter((x) => !seen.has(x.folder ?? x.path)).map((x) => (seen.add(x.folder ?? x.path), { ...x, store }))); } catch { /* this tide is not reachable now */ }
-    }
-    if (!reached) throw new Error('no tide reachable');
-    return out;
+    const views = [];
+    for (const store of tidesHere()) { try { views.push({ store, view: await tideView(store) }); } catch { /* this tide is not reachable now */ } }
+    if (!views.length) throw new Error('no tide reachable');
+    return oneView(views);
   }
   /**
    * Hellos and the tide's piles anew (on load, → on a pile, every 20 s while the menu is open). The moon sees it happen

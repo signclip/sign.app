@@ -71,7 +71,6 @@ import { insertGesture, fromField, contextTree, leadOf } from '../1-model/contex
 import { removeBefore, nestBetween, closeAt, unwrapAt, appendWord, toFront, takeOut, openAt, pickUp } from '../1-model/context-edit.js';
 import { typingSlot } from './onboarding-steps.js';
 import { clipboard } from './share-add.js';
-import { PASSWORD_PARTS } from '../8-join/flow.js';
 import { flipPicture, focusAt, mainLens } from './camera.js';
 import { BOW } from './paint.js';
 import { inside, formBy, snap } from './form.js';
@@ -227,11 +226,12 @@ export function gesturesOf(A) {
     }
     if (r.startsWith('card:') || r === 'single' || (r.startsWith('tword:') && ev.type !== 'tap')) { // a result carried into the take window = it lies there as a line (17.11.; also by its words, 26.11.)
       const key = r === 'single' ? A.st.pick : A.data.entries[Number(r.slice(r.indexOf(':') + 1))]?.key;
+      const someone = Boolean((A.data.entries ?? []).find((x) => x.key === key)?.pieces?.[0]?.pile); // out of the moon's tide: a person, to be decided – carried aslant onto the line too, and across where Similar stands beside the take (22.12.)
       // 30.11. (user: „wenn in double view ich wische um nächsten oder vorderen Take, erscheint manchmal das als ausgewählt,
       // als wollte ich auf line ziehen“): what the finger means is decided once, at 14 px – mostly down = carried towards
       // the take window, mostly across = in the single view the next or the one before, in the lagoon a finger drawn over
       // the results marks them (grey; „mehrere in Similar durch drüber wischen auswählen … und dann in line ziehen“)
-      if (ev.type === 'drag' && !A.data.carry && !cardStroke && Math.hypot(ev.dx, ev.dy) > 14) cardStroke = ev.dy > 0 && ev.dy > 1.4 * Math.abs(ev.dx) ? 'carry' : Math.abs(ev.dx) > Math.abs(ev.dy) && r.startsWith('card:') ? 'mark' : 'none';
+      if (ev.type === 'drag' && !A.data.carry && !cardStroke && Math.hypot(ev.dx, ev.dy) > 14) cardStroke = (ev.dy > 0 && ev.dy > 1.4 * Math.abs(ev.dx)) || (someone && (ev.dy > 0.6 * Math.abs(ev.dx) || (A.L.wide && ev.dx > Math.abs(ev.dy)))) ? 'carry' : Math.abs(ev.dx) > Math.abs(ev.dy) && r.startsWith('card:') ? 'mark' : 'none';
       if (cardStroke === 'mark' && (ev.type === 'drag' || ev.type === 'drag-end' || ev.type === 'swipe')) { markCards(ev); if (ev.type !== 'drag') cardStroke = null; return null; }
       if (ev.type === 'drag' && cardStroke === 'carry') { const many = A.data.marked?.has(key) && A.data.marked.size > 1; A.data.carry = { x: ev.x, y: ev.y, n: many ? A.data.marked.size : 1, pic: (A.data.entries ?? []).find((x) => x.key === key)?.thumb ?? null }; return A.paint(); }
       if (ev.type !== 'drag') cardStroke = null;
@@ -239,8 +239,10 @@ export function gesturesOf(A) {
         const c = A.data.carry, L = A.L; A.data.carry = null; A.paint();
         // dropped on my line (16.12., „aus similar einbinden“): laid into it, each a take of mine by reference – into the window it is only looked at
         const onLine = !inside(L, c.x, c.y) && document.elementsFromPoint(c.x, c.y).some((el) => el.closest?.('[data-role="line"], [data-role^="take:"]'));
-        const inWindow = !onLine && (inside(L, c.x, c.y, L.ring * 2) || Math.hypot(c.x - L.button.x, c.y - L.button.y) < L.ring * 2);
-        if (onLine && key) { const keys = c.n > 1 ? (A.data.entries ?? []).map((x) => x.key).filter((k) => A.data.marked.has(k)) : [key]; A.data.marked = new Set(); return A.take.intoLine((A.data.entries ?? []).filter((x) => keys.includes(x.key))); }
+        // 22.12. (user: „kann dann einen auf Line ziehen … jetzt die Join vorausgewählt“): someone out of the tide is carried in as the one
+        // decided about, on the line as in the window – before, on the line she became a take of mine and ↑ no longer knew join
+        const inWindow = (!onLine || someone) && (onLine || inside(L, c.x, c.y, L.ring * 2) || Math.hypot(c.x - L.button.x, c.y - L.button.y) < L.ring * 2);
+        if (onLine && key && !someone) { const keys = c.n > 1 ? (A.data.entries ?? []).map((x) => x.key).filter((k) => A.data.marked.has(k)) : [key]; A.data.marked = new Set(); return A.take.intoLine((A.data.entries ?? []).filter((x) => keys.includes(x.key))); }
         if (inWindow && key && c.n > 1) { const keys = (A.data.entries ?? []).map((x) => x.key).filter((k) => A.data.marked.has(k)); A.data.marked = new Set(); return A.similar.toLineMany(keys); }
         if (inWindow && key) return A.similar.toLine(key);
         if (r === 'single' && (ev.dir === 'left' || ev.dir === 'right')) return A.similar.step(ev.dir) || nextResult(ev.dir);
@@ -1548,15 +1550,25 @@ export function gesturesOf(A) {
     say.dataset.sel = String(1 + Math.max(0, Math.min(word.length, at)));
     say.setSelectionRange?.(Number(say.dataset.sel), Number(say.dataset.sel));
   }
+  /** The onboarding's field under the finger (18.12.): 'name' | 'own' – the chip says it (paint.js data-slot) –, or null. */
+  const slotUnder = (ev) => (ev?.x != null && globalThis.document?.elementFromPoint ? document.elementFromPoint(ev.x, ev.y)?.closest?.('[data-slot]')?.dataset.slot ?? null : null);
   function openTyping(role, ev = null, at = undefined) {
-    const o = A.st.onboard;
+    let o = A.st.onboard;
     A.data.openedAt = performance.now(); // a blur within FRESH_MS of this is the browser's, not mine (app.js)
-    if (o.on && typingSlot(o) && A.st.typing) { // 18.12. (user: „Möchte auch nachdem ich etwas geschrieben habe erneut in das Feld tippen können“): a tap while the green field is written – the caret goes where the finger came down; nothing is taken over, the word stays in the field
-      const word = A.data.typing ?? say.value.replace(ZW, '');
-      if (document.activeElement !== say) { if (A.data.touching && A.ios) say.dataset.want = '1'; else say.focus({ preventScroll: true }); }
-      intoField(word, tapOffset(ev, word));
-      return A.paint();
+    // 18.12. (user: „Ich kann auch vorher schon d ändern, wenn ich das leere Feld sehe und drauf tippe“): the field under the
+    // finger is the one written – the name, or one's own word d from the moment its field stands in the row
+    const slot = o.on ? typingSlot(o, slotUnder(ev)) : null;
+    if (o.on && A.st.typing && A.data.slot) {
+      if (slot && slot !== A.data.slot) commit(); // the other field tapped: what is written stays in its field, the other one opens
+      else { // 18.12. (user: „Möchte auch nachdem ich etwas geschrieben habe erneut in das Feld tippen können“): a tap while the green field is written – the caret goes where the finger came down; nothing is taken over, the word stays in the field
+        const word = A.data.typing ?? say.value.replace(ZW, '');
+        if (document.activeElement !== say) { if (A.data.touching && A.ios) say.dataset.want = '1'; else say.focus({ preventScroll: true }); }
+        intoField(word, tapOffset(ev, word));
+        return A.paint();
+      }
+      o = A.st.onboard;
     }
+    A.data.slot = slot;
     if (o.on && !o.dropped && !o.name) A.dispatch({ type: 'onboard', patch: { dropped: true } });
     if (A.st.typing && say.value.replace(ZW, '').trim()) commit(); // a second tap while writing: what is written stays where it was, the caret moves on
     const take = !live(A.st) && !o.on ? A.st.lines.at(-1)?.takes[A.st.at] : null; // an earlier take in the button: its own context is written (21.11.)
@@ -1575,8 +1587,8 @@ export function gesturesOf(A) {
     if (document.activeElement !== say) say.dataset.want = '1';
     say.setSelectionRange?.(1, 1);
     // a word tapped (06.12.): it goes into the field, the caret at the letter under the finger – changed there, it comes back
-    const slot = o.on ? typingSlot(o) : null, mine = slot === 'name' ? o.name : slot === 'own' ? o.own : '';
-    if (mine) intoField(mine, tapOffset(ev, mine)); // onboarding: the name or one's own word, written on where it was tapped
+    const mine = slot === 'name' ? o.name : slot === 'own' ? o.own : '';
+    if (mine) intoField(mine, mine.length); // onboarding: the name or one's own word is in the field, the caret behind its last letter (18.12., user: „Marker mittig in leerem Feld oder, wenn was darin geschrieben, an letzten Buchstaben“); a tap while it is written moves it (above)
     else if (!o.on && role.startsWith('xt:')) {
       const r = pickUp(textNow(), pathOf(role));
       if (r) { setText(r.text); A.dispatch({ type: 'caret', at: r.caret }); A.data.join = r.join ? r.caret : null; intoField(r.word, tapOffset(ev, r.word)); }
@@ -1627,16 +1639,17 @@ export function gesturesOf(A) {
   function commit() {
     const text = say.value.replace(ZW, '').trim();
     say.value = ZW; A.data.typing = '';
-    const o = A.st.onboard;
-    if (!text && o.on && o.nameSign && o.gestures === PASSWORD_PARTS.length - 1 && o.own) { A.dispatch({ type: 'onboard', patch: { own: '', ownTyped: false } }); return A.syncOnboard(); } // one's own word written away to nothing: the free field again (18.12.)
-    if (!text) return A.paint();
-    if (o.on && !o.nameSign) {
-      pocket.set('sign.name', text);
-      A.person.label = text;
-      A.dispatch({ type: 'onboard', patch: { name: text, dropped: true } });
+    const o = A.st.onboard, slot = o.on ? A.data.slot ?? typingSlot(o) : null; // onboarding: the field that was opened (openTyping)
+    if (slot) { // 18.12.: what is written goes into its field – the name, or one's own word d, at any step until its take is kept
+      const word = text.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim(); // brackets are the loom's own signs
+      if (slot === 'own') { if (word !== (o.own ?? '')) A.dispatch({ type: 'onboard', patch: { own: word, ownTyped: Boolean(word) } }); return A.syncOnboard(); } // written away to nothing: the free field again
+      if (!word) return A.paint(); // a name written away to nothing: it stays as it was
+      pocket.set('sign.name', word);
+      A.person.label = word;
+      A.dispatch({ type: 'onboard', patch: { name: word, dropped: true } });
       return A.syncOnboard();
     }
-    if (o.on && o.gestures === PASSWORD_PARTS.length - 1) { A.dispatch({ type: 'onboard', patch: { own: text, ownTyped: true } }); return A.syncOnboard(); }
+    if (!text) return A.paint();
     typed(`${text} `); // what is left in the field: a word (or brackets) as if a space ended it
     return A.paint();
   }

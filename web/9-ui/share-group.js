@@ -369,7 +369,7 @@ export async function welcome(ctx, { n, helloPath, store = null }, { into } = {}
     if (!(await trustedHere(ctx, sp.store))) { // her device would refuse the answer: no account made for nothing (21.11.)
       debugNote({ method: 'join', where: 'welcome', error: `this device ${ctx.device} is not the project's signer`, ms: 0 });
       work.fail('pile:join', 'welcome'); // grey and still: nothing was made
-      return ctx.say(ctx.t('tide.notSigner'));
+      throw new Error(ctx.t('tide.notSigner')); // 22.12.: said as it is – before, it looked done and she went out of the line
     }
     at(0.1);
     await describeJoin(sp.store); // the signer's keys readable through the tide

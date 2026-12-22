@@ -36,6 +36,22 @@ export async function tideView(store) {
   };
 }
 
+/**
+ * Several tides seen as one (28./29.11.: the spares hold the same steps, mirror.js): each person once, from the first tide
+ * that knows her. A hello and an answer are known by the hello's path, an account by its folder (22.12.: both kinds of hello
+ * had no name here and counted as one – with a hello waiting, join stood empty though her answer lay there).
+ * views: [{ store, view (tideView) }] → { hello, join, within, quiet }, each item with its store
+ */
+export function oneView(views) {
+  const out = { hello: [], join: [], within: [], quiet: [] }, seen = new Set();
+  for (const { store, view } of views) for (const k of Object.keys(out)) for (const x of view[k]) {
+    const key = x.helloPath ?? x.folder;
+    if (seen.has(key)) continue;
+    seen.add(key); out[k].push({ ...x, store });
+  }
+  return out;
+}
+
 const moveAll = async (store, paths, base, folder, state, onStep = null) => { let k = 0; for (const p of paths) { await store.move(p, `${base}/${folder}/${withState(nameOf(p), state)}`); onStep?.(k += 1, paths.length); } return paths.length; }; // onStep(moved, of): the moon sees her go (17.12.)
 const groupOf = async (store, helloPath) => {
   const { person } = readHello(dec.decode(await store.read(helloPath)));

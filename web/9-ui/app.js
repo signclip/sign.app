@@ -29,7 +29,7 @@ import { deviceKeys } from './device-keys.js';
 import { keychain } from './keychain.js';
 import { installDebug, note as debugNote } from './debug.js';
 import { initial, next } from './take-state.js';
-import { takeLayout, markedButton, wideButton, lineSlots, CHIP_GAP, KEYBOARD_GUESS } from './layout.js';
+import { takeLayout, markedButton, wideButton, lineSlots, CHIP_GAP, KEYBOARD_GUESS, railFloor, railFoot } from './layout.js';
 import { linesLayout, linesSvg } from './lines-full.js';
 import { lineTake, takeAt } from './line-clip.js';
 import { outline } from './form.js';
@@ -37,7 +37,7 @@ import { takeSvg, nowHtml, rowHtml, typingTone } from './paint.js';
 import { tideMoves, flyTide } from './tide-motion.js';
 import { similarHtml, railHtml } from './paint-similar.js';
 import { morph } from './morph.js';
-import { arrangementOf, turnOf, layoutOf, whoRailOut } from './similar-arrange.js';
+import { arrangementOf, turnOf, layoutOf, whoRailOut, railFloorOut } from './similar-arrange.js';
 import { railsOpen } from './similar-zoom.js';
 import { before as nestBefore, after as nestAfter } from './nest.js';
 import { leaving, turn } from './turn.js';
@@ -47,7 +47,7 @@ import { seriesRow, nowWords } from './chips.js';
 import { takeWords } from '../1-model/context-edit.js';
 import { chipTexts } from '../1-model/context.js';
 import { stackOrder, panWithin } from './similar-view.js';
-import { hintOf, onboardingSeries, onboardingView, onboardingRow } from './onboarding-steps.js';
+import { hintOf, onboardingSeries, onboardingView, onboardingRow, onboardingNow } from './onboarding-steps.js';
 import { listen } from './touch.js';
 import { bloomOf, twinVibrate } from './bloom.js';
 import { work } from './bloom-work.js';
@@ -82,6 +82,7 @@ import { PASSWORD_PARTS } from '../8-join/flow.js';
 import { hintSvg, firstHint } from './hint.js';
 import { directPart, DEFAULT_ICE } from './direct.js';
 import { nearPart } from './near.js';
+import { installOneLogin } from '../2-storage/one-login.js';
 import { installDavFetch } from '../2-storage/dav-fetch.js';
 import { adjustAll, limitsNow, limit } from '../1-model/limits.js';
 import { keptLimits, keepLimit } from './limits-kept.js';
@@ -89,6 +90,7 @@ import { pocket } from '../2-storage/pocket.js';
 import { openAsk, passkeyOf } from './open-ask.js';
 import { askThoughts } from './thoughts-ask.js';
 
+installOneLogin(); // native app: each login its own session at a Nextcloud – before, a new person's account was asked as Moon (22.12.)
 installDavFetch(); // native app: PROPFIND, MKCOL, MOVE through the app's own plugin (17.11.: lost in the rewrite, so the tide never answered in the APK)
 installDebug();
 const $ = (sel) => document.querySelector(sel);
@@ -390,6 +392,23 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     if (h.step === 'done') { A.dispatch({ type: 'onboard', patch: { on: false } }); keep('sign.series', ''); A.dispatch({ type: 'context', text: '' }); }
   }
   A.syncOnboard = syncOnboardSeries;
+  /**
+   * My registration begins (18.12., user: „wie kann ich mich später nochmal eintragen, in Sharingpoint auf hello tippen dann
+   * beginnt … wenn dort moon ist … startet meine Anmeldung dorthin“): a tide's hello tapped while the name sign or a password
+   * gesture is still to take – the sharing menu shuts, the series stands in the context (the name, then the name with the
+   * gestures; what is taken already is not asked again), the next thing pulses. After the last take the hello goes there by
+   * itself (onboardTook → joinProject). → true when it began
+   */
+  A.startRegistration = () => {
+    const nameSign = Boolean(pocket.get('sign.nameSign')), gestures = Math.min(read('sign.passwords', []).length, PASSWORD_PARTS.length);
+    if (nameSign && gestures >= PASSWORD_PARTS.length) return false; // everything is taken: the hello itself goes (sharing-engine.js)
+    const name = A.person.label || A.st.onboard.name || '';
+    A.dispatch({ type: 'onboard', patch: { on: true, name, nameSign, gestures, dropped: Boolean(name) || A.st.onboard.dropped } });
+    if (A.st.share) A.engine?.show(false);
+    syncOnboardSeries();
+    A.paint();
+    return true;
+  };
 
   // ---------- the sharing menu ----------
   const panel = $('#sharing');
@@ -426,6 +445,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
         ...(tide ? list.slice(0, PASSWORD_PARTS.length).map((visual, i) => ({ from: store, visual, part: PASSWORD_PARTS[i], words: [words[i] ?? A.st.onboard.own ?? ''].filter(Boolean) })) : [])];
     },
     onHello: () => A.syncOnboard(),
+    onRegister: () => A.startRegistration(), // a tide's hello tapped before everything for it is taken (18.12.): the series begins
     onLook: () => {}, onLookAll: (items) => { A.engine.show(false); A.similar.lookAt(items); },
     wakeOf: (path) => A.similar?.wakeOf?.(path) ?? null, // a pile's card flies with her wake (tide-motion.js, 10.12.)
   }).catch((err) => { console.warn('sharing', err); return null; });
@@ -563,7 +583,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const stackEntry = (t) => ({ t: t.t ?? 0, words: chipTexts(t.context ?? '').flat(), person: A.person?.id ?? A.person?.label ?? '', sharing: ['own'], dune: t.dune ?? t.o ?? null });
     if (open) stackWant = Math.max(1, stackOrder(st.lines, st.filters, stackEntry).length); // as many rows as lines are stacked: today's (13.12.)
     if (A.data.fullT == null) A.data.fullT = st.similar === 'full' ? 1 : 0; // known from the first paint on: going full starts from 0, no frame at the end first (27.11.)
-    const S0 = { ...size(), stack: stackT > 0 ? { rows: stackWant, t: ease(stackT) } : null };
+    const S0 = { ...size(), rail: Boolean(composition), stack: stackT > 0 ? { rows: stackWant, t: ease(stackT) } : null };
     let L0 = takeLayout(S0, st.similar, st.form, A.data.picture ?? 1, A.data.fullT);
     if (st.similar === 'many' && !L0.wide && L0.similarBox) { // the letters' and the date's rails reach down beside the take: it fits between them (01.12.)
       const r = layoutOf(L0.similarBox, st.filters, L0.k, null, L0.bottom).parts.rails ?? {};
@@ -580,6 +600,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const grown = clip ? linesStep(st.full ? 1 : 0, A.data.growing ?? 0) : linesStep(0) * 0;
     const L = grown > 0 ? linesLayout(Lm, size(), clip, ease(Math.min(1, grown))) : Lm; // size(): above the home bar, clear of the notch (safe.js)
     A.L = L;
+    if (composition && st.similar === 'many') whoRailOut(true, railFoot(L)); // its lower edge touches the button (22.12.)
+    railFloorOut(st.similar === 'many' || st.similar === 'full' ? railFloor(L) : null); // the rails reach down beside the take as far as it leaves room (18.12.) – told once, so every layoutOf agrees
     A.direct?.layout(); // her big picture lies over the take window: it moves with it (30.11.)
     const win = $('#window'), m = L.media, focus = $('#focus'); // the picture covers the window (form.js cover); only what lies inside the window is seen (20.11., user)
     Object.assign(win.style, { left: `${m.x}px`, top: `${m.y}px`, width: `${m.w}px`, height: `${m.h}px`, clipPath: `path('${outline(L, 0, m.x, m.y)}')` });
@@ -614,7 +636,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
         takes: st.wideLine ? st.lines.at(-1).takes : null, duneName, dayLabel, playing: Boolean(A.player?.playing), filming: Boolean(A.data.filming), picAt: A.thumbOf?.(st.wideLine ? st.lines.at(-1).takes[takeAt(st.lines.at(-1), st.wideMs).i] ?? clip : clip) ?? null }) : '');
     if ($('#take').dataset.svg !== svg) { $('#take').innerHTML = svg; $('#take').dataset.svg = svg; const ring = $('#take .motion'); if (ring) ring.style.opacity = (A.data.motionSeen ?? 0).toFixed(2); } // the motion ring as bright as it was (28.11.: it flickered)
     slide(L); // the picture, the drawing, the words and the row: one way, one clock (26.11.)
-    const ob = st.onboard.on ? onboardingView(st.onboard, st.typing ? A.data.typing ?? '' : '') : null; // onboarding: typed into its green chip (21.11.)
+    const ob = st.onboard.on ? onboardingView(st.onboard, st.typing ? A.data.typing ?? '' : '', st.typing ? A.data.slot ?? null : null) : null; // onboarding: typed into its green chip (21.11.) – the field the tap opened (18.12.: its name, or its own word d)
     const earlier = !isLive(st) ? st.lines.at(-1)?.takes[st.at] : null; // an earlier take in the button: its own context, in the window and to change (21.11.)
     const edit = earlier && A.data.edit?.id === earlier.id ? A.data.edit : null;
     const ctx = earlier ? (edit?.text ?? earlier.context ?? '') : ob?.series ?? st.context;
@@ -622,12 +644,12 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     const row = earlier ? (st.typing ? seriesRow(ctx, '').map(asNow) : []) : ob ? onboardingRow(st.onboard, live, ob.slot, slotCaret) : seriesRow(ctx, st.sticky); // onboarding (30.11.): the name with the password gestures nested behind it
     const rp = $('#replay'), atMs = earlier && rp && !rp.paused ? rp.currentTime * 1000 : null;
     const heardWords = earlier ? takeWords(earlier.heard ?? '') : st.rec !== 'idle' ? (A.data.heardNow ?? []) : []; // from the sound: kept with the take, or read live while it runs (heard.js, 26.11.)
-    const lead = st.sticky; // onboarding: the series carries the name in front of each password gesture since 18.12. (loom G4e: (Lena)((Haus) …)) – the window shows it once (19.12., user: „zeigt der noch doppelt im Takefenster Chips an … name Name passwortgeste1“)
-    const shownWords = [...(earlier ? takeWords(ctx).map((w) => ({ ...w, tone: 'now' })) : nowWords(ctx, lead)), ...heardWords.map((w) => ({ ...w, tone: 'now', heard: true, ...(earlier ? {} : { from: null, to: null }) }))];
-    const typingNow = st.typing && !ob?.series && !earlier && String(A.data.typing ?? '').trim() ? typingTone(row, { caret: st.caret, join: Boolean(A.data.join) }) === 'now' : false; // the word being typed into the take now shows in the window at once, letter by letter (10.12.)
+    // onboarding (18.12., user: „Der erste Take hat Name · Dann Name b … Bei Name d ist d frei … parallel darüber ergänzt“): the
+    // window shows the take now as the series reads it – the name, then the name with the gesture's word, at one's own the
+    // name and its field (onboardingNow). The name stands there once (before: put in front a second time, „Lena Lena Hunger“)
+    const shownWords = [...(earlier ? takeWords(ctx).map((w) => ({ ...w, tone: 'now' })) : ob ? onboardingNow(st.onboard, live, ob.slot, slotCaret, st.sticky) : nowWords(ctx, st.sticky)), ...heardWords.map((w) => ({ ...w, tone: 'now', heard: true, ...(earlier ? {} : { from: null, to: null }) }))];
+    const typingNow = st.typing && !ob?.slot && !earlier && String(A.data.typing ?? '').trim() ? typingTone(row, { caret: st.caret, join: Boolean(A.data.join) }) === 'now' : false; // the word being typed into the take now shows in the window at once, letter by letter (10.12.)
     if (typingNow) shownWords.push({ text: String(A.data.typing).trim(), tone: 'now', typing: true });
-    if (ob?.slot && st.typing && !ob.series) shownWords.splice(0, shownWords.length, { text: '', tone: 'now', wait: true }); // onboarding (30.11., user: „direkt in grünem Chip schreiben“): tapped, the green chip in the window holds the caret until the first letter
-    else if (ob?.slot && st.typing) { const i = shownWords.findIndex((w) => w.text === live); if (i >= 0) shownWords[i] = { ...shownWords[i], caret: Math.min(live.length, slotCaret ?? live.length) }; } // then among its letters (18.12.)
     A.data.timedWords = shownWords.some((w) => w.from != null);
     const nowText = st.strands.x ? nowHtml(shownWords, L, ob?.green ?? [], { len: earlier?.ms ?? 0, atMs, owned: ob?.owned ?? [] }) : '';
     if ($('#now').dataset.html !== nowText) { $('#now').innerHTML = nowText; $('#now').dataset.html = nowText; } // written only when it changed: the button's arc repaints often (calm.js)
@@ -830,7 +852,7 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   let ending = false, wordsBefore = null; // wordsBefore: what the take now held when writing began: what is new goes to everyone connected directly (30.11.)
   /** Writing done: what is written is kept (as the blur always did), the keyboard goes. Also when the field lost its focus already. */
   const doneTyping = () => {
-    g.commit(); A.data.lastCaret = { at: A.st.caret, text: A.st.context, edit: Boolean(A.data.edit) }; // where a keyboard of its own writes on (keyed)
+    g.commit(); A.data.slot = null; A.data.lastCaret = { at: A.st.caret, text: A.st.context, edit: Boolean(A.data.edit) }; // where a keyboard of its own writes on (keyed) · the onboarding's field is shut (18.12.)
     A.dispatch({ type: 'typing', on: false }); g.finish();
     if (A.direct?.open().length && wordsBefore && !A.st.onboard.on) A.direct.words(nowWords(A.st.context, A.st.sticky).map((w) => w.text).filter((w) => !wordsBefore.has(w)));
     wordsBefore = null; delete say.dataset.want;
