@@ -14,6 +14,8 @@
 //              ask(words, { typing })                  once per new set of words, after `every` ms
 //              further()             → takes added     the next ones for the same words (in turn, 29.11.)
 //              counts(step, f)       → Map(date key → takes not here yet) | null   year · month · day
+//              peek(keys, few)       → takes added     the newest `few` of these times: a bundle's pictures (22.12.)
+//              renew(name)           → true            new takes landed in the tables: counted anew and shown (22.12.)
 //              open(key, { count })  → takes added     a year, month or day ('2026', '2026.11', '2026.11.03'); count:
 //                                                      only how many per day (a month opened into days)
 //            Kept on the device instead of asked from far (30.11., user: „was ist mit dem Index auf dem Gerät“): a
@@ -52,7 +54,7 @@ import { addFiles, learnKeys } from '../3-index/index.js';
 export const PAGE = 39;
 const STEPS = { year: 4, month: 7, day: 10 }; // a date key's length at each step
 
-export function lanternOf(A, { every = 250, most = 24, all = false, pause = 150, far: isFarOf = isFar, ask: askOf = lantern, time: timeOf = askTime, times: timesOfStore = timesOf, bys: bysOfStore = bysOf, by: byOf = askBy, kept: keptOf = null } = {}) {
+export function lanternOf(A, { every = 250, most = 24, all = false, pause = 150, silent = 600, far: isFarOf = isFar, ask: askOf = lantern, time: timeOf = askTime, times: timesOfStore = timesOf, bys: bysOfStore = bysOf, by: byOf = askBy, kept: keptOf = null } = {}) {
   // who answers for a sharing point (30.11.): its atolls, read from far – or, for one that has none and is too large
   // for this device's memory, the tables in SQLite on this device (3-index/tables.js asks; kept(source) gives them)
   const q = (s) => s.asks ?? { ask: (...a) => askOf(s.store, ...a), time: (...a) => timeOf(s.store, ...a), times: () => timesOfStore(s.store), bys: (what) => bysOfStore(s.store, what), by: (...a) => byOf(s.store, ...a) };
@@ -62,6 +64,7 @@ export function lanternOf(A, { every = 250, most = 24, all = false, pause = 150,
   const times = new Map(); // name → [{ when, n }] its takes by time (both layers, the larger count of a time)
   const got = new Map(); // name → Map(day → takes of that day that came)
   const opened = new Map(); // name + key → { n, skip } how far a time was read
+  const peeked = new Map(); // name + key → how many takes that time had when its newest were asked for (peek)
   let timer = null, last = '', asked = null; // asked: { words, typing, skip, n } the words asked last and how far their takes came
   const rounds = { words: 0, chosen: 0, span: 0, letters: 0 }; // a new search of a kind stops the one before (04.12.)
   const begun = { chosen: '', span: '', letters: '' }; // all: the search of each kind that runs – Similar asks at every refresh, only a new one starts
@@ -87,39 +90,110 @@ export function lanternOf(A, { every = 250, most = 24, all = false, pause = 150,
     const fresh = answer.files.filter((f) => !c.files.has(f.path));
     for (const f of fresh) {
       c.files.set(f.path, f);
-      if (/\.x\.sign$/.test(f.path)) { const d = whenOf(f.path).slice(0, 10), m = got.get(name) ?? got.set(name, new Map()).get(name); m.set(d, (m.get(d) ?? 0) + 1); }
+      if (/\.x\.sign$/.test(f.path) || f.bare) { const d = whenOf(f.path).slice(0, 10), m = got.get(name) ?? got.set(name, new Map()).get(name); m.set(d, (m.get(d) ?? 0) + 1); } // a take: its context, or its chain when it has none (22.12.)
     }
     return into(A.index, name, fresh, c.keys);
   };
 
+  /** How many takes a far sharing point holds, by time, dune, person and letter: from its atolls, or the tables on this device. */
+  async function learn(s) {
+    try {
+      const byWhen = new Map();
+      for (const t of await q(s).times()) byWhen.set(t.when, Math.max(byWhen.get(t.when) ?? 0, t.n));
+      const read = (times.get(s.name) ?? []).filter((t) => t.when.length === 10 && !byWhen.has(t.when)); // days learnt by opening a month stay
+      times.set(s.name, [...[...byWhen].map(([when, n]) => ({ when, n })), ...read].filter((t) => !(t.when.length === 7 && read.some((d) => d.when.startsWith(t.when)))));
+    } catch { if (!times.has(s.name)) times.set(s.name, []); }
+    try { kinds.set(s.name, { dune: await q(s).bys('dune'), who: await q(s).bys('who'), letters: await q(s).bys('letters') }); } catch { if (!kinds.has(s.name)) kinds.set(s.name, { dune: new Map(), who: new Map(), letters: new Map() }); }
+  }
+
+  let splitting = Promise.resolve();
+  const grown = new Set(); // names of those the tables hold that became large enough to have atolls
+  /**
+   * Which sharing points are read whole, which are asked. Side by side (22.12.): one after another, a sharing point that stayed silent held all
+   * behind it. One whose takes the tables on this device hold already answers from them at once, reachable or not; whether it
+   * has atolls now, and what came new there, is looked at beside. One that says nothing for `silent` ms joins when it answers.
+   */
+  async function splitNow(sources) {
+    const near = [], before = [...far.keys()].join();
+    const large = (one) => Promise.resolve().then(() => isFarOf(one.store)).catch(() => false); // not reachable now: read as before
+    const tables = (one, how) => (keptOf ? Promise.resolve().then(() => keptOf(one, how)).catch(() => null) : null); // the tables are not there now: read as before
+    const looked = await Promise.all(sources.map(async (one) => {
+      if (one.name === 'own') return { s: one, near: true }; // the LocalStorage of this device: always whole (follow.js follows it)
+      const here = await tables(one, { fill: false });
+      if (here && await Promise.resolve(here.takes?.()).catch(() => 0)) {
+        large(one).then((big) => { // what came new there fills the tables, then it is counted and shown (renew)
+          if (!big) return tables(one);
+          if (!grown.has(one.name)) { grown.add(one.name); A.reindex?.({ all: true }); } // it has atolls since: asked from there from now on
+          return null;
+        });
+        if (!grown.has(one.name)) return { s: { ...one, asks: here } };
+      }
+      const look = (async () => {
+        const big = await large(one), asks = big ? null : await tables(one);
+        return big || asks ? { s: asks ? { ...one, asks } : one } : { s: one, near: true };
+      })();
+      let timer = 0, over = false;
+      const late = new Promise((go) => { timer = setTimeout(() => { over = true; go({ s: here ? { ...one, asks: here } : null }); }, silent); });
+      look.then(async (r) => { // it answered after the others were shown: it joins them, or – to be read whole – the index is built with it
+        if (!over || !A.sources?.some((x) => x.name === one.name)) return;
+        if (r.near) return A.reindex?.({ all: true });
+        far.set(one.name, r.s); await learn(r.s); A.similar?.refresh();
+      }).catch(() => {});
+      try { return await Promise.race([look, late]); } finally { clearTimeout(timer); }
+    }));
+    far.clear();
+    await Promise.all(looked.map(async ({ s, near: whole }) => {
+      if (!s) return;
+      if (whole) { near.push(s); return; }
+      far.set(s.name, s);
+      await learn(s);
+    }));
+    if ([...far.keys()].join() !== before) last = ''; // another set of far sharing points: the words are asked again
+    return { near, far: [...far.values()] };
+  }
+
   const api = {
     get names() { return [...far.keys()]; },
 
-    async split(sources = []) {
-      const near = [], before = [...far.keys()].join();
-      far.clear();
-      for (const one of sources) {
-        let s = one;
-        if (s.name === 'own') { near.push(s); continue; } // the LocalStorage of this device: always whole (follow.js follows it)
-        let large = false;
-        try { large = await isFarOf(s.store); } catch { /* not reachable now: read as before */ }
-        let asks = null;
-        if (!large && keptOf) { try { asks = await keptOf(s); } catch { /* the tables are not there now: read as before */ } }
-        if (!large && !asks) { near.push(s); continue; }
-        if (asks) s = { ...s, asks };
-        far.set(s.name, s);
-        try {
-          const byWhen = new Map();
-          for (const t of await q(s).times()) byWhen.set(t.when, Math.max(byWhen.get(t.when) ?? 0, t.n));
-          const read = (times.get(s.name) ?? []).filter((t) => t.when.length === 10 && !byWhen.has(t.when)); // days learnt by opening a month stay
-          times.set(s.name, [...[...byWhen].map(([when, n]) => ({ when, n })), ...read].filter((t) => !(t.when.length === 7 && read.some((d) => d.when.startsWith(t.when)))));
-        } catch { if (!times.has(s.name)) times.set(s.name, []); }
-        try { kinds.set(s.name, { dune: await q(s).bys('dune'), who: await q(s).bys('who'), letters: await q(s).bys('letters') }); } catch { if (!kinds.has(s.name)) kinds.set(s.name, { dune: new Map(), who: new Map(), letters: new Map() }); }
-      }
-      if ([...far.keys()].join() !== before) last = ''; // another set of far sharing points: the words are asked again
-      return { near, far: [...far.values()] };
+    /**
+     * New takes of a sharing point landed in the tables (22.12.): counted anew and shown – also while its first filling still
+     * runs, month by month. Before, every change built the whole index of this device again. → true when it is one asked from far
+     */
+    async renew(name) {
+      const s = far.get(name);
+      if (!s) return false;
+      const days = (times.get(name) ?? []).filter((t) => t.when.length === 10).length;
+      if (days) times.set(name, (times.get(name) ?? []).filter((t) => t.when.length !== 10)); // a month read by day is counted anew: its days come again when it is opened
+      await learn(s);
+      for (const id of [...opened.keys(), ...peeked.keys()]) if (id.startsWith(`${name}\u001f`)) { opened.delete(id); peeked.delete(id); }
+      last = '';
+      A.similar?.refresh();
+      return true;
     },
 
+    /**
+     * The newest takes of these times – a year, month or day, as counts() names them –, up to `most` of every far sharing point (22.12.,
+     * user: „lines direkt verfügbar wakes ansehbar“): a bundle by date shows their pictures; before, a bundle of a far one was a
+     * number until it was opened. Asked once per time and count. → takes added
+     */
+    async peek(keys = [], few = 4) {
+      const added = await Promise.all([...far].map(async ([name, s]) => {
+        let sum = 0;
+        for (const key of keys) {
+          const n = (times.get(name) ?? []).filter((t) => t.when.startsWith(key) || key.startsWith(t.when)).reduce((a, t) => a + t.n, 0), id = `${name}\u001f${key}`;
+          if (!n || peeked.get(id) === n) continue;
+          peeked.set(id, n);
+          try { sum += await take(name, await q(s).time(key, { most: few })); } catch { peeked.delete(id); }
+        }
+        return sum;
+      }));
+      const sum = added.reduce((a, b) => a + b, 0);
+      if (sum) A.similar?.refresh();
+      return sum;
+    },
+
+    /** One after the other (22.12.): two side by side, the older one's sources stood over the newer one's. */
+    split: (sources = []) => (splitting = splitting.catch(() => {}).then(() => splitNow(sources))),
     async again(index) {
       for (const [name, c] of came) if (far.has(name)) await into(index, name, [...c.files.values()], c.keys);
       return index;

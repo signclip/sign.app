@@ -1,18 +1,19 @@
 // known.js — what the tide already knows of a person (15.11.): her account folder in within/, and there her first
 //            name sign and password gestures, so the moon sees a new device's takes beside the originals (Doppel).
 //
-// Depends:   1-model/wavelet-name, join.js
-// Test:      tests/join.test.mjs
+// Depends:   1-model/wavelet-name, join.js, state.js
+// Test:      tests/join.test.mjs, tests/aside.test.mjs
 // Limits:    an ID matches only by the ID; the name only offers candidates for the Doppel (16.11.: the moon decides by
 //            eye: ↑ = same person as the one above, Doppel squeezed away + ↑ = a new account); one list of within/ per look.
 
 import { readName } from '../1-model/wavelet-name.js';
-import { withHello, readHello, answerFor } from './join.js';
+import { withHello, readHello, answered, takesOnlyOf } from './join.js';
+import { isAside } from './state.js';
 
 const dec = new TextDecoder();
 
 const nameOf = (p) => p.slice(p.lastIndexOf('/') + 1);
-const visual = (p) => /\.(mp4|png)$/.test(p);
+const visual = (p) => /\.(mp4|png)$/.test(p) && Boolean(readName(nameOf(p))); // a copy a Nextcloud's drop made ("… (2).mp4", wavelet-name.js ownName) shows nothing new
 const timeOf = (p) => readName(nameOf(p))?.time ?? '';
 const under = async (store, base) => (await store.list(`${base}/`).catch(() => [])).map((f) => f.path);
 const within = (store) => under(store, 'within');
@@ -46,15 +47,24 @@ export function pieceOf(path) {
   return n.words[1] === 'password' ? `password gesture ${n.words[2]}` : '';
 }
 
+const takesIn = (paths, folder, base) => paths.filter((p) => p.startsWith(`${base}/${folder}/`) && visual(p)).sort((a, b) => timeOf(a).localeCompare(timeOf(b)) || a.localeCompare(b));
 /** All takes of an account folder (name signs, password gestures), oldest first; base: within or quiet. */
-export async function accountTakes(store, folder, base = 'within') {
-  return (await under(store, base)).filter((p) => p.startsWith(`${base}/${folder}/`) && visual(p)).sort((a, b) => timeOf(a).localeCompare(timeOf(b)) || a.localeCompare(b));
+export async function accountTakes(store, folder, base = 'within') { return takesIn(await under(store, base), folder, base); }
+
+/**
+ * The takes an account is known by, oldest first: all but those only an earlier try points to (22.12.: a hello set aside, then
+ * said anew and welcomed – its takes came along, the ones to compare with are the ones that were answered). base: within or quiet.
+ */
+export async function knownTakes(store, folder, base = 'within') {
+  const paths = await under(store, base), hellos = paths.filter((p) => p.startsWith(`${base}/${folder}/`) && isHelloChain(p)), tried = hellos.filter(isAside);
+  const out = tried.length ? new Set(await takesOnlyOf(store, tried, hellos.filter((p) => !readName(nameOf(p)).part))) : null; // a take's own chain carries its part
+  return takesIn(paths, folder, base).filter((p) => !out?.has(p));
 }
 
-/** The first of each piece in an account folder → Map(piece → path). */
-export async function firstPieces(store, folder) {
+/** The first of each piece in an account folder → Map(piece → path); base: within or quiet (22.12.: the quiet pile was looked for in within/ and never opened). */
+export async function firstPieces(store, folder, base = 'within') {
   const out = new Map();
-  for (const p of await accountTakes(store, folder)) { const k = pieceOf(p); if (k != null && !out.has(k)) out.set(k, p); }
+  for (const p of await knownTakes(store, folder, base)) { const k = pieceOf(p); if (k != null && !out.has(k)) out.set(k, p); }
   return out;
 }
 
@@ -79,7 +89,7 @@ const isHelloChain = (p) => p.endsWith('.chain.sign') && /^\((hello|within|quiet
  * gerät … (Metadateneigenschaft)“): each folder searched by who – her ID n_, else her name – and by device – the q_ her
  * hello names, found again in a hello that lies there. look (the likeness of her face) waits for faces computed in the tide.
  * ask: { id, label, device } · folders: in the order searched (tide.js OTHERS) · skip: the hello she is now ·
- * onFolder(folder): each folder read → [{ base, folder, helloPath, label, by: ['who'|'name'|'device'], takes: [path] }],
+ * onFolder(folder): each folder read → [{ base, folder, helloPath, label, by: ['who'|'name'|'device'], takes: [path], aside? }],
  * the strongest first – her ID, then her device, then her name –, within one strength in the order of the folders.
  * Limits: one listing of the tide · ≤ MOST_HELLOS hellos read per folder.
  */
@@ -95,13 +105,13 @@ export async function searchKnown(store, ask, folders, { skip = null, onFolder =
         if (by.length) out.push({ base, folder, helloPath: null, label: /^@\(([^)]*)\)/.exec(folder)?.[1] ?? folder, by, takes: inside.filter(visual).sort((a, b) => timeOf(a).localeCompare(timeOf(b)) || a.localeCompare(b)) });
       }
     } else { // hello, join: hellos in hello/ – join = answered, hello = waiting
-      const hellos = paths.filter((p) => p.startsWith('hello/') && p.indexOf('/', 6) < 0 && isHelloChain(p) && p !== skip && Boolean(answerFor(paths, p)) === (base === 'join'));
+      const hellos = paths.filter((p) => p.startsWith('hello/') && p.indexOf('/', 6) < 0 && isHelloChain(p) && p !== skip && answered(paths, p) === (base === 'join'));
       for (const h of hellos.slice(0, most)) {
         const hello = await read(h), by = [];
         if (!hello) continue;
         if (ask.id && hello.person?.id === ask.id) by.push('who'); else if (ask.label && hello.person?.label === ask.label) by.push('name');
         if (ask.device && hello.device?.id === ask.device) by.push('device');
-        if (by.length) out.push({ base, folder: null, helloPath: h, label: hello.person?.label ?? '?', by, takes: (await withHello(store, h).catch(() => [])).filter(visual) });
+        if (by.length) out.push({ base, folder: null, helloPath: h, label: hello.person?.label ?? '?', by, takes: (await withHello(store, h).catch(() => [])).filter(visual), ...(isAside(h) ? { aside: true } : {}) });
       }
     }
     onFolder?.(base);

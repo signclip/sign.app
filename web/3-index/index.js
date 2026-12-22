@@ -44,6 +44,21 @@ const norm = (w) => w.normalize('NFC').toLowerCase();
 const add = (map, key, value) => (map.get(key) ?? map.set(key, new Set()).get(key)).add(value);
 const refsIn = (text) => [...(text ?? '').matchAll(/:(~?[a-z?_]+(?:-[a-z]+)*\.\d+)/g)].map((m) => m[1]); // :~w.1 too (G10)
 
+/** The chain this one stands on (its lowest row is only {:chain.n}), as a key, or null. wavelet: { defs, rows } */
+export function belowOf(wavelet) {
+  const lone = wavelet.rows.at(-1)?.items, id = lone?.length === 1 && lone[0].items?.length === 1 && lone[0].items[0].kind === 'chain' ? wavelet.defs.get(lone[0].items[0].name)?.id : null;
+  return id ? idKey(id) : null;
+}
+const WAITS = /\{:_\.\d+\}/, SEARCHES = /\{:\?\.\d+\}|\?\(/; // a top row that waits for a take · one that is a search
+/**
+ * A take kept without a word (22.12.): a chain with a picture, a sound or landmarks of its own and no context, standing on none.
+ * It has no .x.sign – whoever finds takes by their context asks here too (tables.js, atolls.js), else nobody else sees it.
+ */
+export function isBare(wavelet) {
+  const own = [...wavelet.defs.values()].filter((d) => d.id && !d.echo), top = wavelet.rows[0]?.text ?? '';
+  return own.some((d) => ['v', 'a', 'l'].includes(d.kind)) && !own.some((d) => d.kind === 'x') && !WAITS.test(top) && !SEARCHES.test(top) && !belowOf(wavelet);
+}
+
 export class Index {
   constructor() {
     this.tables = { strands: new Map(), chains: new Map(), sharingPoints: new Map(), context: new Map(), weave: new Map(), takes: new Set(), similar: new Set(), flows: new Map() };
@@ -69,9 +84,7 @@ export class Index {
     }
     if (wavelet.kind !== 'chain') return null;
     const idOf = (name) => wavelet.defs.get(name)?.id;
-    const lone = wavelet.rows.at(-1)?.items;
-    const bottom = lone?.length === 1 && lone[0].items?.length === 1 && lone[0].items[0].kind === 'chain' ? idOf(lone[0].items[0].name) : null;
-    this.tables.chains.set(key, { key, head: wavelet.head, defs: wavelet.defs, lines: wavelet.rows, from, below: bottom ? idKey(bottom) : null });
+    this.tables.chains.set(key, { key, head: wavelet.head, defs: wavelet.defs, lines: wavelet.rows, from, below: belowOf(wavelet) });
     for (const d of wavelet.defs.values()) {
       if (!d.id) continue;
       add(this.tables.weave, idKey(d.id), key);
@@ -79,8 +92,8 @@ export class Index {
       for (const src of refsIn(d.echo)) if (idOf(src)) add(this.tables.weave, idKey(idOf(src)), idKey(d.id)); // came from
     }
     const top = wavelet.rows[0]?.text ?? '';
-    if (/\{:_\.\d+\}/.test(top)) this.tables.takes.add(key);
-    if (/\{:\?\.\d+\}|\?\(/.test(top)) this.tables.similar.add(key);
+    if (WAITS.test(top)) this.tables.takes.add(key);
+    if (SEARCHES.test(top)) this.tables.similar.add(key);
     if (hasFlowLines(wavelet)) this.tables.flows.set(key, readFlowLines(wavelet, { me: wavelet.head.id?.q ?? 'me' })); // a day's streams (17.12., 1-model/flow-line.js): its device stands for `me`
     return key;
   }
@@ -192,8 +205,10 @@ async function trust(waveletmarked, roots) {
  * into the sharing point, under index/<id>/. keepAll: keep every part there (atlas: its index/ is shared further up).
  * witnessed: true (waveletmarked by a trusted key) · false (missing, wrong, or no trusted key: shown apart, not used).
  * index.read = .sign wavelets opened one by one (0 when every part was fresh).
+ * onRead(index) (22.12.): the tables are full, `witnessed` is not said yet – checking the ambers of 2,000 takes takes a second or
+ * more on a phone, and the line and Similar can be seen meanwhile.
  */
-export async function buildIndex(stores, { keys = null, cache = null, keepAll = false, onStore = null } = {}, index = new Index()) { // onStore(read, of, { name, id, done }): before and after each sharing point (17.12.: the index is seen filling, bloom-work.js)
+export async function buildIndex(stores, { keys = null, cache = null, keepAll = false, onStore = null, onRead = null } = {}, index = new Index()) { // onStore(read, of, { name, id, done }): before and after each sharing point (17.12.: the index is seen filling, bloom-work.js)
   index.skipped = []; // [{ store, path?, error }]: not part of the tables, never stops the rest (a brought-in
   //                     sharing point may be offline or hold a wavelet this version cannot read)
   index.read = 0;
@@ -219,6 +234,7 @@ export async function buildIndex(stores, { keys = null, cache = null, keepAll = 
       if (turn.due()) await turn.rest(); // the page gets its turn: a build never holds the take
     }
   }
+  onRead?.(index); // everything is in, its ambers not checked yet (22.12.): the first look at the start needs no more
   index.keys = keys ? await trust(waveletmarked, keys) : null;
   return index;
 }

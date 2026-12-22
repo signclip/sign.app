@@ -245,8 +245,10 @@ export function takeFlow(A) {
     navigator.vibrate?.([15, 60, 15]);
     A.dispatch({ type: 'rec', to: 'idle' });
     const fixed = fix(step, began, Date.now() - began, auto);
+    const ended = rec ? rec.stop() : Promise.resolve({ video: null, audio: null, lengthMs: Date.now() - began }); // its strands end now, however long the take before is still being written (22.12.: as long as held)
+    ended.catch(() => {}); // told by run
     const run = saving.then(async () => {
-      const r = rec ? await rec.stop() : { video: null, audio: null, lengthMs: Date.now() - began };
+      const r = await ended;
       const out = await save({ video: r.video, audio: r.audio, lengthMs: r.lengthMs, began, wake, fixed });
       if (fixed.back && out?.take) { await A.reindex?.().catch(() => {}); linesAgain(fixed.back, true); } // taken out of the clip's lines: written, they fill the screen again
       if (heard && r.audio && fixed.strands.a) A.heard.finish(heard, r.audio, out); // the rest of its words, then the echo – the next take need not wait
@@ -686,5 +688,5 @@ export function takeFlow(A) {
   /** The chain of the line in force (↑ on the button shares it). */
   const lastChain = async () => A.data.shareChain ?? (await chosenChain()) ?? t.lineChain; // what was just made to share (a search, an answer, a template), else a chosen line (20.11.)
 
-  return { intoLine, filmIntoLine, get busy() { return Boolean(busy); }, here: () => here.now?.() ?? null, herePoint: () => here.point?.() ?? null, hereAgain: () => here.refresh?.(), saveLine, lineWith, retext, addStrand, takeStrand, shareTake, shareElement, showLine, saveTemplate, setCamera: (stream, facing) => { t.camera = stream; if (facing) t.facing = facing; }, openCamera, liveAgain, start, startAfter, pause, resume, keep, keepAndPlay, anew, photo, wordsOnElement, lastChain, get camera() { return t.camera; } };
+  return { intoLine, filmIntoLine, get busy() { return Boolean(busy); }, settled: () => Promise.resolve(busy), /* a start or a drop on its way is through (22.12., the button let go while the camera opens) */ here: () => here.now?.() ?? null, herePoint: () => here.point?.() ?? null, hereAgain: () => here.refresh?.(), saveLine, lineWith, retext, addStrand, takeStrand, shareTake, shareElement, showLine, saveTemplate, setCamera: (stream, facing) => { t.camera = stream; if (facing) t.facing = facing; }, openCamera, liveAgain, start, startAfter, pause, resume, keep, keepAndPlay, anew, photo, wordsOnElement, lastChain, get camera() { return t.camera; } };
 }

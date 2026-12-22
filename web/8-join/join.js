@@ -9,27 +9,30 @@
 //              2 hello back   a signer with a z_ of this sharing point ambers the access + her sharing
 //                             points → (join …) in join/ (read-only link); the device checks the waveletmark
 //              3 join         swipe left: the device takes the access locally, drops ((join));
-//                             advance() moves the hello and the marker to join/ → hello/ is empty
+//                             advance() moves the hello, its takes, the answer and the marker to within/ → nothing of hers
+//                             is left in hello/
 //              4 consent      {:x :l} {:sharing-point.1} (consent) dropped; advance() moves all, the temporary
 //                             answer too (kept in case the device app password fails), to within/@(name)!(n_…)/
 //              5 quiet        the whole account folder moves to quiet/, nothing is deleted
 //            New device: steps 1–3 only (no consent; it joins an account that exists).
-// Depends:   1-model (wavelet, ids, hash, crypto, wavelet-name)
-// Test:      tests/join.test.mjs
-// Limits:    request ≈ 0.5 KB, answer ≈ 0.5 KB + 100 B per sharing point; one advance ≤ 5 moves.
+// Depends:   1-model (wavelet, ids, hash, crypto, wavelet-name), 2-storage (once, layout, sharing-line)
+// Test:      tests/join.test.mjs, tests/aside.test.mjs
+// Limits:    request ≈ 0.5 KB, answer ≈ 0.5 KB + 100 B per sharing point; one advance = one move per wavelet of hers (a hello
+//            with 4 takes ≈ 15).
 
 import { readWavelet, headLine, defLine, waveletText } from '../1-model/wavelet.js';
 import { newId, writeId, uOf } from '../1-model/ids.js';
 import { hashBytes } from '../1-model/hash.js';
 import { signed, amber, unamber, checkWitness } from '../1-model/crypto.js';
-import { timeLabel, buildName, readName } from '../1-model/wavelet-name.js';
-import { withState, accountFolder, nameOf } from './state.js';
+import { timeLabel, buildName, readName, ownName } from '../1-model/wavelet-name.js';
+import { withState, accountFolder, nameOf, isAside, markAside } from './state.js';
+import { once } from '../2-storage/once.js';
 import { writeSharingLine } from '../2-storage/sharing-line.js';
 import { monthOf } from '../2-storage/layout.js';
 import { ExistsError } from '../2-storage/memory.js';
 import { KINDS } from '../1-model/symbols.js';
 
-export { STATES, withState, accountFolder, stateOf } from './state.js';
+export { STATES, withState, accountFolder, stateOf, isAside } from './state.js';
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -70,7 +73,8 @@ export async function takeWavelets(store, visualPath) {
 
 /**
  * Everything that came with one hello, in the folder it lies in now (hello/, within/…, quiet/…): the takes its hello
- * points to (name sign, password gestures), every wavelet of each (15.11.). → paths, name sign first, each take's chain last
+ * points to (name sign, password gestures), every wavelet of each (15.11.). → paths, name sign first, each take's chain last,
+ * behind them the copies a Nextcloud's drop made of them (22.12., wavelet-name.js ownName)
  */
 export async function withHello(store, helloPath) {
   const folder = helloPath.slice(0, helloPath.lastIndexOf('/') + 1);
@@ -81,14 +85,7 @@ export async function withHello(store, helloPath) {
   for (const p of here.filter((x) => x.endsWith('.chain.sign') && chains.has(readName(nameOf(x))?.u))) {
     for (const d of readWavelet(dec.decode(await store.read(p))).defs.values()) if (STRAND(d)) us.add(d.id.u);
   }
-  return here.filter((p) => p !== helloPath && us.has(readName(nameOf(p))?.u)).sort((a, b) => rank(a) - rank(b) || kindRank(a) - kindRank(b) || a.localeCompare(b));
-}
-/** Signer: ↓ on a hello = not now. It and all that came with it move to quiet/<account>/, nothing is deleted. */
-export async function quietHello({ store, helloPath }) {
-  const { person } = readHello(dec.decode(await store.read(helloPath)));
-  const all = [helloPath, ...(await withHello(store, helloPath))];
-  for (const p of all) await store.move(p, `quiet/${accountFolder(person)}/${withState(nameOf(p), 'quiet')}`);
-  return all.length;
+  return here.filter((p) => p !== helloPath && us.has(readName(ownName(nameOf(p)).name)?.u)).sort((a, b) => rank(a) - rank(b) || kindRank(a) - kindRank(b) || a.localeCompare(b));
 }
 const belowOf = async (bytes) => ({ id: readWavelet(dec.decode(bytes)).head.id, hash: await hashBytes(bytes) });
 
@@ -158,6 +155,8 @@ export async function helloBack({ store, helloPath, secret, sharingPoints = [], 
 
 /** Device: its answer in join/, found by the u_ of its own hello. */
 export const answerFor = (paths, helloPath) => paths.find((p) => p.startsWith('join/') && readName(nameOf(p))?.words.includes(readName(nameOf(helloPath)).u)) ?? null;
+/** Signer: does this hello stand in join? Answered – and not set aside: one sent back (join ↓) keeps its note in join/ ("again") and lies in hello/, aside (22.12.). */
+export const answered = (paths, helloPath) => !isAside(helloPath) && Boolean(answerFor(paths, helloPath));
 
 /**
  * 3 · Device: join. Checks that hello back is waveletmarked by a signer of the sharing point (signers:
@@ -190,29 +189,73 @@ export async function consent({ store, marker, kinds, at, device, markKnot = nul
   return `hello/${f.name}`;
 }
 
+const TAKE_OF_HELLO = /^(name sign|password gesture )/; // the parts takesAlong gives the takes of a hello
+/** What the chains among files ({ path, size }) say, and who: { path, q, n, says: 'hello' | 'join' | null, u: [the u_ its name speaks of] } (join: a ((join)) or a consent); each read once (once.js). */
+const chainsOf = (store, files) => Promise.all(files.filter((f) => f.path.endsWith('.chain.sign')).map((f) => once(store, { path: `${f.path}#who`, size: f.size }, async () => {
+  const text = dec.decode(await store.read(f.path));
+  let id = null;
+  try { id = readWavelet(text).head.id; } catch { /* no chain: nobody's */ }
+  const says = /\n\(\(hello\) /.test(text) ? 'hello' : /\n\(\(join\)\)'t/.test(text) || / \(consent\)'t/.test(text) ? 'join' : null;
+  return { path: f.path, q: id?.q ?? null, n: id?.n ?? null, says, u: (readName(nameOf(f.path))?.words ?? []).filter((w) => w.startsWith('u_')) };
+})));
+const takesOf = async (store, hellos) => [...new Set((await Promise.all(hellos.map((p) => withHello(store, p)))).flat())];
+/** The takes these hellos point to and none of the others does (a hello said anew points to the same takes). → [path] */
+export async function takesOnlyOf(store, hellos, others = []) {
+  const keep = new Set(await takesOf(store, others));
+  return (await takesOf(store, hellos)).filter((p) => !keep.has(p));
+}
+
+/**
+ * Signer: the hellos of one person in hello/, by her n_, the newest first (22.12.). Of what one device said for her the newest
+ * counts: → [{ path, q, live }], live = it does and is not set aside – it waits, or stands in join; the others are earlier tries.
+ * Limits: one listing; each hello read once while the page lives.
+ */
+export async function hellosOf(store, id) {
+  const files = (await store.list('hello/')).filter((f) => f.path.indexOf('/', 6) < 0 && /^\(hello /.test(nameOf(f.path)));
+  const list = (await chainsOf(store, files)).filter((c) => c.says === 'hello' && String(c.n).toLowerCase() === id.toLowerCase()).sort((a, b) => timeOf(b.path).localeCompare(timeOf(a.path)));
+  return list.map((c, i) => ({ path: c.path, q: c.q, live: !isAside(c.path) && list.findIndex((x) => x.q === c.q) === i }));
+}
+const timeOf = (p) => readName(nameOf(p))?.time ?? '';
+/** What the same device said for the same person before this hello (ask: readHello of it): its earlier tries, they go where it goes. → [path] */
+export async function triesOf(store, helloPath, { person, device }) {
+  return (await hellosOf(store, person.id)).filter((x) => x.q === device.id && timeOf(x.path) < timeOf(helloPath)).map((x) => x.path);
+}
+/** The name in within/ of a hello that goes along: of several tries only the one that was answered counts, the others carry (aside) there too. */
+export const inside = (path, tried) => withState(tried ? markAside(nameOf(path)) : nameOf(path), 'within');
+
 /**
  * Signer: advance what the person dropped into hello/ (never readable by others). A ((join)) → her
  * hello, the marker and the answer leave hello/ and join/ for within/, the signer's overview of what
  * is done. A consent → also into within/. Returns the new paths.
+ * Whose it is, her n_ says, never her name alone (22.12.: a hello set aside stays in hello/ for long – another Lena's hello
+ * and takes went into the account of the first Lena who joined). What goes: her markers, every hello this device said for her
+ * (the one answered and her earlier tries), the takes they point to, their answers, copies of these the Nextcloud made
+ * (ownName) – and takes of her name no hello points to (an upload that broke off), as long as nobody else of that name is
+ * here. The markers go last: broken off midway, the next look goes on where this one stopped.
  */
 export async function advance({ store, person, folder = accountFolder(person) }) { // folder: a known account (a new device of hers, 15.11.)
-  const inHello = (await store.list('hello/')).map((f) => f.path).filter((p) => readName(nameOf(p))?.person === person.label);
-  const texts = await Promise.all(inHello.map(async (p) => [p, dec.decode(await store.read(p))]));
-  const asks = texts.filter(([, t]) => /\n\(\(hello\) /.test(t)).map(([p]) => p);
-  const taken = texts.some(([, t]) => /\n\(\(join\)\)'t/.test(t) || / \(consent\)'t/.test(t));
-  if (!taken) return [];
-  const us = texts.filter(([, t]) => /\n\(\(join\)\)'t/.test(t)).flatMap(([p]) => readName(nameOf(p))?.words.filter((w) => w.startsWith('u_')) ?? []);
-  const all = [...inHello, ...(await answersIn(store, asks)), ...(await answersOfU(store, us))]; // the hello may be in within/ already (join ↑)
+  const own = (p) => ownName(nameOf(p)).name, partsOf = (p) => readName(own(p));
+  const files = (await store.list('hello/')).filter((f) => f.path.indexOf('/', 6) < 0 && partsOf(f.path)?.person === person.label), named = files.map((f) => f.path);
+  const chains = await chainsOf(store, files), hers = (c) => c.n === person.id, hellos = chains.filter((c) => c.says === 'hello');
+  const markers = chains.filter((c) => c.says === 'join' && hers(c)), yes = markers.map((c) => c.path);
+  if (!yes.length) return [];
+  const mine = hellos.filter((c) => hers(c) && markers.some((m) => m.q === c.q)).map((c) => c.path), said = markers.flatMap((c) => c.u); // said: the u_ of the hello each marker answers for
+  const takes = await takesOf(store, mine), goes = new Set([...takes, ...mine, ...yes]);
+  const alone = chains.every((c) => !c.says || hers(c)), kept = new Set(await takesOf(store, hellos.map((c) => c.path).filter((p) => !mine.includes(p)))); // kept: what a hello that stays (another device of hers) points to
+  const left = named.filter((p) => { // copies of what goes, and takes nobody points to
+    const n = partsOf(p), at = `hello/${own(p)}`;
+    return !goes.has(p) && (goes.has(at) || (alone && TAKE_OF_HELLO.test(n.part ?? '') && n.words[0] !== 'rename' && !kept.has(p) && !kept.has(at)));
+  });
+  const us = [...said, ...mine.map((p) => readName(nameOf(p)).u)]; // the hello may be in within/ already (join ↑)
+  const answers = us.length ? (await store.list('join/')).map((f) => f.path).filter((p) => us.some((u) => readName(nameOf(p))?.words.includes(u))) : [];
   const moved = [];
-  for (const p of [...new Set(all)]) {
-    const to = `within/${folder}/${withState(nameOf(p), 'within')}`;
+  for (const p of [...takes, ...left, ...mine, ...answers, ...yes]) {
+    const to = `within/${folder}/${inside(p, mine.includes(p) && !said.includes(readName(nameOf(p)).u))}`;
     await store.move(p, to);
     moved.push(to);
   }
   return moved;
 }
-const answersOfU = async (store, us) => (us.length ? (await store.list('join/')).map((f) => f.path).filter((p) => us.some((u) => readName(nameOf(p))?.words.includes(u))) : []);
-const answersIn = async (store, asks) => { const ps = (await store.list('join/')).map((f) => f.path); return asks.map((a) => answerFor(ps, a)).filter(Boolean); };
 
 /**
  * Signer, an account looked at (14.11.): its devices, from the hellos in within/ → [{ device: { label, id, key }, helloPath }].
@@ -220,7 +263,7 @@ const answersIn = async (store, asks) => { const ps = (await store.list('join/')
  */
 export async function devicesOf(store, user) {
   const mark = `!(${user.toLowerCase()})/`;
-  const paths = (await store.list('within/')).map((f) => f.path).filter((p) => p.toLowerCase().includes(mark) && p.endsWith('.chain.sign'));
+  const paths = (await store.list('within/')).map((f) => f.path).filter((p) => p.toLowerCase().includes(mark) && p.endsWith('.chain.sign') && !isAside(p)); // an earlier try of the same device names no second one (22.12.)
   const out = [];
   for (const helloPath of paths) {
     try { out.push({ device: readHello(dec.decode(await store.read(helloPath))).device, helloPath }); } catch { /* the join marker, a consent: no device */ }

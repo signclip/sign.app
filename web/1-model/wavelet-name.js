@@ -50,6 +50,16 @@ export function buildName({ to = [], words = [], echo, person, where, time, u, p
   throw new Error('file name too long even without words');
 }
 
+/**
+ * What is dropped a second time (a hello said anew sends the same takes): a Nextcloud's drop keeps both, the second as
+ * "….v (2).mp4". → { name: its own name, copy: ' (2)' } · copy '' = an ordinary name. readName knows no copy (null): shown
+ * is the first one; whoever moves or removes a take takes its copies along (22.12.).
+ */
+export function ownName(name) {
+  const m = /^(.+\.[a-z-]+)( \(\d+\))(\.[a-z0-9]+)$/.exec(name);
+  return m ? { name: m[1] + m[3], copy: m[2] } : { name, copy: '' };
+}
+
 const PART = /(\^|~|@|°|'t|!)\(([^()]*)\)/g;
 
 /** Read a name back into its parts (for listing without opening wavelets). */

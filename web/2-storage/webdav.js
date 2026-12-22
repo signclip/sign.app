@@ -34,6 +34,7 @@ import { pieceSize, TooLargeError } from './pieces.js';
 import { limit } from '../1-model/limits.js';
 import { hashBytes } from '../1-model/hash.js';
 import { countFlow, untouch, retouch } from './flow-count.js';
+import { atOnce } from './at-once.js';
 
 /** Where a Nextcloud takes the pieces of a file: …/remote.php/dav/files/<user>/… → …/remote.php/dav/uploads/<user>/ · any other address: null. */
 export function uploadsOf(base) {
@@ -41,6 +42,7 @@ export function uploadsOf(base) {
   return m ? `${m[1]}/uploads/${m[2]}/` : null;
 }
 
+const LIST_AT_ONCE = 6; // questions to a server at once while a sharing point is listed: as many lines as a browser keeps to one server
 const SIZE_ONLY = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/></d:prop></d:propfind>';
 
 export class WebDavStore {
@@ -92,8 +94,11 @@ export class WebDavStore {
     }).filter((e) => e.path !== folder);
   }
 
-  async walk(folder, out) {
-    for (const e of await this.propfind(folder)) if (e.folder) await this.walk(e.path, out); else out.push({ path: e.path, size: e.size, ...(e.at ? { at: e.at } : {}), ...(e.stored ? { stored: e.stored } : {}) });
+  /** Folders side by side, LIST_AT_ONCE at a time (22.12.): one after another, a year of months behind 150 ms each took 10 s. */
+  async walk(folder, out, gate = atOnce(LIST_AT_ONCE)) {
+    const inside = [];
+    for (const e of await gate(() => this.propfind(folder))) if (e.folder) inside.push(this.walk(e.path, out, gate)); else out.push({ path: e.path, size: e.size, ...(e.at ? { at: e.at } : {}), ...(e.stored ? { stored: e.stored } : {}) });
+    await Promise.all(inside);
   }
 
   /**

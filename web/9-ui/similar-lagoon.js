@@ -41,12 +41,14 @@
 //            on the map's first two numbers: two heaps that differ only in the third look like one.
 
 import { ageInk } from './age.js';
+import { worn } from './colours.js';
 import { ANCHOR, TONES } from './similar-alike.js';
 import { LEAST } from '../7-similar/alike.js';
 
 export const TWIST = 10; // degrees two fingers turn round each other before the lagoon turns with them (below: a spread or a move)
 export const ZOOM_MAX = 24, PITCH_MAX = 1.4, RING = 1.18, FILL = 0.45, BRUSH = 18; // BRUSH: px either side of the finger (× k)
 const GLOWS = ['#1D9E75', '#A67C00', '#8fb6e0', '#c9b79c']; // the heaps' tones as glows on the canvas, in the order of TONES
+const GLOW_OF = { '#1D9E75': 'sharing', '#A67C00': 'context', '#8fb6e0': 'similar', '#c9b79c': 'context' }; // whose tone each glow wears (22.12., colours.js)
 const CORAL = '#D85A30', DOT = 3;
 
 /** A point of the map turned: first round the upright axis (yaw), then round the lying one (pitch). */
@@ -156,24 +158,25 @@ export function drawLagoon(canvas, C, { entries = [], marked = null, lasso = nul
   for (const tone of tones) {
     if (!octx) break;
     octx.setTransform(dpr, 0, 0, dpr, 0, 0); octx.clearRect(0, 0, b.w, b.h); octx.translate(pan.x - b.x, pan.y - b.y);
-    octx.fillStyle = tone; octx.beginPath();
+    octx.fillStyle = worn(tone, GLOW_OF[tone]); octx.beginPath();
     for (const d of order) if (C.glows[d.i] === tone && inSight(d, glow)) { octx.moveTo(d.x + glow, d.y); octx.arc(d.x, d.y, glow, 0, 2 * Math.PI); }
     octx.fill();
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.2; ctx.filter = `blur(${Math.round(6 * k * dpr)}px)`; ctx.drawImage(off, 0, 0); ctx.restore();
   }
+  const mine = worn(CORAL, 'take');
   for (const d of order) {
     if (!inSight(d, 8)) continue;
     const e = entries[d.i], r = DOT * k * (1 + 0.35 * d.z);
     ctx.globalAlpha = d.vec ? 0.55 + 0.4 * (d.z + 1) / 2 : 0.35;
     ctx.fillStyle = ageInk(e?.t, now);
     ctx.beginPath(); ctx.arc(d.x, d.y, Math.max(1.2, r), 0, 2 * Math.PI); ctx.fill();
-    if (marked?.has(e?.key)) { ctx.globalAlpha = 1; ctx.strokeStyle = CORAL; ctx.lineWidth = 1.5 * k; ctx.beginPath(); ctx.arc(d.x, d.y, r + 3 * k, 0, 2 * Math.PI); ctx.stroke(); }
+    if (marked?.has(e?.key)) { ctx.globalAlpha = 1; ctx.strokeStyle = mine; ctx.lineWidth = 1.5 * k; ctx.beginPath(); ctx.arc(d.x, d.y, r + 3 * k, 0, 2 * Math.PI); ctx.stroke(); }
   }
   ctx.globalAlpha = 1;
-  if (C.anchor) { ctx.strokeStyle = CORAL; ctx.lineWidth = 2.5 * k; ctx.beginPath(); ctx.arc(C.anchor.x, C.anchor.y, 8 * k, 0, 2 * Math.PI); ctx.stroke(); }
+  if (C.anchor) { ctx.strokeStyle = mine; ctx.lineWidth = 2.5 * k; ctx.beginPath(); ctx.arc(C.anchor.x, C.anchor.y, 8 * k, 0, 2 * Math.PI); ctx.stroke(); }
   if (lasso?.length > 1) { // the way of the finger, as wide as it marks
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.translate(-b.x, -b.y);
-    ctx.strokeStyle = 'rgba(216, 90, 48, 0.16)'; ctx.lineWidth = 2 * BRUSH * k; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.beginPath(); lasso.forEach((p, j) => (j ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke();
+    ctx.globalAlpha = 0.16; ctx.strokeStyle = mine; ctx.lineWidth = 2 * BRUSH * k; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); lasso.forEach((p, j) => (j ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke(); ctx.globalAlpha = 1;
   }
 }

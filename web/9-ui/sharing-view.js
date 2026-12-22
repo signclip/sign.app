@@ -12,6 +12,7 @@
 //              sent      hello dashed, the line solid                accepted  hello thick, a join bubble under it
 //              loading   the line from join runs dashed towards me    joined    join solid, its word becomes sign;
 //                                                                              hello goes, my own Nextcloud folder comes
+//            The project's own stands beside the device, every further one at its card (wayAt, 22.12.).
 //            Connections: a line from my circle to a card. Dashed = from now on; solid, thick = all stored is copied
 //            too, and from now on (carried after a hold on the circle). Which strands flow: the small arcs
 //            around a card, tapped one by one. A dark inner edge = encrypted (double tap on a local bubble).
@@ -74,6 +75,16 @@ export function menuLayout(menu, { w, h }, { under = 0, left = 0, right = 0 } = 
     ? natives.map((n) => (n.wide ? { ...n, x: (w - pw) / 2, y: ny, s: ns, w: pw } : { ...n, x: (w + pw) / 2 + 12 * k, y: ny, s: ns }))
     : natives.map((n, i) => ({ ...n, x: padL + i * (ns + nGap), y: ny, s: ns }));
   return { k, accounts, plus, device, hello, join, cards, piles, native };
+}
+
+/**
+ * A further sharing point's way in (22.12.): its card stands with the others, its name in the middle, hello in its upper right corner and
+ * join, once the moon answered, in the lower one – so with several each hello says whose it is. On a small card (a phone held across:
+ * 55 px) they sit on its corners, 26 px wide at least, so the name between them stays free. t: the card { x, y, s } → { hello, join }
+ */
+export function wayAt(t) {
+  const r = Math.max(t.s * 0.17, 13), inside = t.s >= 84 ? r + t.s * 0.045 : r * 0.25, x = t.x + t.s - inside;
+  return { hello: { x, y: t.y + inside, r }, join: { x, y: t.y + t.s - inside, r } };
 }
 
 /** A card's small arcs (consent: which strands flow there), as degrees like the take: v left · x bottom · a right. */

@@ -44,7 +44,7 @@ export const BLOOM = Object.freeze([
   { g: 'down', ms: HOLD_MS, see: 'the element under the finger darkens a little (touch.js "down"); held still, after 150 ms a thin grey ring begins to draw round the finger, clockwise from the top, and closes at 450 ms – the moment it becomes a hold', feel: 'nothing yet', then: 'nothing decides yet: touch.js waits – lifted before 450 ms and within 10 px = tap, still = hold, 10 px away = a move' },
   { g: 'tap', ms: 300, see: 'one ring grows out of the finger, 6 → 26 px, and fades; the darkened element lightens with it', feel: 'what the meaning gives (6–12 ms where something changed)', then: 'route(): the role under the finger decides – the button: start · pause · play (gesture-table BUTTON); an arc: that strand on or off; the row: write there; a card: seen single; the window: focus there' },
   { g: 'double', ms: 360, see: 'two rings, the second larger and 80 ms later, as two drops', feel: 'what the meaning gives', then: `two taps within ${DOUBLE_MS} ms on the same role: a part in the lines = laid once more · the window in the lines = both pictures · a card in the sharing menu = ambered ↔ readable · a direct bubble = a call` },
-  { g: 'hold', ms: 180, see: 'the hold ring closes and beats once (1 → 1.18 → 1), then stays, thin and darker, under the finger while it is held', feel: '8–12 ms where something answers the hold', then: 'the map: rings of nearness, then drawn = areas marked · the lagoon: drawn = marked · an arc: its strand grabbed · the window: how far Similar looks · the open clip: drawn = the whole take shorter · a card in the sharing menu: carried = everything so far too' },
+  { g: 'hold', ms: 180, see: 'the hold ring closes and beats once (1 → 1.18 → 1), then stays, thin and darker, under the finger while it is held', feel: '8–12 ms where something answers the hold', then: 'the map: rings of nearness, then drawn = areas marked · the lagoon: drawn = marked · an arc: its strand grabbed · the window: how far Similar looks · the open clip: drawn = the whole take shorter · a card in the sharing menu: carried = everything so far too · the button: the strands run as long as it is held, let go = kept (gestures-take.js heldButton) · the ground round the take: my colours bloom out of the finger (colour-ring.js); held on, a circle closes round the button and the app closes (closing.js)' },
   { g: 'drag', ms: 0, see: `a faint line from where the finger came down to where it is; once it is a swipe's way (${SWIPE_PX} px) a chevron at its end points the way; past ${Math.round(FAR * 100)} % of the way to that edge the line turns solid coral and the chevron doubles – far`, feel: '3–4 ms at each catch (a mark, a word, a rest of the sound, a hexagon, a letter)', then: 'what lies under the finger follows it: the line slides, the clip scrubs, a strand moves, a card is carried, the plane, the map and the globe move; nothing is kept until it lifts' },
   { g: 'swipe', ms: 220, see: 'the chevron flies on 18 px its way and fades; far: the double chevron flies 30 px', feel: 'what the meaning gives', then: 'its direction at its role means it: the button ← keep · → keep and play · ↓ a little context away · ↓ far take anew · ↑ sharing (gesture-table BUTTON); a card ↓ = it drops away; the row ↑ = Similar by date; the window ← → = the other camera' },
   { g: 'drag-end', ms: 160, see: 'the line runs back into where it began and fades', feel: 'what the move kept (10 ms when a take was written)', then: 'what moved stays where it was let go: the line rests on the nearest take, the plane glides on, a moved part or trim is written (A.take.saveLine)' },
@@ -73,6 +73,8 @@ export const BUTTON_BLOOM = Object.freeze({
   start: { tone: null, on: [], see: 'a tap: its ring; the button turns ● → ❚❚ with its running ring' },
   pause: { tone: null, on: [], see: 'a tap: its ring; the running ring stands still' },
   resume: { tone: null, on: [], see: 'a tap: its ring; the running ring runs again' },
+  'take-held': { tone: null, on: [], see: 'held: ● turns to ❚❚ and fills while the finger stays, its ring drawn through; let go, the take glides onto the line' },
+  'resume-held': { tone: null, on: [], see: 'held: the running ring runs again and fills while the finger stays; let go, it stands still' },
   'share-element': { tone: 'share', on: ['button', 'single'], see: 'the element shown single and the button ring blue: who opens out of the button to share it' },
   'share-lagoon': { tone: 'share', on: ['button', 'single'], see: 'the lagoon and the button ring blue: its question is what goes' },
   'share-line': { tone: 'share', on: ['button', 'line'], see: 'every take of the chosen line and the button ring blue: the line goes' },
@@ -94,9 +96,10 @@ export const BUTTON_BLOOM = Object.freeze({
   'keep-play': { tone: 'into', on: ['window', 'next'], see: 'the window lights coral, and left of the button where it lands on the line – it plays at once' },
   before: { tone: null, on: [], see: 'the line follows the finger: the take before comes' },
   // the moon deciding about someone in the window (17.12., user: „weiß nicht, wie ich das bestätigen soll“): ↑ = on to the next
-  // pile – for a hello: the sharing menu opens and a tap on join makes her account and her answer; ↓ = back
+  // pile – for a hello: the sharing menu opens and a tap on join makes her account and her answer; ↓ = back, a hello aside (22.12.)
   'tide-up': { tone: 'share', on: ['window', 'button'], see: 'the person in the window and the button ring blue: on to the next pile – a hello: her account and her answer, a tap on join' },
-  'tide-down': { tone: 'out', on: ['window'], see: 'the person in the window veils: back – a hello to quiet, a join to hello anew' },
+  'tide-down': { tone: 'out', on: ['window'], see: 'the person in the window veils: back – a hello aside, a join to hello, aside, her device asked anew' },
+  'tide-back': { tone: 'into', on: ['window'], see: 'the person in the window lights coral: a hello set aside waits again' }, // 22.12.
   'before-nest': { tone: null, on: [], see: 'the line follows the finger: the nesting before' },
 });
 

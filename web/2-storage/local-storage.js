@@ -18,14 +18,17 @@
 //            device for every question, and the size of every wavelet asked anew – one question to the browser per
 //            wavelet, so a listing grew with everything ever taken). A wavelet's size is asked once and remembered: wavelets
 //            are never written over here (write refuses, a part is removed and written anew through this store),
-//            so a size holds. Kept: ≈ 150 B per wavelet (20,000 takes ≈ 100,000 wavelets ≈ 15 MB).
+//            so a size holds. Kept: ≈ 150 B per wavelet (20,000 takes ≈ 100,000 wavelets ≈ 15 MB). 22.12.: folders and
+//            sizes are asked side by side, and a reader that needs the names alone asks for no size.
 //            Safari before iOS 26 (28.11.): no createWritable – a wavelet is written by a worker (sync-write.js) through
 //            createSyncAccessHandle; the same promise: never over an existing wavelet, nothing half kept.
 
 import { ExistsError, MissingError } from './memory.js';
 import { workerWriter } from './sync-write.js';
+import { atOnce } from './at-once.js';
 
 const toBytes = (b) => (typeof b === 'string' ? new TextEncoder().encode(b) : b);
+const SIZES_AT_ONCE = 32; // questions to the browser at once: 2,400 sizes in ≈ 200 ms instead of 600–1,100
 
 /**
  * Will the browser keep these wavelets? Asks for persistent storage once (no prompt in Chrome, Safari
@@ -46,6 +49,7 @@ export class LocalStorage {
   constructor(root, { writer = null } = {}) {
     this.root = root;
     this.sizes = new Map(); // path → size, asked once
+    this.names = true; // list(prefix, { sizes: false }) gives the names alone (parts.js)
     this.writer = writer;
   }
 
@@ -69,20 +73,28 @@ export class LocalStorage {
     return { folders: parts.slice(0, -1), name: parts.at(-1) };
   }
 
-  async list(prefix = '') {
-    const out = [];
-    const sizeOf = async (p, h) => { if (!this.sizes.has(p)) this.sizes.set(p, (await h.getFile()).size); return this.sizes.get(p); };
+  /**
+   * sizes: false (22.12.) = the names alone, and the size of each wavelet only where it is known already – the names of 2,400
+   * wavelets came in 55 ms, their sizes in 600–1,100 (Chrome, desktop). A wavelet (…!(u_…)…) never changes under its name,
+   * so its name says it is the same; whatever has no u_ is asked for its size all the same.
+   */
+  async list(prefix = '', { sizes = true } = {}) {
+    const found = [];
     const walk = async (d, at) => {
+      const inside = [];
       for await (const [name, h] of d.entries()) {
         const p = at + name;
-        if (h.kind === 'directory') await walk(h, p + '/');
-        else if (p.startsWith(prefix)) out.push({ path: p, size: await sizeOf(p, h) });
+        if (h.kind === 'directory') inside.push(walk(h, `${p}/`));
+        else if (p.startsWith(prefix)) found.push([p, h]);
       }
+      await Promise.all(inside); // the folders side by side (22.12.)
     };
     const folders = prefix.includes('/') ? prefix.slice(0, prefix.lastIndexOf('/')).split('/') : []; // only the folder the prefix names
     const from = folders.length ? await this.dir(folders, false) : this.root;
     if (from) await walk(from, folders.length ? `${folders.join('/')}/` : '');
-    return out.sort((a, b) => a.path.localeCompare(b.path));
+    const gate = atOnce(SIZES_AT_ONCE); // before: one after another
+    await Promise.all(found.filter(([p]) => !this.sizes.has(p) && (sizes || !p.includes('!(u_'))).map(([p, h]) => gate(async () => { try { this.sizes.set(p, (await h.getFile()).size); } catch { /* taken away meanwhile */ } })));
+    return found.filter(([p]) => !sizes || this.sizes.has(p)).map(([p]) => ({ path: p, ...(this.sizes.has(p) ? { size: this.sizes.get(p) } : {}) })).sort((a, b) => a.path.localeCompare(b.path));
   }
 
   async read(path) {

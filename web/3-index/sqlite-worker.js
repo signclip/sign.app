@@ -7,7 +7,8 @@
 // Depends:   the library (WebAssembly), OPFS sync access handles
 // Test:      in the browser (checked in Chrome with the library served locally); the SQL itself: tests/index.test.mjs
 // Limits:    one database per worker, one worker per database at a time: a second tab of the app gets an error at
-//            the start and keeps its parts as wavelets (checked in Chrome) · a failed start stays failed.
+//            the start and keeps its parts as wavelets (checked in Chrome) · a failed start stays failed here;
+//            sqlite.js openDevice begins a new worker as long as another page still holds the database (22.12.).
 
 let ready = null;
 

@@ -78,15 +78,14 @@ export function summary(report) {
   return out;
 }
 
-/** Sharing points that could not be opened (offline at start): open them again. → numbers n now open. */
+/** Sharing points that could not be opened (offline at start): open them again, all at once – one that stays silent holds nobody (22.12.). → numbers n now open. */
 export async function reopen(open, entries, opts) {
   const back = [];
-  for (const [n, sp] of open) {
-    if (!sp.error) continue;
+  await Promise.all([...open].filter(([, sp]) => sp.error || sp.refused).map(async ([n, sp]) => {
     const again = (await openAll([entries[n - 1]], opts)).get(1);
-    if (again && !again.error) { open.set(n, again); back.push(n); }
-  }
-  return back;
+    if (again && !again.error && !(sp.refused && again.refused)) { open.set(n, again); if (!again.refused) back.push(n); }
+  }));
+  return back.sort((a, b) => a - b);
 }
 
 /**

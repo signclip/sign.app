@@ -16,7 +16,7 @@
 // Limits:    cards as the engine gives them (≤ 40); names cut at 12 letters inside a card.
 
 import { workBox } from './bloom-work.js';
-import { menuLayout, joinLook, bridge, TILE_ARCS } from './sharing-view.js';
+import { menuLayout, joinLook, bridge, wayAt, TILE_ARCS } from './sharing-view.js';
 import { arcPath, polar } from './layout.js';
 import { swarmView } from './swarm-view.js';
 import { PEOPLE } from './share-contacts.js';
@@ -29,13 +29,22 @@ const GLYPH = { save: '⤓', print: '⎙', mail: '✉', more: '⋯', messenger: 
 /** The download's sign (18.12., user: „schönes Icon“): an arrow down into an open tray, drawn in the line of the app. */
 export const SAVE_SIGN = '<svg class="save-sign" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 15.5v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-2.5"/></svg>';
 
-/** The tide card (the project's hello) and its look. */
-export function tideOf(snap) {
-  const card = snap.cards.find((t) => snap.joinStates.has(t.label) && !t.under);
-  if (!card) return { card: null, look: 'none' };
+const WAY = ['offer', 'sending', 'sent', 'accepted', 'loading']; // the looks of a way in that is open
+function lookOf(snap, card) {
   const state = snap.joinStates.get(card.label);
   const busy = snap.sending === `sp:${card.n}` ? (state === 'ready' ? 'join' : 'hello') : null;
-  return { card, look: joinLook({ tide: state === 'tide' ? null : state, busy, ready: state === 'tide' || state === 'hello' || state === 'ready' || busy != null }) };
+  return joinLook({ tide: state === 'tide' ? null : state, busy, ready: state === 'tide' || state === 'hello' || state === 'ready' || busy != null });
+}
+/** The tide card (the project's hello, beside me) and its look. snap.tide: the project's tide by its label (22.12.); not said = the first there is. */
+export function tideOf(snap) {
+  const card = snap.cards.find((t) => snap.joinStates.has(t.label) && !t.under && (snap.tide === undefined || t.label === snap.tide));
+  return card ? { card, look: lookOf(snap, card) } : { card: null, look: 'none' };
+}
+/** Every further sharing point whose way in is open, with its look: drawn at its own card (22.12.). → Map(n → look) */
+export function waysOf(snap) {
+  const beside = tideOf(snap).card, out = new Map();
+  for (const t of snap.cards) if (t !== beside && !t.under && snap.joinStates.has(t.label) && WAY.includes(lookOf(snap, t))) out.set(t.n, lookOf(snap, t));
+  return out;
 }
 
 /** Everything of the menu: { html, svg, layout }. snap: engine snapshot · size { w, h } · drag: { from, x, y } while carrying */
@@ -43,7 +52,7 @@ export function tideOf(snap) {
 export const CLIP_SIGN = '<svg class="clip-sign" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3h-4.2C14.4 1.8 13.3 1 12 1s-2.4.8-2.8 2H5c-1.1 0-2 .9-2 2v15c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 17H5V5h2v3h10V5h2v15z"/></svg>';
 export function sharingView(snap, size, { drag = null, rise = false, quick = null, work = null, sheet = Boolean(globalThis.navigator?.share), saveLabel = 'Download', sides = null } = {}) { // sides (18.12.): { left, right } – where open rails stand over the menu // quick (08.12., user: „Das Icon für die map und insgesamt alle Metadatenauswahlen soll immer gleich positioniert sein“): { box, html } – the row of the senses where it stands in Similar
   const tide = tideOf(snap);
-  const hiddenTide = tide.card && ['offer', 'sending', 'sent', 'accepted', 'loading'].includes(tide.look);
+  const hiddenTide = tide.card && WAY.includes(tide.look), ways = waysOf(snap);
   const mark = (role) => `${snap.pulse === role ? ' breathe' : ''}${snap.flash === role ? ' flash' : ''}${snap.shake === role ? ' shake' : ''}${snap.fresh?.has?.(role) ? ' appear' : ''}`;
   const picks = snap.meaning === 'choose', chosen = (name) => (picks && (snap.chosen ?? []).includes(name) ? ' chosen' : ''); // opened from ◯ in Similar (28.11.): what is chosen as who is filled
   // what stands in the grid: after a login or in a role's lists the choices (browse), else the sharing points, then what waits for me
@@ -70,18 +79,18 @@ export function sharingView(snap, size, { drag = null, rise = false, quick = nul
   const d = L.device;
   // my own (05.12., user): one circle with my name – carried = from now on, held and carried = all stored too; ↑ away from hello = the paper rises
   html.push(`<span class="bubble-acc self${chosen('own')}${mark('sp:0')}${rise ? ' rise' : ''}${snap.ownDue && snap.pulse !== 'sp:0' ? ' breathe' : ''}" data-role="sp:0" style="left:${f1(d.front.x - d.front.r)}px;top:${f1(d.front.y - d.front.r)}px;width:${f1(2 * d.front.r)}px;height:${f1(2 * d.front.r)}px">${esc(cut(self.label, 9))}</span>`);
-  if (tide.card && tide.look !== 'none' && tide.look !== 'joined') {
-    const h = L.hello, j = L.join, look = tide.look;
+  /** The way in as bubbles: h hello, j join, the line to them from my circle. at: beside me, or at a card (small, join hangs on hello: a line from my circle would cross the name). */
+  const way = (n, look, h, j, at = '') => {
     svg.push(`<path class="way ${look}" d="${bridge(d.front, h, 0.1)}"/>`);
     if (look === 'sending') for (let i = 0; i < Math.max(1, snap.sent ?? 0); i++) svg.push(`<circle class="dot-run" r="3"><animateMotion dur="1.1s" begin="${(i * 0.25).toFixed(2)}s" repeatCount="indefinite" path="${bridge(d.front, h, 0.1)}"/></circle>`);
-    html.push(`<span class="way-bubble hello ${look}" data-role="sp:${tide.card.n}" style="left:${f1(h.x - h.r)}px;top:${f1(h.y - h.r)}px;width:${f1(2 * h.r)}px;height:${f1(2 * h.r)}px">hello</span>`);
-    if (['accepted', 'loading'].includes(look)) {
-      svg.push(`<path class="way join-way ${look}" d="${bridge(j, d.front, -0.08)}"/>`);
-      html.push(`<span class="way-bubble join ${look}" data-role="sp:${tide.card.n}" style="left:${f1(j.x - j.r)}px;top:${f1(j.y - j.r)}px;width:${f1(2 * j.r)}px;height:${f1(2 * j.r)}px">join</span>`);
-    }
-  }
+    const bubble = (word, b) => `<span class="way-bubble ${word} ${look}${at}" data-role="sp:${n}" style="left:${f1(b.x - b.r)}px;top:${f1(b.y - b.r)}px;width:${f1(2 * b.r)}px;height:${f1(2 * b.r)}px;font-size:${f1(Math.min(at ? 10.5 : 12, b.r * 0.66))}px">${word}</span>`; // the word stays inside its circle, also on a phone held across (22.12.)
+    html.push(bubble('hello', h));
+    if (['accepted', 'loading'].includes(look)) { svg.push(`<path class="way join-way ${look}" d="${at ? `M${f1(j.x)} ${f1(j.y - j.r)}L${f1(h.x)} ${f1(h.y + h.r)}` : bridge(j, d.front, -0.08)}"/>`); html.push(bubble('join', j)); }
+  };
+  if (hiddenTide) way(tide.card.n, tide.look, L.hello, L.join);
   const aim = (pile) => (snap.targets?.up === pile ? ' target up' : snap.targets?.down === pile ? ' target down' : ''); // where the person looked at can go (20.12.): on = coral, back = grey dashed
-  for (const p of L.piles) html.push(`<div class="pile${p.n ? '' : ' faint'}${aim(p.pile)}${mark(`hello:${(snap.hellos ?? []).findIndex((x) => x.pile === p.pile)}`)}" data-pile="${esc(p.pile)}" data-role="hello:${(snap.hellos ?? []).findIndex((x) => x.pile === p.pile)}" style="left:${f1(p.x)}px;top:${f1(p.y)}px;width:${f1(p.s)}px;height:${f1(p.s)}px"><b>${p.pile}</b><em>${p.n}</em>${p.pile === 'hello' && snap.tideExtra?.unchecked ? `<i class="unchecked">${Number(snap.tideExtra.unchecked)}</i>` : ''}${workBox(work?.(`pile:${p.pile}`) ?? null)}</div>`); // 17.12.: the tide being read, a hello coming in, the moon's yes under way – and hellos that came without a valid waveletmark, counted
+  for (const p of L.piles) html.push(`<div class="pile${p.n || (p.pile === 'hello' && snap.tideExtra?.aside) ? '' : ' faint'}${aim(p.pile)}${mark(`hello:${(snap.hellos ?? []).findIndex((x) => x.pile === p.pile)}`)}" data-pile="${esc(p.pile)}" data-role="hello:${(snap.hellos ?? []).findIndex((x) => x.pile === p.pile)}" style="left:${f1(p.x)}px;top:${f1(p.y)}px;width:${f1(p.s)}px;height:${f1(p.s)}px"><b>${p.pile}</b><em>${p.n}</em>${p.pile === 'hello' && snap.tideExtra?.unchecked ? `<i class="unchecked">${Number(snap.tideExtra.unchecked)}</i>` : ''}${p.pile === 'hello' && snap.tideExtra?.aside ? `<i class="aside">${Number(snap.tideExtra.aside)}</i>` : ''}${workBox(work?.(`pile:${p.pile}`) ?? null)}</div>`); // 17.12.: the tide being read, a hello coming in, the moon's yes under way – and hellos that came without a valid waveletmark, counted · 22.12.: those set aside, in a small dashed ring
+  const nameOn = (label) => { const s = String(label ?? ''), mine = ` · ${self.label}`; return self.label && s.endsWith(mine) ? s.slice(0, -mine.length) : s; }; // my folder at a further sharing point (22.12.): the card says where, the line to me says whose
   for (const t of L.cards) {
     const c = { x: t.x + t.s / 2, y: t.y + t.s / 2 }, r = t.s / 2 + 5;
     const box = `style="left:${f1(t.x)}px;top:${f1(t.y)}px;width:${f1(t.s)}px;height:${f1(t.s)}px"`;
@@ -89,8 +98,14 @@ export function sharingView(snap, size, { drag = null, rise = false, quick = nul
     if (t.contacts != null) { html.push(`<div class="card contacts${t.contacts ? '' : ' faint'}${mark(t.role)}" data-role="contacts" ${box}><svg viewBox="0 0 24 24"><path d="${PEOPLE}"/></svg>${t.contacts ? `<em>${Number(t.contacts)}</em>` : ''}</div>`); continue; }
     if (t.choice) { html.push(`<div class="card choice${t.found ? ' breathe found' : ''}${t.faint ? ' faint' : ''}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label, 22))}</span>${t.sub ? `<small>${esc(cut(t.sub, 16))}</small>` : ''}</div>`); continue; }
     if (t.waitsForMe) { html.push(`<div class="card waits breathe${t.given ? ` given ${t.given}` : ''}${snap.sending === t.role ? ' sending' : ''}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label))}</span>${t.given === 'take' ? '<i class="comes"></i>' : ''}</div>`); continue; } // given (28.11.): left for this device at a group's tide – a grant (her folder, always) or a take (a dot: one take, now)
+    if (ways.has(t.n)) { // a further sharing point (22.12.): its card with its name, hello and join at its right edge – nothing flows there yet
+      const w = wayAt(t);
+      html.push(`<div class="card tide${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label))}</span></div>`);
+      way(t.n, ways.get(t.n), w.hello, w.join, ' at-card');
+      continue;
+    }
     const mine = tide.look === 'joined' && /\/Sign\/?$/.test(t.path ?? '') ? ' mine' : '';
-    html.push(`<div class="card ${t.state ?? ''}${t.encrypted ? ' ambered' : ''}${t.locked || t.closed ? ' locked' : ''}${t.shown ? ' shown' : ''}${mine}${snap.focus === t.n ? ' focus' : ''}${chosen(t.label)}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(t.label))}</span>${t.count != null ? `<em>${Number(t.count)}</em>` : ''}${workBox(t.workKey ? work?.(t.workKey) ?? null : null)}</div>`); // 17.12.: what is on its way there, or being read there
+    html.push(`<div class="card ${t.state ?? ''}${t.encrypted ? ' ambered' : ''}${t.locked || t.closed ? ' locked' : ''}${t.shown ? ' shown' : ''}${mine}${snap.focus === t.n ? ' focus' : ''}${chosen(t.label)}${mark(t.role)}" data-role="${t.role}" ${box}><span>${esc(cut(nameOn(t.label)))}</span>${t.count != null ? `<em>${Number(t.count)}</em>` : ''}${workBox(t.workKey ? work?.(t.workKey) ?? null : null)}</div>`); // 17.12.: what is on its way there, or being read there
     for (const [k, [a, b]] of Object.entries(TILE_ARCS)) {
       const on = (t.consent ?? []).includes(k) || (t.kinds ?? []).includes(k) || ((t.always || t.alwaysAll) && !(t.kinds ?? []).length);
       svg.push(`<path class="card-arc ${on ? 'on' : 'off'}" d="${arcPath(c.x, c.y, r, a + 4, b - 4)}"/><path class="hit" data-role="sp-kind:${t.n}:${k}" d="${arcPath(c.x, c.y, r, a + 4, b - 4)}"/>`);
