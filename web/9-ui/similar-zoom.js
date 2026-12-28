@@ -26,6 +26,7 @@
 // Limits:    ≤ 40 bundles shown (MANY); times as the device's local calendar; a rail lists ≤ RAIL_MAX = 24 values
 //            before it takes the next coarser step (24 × 26 px = 624 px: more than a phone's lagoon, so it scrolls).
 
+import { has } from '../1-model/has.js';
 import { initialOf, MANY } from './similar-view.js';
 import { parentCell } from './similar-range.js';
 import { MAP_RES } from './dune-map.js';
@@ -82,13 +83,13 @@ export function zoneOf(box, pt, k = 1) {
   // the upper 45 % of the middle was the map's since 02.12., when only a zoom opened it; ◎ tapped opens it now, the middle is the lagoon's)
   if (x < side) return 'initial';
   if (x > box.w - side) return 'date';
-  if (y < band) return 'dune';
+  if (y < band) return has('map') ? 'dune' : null;
   if (y > box.h - band) return 'who';
   return null;
 }
 
-/** The senses that have a rail (who has none, 28.11.: it is the button). */
-export const RAILED = ['initial', 'date', 'dune'];
+/** The senses that have a rail (who has none, 28.11.: it is the button; the dunes only where the map came along, 1-model/has.js). */
+export const RAILED = ['initial', 'date', ...(has('map') ? ['dune'] : [])];
 /**
  * The rails open at once (28.11.), in the order they were opened; the last is f.open. A filter object that only says
  * open (older code, tests) has that one rail; open = null means none.
@@ -151,7 +152,7 @@ export function zoomFar(f, zone, scale, entries) {
 }
 export function zoomZone(f, zone, scale) {
   const ladder = LADDERS[zone], out = scale > 1 + LIGHT, inn = scale < 1 - LIGHT;
-  if (!ladder || (!out && !inn)) return f;
+  if (!ladder || (!out && !inn) || (zone === 'dune' && !has('map'))) return f;
   const value = { ...f.value }, g = f.group ?? null, c = f.cross ?? null, more = f.more ?? [];
   const shifted = f.more ? { more: more.slice(1) } : {}; // the first sense goes: every other moves up one
   const rails = { open: zone, opened: RAILED.includes(zone) ? [...railsOpen(f).filter((z) => z !== zone), zone] : railsOpen(f) }; // its rail opens beside the others
@@ -188,6 +189,7 @@ export function zoomZone(f, zone, scale) {
  * shut (the date bundling all takes by itself) leaves; who (from the button) stays. → filters
  */
 export function openRail(f, zone) {
+  if (zone === 'dune' && !has('map')) return f;
   const opened = [...railsOpen(f).filter((z) => z !== zone), zone];
   const senses = [f.group, f.cross, ...(f.more ?? [])].filter((x) => x && LADDERS[x.by] && x.by !== 'template' && (!RAILED.includes(x.by) || opened.includes(x.by)));
   if (senses.some((x) => x.by === zone)) return { ...f, open: zone, opened };

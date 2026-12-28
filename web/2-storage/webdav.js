@@ -43,8 +43,15 @@ export function uploadsOf(base) {
 }
 
 const LIST_AT_ONCE = 6; // questions to a server at once while a sharing point is listed: as many lines as a browser keeps to one server
+const LOOK_MS = 15_000; // in one look an answer stands this long (look)
 const LOCKED_TRIES = 4, LOCKED_MS = 250; // a folder another request is just making: asked again after 250, 500, 750, 1000 ms
 const SIZE_ONLY = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/></d:prop></d:propfind>';
+
+/** fn as one look at these stores (28.12., WebDavStore.look): what its steps ask there more than once goes out once. */
+export async function inOneLook(stores, fn) {
+  const ends = [stores].flat().map((x) => x?.look?.());
+  try { return await fn(); } finally { for (const end of ends) end?.(); }
+}
 
 export class WebDavStore {
   /** base: e.g. https://cloud.example/remote.php/dav/files/lena/Sign/ */
@@ -67,7 +74,33 @@ export class WebDavStore {
   }
 
   async request(method, path, { body, headers = {} } = {}) {
-    return this.fetch(this.url(path), { method, body, headers: { Authorization: this.auth, ...this.ajax, ...headers } });
+    const changes = !/^(GET|HEAD|PROPFIND)$/.test(method);
+    if (changes) this.forget();
+    try { return await this.fetch(this.url(path), { method, body, headers: { Authorization: this.auth, ...this.ajax, ...headers } }); } finally { if (changes) this.forget(); }
+  }
+
+  /**
+   * One look (28.12.): while it lasts, the same question is asked once – what lies in a folder, what a small text says. The
+   * moon's look at its tide asked for every person in within/ eight times over, so a join waited behind it: with 9 persons
+   * within and 5 hellos 680 requests, 54 s from ↑ to the answer in join/ – now 156 and 11 s. What this store writes ends
+   * what it knew, before and after. Several looks at once share. → end()
+   */
+  look() {
+    this.looks = (this.looks ?? 0) + 1;
+    this.seen ??= new Map();
+    let over = false;
+    return () => { if (over) return; over = true; if (!--this.looks) this.seen = null; };
+  }
+  /** What a look knew so far is asked anew from here on: after each write, and before a step that decides by what lies there. */
+  forget() { this.seen?.clear(); }
+  once(key, ask) {
+    const seen = this.seen, had = seen?.get(key);
+    if (!seen) return ask();
+    if (had && Date.now() - had.at < LOOK_MS) return had.answer;
+    const mine = { at: Date.now(), answer: ask() };
+    seen.set(key, mine);
+    mine.answer.catch(() => { if (seen.get(key) === mine) seen.delete(key); }); // not to be had now: the next one asks again
+    return mine.answer;
   }
 
   async list(prefix = '') {
@@ -80,6 +113,9 @@ export class WebDavStore {
   /** One level of a folder: [{ path, folder: true|false, size, at (ms, when the server has it), stored (ms, Nextcloud:
    *  when it took the wavelet; the writer cannot set it) }]. */
   async propfind(folder) {
+    return (await this.once(`list ${folder}`, () => this.askFolder(folder))).map((e) => ({ ...e }));
+  }
+  async askFolder(folder) {
     const res = await this.request('PROPFIND', folder, {
       headers: { Depth: '1', 'Content-Type': 'application/xml' },
       body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns"><d:prop><d:getcontentlength/><d:resourcetype/><d:getlastmodified/><nc:upload_time/></d:prop></d:propfind>',
@@ -143,6 +179,9 @@ export class WebDavStore {
   async folders(folder = '') { return (await this.propfind(folder)).filter((e) => e.folder).map((e) => e.path); }
 
   async read(path) {
+    return this.seen && path.endsWith('.sign') ? (await this.once(`read ${path}`, () => this.askWavelet(path))).slice() : this.askWavelet(path);
+  }
+  async askWavelet(path) {
     const res = await this.request('GET', path);
     if (res.status === 404) throw new MissingError(path);
     if (!res.ok) throw new Error(`GET ${path}: ${res.status}`);
@@ -225,6 +264,7 @@ export class WebDavStore {
       try { await this.fetch(folder, { method: 'DELETE', headers: { Authorization: this.auth } }); } catch { /* the server clears them after 24 h */ }
       throw new ExistsError(path);
     }
+    this.forget(); // the pieces went past request()
     if (!res.ok) throw new Error(`MOVE pieces of ${path}: ${res.status}`);
     countFlow(this.where, 'in', size, Date.now(), path);
   }

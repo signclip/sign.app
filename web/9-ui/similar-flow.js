@@ -40,6 +40,7 @@ import { BLACK } from './player.js';
 import { knownTakes, searchKnown, handedOn, handedKey } from '../8-join/known.js';
 import { OTHERS } from '../8-join/tide.js';
 import { readHello } from '../8-join/join.js';
+import { inOneLook } from '../2-storage/webdav.js';
 import { work } from './bloom-work.js';
 import { note as debugNote } from './debug.js';
 import { firstOf, fadeOver, shown, allowed } from './ahead.js';
@@ -622,7 +623,7 @@ export function similarFlow(A) {
     const c = s.cmp;
     if (!c) return;
     const folder = c.folders[c.i];
-    const takes = await knownTakes(c.from, folder, 'within', { checked: true }).catch(() => []);
+    const takes = await inOneLook(c.from, () => knownTakes(c.from, folder, 'within', { checked: true })).catch(() => []);
     if (s.cmp !== c || c.folders[c.i] !== folder) return; // moved on meanwhile
     s.playing = { key: c.key, queue: takes.map((path) => ({ store: c.from, path })), i: 0 };
     tell();
@@ -650,18 +651,20 @@ export function similarFlow(A) {
     const h = e?.pieces?.[0], run = (s.handedRun = (s.handedRun ?? 0) + 1);
     s.handed = null; s.again = null;
     if (h?.pile !== 'hello' || !h.group || !h.from) return;
-    handedOn(h.from, h.group, folder).catch(() => 'unread').then((why) => {
-      if (s.handedRun !== run || !why) return;
-      s.handed = why; tell(); A.paint();
-      if (A.st.similar !== 'single') A.say?.(A.t?.(handedKey(why)) ?? '', 6000);
-    });
-    h.stands?.().then((a) => {
-      if (s.handedRun !== run) return;
-      s.again = a?.asked ? { key: 'hello.asked', words: a.asked } : a?.answers ? { key: 'hello.answers', words: a.answers } : folder ? { key: 'hello.toAsk', words: [] } : null;
-      if (!s.again) return;
-      tell(); A.paint();
-      if (A.st.similar !== 'single' && s.again.words.length) A.say?.(againText(), 6000);
-    }, () => {});
+    inOneLook(h.from, () => Promise.all([ // both read the same hellos (28.12.): each goes out once, each says its answer as soon as it is there
+      handedOn(h.from, h.group, folder).catch(() => 'unread').then((why) => {
+        if (s.handedRun !== run || !why) return;
+        s.handed = why; tell(); A.paint();
+        if (A.st.similar !== 'single') A.say?.(A.t?.(handedKey(why)) ?? '', 6000);
+      }),
+      h.stands?.().then((a) => {
+        if (s.handedRun !== run) return;
+        s.again = a?.asked ? { key: 'hello.asked', words: a.asked } : a?.answers ? { key: 'hello.answers', words: a.answers } : folder ? { key: 'hello.toAsk', words: [] } : null;
+        if (!s.again) return;
+        tell(); A.paint();
+        if (A.st.similar !== 'single' && s.again.words.length) A.say?.(againText(), 6000);
+      }, () => {}),
+    ]));
   }
   const againText = () => (s.again ? A.t?.(s.again.key, { words: s.again.words.join(' · ') }) ?? '' : null);
   /** What the view shows about the comparison: the account's name, which of how many; whether her takes came from another device; what was asked. */

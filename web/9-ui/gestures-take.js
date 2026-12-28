@@ -64,7 +64,8 @@ import { SPACE, shownView, mapHexes, mapGlobe } from './paint-over.js';
 import { globeTurn } from './dune-map.js';
 import { showWave, stopWave } from './map-wave.js';
 import { MAP_RES, resSeen } from './dune-map.js';
-import { zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, edgeOf, railsOpen, openRail, closeZone, openCell, LADDERS, LIGHT, STRONG, CLOSE, zoomFar, movedLetters } from './similar-zoom.js';
+import { has } from '../1-model/has.js';
+import { RAILED, zoneOf, zoomZone, openBundle, passSingle, bundlesOf, periodRange, spanBetween, movedSpan, spreadAcross, edgeOf, railsOpen, openRail, closeZone, openCell, LADDERS, LIGHT, STRONG, CLOSE, zoomFar, movedLetters } from './similar-zoom.js';
 import { arrange, layoutOf, arrangementOf, TURN, strandLines, withLantern } from './similar-arrange.js';
 import { dragTurn, snap as snapFace, twistOf } from './graph-space.js';
 import { watchHand, commandOf } from './graph-hand.js';
@@ -1905,7 +1906,7 @@ export function gesturesOf(A) {
   function grip(z) { // tapped (10.12., user: „Tippen + kräftiger Zoom am Rand“ – before, 02.12.: only by zooming): A and ▮ open and shut their rail; ◎ shut = the map opens, open = the own position on/off (searched, shown on the map; tapped again = off)
     const f = A.st.filters, open = railsOpen(f).includes(z);
     if (z === 'dune' && open) return toggleHere();
-    if (!['initial', 'date', 'dune'].includes(z)) return null;
+    if (!RAILED.includes(z)) return null;
     navigator.vibrate?.(6);
     return A.dispatch({ type: 'filters', filters: open ? closeZone(f, z) : openRail(f, z) });
   }
@@ -1930,7 +1931,7 @@ export function gesturesOf(A) {
   }
   /** Held (27.11.): the sense over everything at once, without its rail first (paint-over.js). */
   function gripFull(z) {
-    if (z === 'who') return null; // only the button (28.11.)
+    if (z === 'who' || (z === 'dune' && !has('map'))) return null; // only the button (28.11.); no map in this app (1-model/has.js)
     const f = A.st.filters, g = railsOpen(f).includes(z) ? f : openRail(f, z);
     navigator.vibrate?.(10);
     return A.dispatch({ type: 'filters', filters: { ...g, open: z, opened: [...railsOpen(g).filter((x) => x !== z), z], full: z } });
