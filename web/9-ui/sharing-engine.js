@@ -26,7 +26,7 @@ import { note as debugNote } from './debug.js';
 import { tidePart } from './share-tide.js';
 import { accountPart } from './share-accounts.js';
 import { swarmPart } from './share-swarm.js';
-import { pilesOf, roleOf, accountsOf, PASSWORD_PARTS } from '../8-join/flow.js';
+import { pilesOf, roleOf, accountsOf, HELLO_TAKES, bringsWords } from '../8-join/flow.js';
 import { findList, changeList, rulesOf } from '../2-storage/list.js';
 import { readList } from '../2-storage/sharing-point.js';
 import { openAll, isRefused, afterTakeTargets, afterTakeWants, sources, sourceIds, runRules, reconnect } from '../2-storage/sharing-points.js';
@@ -312,14 +312,28 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
    */
   let again = null; // a tide that is silent (19.12.): asked again every 30 s while its bubble waits, one timer at a time
   const askAgain = () => { again ??= setTimeout(() => { again = null; joinTide().catch((err) => joinNote(`join: ${err?.message ?? err}`)); }, 30_000); };
-  /** My first moon (22.12.): no other tide has a hello of mine yet. She gets the password gestures, a further one my name sign. */
-  const firstMoon = async (label) => {
-    if (tideLabel && s.entries.some((e) => e.label === tideLabel)) return label === tideLabel; // the one the app came with, also when two hellos go at once
-    const others = points().filter((p) => p.label !== label), said = await Promise.all(others.map((p) => joins.get(p.label).catch(() => null)));
-    return !said.some(Boolean) && (further().find((p) => p.wanted || p.label === label)?.label ?? label) === label;
+  /**
+   * A moon's hello carries the same everywhere (22.12., user: „Das mit Passwortgesten vielen Sharingpoints und moons
+   * vereinheitlichen“; flow.js HELLO_TAKES): ready = the name sign and the three password gestures are taken – and, where her
+   * moon asked for new takes (join ↓, or ↑ beside an account that exists), taken with the two words that moon drew (25.12.).
+   */
+  const helloReady = async (label) => {
+    const takes = await helloTakes({ tide: true }).catch(() => []), ask = askOf(label);
+    return takes.length >= HELLO_TAKES.moon.length && (!ask || bringsWords(takes, ask.words));
   };
-  /** Everything a hello to this tide carries is taken: the name sign, for my first moon the password gestures too (flow.js: 1 + 3 takes). */
-  const helloReady = async (label) => { const first = await firstMoon(label); return (await helloTakes({ tide: first }).catch(() => [])).length >= 1 + (first ? PASSWORD_PARTS.length : 0); };
+  const ANEW = 'sign.anew', askedAnew = () => (pocket.json(ANEW, []) ?? []).filter((a) => a?.label && a.words?.length === 2), askOf = (label) => askedAnew().find((a) => a.label === label) ?? null;
+  /** The first of my sharing points whose moon asks, or null: what the menu's note names. */
+  const asksNow = () => askedAnew().find((a) => points().some((p) => p.label === a.label)) ?? null;
+  /** A moon asks for new takes, with two words it drew (25.12., 8-join/tide.js askedOf): kept until my hello with them went there; the button shows the way to the menu meanwhile. */
+  const askAnew = (label, words) => { pocket.set(ANEW, [...askedAnew().filter((a) => a.label !== label), { label, words }]); s.note = t('hello.anew', { label }); tellWay(); };
+  /** My hello went there, or the sharing point left my list: its moon's question is done. */
+  const answeredAnew = (label) => { if (!askOf(label)) return; pocket.set(ANEW, askedAnew().filter((a) => a.label !== label)); if (s.note === t('hello.anew', { label })) s.note = asksNow() ? t('hello.anew', { label: asksNow().label }) : ''; tellWay(); };
+  /** What this hello needs is taken first (app.js startRegistration), then it goes there by itself. Each moon that asks gets takes with its own two words: a tap on its hello begins them. */
+  const register = (label) => {
+    const ask = askOf(label);
+    wanted(label, true);
+    return onRegister(label, ask ? { anew: true, words: ask.words } : {});
+  };
   let joining = null; // one at a time (17.11.): every change of the list loads anew and asked again, three hellos went out side by side
   const joinTide = () => (joining ??= joinTideOnce().finally(() => { joining = null; }));
   globalThis.addEventListener?.('online', () => { if (!ctx.role && s.note) { s.note = null; joinTide().catch((err) => joinNote(`join: ${err?.message ?? err}`)); } }); // the network back (18.12.): the tide asked again, the note goes
@@ -335,7 +349,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   async function sayTo(label) {
     if (await joins.get(label).catch(() => null)) return wanted(label, false);
     if (!s.entries.some((e) => e.label === label) || s.waitSecret) return null; // not in the list, or waiting for its password
-    if (!(await helloReady(label))) return null; // name sign + 3 password gestures first (flow.js); until then the bubble waits
+    if (!(await helloReady(label))) return null; // what it carries is taken first; until then the bubble waits
     const m = await helloToTide(ctx, label).catch((err) => { // the tide silent (19.12., user: „Upload zu hello … Tide nicht erreichbar“): said with why, asked again
       const why = silenceOf(err);
       if (why !== 'browser' && why !== 'offline') { joinNote(`hello: ${err?.message ?? err}`); return null; }
@@ -344,8 +358,8 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       s.note = t(`menu.tide.${why}`); if (!panel.hidden) draw(); return null;
     });
     if (!m) return s.silent.has(label) ? null : joinNote('hello: nothing went out');
-    s.silent.delete(label); wanted(label, false);
-    (s.joinStates ??= new Map()).set(label, m.state); s.fresh.add(label); onHello(); onTide(wayNow());
+    s.silent.delete(label); wanted(label, false); answeredAnew(label);
+    (s.joinStates ??= new Map()).set(label, m.state); s.fresh.add(label); onHello(); tellWay();
     return m;
   }
   // One load at a time, each after the one before (17.11.): two side by side left the older one's opened sharing
@@ -398,10 +412,8 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   const lookForJoins = () => (looking ??= followJoins(ctx).then(async (states) => {
     for (const [label, st] of states) if (st === 'within' && (await joins.get(label).catch(() => null))?.tide) (s.tideLabels ??= new Set()).add(label); // joined tides: no card
     for (const [label, st] of states) if (s.joinStates?.get?.(label) !== st) s.fresh.add(label);
-    const before = wayNow();
     s.joinStates = states;
-    const now = wayNow();
-    if (now !== before) { onTide(now); if (now === 'ready') navigator.vibrate?.([20, 60, 20]); } // the answer is there: felt, and the button shows the way
+    if (tellWay()) navigator.vibrate?.([20, 60, 20]); // the answer is there: felt, and the button shows the way
     if (!panel.hidden) draw();
     pinsDue(ctx).then((n) => { if (n != null && !panel.hidden) draw(); }, () => {}); // keys waiting in my folders (29.11., gateway [Code SharingPoints]/pins.mjs): at most every 5 min
     return states;
@@ -487,10 +499,13 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   /** Its hello was tapped while something it carries was still to take: it goes by itself after the last take (sayTo). */
   function wanted(label, on) { const all = further(); if (all.some((p) => p.label === label && Boolean(p.wanted) !== on)) pocket.set(POINTS, all.map((p) => (p.label === label ? { ...p, wanted: on || undefined } : p))); return null; }
   /** What the button says of my ways in: an answer that waits, wherever, comes first – else how it stands at the project's tide. */
-  const wayNow = () => (points().some((p) => s.joinStates?.get?.(p.label) === 'ready') ? 'ready' : tideLabel ? s.joinStates?.get?.(tideLabel) ?? null : null);
+  const wayNow = () => (points().some((p) => s.joinStates?.get?.(p.label) === 'ready') ? 'ready' : asksNow() ? 'again' : tideLabel ? s.joinStates?.get?.(tideLabel) ?? null : null);
+  let wayTold = null; // the way as the take last heard it (22.12.: also right after the start, when a moon asked anew before)
+  /** What the button shows about my hellos: a moon answered, a moon asks for new recordings, else where the first one stands. → true when an answer just came */
+  const tellWay = () => { const now = wayNow(), came = now === 'ready' && wayTold !== 'ready'; wayTold = now; onTide(now); return came; };
   /** How every sharing point is opened: grants with this device's line knot (21.11.), the beginnings on a fast store where a point names one (tiered.js, 29.11.). */
   const opening = () => ({ keychain, own, folders, lineKnot, wake: [...(project?.wake ?? []), ...further().flatMap((p) => p.wake ?? [])] });
-  const ctx = { every: () => every(), confirmed: () => confirmed(), project, s, keychain, edit, editAll, logout: (a) => logout(a), load, say, t, all, device, person, nameSign, helloTakes, tideLabel, tideSigner: project?.signer ?? null, points, signerFor, firstMoon, bringPoint: (p) => bringPoint(p), roleAt: (login) => roleOfLogin(login), roleAccount: (...a) => roleAccount(...a), loggedIn: (a) => loggedIn(a), bucketOfMine: (text) => bucketOfMine(ctx, text, { label: words().join(' ') }), // its name: the words in the row, as a new group folder's
+  const ctx = { every: () => every(), confirmed: () => confirmed(), project, s, keychain, edit, editAll, logout: (a) => logout(a), load, say, t, all, device, person, nameSign, helloTakes, tideLabel, tideSigner: project?.signer ?? null, points, signerFor, askAnew, bringPoint: (p) => bringPoint(p), roleAt: (login) => roleOfLogin(login), roleAccount: (...a) => roleAccount(...a), loggedIn: (a) => loggedIn(a), bucketOfMine: (text) => bucketOfMine(ctx, text, { label: words().join(' ') }), // its name: the words in the row, as a new group folder's
     atlasUser: project?.atlas ?? null, group: project?.group ?? undefined, gateway: gatewayOf(project), cardOf: (n) => all().find((x) => x.n === n), draw: () => draw(), hasGiven: (id) => given.has(id), showGiven: (src) => { given.set(src.id, src); showSources(); }, hideGiven: (id) => { given.delete(id); showSources(); }, show: (on) => show(on) };
   // the moon's tide and what Moon, Atlas, Groups do: their own wavelets (15.11., share-tide.js, share-accounts.js)
   const { refreshTide, lookNow, lookPile, pileList, moonStore, signerVerdict } = tidePart(ctx, { panel, onLookAll });
@@ -1074,9 +1089,15 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       s.sending = null; navigator.vibrate?.(states.get(label) === 'ready' ? [40, 40, 40] : 20);
       for (const [l, st] of states) if (s.joinStates?.get?.(l) !== st) s.fresh.add(l);
       s.joinStates = states;
-      onTide(wayNow());
+      tellWay();
       if (states.get(label) === 'ready') { await joins.set(label, { ...(await joins.get(label)), tapped: false }); s.note = t(s.joinWhy ?? 'notReachable'); s.joinWhy = null; s.shake = role; draw(); setTimeout(() => { s.shake = null; draw(); }, 400); return null; } // not taken: it shakes and says why (21.11.) // not taken (amber, network): a tap tries again
       if (states.get(label) === 'join-own') return arrived(label);
+      return draw();
+    }
+    if (what === 'sp' && isTide(ctx.cardOf(Number(a))?.label) && s.joinStates.get(ctx.cardOf(Number(a)).label) === 'hello') { // my hello waits (28.12.): a tap looks for the answer now – before, it offered my last take to the tide
+      s.sending = role; navigator.vibrate?.(10); draw();
+      await lookForJoins().catch(() => null);
+      s.sending = null;
       return draw();
     }
     if (what === 'own' && s.joinStates.get(ctx.cardOf(Number(a))?.label) === 'join-own') { // the icon complete: tap my space = on to the consent (15.11.)
@@ -1101,11 +1122,11 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       // 18.12. (user: „wie kann ich mich später nochmal eintragen, in Sharingpoint auf hello tippen dann beginnt“): the hello
       // carries the name sign and the password gestures – while one of them is still to take, the tap begins them (app.js
       // startRegistration: the series stands in the context), and the hello goes by itself after the last one (joinTide)
-      if (!(await helloReady(label))) { navigator.vibrate?.(10); wanted(label, true); return onRegister(label); }
+      if (!(await helloReady(label))) { navigator.vibrate?.(10); return register(label); }
       s.sending = role; s.sent = 0; navigator.vibrate?.(10); draw(); // on its way: the line runs, a dot per wavelet (name sign, gestures)
       return helloToTide(ctx, label).catch((err) => { const why = silenceOf(err); if (why === 'browser' || why === 'offline') { s.silent.set(label, why); wanted(label, true); s.note = t(`menu.tide.${why}`); askAgain(); } return null; }).then((m) => { // silent: it shakes and says why (19.12.); it goes by itself once the tide answers
         s.sending = null;
-        if (m) { s.silent.delete(label); wanted(label, false); s.joinStates.set(label, m.state); s.fresh.add(label); onHello(); navigator.vibrate?.(20); } else { s.shake = role; navigator.vibrate?.([40, 40, 40]); } // sent: the dotted line builds up · nothing went out: it shakes
+        if (m) { s.silent.delete(label); wanted(label, false); answeredAnew(label); s.joinStates.set(label, m.state); s.fresh.add(label); onHello(); navigator.vibrate?.(20); } else { s.shake = role; navigator.vibrate?.([40, 40, 40]); } // sent: the dotted line builds up · nothing went out: it shakes
         draw(); setTimeout(() => { s.shake = null; draw(); }, 400);
       });
     }
@@ -1266,7 +1287,8 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     if (!p) return null;
     await withdrawHello(ctx, { id: person.id, label: person.label }, { own, takeWavelets, askRemove, points: [p] }).catch(() => false);
     pocket.set(POINTS, further().filter((x) => x.label !== label));
-    await joins.set(label, null).catch(() => {}); s.joinStates.delete(label); s.silent.delete(label);
+    answeredAnew(label); // its moon's question goes with it (25.12.: the menu went on naming a sharing point that had left my list)
+    await joins.set(label, null).catch(() => {}); await joins.setTries(label, null).catch(() => {}); s.joinStates.delete(label); s.silent.delete(label);
     for (const n of s.entries.map((e, i) => (e.label === label ? i + 1 : 0)).filter(Boolean).reverse()) await edit({ remove: n });
     navigator.vibrate?.(15);
     return draw();
@@ -1286,7 +1308,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     const p = points().find((x) => serverOf(x) === account.server);
     if (!p || roleOfLogin(account)) return null;
     await joins.set(p.label, { ...(await joins.get(p.label).catch(() => null)), state: 'within', tide: true, account });
-    (s.tideLabels ??= new Set()).add(p.label); s.joinStates.set(p.label, 'within'); onTide(wayNow());
+    (s.tideLabels ??= new Set()).add(p.label); s.joinStates.set(p.label, 'within'); tellWay();
     return draw();
   }
   /** The link that brings this sharing point in elsewhere: opened in the web app, or copied and + in the app. label: which of mine; none = the one this moon keeps. */
@@ -1729,7 +1751,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       if (from && roleAt(el)?.startsWith('swarm:')) return pointFor(from, roleAt(el)); // a card onto someone in an open group: she receives there (29.11.)
       if (from === 0 && onto && s.joinStates.get(ctx.cardOf(onto)?.label) === 'tide') { // me onto the tide's hello bubble = hello
         const label = ctx.cardOf(onto).label;
-        return helloReady(label).then((ready) => (ready ? helloToTide(ctx, label).then((m) => { if (m) s.joinStates.set(label, m.state); onHello(); draw(); }) : (wanted(label, true), onRegister(label)))); // not everything taken yet (18.12.): the series begins, as a tap on hello
+        return helloReady(label).then((ready) => (ready ? helloToTide(ctx, label).then((m) => { if (m) { s.joinStates.set(label, m.state); answeredAnew(label); } onHello(); draw(); }) : register(label))); // not everything taken yet (18.12.): the series begins, as a tap on hello
       }
       if (from && onto === 0) return home(from); // onto this device: bring its wavelets here (a backup is restored)
       if (from && ctx.cardOf(from)?.canGive && roleAt(el) === 'add:new') return makeOrRenew(ctx, from); // my Nextcloud onto + = a group (read + drop link)
@@ -1811,6 +1833,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     s.meaning = on ? meaning : 'share';
     panel.hidden = !on;
     if (!on) { sheet_?.close(); sheet_ = null; s.pending = null; s.held = null; if (s.carry) { s.carry = null; s.pulse = null; } swarm.close({ silent: true }); mine.close(); here.close(); } // closed: nothing prepared waits, nobody carried, no swarm read on
+    if (on && !s.note && asksNow()) s.note = t('hello.anew', { label: asksNow().label }); // also after the app was closed in between: who asks – a sharing point that left my list asks nothing (25.12.)
     if (on) { s.appear = true; draw(); look(); lookNow(); sending.wake(); sending.run().catch(() => {}); askBack().then((back) => { if (back.length) { showSources(); if (!panel.hidden) draw(); } }, () => {}); byItself.start(); byItself.refresh().then(() => { if (!panel.hidden) draw(); }, () => {}); loadApps().catch(() => {}); swarm.lookAll().catch(() => {}); lookGiven(); if (ctx.role === 'moon' || ctx.moon) givenCount().catch(() => {}); }
   }
   /** One step back (Android back, → in the accounts): an account → the accounts → closed. → true if it stepped */

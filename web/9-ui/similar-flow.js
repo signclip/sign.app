@@ -37,7 +37,7 @@ import { readContext, chipTexts } from '../1-model/context.js';
 import { takeWords } from '../1-model/context-edit.js';
 import { msOf } from '../1-model/time.js';
 import { BLACK } from './player.js';
-import { knownTakes, searchKnown } from '../8-join/known.js';
+import { knownTakes, searchKnown, handedOn, handedKey } from '../8-join/known.js';
 import { OTHERS } from '../8-join/tide.js';
 import { readHello } from '../8-join/join.js';
 import { work } from './bloom-work.js';
@@ -605,6 +605,7 @@ export function similarFlow(A) {
     const mine = queueOf(e);
     const folders = e?.pieces?.[0]?.pile === 'hello' ? e.pieces[0].candidates ?? [] : [];
     s.cmp = folders.length ? { key, folders, i: 0, from: e.pieces[0].from, mine } : null;
+    if (!s.carried) recordedThere(e, folders[0] ?? null);
     if (s.cmp) { playBelow(mine); return showCandidate(); }
     stopBelow();
     tell();
@@ -616,12 +617,12 @@ export function similarFlow(A) {
   }
   /** What a result plays: a person's pieces one after another, else its take. */
   function queueOf(e) { return e?.pieces ? e.pieces.map((p) => ({ store: p.from, path: p.path })) : e?.at ? [e.at] : []; }
-  /** The account above: its takes from within/, oldest first. */
+  /** The account above: its takes from within/, oldest first – the ones its own hellos name by their bytes (25.12., known.js knownTakes checked): ↑ is decided on them. */
   async function showCandidate() {
     const c = s.cmp;
     if (!c) return;
     const folder = c.folders[c.i];
-    const takes = await knownTakes(c.from, folder).catch(() => []);
+    const takes = await knownTakes(c.from, folder, 'within', { checked: true }).catch(() => []);
     if (s.cmp !== c || c.folders[c.i] !== folder) return; // moved on meanwhile
     s.playing = { key: c.key, queue: takes.map((path) => ({ store: c.from, path })), i: 0 };
     tell();
@@ -634,13 +635,39 @@ export function similarFlow(A) {
     if (!c || c.folders.length < 2) return false;
     c.i = (c.i + (dir === 'left' ? 1 : -1) + c.folders.length) % c.folders.length;
     navigator.vibrate?.(8);
+    recordedThere(s.entries.find((x) => x.key === c.key), c.folders[c.i]);
     showCandidate();
     return true;
   }
-  /** What the view shows about the comparison: the account's name, which of how many. */
+  /**
+   * Were her takes recorded on the device that says hello? (22.12., known.js handedOn) Asked when a hello is opened or carried into the
+   * line, for the account it is held beside (folder). If not, the single view says it, or the window when none is open; ↑ into
+   * an account that exists stays shut then (share-group.js welcome) – also while a wavelet of hers cannot be read (25.12.).
+   * And how her hello stands to what a moon asked (25.12., tide.js againOf): asked itself = it waits for new takes · it brings
+   * the asked words = ↑ lets it in · beside an account and nothing asked yet = ↑ asks first. The single view says which.
+   */
+  function recordedThere(e, folder = null) {
+    const h = e?.pieces?.[0], run = (s.handedRun = (s.handedRun ?? 0) + 1);
+    s.handed = null; s.again = null;
+    if (h?.pile !== 'hello' || !h.group || !h.from) return;
+    handedOn(h.from, h.group, folder).catch(() => 'unread').then((why) => {
+      if (s.handedRun !== run || !why) return;
+      s.handed = why; tell(); A.paint();
+      if (A.st.similar !== 'single') A.say?.(A.t?.(handedKey(why)) ?? '', 6000);
+    });
+    h.stands?.().then((a) => {
+      if (s.handedRun !== run) return;
+      s.again = a?.asked ? { key: 'hello.asked', words: a.asked } : a?.answers ? { key: 'hello.answers', words: a.answers } : folder ? { key: 'hello.toAsk', words: [] } : null;
+      if (!s.again) return;
+      tell(); A.paint();
+      if (A.st.similar !== 'single' && s.again.words.length) A.say?.(againText(), 6000);
+    }, () => {});
+  }
+  const againText = () => (s.again ? A.t?.(s.again.key, { words: s.again.words.join(' · ') }) ?? '' : null);
+  /** What the view shows about the comparison: the account's name, which of how many; whether her takes came from another device; what was asked. */
   function tell() {
     const c = s.cmp;
-    A.data.similarLists = { ...(A.data.similarLists ?? {}), compare: c ? { label: /^@\(([^)]*)\)/.exec(c.folders[c.i])?.[1] ?? '', id: /!\(([^()]*)\)$/.exec(c.folders[c.i])?.[1]?.slice(2, 6) ?? '', i: c.i, n: c.folders.length } : null };
+    A.data.similarLists = { ...(A.data.similarLists ?? {}), compare: c ? { label: /^@\(([^)]*)\)/.exec(c.folders[c.i])?.[1] ?? '', id: /!\(([^()]*)\)$/.exec(c.folders[c.i])?.[1]?.slice(2, 6) ?? '', i: c.i, n: c.folders.length } : null, handed: s.handed ? A.t?.(handedKey(s.handed)) ?? '' : null, asked: againText() };
   }
   const below = () => document.querySelector('#replay');
   /** The new takes in the take window, one after another, round and round (muted: two videos at once). */
@@ -772,6 +799,7 @@ export function similarFlow(A) {
     refresh();
     s.entries = compute(); A.data.entries = s.entries;
     debugNote({ method: 'tide', where: 'search', status: `${her.label} in ${folders.join(' ')} by ${['who', 'device'].filter((b) => !byOff.includes(b)).join(' ')}: ${found.map((c) => `${c.base} ${c.label} (${c.by.join(' ')})`).join(' · ') || 'none'}`, ms: 0 });
+    recordedThere(e, found.find((c) => c.base === 'within')?.folder ?? null);
     if (s.look.length) await pick(s.look[0].key); else { A.dispatch({ type: 'pick', key: null }); A.paint(); }
   }
   /**
@@ -842,7 +870,12 @@ export function similarFlow(A) {
     const into = s.cmp?.key === e.key ? (A.st.similar === 'single' ? { into: s.cmp.folders[s.cmp.i] } : { into: null }) : foundInto(e);
     // ↑ on a hello: the sharing menu opens, join breathes; the account is made when join is tapped there. Only then is
     // she decided (17.11.: the line carried into the window stayed after the account was made).
-    const decided = async (run) => { const r = await run(); done(e); return r; };
+    const decided = async (run) => {
+      const r = await run();
+      if (r?.aside != null) { e.aside = r.aside; for (const p of e.pieces) Object.assign(p, r); } // beside an account that exists the moon asked first (25.12.): she stays in hello, aside, until her new takes come
+      done(e, r?.aside != null);
+      return r;
+    };
     if (dir === 'up' && pile === 'hello' && !e.aside) { A.engine.show(true); A.engine.hold({ pile, up: () => decided(() => at.up(into)), down: null }); A.dispatch({ type: 'share', open: true }); return true; }
     const go = dir === 'up' ? at.up : e.aside ? null : at.down; // set aside already: there is no further down
     if (!go) { navigator.vibrate?.([12, 40, 12]); return false; }
@@ -875,6 +908,7 @@ export function similarFlow(A) {
   }
   /** A person decided: out of the pile looked at – set aside or brought back (stays): where she stands now –, the single view and the window empty again, the rest of the pile anew. */
   function done(e, stays = false) {
+    recordedThere(null);
     if (s.pileLook) { s.look = s.pileLook; s.pileLook = null; } // the search ends with her: the pile's cards again (18.12.)
     s.look = stays ? pileOrder(s.look ?? []) : (s.look ?? []).filter((x) => x !== e);
     if (A.data.compose) A.data.compose = pileRail(A.data.compose.pile);
@@ -913,6 +947,6 @@ export function similarFlow(A) {
     if (!v.paused) a.play().catch((err) => debugNote({ method: 'play', where: e.sound.path, error: String(err?.message ?? err).slice(0, 200), ms: 0 }));
   }
 
-  const close = () => { if (s.carried) return; unasked(); s.look = null; s.pileLook = null; A.data.compose = null; s.playing = null; s.cmp = null; A.data.picked = null; A.notePage?.close(); stopBelow(); tell(); }; // someone lies in the window: her pile stays until she is decided
+  const close = () => { if (s.carried) return; unasked(); recordedThere(null); s.look = null; s.pileLook = null; A.data.compose = null; s.playing = null; s.cmp = null; A.data.picked = null; A.notePage?.close(); stopBelow(); tell(); }; // someone lies in the window: her pile stays until she is decided
   return { fromTap, woher, wakeOf: (path) => (path ? got.get(path)?.thumb ?? null : null), warmMap, toLineMany, chooseWritten, landFor, refresh, plane, seen, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareLagoon, shareElement, saveSearch: (...a) => shareLagoon(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, /** how many of the entries stand apart, the last ones (22.12.) */ get apart() { return apartOf(s.entries ?? [], A.data.compose); }, /** the tide pile of the person the moon decides about now (17.12., bloom.js) – 'aside' = a hello set aside –, or null */ deciding() { const e = s.carried ?? s.entries.find((x) => x.key === A.st.pick), pile = e?.pieces?.[0]?.pile ?? null; return pile === 'hello' && e.aside ? 'aside' : pile; }, get comparing() { return Boolean(s.cmp); } };
 }

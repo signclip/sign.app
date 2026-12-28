@@ -7,18 +7,21 @@
 //            that is not project.json's signer says so in the menu and welcomes nobody (21.11.).
 //            · hello ↓ = aside (22.12., user: „andere Hellos gesondert beiseite“ · „Button nach unten klingt gut“): she stays
 //            in hello, apart from those waiting, ↑ brings her back; quiet holds earlier withins only.
+//            · hello ↑ beside an account that exists (25.12., user: „Entwickler so wie es sein soll“) = the moon asks first: her
+//            hello stands aside, her device takes name sign and gestures anew with the two words this moon drew; ↑ on the
+//            hello that brings them = in (share-group.js welcome, 8-join/tide.js wayIn). The single view says which it is.
 // Depends:   8-join (tide, join, known, rename, provision), share-group.js (welcome, hellosToWelcome)
 // Test:      tests/flow.test.mjs (the way through, without screen), tests/aside.test.mjs, tests/ui.test.mjs
 // Limits:    a pile read AT_ONCE = 6 persons at a time (each ≈ 6 requests), however many; those set aside come after the
 //            others are shown · the piles are looked at when the menu opens and every 20 s while it is open.
 
 import { readHello, withHello } from '../8-join/join.js';
-import { helloTakes, firstPieces, knownFolder } from '../8-join/known.js';
-import { tideView, oneView, tideKey, toWithin, backToHello, setAside, moveAccount, deleteFolder, fromQuiet } from '../8-join/tide.js';
+import { helloTakes, firstPieces } from '../8-join/known.js';
+import { tideView, oneView, tideKey, toWithin, backToHello, setAside, moveAccount, deleteFolder, fromQuiet, againOf } from '../8-join/tide.js';
 import { renames, adoptRename, declineRename } from '../8-join/rename.js';
 import { sharedWithMe, makeFolder, userExists } from '../8-join/provision.js';
 import { setDisplayName, setEnabled, deleteAccount } from '../8-join/accounts.js'; // Nextcloud, the object storage, or both (27.11.)
-import { hellosToWelcome, welcome, choices, trustedHere, signerOfText, movesDue, mirrorDue, quietDue, projectTides } from './share-group.js';
+import { hellosToWelcome, welcome, choices, madeFor, showMoon, trustedHere, signerOfText, signerOf, signersHere, movesDue, mirrorDue, quietDue, projectTides } from './share-group.js';
 import { certificatesIn, pendingSigners, verdict } from '../8-join/signers.js';
 import { deviceKeys } from './device-keys.js';
 import { work } from './bloom-work.js';
@@ -90,6 +93,7 @@ export function tidePart(ctx, { panel, onLookAll }) {
     }
     s.renames = tide ? await renames(tide).catch(() => s.renames ?? []) : []; // a person renamed herself: in the hello pile
     if (tide) { const ok = await trustedHere(ctx, tide).catch(() => true); if (!ok) s.note = t('tide.notSigner'); else if (s.note === t('tide.notSigner')) s.note = ''; } // this moon device is not project.json's signer: said at once, not after a welcome (21.11.)
+    if (tide) showMoon(ctx, tide).catch((err) => debugNote({ method: 'tide', where: 'moon viewKnot', error: String(err?.message ?? err).slice(0, 200), ms: 0 })); // its view knot in join/, before the first hello comes (28.12.)
     if (tide && ctx.tideMade && s.note !== t('tide.notSigner')) s.note = t('tide.made'); // a tide laid by this device (08.12.): hellos come to it once project.json names its links and the app is built anew (17.12.)
     s.signersWaiting = tide ? await waitingSigners(tide).catch(() => s.signersWaiting ?? []) : [];
     if (tide) movesDue(ctx, ctx.project).then(() => quietDue(ctx, ctx.project)).then(() => mirrorDue(ctx, ctx.project)).catch(() => 0); // in the background (28./29.11.): move notes (project.json "accounts"), old locations that asked to go quiet, then the spare tides like the first
@@ -153,7 +157,8 @@ export function tidePart(ctx, { panel, onLookAll }) {
       if (!from) return [];
       const group = x.helloPath ?? x.folder;
       const aside = (on) => setAside(from, x.helloPath, on).then((helloPath) => { Object.assign(x, { helloPath, aside: on }); return { aside: on, group: helloPath }; }); // she stays in hello: her card is told where she stands now (similar-flow.js decide)
-      const steps = name === 'hello' ? { up: (pick = {}) => (x.aside ? aside(false) : welcome(ctx, x, pick)), down: () => (x.aside ? Promise.resolve(null) : aside(true)) } // ↑ with the single view's choice (16.11.) · ↓ never to quiet (20.12., user: „Von hello zu quiet soll nicht“): aside, in hello (22.12.)
+      const asked = (r) => { if (r?.aside != null) Object.assign(x, { helloPath: r.group, aside: r.aside }); return r; }; // ↑ beside an account that exists (25.12.): the moon asked first, she stands aside until her new takes come
+      const steps = name === 'hello' ? { up: (pick = {}) => (x.aside ? aside(false) : welcome(ctx, x, pick).then(asked)), down: () => (x.aside ? Promise.resolve(null) : aside(true)) } // ↑ with the single view's choice (16.11.) · ↓ never to quiet (20.12., user: „Von hello zu quiet soll nicht“): aside, in hello (22.12.)
         : name === 'join' ? { up: () => toWithin(from, x.helloPath, { into: choices.get(x.helloPath), onStep: (k, of) => work.step('pile:within', 'welcome', k, of) }), down: () => takeBack(from, x) } // her wavelets into her folder: within fills as they move (17.12.)
         : name === 'within' ? { down: () => moveAccount(from, x.folder, 'within', 'quiet').then(() => setEnabled(ctx.moon, userOfFolder(x.folder), false, only(from)).catch(() => {})) }
         : { up: async () => { // quiet ↑ (20.12., user: „Quiet zu Join entspricht quasi zu within“): an account = within again; none (she went quiet from hello) = welcomed now – account and answer, she lands in join
@@ -174,7 +179,8 @@ export function tidePart(ctx, { panel, onLookAll }) {
       const wrap = (f) => f && ((...a) => f(...a).then((r) => (r === 'wait' ? r : r?.aside != null ? (again().catch(() => {}), r) : again().then(() => r)))); // aside: one move, her card goes at once, the tide is looked at behind it
       const seen = x.helloPath ? await helloTakes(still(from), x).catch(() => ({ takes: [], folder: null })) : null; // known: by her person ID first, else by name
       const takes = seen ? seen.takes : [...(await firstPieces(still(from), x.folder, name).catch(() => new Map())).values()].map((path) => ({ path })); // in its own folder (22.12.: quiet was looked for in within/, so its pile never opened)
-      return takes.map((t) => ({ ...t, from, group, tideKey: tideKey(x), pile: name, name: x.name ?? null, aside: Boolean(x.aside), known: seen?.folder ?? null, candidates: seen?.candidates ?? [], up: wrap(steps.up), down: wrap(steps.down) })); // known: the account folder in within/ to compare with; candidates: ← → in the single view
+      const stands = x.helloPath && (name === 'hello' || name === 'join') ? () => signersHere(ctx, from).then((signers) => againOf(from, x.helloPath, signers)) : null; // how her hello stands to what a moon asked (25.12.): read when she is looked at (similar-flow.js)
+      return takes.map((t) => ({ ...t, from, group, tideKey: tideKey(x), pile: name, name: x.name ?? null, aside: Boolean(x.aside), known: seen?.folder ?? null, candidates: seen?.candidates ?? [], stands, up: wrap(steps.up), down: wrap(steps.down) })); // known: the account folder in within/ to compare with; candidates: ← → in the single view
     };
     const look = async (list) => {
       const items = (await inTurn(list, cards)).flat();
@@ -191,11 +197,16 @@ export function tidePart(ctx, { panel, onLookAll }) {
     if (ctx.tideMade) return say(t('tide.made'));
     return say(ctx.moon && !moonStore() ? t('menu.noTide') : '');
   }
-  /** join ↓ (15.11.): not taken yet → the account made for this hello goes (a known person's account stays), her hello lies aside, her device says hello anew. */
+  /**
+   * join ↓ (15.11.): not taken yet → the account this moon device made for this hello goes, her hello lies aside, her device is
+   * asked for new takes with two words drawn here (25.12.). An account made for anyone else stays: a known person's, one at rest
+   * in quiet/, one made for her other device (share-group.js madeFor).
+   */
   async function takeBack(store, x) {
+    if (!(await trustedHere(ctx, store).catch(() => true))) throw new Error(t('tide.notSigner')); // her device follows a signer's question only (25.12.): said before anything moves
     const { person } = readHello(dec.decode(await store.read(x.helloPath)));
-    if (ctx.moon && !(await knownFolder(store, person.label, person.id))) await deleteAccount(ctx.moon, person.id.toLowerCase(), only(store)).catch(() => {}); // gone already = fine
-    return backToHello(store, x.helloPath);
+    if (ctx.moon && madeFor.has(x.helloPath)) { await deleteAccount(ctx.moon, person.id.toLowerCase(), only(store)).catch(() => {}); madeFor.drop(x.helloPath); } // gone already = fine
+    return backToHello(store, x.helloPath, { signer: await signerOf(ctx) }); // 8-join/tide.js askAgain
   }
   /**
    * Before an account is deleted (15.11.): Backup = its Sign/ copied whole into atlas backup/<account>/ (kept for the

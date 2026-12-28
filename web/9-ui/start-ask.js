@@ -6,6 +6,8 @@
 //            dashed + (tap = a new person on this device, the onboarding from its first step: name, name sign, password
 //            gestures, hello – a new account at the moon's yes). The persons before stay on the device and in the menu;
 //            nothing is deleted. Asked once per opening of the page (sessionStorage), the same tab asks again after it closes.
+//            A private tab keeps nothing: Safari refuses its storage there, the start broke off and the page stayed empty –
+//            now one line says so (28.12., keepsHere, sayAtStart).
 // Depends:   persons.js (signPersons: persons · current · switchTo · add), the browser's sessionStorage
 // Test:      tests/ui.test.mjs
 // Limits:    ≤ 12 persons per device (persons.js MAX): with 12, the + shakes and the app goes on as before.
@@ -21,6 +23,17 @@ export function shouldAsk({ native = false, asked = false, persons = [] } = {}) 
 export function startChoices(persons = [], current = null) {
   const list = [...persons].sort((a, b) => (b.id === current) - (a.id === current));
   return [...list.map((p) => ({ id: p.id, label: String(p.label ?? '').trim(), current: p.id === current })), { add: true }];
+}
+
+/** Does this tab keep what the app lays down? → true · false (a private tab, a page without https) */
+export const keepsHere = async (storage = globalThis.navigator?.storage) => { try { await storage.getDirectory(); return true; } catch { return false; } };
+/** One line in the middle of the empty page. */
+export function sayAtStart(text, doc = globalThis.document) {
+  const el = doc.createElement('div');
+  el.id = 'start-ask';
+  el.innerHTML = `<p class="start-line" role="status">${esc(text)}</p>`;
+  doc.body.appendChild(el);
+  return el;
 }
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

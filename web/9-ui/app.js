@@ -23,7 +23,7 @@ import { tablesOf, fillSource, inTables, followFolders } from '../3-index/tables
 import { openDevice } from '../3-index/sqlite.js';
 import { mergedOf } from '../3-index/merged.js';
 import { newPerson, newSource } from '../1-model/ids.js';
-import { drawWords } from '../1-model/words.js';
+import { drawWords, WORDS } from '../1-model/words.js';
 import { normalize } from './settings.js';
 import { deviceKeys } from './device-keys.js';
 import { keychain } from './keychain.js';
@@ -81,7 +81,7 @@ import { heardOf } from './heard.js';
 import { computedOf } from './computed.js';
 import { likenessOf } from './likeness-flow.js';
 import { mountSharing } from './sharing-engine.js';
-import { PASSWORD_PARTS } from '../8-join/flow.js';
+import { PASSWORD_PARTS, helloTakesOf } from '../8-join/flow.js';
 import { hintSvg, firstHint } from './hint.js';
 import { directPart, DEFAULT_ICE } from './direct.js';
 import { nearPart } from './near.js';
@@ -258,10 +258,10 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   const lines = read('sign.lines', null);
   if (lines?.length) st = { ...st, lines, at: lines.at(-1).takes.length };
   st = { ...st, context: pocket.get('sign.series') ?? '', sticky: pocket.get('sign.sticky') ?? '' };
-  const words = read('sign.words', null) ?? drawWords(PASSWORD_PARTS.length - 1);
+  const words = read('sign.words', null) ?? drawWords(PASSWORD_PARTS.length - 1); // the two drawn words, and one's own once its take is kept (22.12.: the hello to a further sharing point goes days later)
   keep('sign.words', words);
   const nameSign = Boolean(pocket.get('sign.nameSign')), gestures = read('sign.passwords', []).length;
-  st = { ...st, onboard: { ...st.onboard, on: settings.onboarding && (!nameSign || gestures < PASSWORD_PARTS.length), name: person.label, nameSign, gestures, words } };
+  st = { ...st, onboard: { ...st.onboard, on: settings.onboarding && (!nameSign || gestures < PASSWORD_PARTS.length), name: person.label, nameSign, gestures, words: words.slice(0, PASSWORD_PARTS.length - 1), asked: read('sign.points', []).some((p) => p.wanted) } }; // asked: a hello was tapped and waits for what is still to take (sharing-engine.js register), also after the app was closed in between
   if (st.onboard.on) st = { ...st, context: onboardingSeries({ ...st.onboard, own: '' }) };
   A.st = st;
   /**
@@ -425,24 +425,33 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
   // ---------- onboarding: the app teaches itself (onboarding-steps.js) ----------
   A.onboardTook = async (paths) => {
     const o = A.st.onboard;
-    if (!o.on) return;
+    if (!o.on) { if (o.waits) A.dispatch({ type: 'onboard', patch: { waits: false } }); return; } // on with takes of my own: nothing points at the hello any more
     const visual = paths.find((p) => /\.v\.(mp4|webm|png)$/.test(p)) ?? paths.find((p) => p.endsWith('.x.sign')) ?? paths[0];
     if (!o.nameSign) { keep('sign.nameSign', visual); A.dispatch({ type: 'onboard', patch: { nameSign: true } }); }
     else {
       const list = [...read('sign.passwords', []), visual].slice(-PASSWORD_PARTS.length);
       keep('sign.passwords', list);
+      if (list.length >= PASSWORD_PARTS.length) keep('sign.words', [...o.words, ...(o.own ? [o.own] : [])]);
       A.dispatch({ type: 'onboard', patch: { gestures: list.length } });
       if (list.length >= PASSWORD_PARTS.length) A.engine?.joinProject().catch(() => {});
     }
     syncOnboardSeries();
   };
+  const OUT = ['hello', 'ready', 'join', 'join-own', 'within']; // my hello to the sharing point the app came with is out, or I am in
   function syncOnboardSeries() {
     const o = A.st.onboard;
     if (!o.on) return;
+    if (o.nameSign && o.gestures >= PASSWORD_PARTS.length) { // everything is taken (22.12.): the row is mine again, with a moon or without one; waits = the hello did not go yet
+      A.dispatch({ type: 'onboard', patch: { on: false, waits: true } }); keep('sign.series', ''); A.dispatch({ type: 'context', text: '' });
+      return;
+    }
+    if (!o.asked && OUT.includes(A.data.tide)) { // begun by itself at the start, and my hello is out or I am in already: nothing of it is needed. One begun by a tap stays: a further sharing point needs it, wherever else I am in (22.12.)
+      A.dispatch({ type: 'onboard', patch: { on: false } }); keep('sign.series', ''); A.dispatch({ type: 'context', text: '' });
+      return;
+    }
     A.dispatch({ type: 'context', text: onboardingSeries({ ...o, own: o.own ?? '' }) });
-    const h = hintOf({ ...o, takeNow: A.st.rec !== 'idle', shareOpen: A.st.share, join: A.data.sharing?.tide?.look });
+    const h = hintOf({ ...o, takeNow: A.st.rec !== 'idle', shareOpen: A.st.share });
     if (h.similar && A.st.similar === 'closed') { A.dispatch({ type: 'similar', level: 'many' }); if (!A.data.entries?.length) A.dispatch({ type: 'similar', level: 'closed' }); } // to learn the sign, if Similar knows it
-    if (h.step === 'done') { A.dispatch({ type: 'onboard', patch: { on: false } }); keep('sign.series', ''); A.dispatch({ type: 'context', text: '' }); }
   }
   A.syncOnboard = syncOnboardSeries;
   /**
@@ -451,12 +460,22 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
    * gesture is still to take – the sharing menu shuts, the series stands in the context (the name, then the name with the
    * gestures; what is taken already is not asked again), the next thing pulses. After the last take the hello goes there by
    * itself (onboardTook → joinProject). → true when it began
+   * anew (22.12.): a moon asked for new takes (join ↓, or ↑ beside an account that exists) – name sign and gestures are taken
+   * again; the takes before stay in my library. words (25.12., user: „Entwickler so wie es sein soll“): the two that moon drew
+   * (its again-note, waveletmarked) stand in the row instead of two drawn here – takes made before its question cannot show
+   * them. A question begun already goes on where it stands.
    */
-  A.startRegistration = () => {
+  A.startRegistration = ({ anew = false, words: asked = null } = {}) => {
+    const two = PASSWORD_PARTS.length - 1, before = read('sign.words', []);
+    if (anew && !(asked?.length === two && asked.every((w, i) => w === before[i]))) {
+      pocket.remove('sign.nameSign'); keep('sign.passwords', []);
+      keep('sign.words', asked?.length === two ? [...asked] : drawWords(two, WORDS.filter((w) => !before.includes(w))));
+      A.dispatch({ type: 'onboard', patch: { words: read('sign.words', []), own: '', ownTyped: false } });
+    }
     const nameSign = Boolean(pocket.get('sign.nameSign')), gestures = Math.min(read('sign.passwords', []).length, PASSWORD_PARTS.length);
     if (nameSign && gestures >= PASSWORD_PARTS.length) return false; // everything is taken: the hello itself goes (sharing-engine.js)
     const name = A.person.label || A.st.onboard.name || '';
-    A.dispatch({ type: 'onboard', patch: { on: true, name, nameSign, gestures, dropped: Boolean(name) || A.st.onboard.dropped } });
+    A.dispatch({ type: 'onboard', patch: { on: true, waits: false, asked: true, name, nameSign, gestures, dropped: Boolean(name) || A.st.onboard.dropped } });
     if (A.st.share) A.engine?.show(false);
     syncOnboardSeries();
     A.paint();
@@ -492,20 +511,16 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
       return null;
     },
     words: () => (A.st.onboard.on ? [] : nowWords(A.st.context, A.st.sticky).map((w) => w.text)), // the onboarding's own words ("Name", the drawn ones) find nobody
-    onTide: (state) => { A.data.tide = state; A.paint(); },
+    onTide: (state) => { A.data.tide = state; if (OUT.includes(state) && !A.st.onboard.asked) A.syncOnboard(); A.paint(); },
     onRole: () => { if (A.st.onboard.on) { A.dispatch({ type: 'onboard', patch: { on: false } }); A.dispatch({ type: 'context', text: '' }); keep('sign.series', ''); } }, // Moon, Atlas, Groups: their login is their account, no steps
     index: () => A.index,
     direct: () => A.direct, // a direct connection from a bubble (30.11., direct.js)
     near: () => A.near, // who is found nearby (30.11., near.js): the card of who is here, and in a group the way without a net
     context: () => A.st.context, // the row as written: someones and groups made from it in my contacts (30.11.)
     nameSign: async () => { const p = pocket.get('sign.nameSign'); return p ? store.read(p).catch(() => null) : null; },
-    helloTakes: async ({ tide = false } = {}) => {
-      const name = pocket.get('sign.nameSign'), list = read('sign.passwords', []);
-      return [...(name ? [{ from: store, visual: name, part: 'name sign', words: ['hello'] }] : []),
-        ...(tide ? list.slice(0, PASSWORD_PARTS.length).map((visual, i) => ({ from: store, visual, part: PASSWORD_PARTS[i], words: [words[i] ?? A.st.onboard.own ?? ''].filter(Boolean) })) : [])];
-    },
+    helloTakes: async ({ tide = false } = {}) => helloTakesOf({ nameSign: pocket.get('sign.nameSign'), passwords: read('sign.passwords', []), words: read('sign.words', []) }, { to: tide ? 'moon' : 'group', name: person.label }).map((x) => ({ from: store, ...x })), // what a hello carries, as far as it is taken: the same to every moon (22.12.)
     onHello: () => A.syncOnboard(),
-    onRegister: () => A.startRegistration(), // a tide's hello tapped before everything for it is taken (18.12.): the series begins
+    onRegister: (_label, how) => A.startRegistration(how), // a tide's hello tapped before everything for it is taken (18.12.): the series begins; how.anew: its moon asked for new recordings (22.12.)
     onLook: () => {}, onLookAll: (items) => { A.engine.show(false); return A.similar.lookAt(items); },
     wakeOf: (path) => A.similar?.wakeOf?.(path) ?? null, // a pile's card flies with her wake (tide-motion.js, 10.12.)
   }).catch((err) => { console.warn('sharing', err); return null; });
@@ -785,8 +800,8 @@ export async function start({ locales, lang = navigator.language.slice(0, 2) }) 
     A.notePage?.paint(L); // the note of the result shown single lies where its window is (note-view.js, 05.12.)
     $('#note').textContent = A.data.note ?? '';
     const o = st.onboard;
-    let h = o.on ? hintOf({ ...o, takeNow: st.rec !== 'idle', shareOpen: st.share, join: A.data.sharing?.tide?.look }) : null;
-    if (A.data.tide === 'ready' && !st.share) h = { step: 'join', role: 'button', gesture: 'swipe-up' }; // the moon answered (17.11.): the button shows the way to join
+    let h = o.on || (o.waits && A.data.tide === 'tide') ? hintOf({ ...o, takeNow: st.rec !== 'idle', shareOpen: st.share }) : null; // waits: all is taken, the hello is still to go
+    if ((A.data.tide === 'ready' || (A.data.tide === 'again' && !o.on)) && !st.share) h = { step: 'join', role: 'button', gesture: 'swipe-up' }; // the moon answered (17.11.), or asks for new recordings (22.12.): the button shows the way there
     if (st.share && h && h.role !== 'hello') h = null; // the menu is open: nothing of the take pulses through it
     if (st.typing && h?.role === 'context') h = null; // writing already (30.11.): the green chip with its caret says where, the point no longer covers it
     if (!o.on) { // after the onboarding (30.11.): each further way once, until it was done

@@ -533,6 +533,8 @@ video::-webkit-media-controls { display: none !important; }
   animation: breathe 1.4s ease-in-out infinite; }
 #sharing-html .confirm-ok.none { opacity: .35; animation: none; }
 .single .who { position: absolute; left: 8px; right: 8px; top: 8px; display: flex; align-items: center; gap: 6px; font: 600 13px Inter, system-ui, sans-serif; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6); pointer-events: none; z-index: 2; }
+.single .who:has(em) { flex-wrap: wrap; } .single .who em { flex-basis: 100%; font: 500 12px/1.3 Inter, system-ui, sans-serif; color: var(--ink); background: var(--c-later); border-radius: 10px; padding: 5px 9px; text-shadow: none; } /* these takes were not recorded on the device that says hello (22.12.) */
+.single .who em.asked { background: var(--c-next); } /* what the moon asked this device for, or that ↑ asks first (25.12.) */
 .single .who small { font-weight: 400; opacity: .8; } .single .who i { margin-left: auto; font-style: normal; letter-spacing: 3px; font-size: 10px; }
 /* the timeline in the spread button (17.11.) */
 .button.wide { fill: var(--rest); } .button.wide-edge { fill: none; stroke: var(--rc-stroke); stroke-width: 3; }
@@ -671,6 +673,7 @@ body.rail-shuts .rail { opacity: .45; transition: opacity .12s; } /* squeezed be
 #start-ask .start-c.add { border: 2px dashed var(--mint-b); background: var(--mint); color: var(--mint-ink); }
 #start-ask .start-c.add .sa-plus { font-size: 40px; font-weight: 300; line-height: 1; }
 #start-ask .start-c.shake { animation: shake .4s; }
+#start-ask .start-line { max-width: min(420px, 82vw); margin: 0; text-align: center; font: 500 17px/1.45 Inter, system-ui, sans-serif; color: var(--ink); } /* a private tab: one line (28.12.) */
 
 /* the log over the menu (19.12., sharing-engine.js showLog): the note tapped; selectable text, tapped beside = gone */
 #log-view { position: fixed; inset: 0; z-index: 30; touch-action: auto; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--bg) 70%, transparent); }

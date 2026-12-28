@@ -48,7 +48,7 @@ export async function renames(store) {
       if (!r || !(await checkWitness(r.device.key, text))) continue;
       const at = inside.find((p) => p.toLowerCase().includes(`!(${r.account})/`));
       const folder = at?.split('/')[1];
-      if (!folder || !(await devicesOf(store, r.account)).some((x) => x.device.id === r.device.id)) continue; // a device of that account, nobody else
+      if (!folder || !(await devicesOf(store, r.account)).some((x) => x.device.id === r.device.id && x.device.key === r.device.key)) continue; // a device of that account, nobody else – by its mark knot (25.12.: its q_ alone was enough, and a q_ stands in every take it shared)
       out.push({ path, ...r, folder });
     } catch { /* not a rename */ }
   }

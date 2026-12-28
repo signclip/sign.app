@@ -5,16 +5,26 @@
 //            took it, then groupUpkeep moves it after, 15.11.) · join ↓ = back: her hello lies aside, an again-note
 //            (join u_ again) asks the device to say hello anew · within ↓ = quiet · quiet ↑ = within again.
 //            Nothing is deleted, every move changes the state word.
+//            The moon asks (25.12., user: „Entwickler so wie es sein soll“): an again-note names the hello it is about and two
+//            words this moon drew, waveletmarked by a signer of the tide – `((again) (u_…) (Berg) (Weg))`. Her device takes
+//            name sign and gestures anew with exactly these words; takes made before the question cannot show them. Into an
+//            account that exists a device comes only so (wayIn): ↑ on a hello beside one asks first, ↑ on the hello that
+//            brings the words lets it in. A recording can be copied, a question that comes after it cannot be answered by it.
 //
-// Depends:   1-model (wavelet-name, ids), state.js, join.js, known.js
-// Test:      tests/join.test.mjs
-// Limits:    one list of the tide per look; an account folder by ID or by the moon's choice in the Doppel (16.11.).
+// Depends:   1-model (wavelet, wavelet-name, ids, crypto, words), state.js, join.js, known.js
+// Test:      tests/join.test.mjs, tests/aside.test.mjs, tests/again.test.mjs
+// Limits:    one list of the tide per look; an account folder by ID or by the moon's choice in the Doppel (16.11.) ·
+//            a question = 2 words out of 296 (1-model/words.js WORDS), none of them a word the tide holds of her already:
+//            87,320 pairs in their order at most · the eye still decides whether she shows them, and whether it is she.
 
-import { buildName, readName, timeLabel } from '../1-model/wavelet-name.js';
-import { newPerson } from '../1-model/ids.js';
-import { withState, nameOf, accountFolder, isAside, markAside, renamed } from './state.js';
+import { buildName, readName, timeLabel, ownName } from '../1-model/wavelet-name.js';
+import { readWavelet, headLine, waveletText } from '../1-model/wavelet.js';
+import { newId, writeId, uOf } from '../1-model/ids.js';
+import { signed, checkWitness } from '../1-model/crypto.js';
+import { drawWords, WORDS } from '../1-model/words.js';
+import { withState, nameOf, accountFolder, isAside, markAside, renamed, STATES } from './state.js';
 import { answerFor, answered, readHello, withHello, hellosOf, triesOf, takesOnlyOf, inside } from './join.js';
-import { knownFolder } from './known.js';
+import { knownFolder, accountOf } from './known.js';
 
 const dec = new TextDecoder(), enc = new TextEncoder();
 /**
@@ -92,18 +102,123 @@ export async function setAside(store, helloPath, on = true) {
   return to;
 }
 
-/**
- * join ↓: her answer is taken back, her hello lies in hello/ again, aside (22.12.; before, it went to quiet/ though she was never
- * within), and the again-note in join/ tells the device to say hello anew (new takes): that one waits. The answer stays as a
- * record in quiet/ itself, in no account folder. → the note's path
- */
-export async function backToHello(store, helloPath, { now = Date.now() } = {}) {
-  for (const p of await notesOf(store, [helloPath])) await store.move(p, `quiet/${nameOf(p)}`); // first: from here on nobody comes in with it
-  await setAside(store, helloPath);
-  const note = buildName({ words: ['join', readName(nameOf(helloPath)).u, 'again'], time: timeLabel(now), u: `u_${newPerson().slice(2)}`, kind: 'chain', ext: 'sign' }); // a u_ of its own: the spares know every wavelet by it (mirror.js)
-  await store.write(`join/${note}`, enc.encode(`:chain't(${timeLabel(now)})\n((again))\n`));
-  return `join/${note}`;
+/** How many words the moon asks for, and what one is: letters as they stand in a context, no space, no bracket, ≤ 40. */
+export const ASKED = 2;
+const WORD = /^[^\s()]{1,40}$/u, AGAIN = /^\(\(again\) \((u_[0-9A-Z]+)\) \(([^()\s]+)\) \(([^()\s]+)\)\)/;
+const nfc = (w) => String(w ?? '').normalize('NFC');
+/** The words the tide holds of her: in the names of what lies in hello/ under her name and in her account folders (by her n_). What the moon asks for is none of them. */
+async function wordsHeld(store, helloPath) {
+  const { person } = readHello(dec.decode(await store.read(helloPath))), mark = `!(${String(person.id).toLowerCase()})`;
+  const hers = (await store.list()).map((f) => f.path).filter((p) => (p.startsWith('hello/') ? readName(ownName(nameOf(p)).name)?.person === person.label : /^(within|quiet)\//.test(p) && (p.split('/')[1] ?? '').toLowerCase().endsWith(mark)));
+  return new Set(hers.flatMap((p) => readName(ownName(nameOf(p)).name)?.words ?? []).map(nfc));
 }
+/**
+ * The moon asks for new takes (25.12.): her hello lies in hello/, aside; what answered it before goes to quiet/ as a record, in
+ * no account folder (22.12.: before, it went to an account folder though she was never within); the again-note in join/ tells
+ * her device to say hello anew, with name sign and gestures taken for the two words it names. The note is waveletmarked by the
+ * signer and names the hello inside, as a quiet note does: laid under another's name, or written by whoever only reaches the
+ * storage, it says nothing to a device.
+ * signer: { device, person, markKnot } of this tide · words: the two asked for – none given: drawn here, none of them a word
+ * the tide holds of her. → { note (its path), hello (the hello's path now), words }
+ */
+export async function askAgain(store, helloPath, { signer = null, words = null, now = Date.now() } = {}) {
+  if (!signer?.markKnot || !signer.device || !signer.person?.id) throw new Error('again: only a signer of the tide asks');
+  const held = words ? null : await wordsHeld(store, helloPath), asks = (words ?? drawWords(ASKED, WORDS.filter((w) => !held.has(nfc(w))))).map(nfc);
+  if (asks.length !== ASKED || asks[0] === asks[1] || !asks.every((w) => WORD.test(w))) throw new Error(`again: ${ASKED} words, each one word`);
+  for (const p of await notesOf(store, [helloPath])) await store.move(p, `quiet/${nameOf(p)}`); // first: from here on nobody comes in with it
+  const hello = await setAside(store, helloPath), u = readName(nameOf(helloPath)).u, at = timeLabel(now), id = newId({ q: signer.device, n: signer.person.id, now });
+  const text = await signed(signer.markKnot, waveletText(headLine('chain', { '!': writeId(id), '@': signer.person.label, "'t": at }), [], [`((again) (${u}) ${asks.map((w) => `(${w})`).join(' ')})'t(${at})`]));
+  const note = `join/${buildName({ words: ['join', u, 'again'], time: at, u: uOf(id), kind: 'chain', ext: 'sign' })}`; // a u_ of its own: the spares know every wavelet by it (mirror.js)
+  await store.write(note, enc.encode(text));
+  return { note, hello, words: asks };
+}
+/** join ↓: her answer is taken back, her hello lies aside, her device is asked for new takes (askAgain). → the note's path */
+export const backToHello = async (store, helloPath, how = {}) => (await askAgain(store, helloPath, how)).note;
+
+/**
+ * What an again-note asks – read by the device it is meant for and by the moon who looks at the hello that answers it. It
+ * counts when a signer of this tide waveletmarked it (signers: { q_: z_ }) and it says inside whose hello it is about and two
+ * words. → { u, words: [2], by (q_), at (its time) } · null = it says nothing here. A note that cannot be fetched throws.
+ */
+export async function readAgain(store, path, signers) {
+  const text = dec.decode(await store.read(path));
+  try {
+    const f = readWavelet(text), by = f.head.id?.q, m = AGAIN.exec(f.rows[0]?.text ?? '');
+    if (!m || !by || !signers?.[by] || !(await checkWitness(signers[by], text))) return null;
+    const words = [m[2], m[3]].map(nfc);
+    return words[0] !== words[1] && words.every((w) => WORD.test(w)) ? { u: m[1], words, by, at: f.head["'t"] ?? '' } : null;
+  } catch { return null; }
+}
+/** Device: is my moon asking me for new takes? notePath: what answerFor found for my hello. → { words } · null = this note is none of a signer's, or about another hello: I wait on. */
+export async function askedOf(store, notePath, helloPath, signers) {
+  if (!isAgain(notePath)) return null;
+  const a = await readAgain(store, notePath, signers);
+  return a && a.u === readName(nameOf(helloPath))?.u ? { words: a.words } : null;
+}
+
+const hellosName = (p) => p.endsWith('.chain.sign') && /^\((hello|within|quiet) /.test(nameOf(p));
+/** What a take of a hello says and which piece it is, from its name: { part, word } – the state word in front left out. */
+const pieceOf = (p) => { const n = readName(ownName(nameOf(p)).name), words = (n?.words ?? []).filter((w, i) => !(i === 0 && STATES.includes(w))); return n && /^(mp4|png|webm)$/.test(n.ext ?? '') ? { part: n.part ?? '', word: nfc(words.join(' ')) } : null; };
+/**
+ * Moon: how this hello stands to what was asked (25.12.).
+ *   asked    a signer asked this very hello for new takes: it lies aside and waits for the one that answers → the two words
+ *   answers  it brings what was asked: the newest question to this device – the same q_, the same mark knot, the same n_, its
+ *            earlier hello waveletmarked by that knot – names the words its two gestures carry, in their order → the two words
+ * Both null = nobody asked. The eye still decides whether the gestures show these words, and whether it is she.
+ * Limits: one listing of the tide · every again-note read once (≈ 0.4 KB each), the asked hellos of this device once each.
+ */
+export async function againOf(store, helloPath, signers) {
+  const text = dec.decode(await store.read(helloPath)), me = readHello(text), u = readName(nameOf(helloPath))?.u;
+  const all = (await store.list()).map((f) => f.path), notes = [];
+  for (const p of all.filter((x) => x.endsWith('.chain.sign') && isAgain(x))) { const a = await readAgain(store, p, signers).catch(() => null); if (a) notes.push(a); }
+  const mine = notes.filter((a) => a.u === u).sort((a, b) => b.at.localeCompare(a.at))[0];
+  if (mine) return { asked: mine.words, answers: null };
+  if (!(await checkWitness(me.device.key, text).catch(() => false))) return { asked: null, answers: null };
+  const before = [];
+  for (const a of notes) {
+    const path = all.find((x) => x !== helloPath && hellosName(x) && readName(ownName(nameOf(x)).name)?.u === a.u);
+    if (!path) continue;
+    try {
+      const t = dec.decode(await store.read(path)), h = readHello(t);
+      if (h.device.id === me.device.id && h.device.key === me.device.key && h.person.id === me.person.id && await checkWitness(h.device.key, t)) before.push(a);
+    } catch { /* no hello, or gone meanwhile */ }
+  }
+  const newest = before.sort((a, b) => b.at.localeCompare(a.at))[0];
+  if (!newest) return { asked: null, answers: null };
+  const takes = (await withHello(store, helloPath)).map(pieceOf).filter(Boolean), said = (part) => [...new Set(takes.filter((x) => x.part === part).map((x) => x.word))]; // a copy the Nextcloud's drop made says the same word once
+  const one = said('password gesture 1'), two = said('password gesture 2');
+  const brings = one.length === 1 && two.length === 1 && one[0] === newest.words[0] && two[0] === newest.words[1];
+  return { asked: null, answers: brings ? newest.words : null };
+}
+/** Moon: the words this hello brings as asked, or null (againOf). */
+export const answersAgain = async (store, helloPath, signers) => (await againOf(store, helloPath, signers)).answers;
+
+/** Is an account being made under her n_ already – another hello of hers answered and waiting in join? Then this one stands beside an account too. */
+async function answeredBeside(store, helloPath, person) {
+  const join = (await store.list('join/')).map((f) => f.path);
+  return (await hellosOf(store, person.id)).some((x) => x.path !== helloPath && answered(join, x.path));
+}
+/**
+ * How a hello comes in when the moon says ↑ (25.12., user: „Entwickler so wie es sein soll“):
+ *   new   nobody is known under her n_ and nobody is being welcomed under it: an account of her own
+ *   ask   it stands beside an account that exists and brings nothing that was asked: the moon asks first (askAgain)
+ *   in    it brings the words this moon asked its device for: into that account
+ * Beside an account = the one the moon confirmed above (into), else the one her n_ names – in within/, or at rest in quiet/ –,
+ * else one being made for her n_ right now (another hello of hers stands in join). Every device comes into an account that exists by this way, also one that was
+ * in before: the question costs her four takes and the moon one ↑, and there is one way to look at.
+ * into: the moon's choice in the single view (undefined = none, null = a new account) · signers: { q_: z_ } of this tide
+ * → { way, known (the folder ↑ means, as before: null = hers by her n_), folder (the account's; '' = being made; null = none), words }
+ */
+export async function wayIn(store, helloPath, { into = undefined, signers = {} } = {}) {
+  const { person } = readHello(dec.decode(await store.read(helloPath)));
+  const known = into !== undefined ? into : await knownFolder(store, person.label, person.id);
+  // looked at under her n_ as well, in within/ and in quiet/: a new account with her n_ is her account, and one at rest is one too
+  const folder = known ?? await accountOf(store, person.id) ?? ((await answeredBeside(store, helloPath, person)) ? '' : null);
+  if (folder == null) return { way: 'new', known, folder: null, words: null };
+  const words = await answersAgain(store, helloPath, signers);
+  return { way: words ? 'in' : 'ask', known, folder, words };
+}
+
 /**
  * quiet ↑ for someone who never had an account (20.12., user: „Quiet zu Join entspricht quasi zu within“): her hello and its
  * takes back into hello/, as they came – the hello named hello again, a take without other words the name sign "(hello)",
