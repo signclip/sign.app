@@ -15,10 +15,16 @@
 //                             answer too (kept in case the device app password fails), to within/@(name)!(n_…)/
 //              5 quiet        the whole account folder moves to quiet/, nothing is deleted
 //            New device: steps 1–3 only (no consent; it joins an account that exists).
+//            What lies in hello/ is laid there by whoever holds the drop link (25.12., user: „Entwickler so wie es sein soll“).
+//            So nothing there is believed by its name or by what it says of itself:
+//              a marker counts by the mark knot of a hello the moon let in (joinMarkers) – before, a ((join)) as it lay
+//              moved its hello into her account folder, and from there that device counted as hers (devicesOf);
+//              a take is a hello's by its bytes: the hello names each chain with its hash, the chain each strand (brought).
 // Depends:   1-model (wavelet, ids, hash, crypto, wavelet-name), 2-storage (once, layout, sharing-line)
-// Test:      tests/join.test.mjs, tests/aside.test.mjs
+// Test:      tests/join.test.mjs, tests/aside.test.mjs, tests/drop-link.test.mjs
 // Limits:    request ≈ 0.5 KB, answer ≈ 0.5 KB + 100 B per sharing point; one advance = one move per wavelet of hers (a hello
-//            with 4 takes ≈ 15).
+//            with 4 takes ≈ 15) · whoever may write join/ or within/ – the moon's account, the administrators of its
+//            storage – is believed: an answer there is the moon's ↑.
 
 import { readWavelet, headLine, defLine, waveletText } from '../1-model/wavelet.js';
 import { newId, writeId, uOf } from '../1-model/ids.js';
@@ -87,6 +93,49 @@ export async function withHello(store, helloPath) {
   }
   return here.filter((p) => p !== helloPath && us.has(readName(ownName(nameOf(p)).name)?.u)).sort((a, b) => rank(a) - rank(b) || kindRank(a) - kindRank(b) || a.localeCompare(b));
 }
+/**
+ * What a hello brings, by its bytes (25.12.): the hello names each take's chain with its hash, each chain names its strands
+ * with theirs – a wavelet counts when its bytes are the ones named, under its own name or as a copy the drop made of it.
+ * withHello() goes by the u_ in the names alone: right for moving and removing everything that came along, too little for the
+ * moon's eye – whoever knows the names of her takes (every moon of hers holds the same four) can lay a wavelet of that name
+ * into hello/, before her or after.
+ * → { takes: [path …] name sign first, each take's chain last · copies: [path …] the same bytes once more ·
+ *     missing: [{ u, kind }] named, and no wavelet with these bytes is here (kind: 'chain', or the strand's: 'v' · 'x' · 'w' …) ·
+ *     beside: [path …] under one of these u_, other bytes }
+ * Limits: each wavelet of its takes is read once while the page lives (once.js): 4 takes ≈ 16 wavelets, the pictures among them.
+ */
+export async function brought(store, helloPath, { bytesOf: given = null } = {}) { // bytesOf(file) → the hash of its bytes, if the caller reads them anyway
+  const folder = helloPath.slice(0, helloPath.lastIndexOf('/') + 1), out = { takes: [], copies: [], missing: [], beside: [] };
+  const named = [...readWavelet(dec.decode(await store.read(helloPath))).defs.values()].filter((d) => d.kind === 'chain' && d.id?.u);
+  if (!named.length) return out;
+  const own = (p) => ownName(nameOf(p)), byU = new Map(), asked = new Set();
+  for (const f of (await store.list(folder)).filter((x) => x.path !== helloPath && x.path.slice(folder.length).indexOf('/') < 0)) {
+    const u = readName(own(f.path).name)?.u;
+    if (u) byU.set(u, [...(byU.get(u) ?? []), f]);
+  }
+  const bytesOf = given ?? ((f) => once(store, { path: `${f.path}#bytes`, size: f.size }, async () => hashBytes(await store.read(f.path))));
+  /** The wavelet of this u_ with the bytes named, its own name before a copy → its path or null; the others: a copy, or beside. */
+  const pick = async (id, kind) => {
+    if (asked.has(id.u)) return null; // named twice (two chains, one strand): looked at once
+    asked.add(id.u);
+    let found = null;
+    for (const f of (byU.get(id.u) ?? []).sort((x, y) => (own(x.path).copy ? 1 : 0) - (own(y.path).copy ? 1 : 0) || x.path.localeCompare(y.path))) {
+      const same = Boolean(id.hash) && (await bytesOf(f)) === id.hash;
+      if (same && !found) found = f.path; else (same ? out.copies : out.beside).push(f.path);
+    }
+    if (found) out.takes.push(found); else out.missing.push({ u: id.u, kind });
+    return found;
+  };
+  for (const d of named) {
+    const chain = await pick(d.id, 'chain');
+    if (chain) for (const strand of readWavelet(dec.decode(await store.read(chain))).defs.values()) if (STRAND(strand)) await pick(strand.id, strand.kind);
+  }
+  const part = (p) => rank(own(p).name), kind = (p) => kindRank(own(p).name); // a copy stands where its own name stands
+  out.takes.sort((x, y) => part(x) - part(y) || kind(x) - kind(y) || x.localeCompare(y));
+  return out;
+}
+/** Is everything the moon's eye needs of this hello here, as named: each take's chain and its picture? (brought) */
+export const whole = (b) => !b.missing.some((m) => m.kind === 'chain' || m.kind === 'v');
 const belowOf = async (bytes) => ({ id: readWavelet(dec.decode(bytes)).head.id, hash: await hashBytes(bytes) });
 
 /**
@@ -117,24 +166,25 @@ export async function takesAlong({ store, takes = [], person, folder = 'hello/',
  * words (front of the name: ['hello'] for the name sign; none = the take's own context words) }] (15.11.).
  * Each take goes whole (every strand and its chain, bytes unchanged, only renamed); the hello comes last and points to them.
  */
-export async function sayHello({ store, device, markKnot = null, person, target, viewKnot, lineKnot = null, takes = [], now = Date.now(), onFile = () => {} }) { // lineKnot: public half of the line knot (grant.js)
+export async function sayHello({ store, device, markKnot = null, person, target, viewKnot, lineKnot = null, own = [], takes = [], now = Date.now(), onFile = () => {} }) { // lineKnot: public half of the line knot (grant.js) · own: the password this device made for its account, ambered for each moon (own-password.js, 28.12.)
   const { defs, refs } = await takesAlong({ store, takes, person, onFile });
   defs.unshift(defLine('sharing-point.1', { hint: device.label, id: `${device.id} z_${device.key}` }));
   const f = await chainWavelet({ by: person, device: device.id, markKnot, now, words: ['hello', target], defs,
-    line: ['hello', target, `view ${viewKnot}`, ...(lineKnot ? [`line ${lineKnot}`] : []), '{:sharing-point.1}', ...(refs.length ? [`{${refs.join(' ')}}`] : [])] });
+    line: ['hello', target, `view ${viewKnot}`, ...(lineKnot ? [`line ${lineKnot}`] : []), ...own.map((text) => `ambered ${text}`), '{:sharing-point.1}', ...(refs.length ? [`{${refs.join(' ')}}`] : [])] });
   const path = `hello/${f.name}`;
   await store.write(path, enc.encode(f.text)); // the hello last: whoever finds it finds its takes
   return path;
 }
 
-/** Signer: what a hello asks. → { person, device: { label, id, key }, target, viewKnot, lineKnot (null = none) } */
+/** Signer: what a hello asks. → { person, device: { label, id, key }, target, viewKnot, lineKnot (null = none), own (what it brings ambered for the moons) } */
 export function readHello(text) {
   const f = readWavelet(text);
   const d = f.defs.get('sharing-point.1');
   const m = /\(\(hello\) \(([^()]*)\) \(view ([0-9A-Z]+)\)/.exec(f.rows[0]?.text ?? '');
   if (!d?.id?.z || !m) throw new Error('not a hello');
   const lineKnot = /\(line ([0-9A-Z]+)\)/.exec(f.rows[0]?.text ?? '')?.[1] ?? null;
-  return { person: { id: f.head.id.n, label: f.head['@'] }, device: { label: d.hint, id: d.id.q, key: d.id.z.slice(2) }, target: m[1], viewKnot: m[2], lineKnot };
+  const own = [...(f.rows[0]?.text ?? '').matchAll(/\(ambered ([0-9A-Z]+ [0-9A-Z]+ [0-9A-Z]+)\)/g)].map((x) => x[1]);
+  return { person: { id: f.head.id.n, label: f.head['@'] }, device: { label: d.hint, id: d.id.q, key: d.id.z.slice(2) }, target: m[1], viewKnot: m[2], lineKnot, own };
 }
 
 /**
@@ -190,14 +240,64 @@ export async function consent({ store, marker, kinds, at, device, markKnot = nul
 }
 
 const TAKE_OF_HELLO = /^(name sign|password gesture )/; // the parts takesAlong gives the takes of a hello
-/** What the chains among files ({ path, size }) say, and who: { path, q, n, says: 'hello' | 'join' | null, u: [the u_ its name speaks of] } (join: a ((join)) or a consent); each read once (once.js). */
-const chainsOf = (store, files) => Promise.all(files.filter((f) => f.path.endsWith('.chain.sign')).map((f) => once(store, { path: `${f.path}#who`, size: f.size }, async () => {
+/**
+ * What the chains among files ({ path, size }) say, and who; each read once (once.js). → { path, q, n, says, key, u, refs, strands }
+ *   says     'hello' · 'back' = the moon's answer ((hello) (ambered …)) · 'join' = a ((join)) or a consent · null
+ *   key      the mark knot a hello shows · u: the u_ its name speaks of · refs: the u_ of the chains it lies on
+ *   strands  the u_ of the strands it defines (a take's chain)
+ */
+const chainsOf = (store, files) => Promise.all(files.filter((f) => f.path.endsWith('.chain.sign')).map((f) => once(store, { path: `${f.path}#said`, size: f.size }, async () => {
   const text = dec.decode(await store.read(f.path));
-  let id = null;
-  try { id = readWavelet(text).head.id; } catch { /* no chain: nobody's */ }
-  const says = /\n\(\(hello\) /.test(text) ? 'hello' : /\n\(\(join\)\)'t/.test(text) || / \(consent\)'t/.test(text) ? 'join' : null;
-  return { path: f.path, q: id?.q ?? null, n: id?.n ?? null, says, u: (readName(nameOf(f.path))?.words ?? []).filter((w) => w.startsWith('u_')) };
+  let id = null, key = null, refs = [], strands = [];
+  try {
+    const w = readWavelet(text), defs = [...w.defs.values()];
+    id = w.head.id; refs = defs.filter((d) => d.kind === 'chain' && d.id?.u).map((d) => d.id.u); strands = defs.filter(STRAND).map((d) => d.id.u);
+  } catch { /* no chain: nobody's */ }
+  const says = /\n\(\(hello\) \(ambered /.test(text) ? 'back' : /\n\(\(hello\) /.test(text) ? 'hello' : /\n\(\(join\)\)'t/.test(text) || / \(consent\)'t/.test(text) ? 'join' : null;
+  if (says === 'hello') try { key = readHello(text).device.key; } catch { /* a hello that shows no mark knot */ }
+  return { path: f.path, q: id?.q ?? null, n: id?.n ?? null, says, key, u: (readName(nameOf(f.path))?.words ?? []).filter((w) => w.startsWith('u_')), refs, strands };
 })));
+/** Is this wavelet waveletmarked by that mark knot? Looked at once per knot while the page lives. */
+const markedBy = (store, f, key) => once(store, { path: `${f.path}#by ${key}`, size: f.size }, async () => checkWitness(key, dec.decode(await store.read(f.path))).catch(() => false));
+
+/**
+ * Signer: the markers in hello/ that count (25.12.). A ((join)) or a consent says something when the mark knot of a hello the
+ * moon let in waveletmarked it – a hello of the same device (q_) and person (n_) that lies in within/ and is no earlier try
+ * (join ↑ brought it there), or lies in hello/ with the moon's answer in join/. Anything else named "join" in hello/ moves
+ * nothing: whoever holds the drop link can lay it there. Before, a marker was believed as it lay – it moved its hello into her
+ * account folder, where that device counted as one of hers (devicesOf: the notes of a move with the access to her new
+ * location, an old location going quiet).
+ * person: only hers (the label in the names, her n_ inside) · within: a listing of within/ if the caller has one
+ * → [{ path, q, n, label, key, hello (the hello it stands for), u (of that hello), folder (where that hello lies in within/, else null) }]
+ * Limits: one list each of hello/, join/ and within/; each chain read once, a marker checked once per mark knot it could be by.
+ */
+export async function joinMarkers(store, { person = null, within = null } = {}) {
+  const parts = (p) => readName(ownName(nameOf(p)).name), top = (f) => f.path.indexOf('/', 6) < 0;
+  const hello = (await store.list('hello/')).filter(top);
+  const said = (await chainsOf(store, hello.filter((f) => parts(f.path)?.words?.[0] === 'join' && (!person || parts(f.path)?.person === person.label))))
+    .filter((c) => c.says === 'join' && c.q && c.n && (!person || c.n === person.id));
+  if (!said.length) return [];
+  const labels = new Set(said.map((c) => parts(c.path)?.person)), ns = [...new Set(said.map((c) => String(c.n).toLowerCase()))], named = new Set(said.flatMap((c) => [...c.u, ...c.refs]));
+  const inside = within ?? await store.list('within/').catch(() => []), answers = await store.list('join/').catch(() => []);
+  // where a hello of theirs can lie in within/: in a folder of that n_, or beside a wavelet the marker names – only where to look; what counts is the mark knot
+  const beside = new Set(inside.filter((f) => named.has(parts(f.path)?.u)).map((f) => f.path.split('/')[1]));
+  const near = (f) => { const dir = f.path.split('/')[1] ?? ''; return f.path.split('/').length === 3 && (beside.has(dir) || ns.some((n) => dir.toLowerCase().endsWith(`!(${n})`))); };
+  const helloLike = (f) => { const n = parts(f.path); return Boolean(n) && !n.part && !isAside(f.path) && !String(n.words?.[1] ?? '').startsWith('u_'); }; // no take's chain, no earlier try, no answer or marker
+  const waits = (await chainsOf(store, hello.filter((f) => parts(f.path)?.words?.[0] === 'hello' && labels.has(parts(f.path)?.person) && helloLike(f)))).filter((c) => c.says === 'hello' && c.key);
+  const within_ = (await chainsOf(store, inside.filter((f) => near(f) && helloLike(f)))).filter((c) => c.says === 'hello' && c.key);
+  const back = new Set((await chainsOf(store, answers.filter((f) => { const n = parts(f.path); return n?.words?.length === 2 && n.words[0] === 'join'; }))).filter((c) => c.says === 'back').flatMap((c) => c.u));
+  const letIn = [...within_.map((c) => ({ ...c, folder: c.path.split('/')[1] })), ...waits.filter((c) => back.has(parts(c.path)?.u)).map((c) => ({ ...c, folder: null }))];
+  const out = [];
+  for (const m of said) {
+    const file = hello.find((f) => f.path === m.path);
+    for (const h of letIn.filter((x) => x.q === m.q && x.n === m.n)) {
+      if (!(await markedBy(store, file, h.key))) continue;
+      out.push({ path: m.path, q: m.q, n: m.n, label: parts(m.path)?.person ?? '', key: h.key, hello: h.path, u: parts(h.path).u, folder: h.folder });
+      break;
+    }
+  }
+  return out;
+}
 const takesOf = async (store, hellos) => [...new Set((await Promise.all(hellos.map((p) => withHello(store, p)))).flat())];
 /** The takes these hellos point to and none of the others does (a hello said anew points to the same takes). → [path] */
 export async function takesOnlyOf(store, hellos, others = []) {
@@ -228,29 +328,40 @@ export const inside = (path, tried) => withState(tried ? markAside(nameOf(path))
  * hello, the marker and the answer leave hello/ and join/ for within/, the signer's overview of what
  * is done. A consent → also into within/. Returns the new paths.
  * Whose it is, her n_ says, never her name alone (22.12.: a hello set aside stays in hello/ for long – another Lena's hello
- * and takes went into the account of the first Lena who joined). What goes: her markers, every hello this device said for her
- * (the one answered and her earlier tries), the takes they point to, their answers, copies of these the Nextcloud made
- * (ownName) – and takes of her name no hello points to (an upload that broke off), as long as nobody else of that name is
- * here. The markers go last: broken off midway, the next look goes on where this one stopped.
+ * and takes went into the account of the first Lena who joined) – and of the markers under her n_ only those count that a
+ * device the moon let in waveletmarked (25.12., joinMarkers). What goes: these markers, every hello that device said for her
+ * (the one answered and her earlier tries – the same q_, the same mark knot), the takes they point to, their answers, copies
+ * of these the Nextcloud made (ownName) – and takes of her name no hello points to (an upload that broke off) when that same
+ * mark knot waveletmarked their chain (25.12.: before, any take laid under her name went into her account with her next
+ * join, and by the time its name claimed it could stand there as her first). The markers go last: broken off midway, the
+ * next look goes on where this one stopped.
+ * folder: where a hello that is not in within/ yet goes (a known account, a new device of hers 15.11.; else her own new one);
+ * one that lies in within/ already says the folder itself. within: a listing of within/ if the caller has one.
  */
-export async function advance({ store, person, folder = accountFolder(person) }) { // folder: a known account (a new device of hers, 15.11.)
+export async function advance({ store, person, folder = accountFolder(person), within = null }) {
   const own = (p) => ownName(nameOf(p)).name, partsOf = (p) => readName(own(p));
   const files = (await store.list('hello/')).filter((f) => f.path.indexOf('/', 6) < 0 && partsOf(f.path)?.person === person.label), named = files.map((f) => f.path);
-  const chains = await chainsOf(store, files), hers = (c) => c.n === person.id, hellos = chains.filter((c) => c.says === 'hello');
-  const markers = chains.filter((c) => c.says === 'join' && hers(c)), yes = markers.map((c) => c.path);
+  const markers = await joinMarkers(store, { person, within }), yes = markers.map((m) => m.path);
   if (!yes.length) return [];
-  const mine = hellos.filter((c) => hers(c) && markers.some((m) => m.q === c.q)).map((c) => c.path), said = markers.flatMap((c) => c.u); // said: the u_ of the hello each marker answers for
+  const into = markers.map((m) => m.folder).find(Boolean) ?? folder;
+  const chains = await chainsOf(store, files), hers = (c) => c.n === person.id, hellos = chains.filter((c) => c.says === 'hello');
+  const theirs = (c) => markers.some((m) => m.q === c.q && m.key === c.key); // said by a device that joined: the same q_, the same mark knot
+  const mine = hellos.filter((c) => hers(c) && theirs(c)).map((c) => c.path), said = markers.map((m) => m.u); // said: the u_ of the hello each marker stands for
   const takes = await takesOf(store, mine), goes = new Set([...takes, ...mine, ...yes]);
-  const alone = chains.every((c) => !c.says || hers(c)), kept = new Set(await takesOf(store, hellos.map((c) => c.path).filter((p) => !mine.includes(p)))); // kept: what a hello that stays (another device of hers) points to
-  const left = named.filter((p) => { // copies of what goes, and takes nobody points to
-    const n = partsOf(p), at = `hello/${own(p)}`;
-    return !goes.has(p) && (goes.has(at) || (alone && TAKE_OF_HELLO.test(n.part ?? '') && n.words[0] !== 'rename' && !kept.has(p) && !kept.has(at)));
-  });
+  const kept = new Set(await takesOf(store, hellos.map((c) => c.path).filter((p) => !mine.includes(p)))); // kept: what a hello that stays (another device of hers, another person) points to
+  // takes nobody points to: theirs when the mark knot of a device that joined waveletmarked their chain – the chain, and the strands it defines
+  const loose = files.filter((f) => !goes.has(f.path) && !kept.has(f.path) && !kept.has(`hello/${own(f.path)}`) && TAKE_OF_HELLO.test(partsOf(f.path)?.part ?? '') && partsOf(f.path)?.words?.[0] !== 'rename');
+  const written = new Set();
+  for (const c of await chainsOf(store, loose)) {
+    const file = loose.find((f) => f.path === c.path);
+    for (const key of new Set(markers.map((m) => m.key))) if (await markedBy(store, file, key)) { for (const u of [partsOf(c.path)?.u, ...c.strands]) written.add(u); break; }
+  }
+  const left = named.filter((p) => !goes.has(p) && (goes.has(`hello/${own(p)}`) || (loose.some((f) => f.path === p) && written.has(partsOf(p)?.u)))); // copies of what goes, and what that device wrote before
   const us = [...said, ...mine.map((p) => readName(nameOf(p)).u)]; // the hello may be in within/ already (join ↑)
   const answers = us.length ? (await store.list('join/')).map((f) => f.path).filter((p) => us.some((u) => readName(nameOf(p))?.words.includes(u))) : [];
   const moved = [];
   for (const p of [...takes, ...left, ...mine, ...answers, ...yes]) {
-    const to = `within/${folder}/${inside(p, mine.includes(p) && !said.includes(readName(nameOf(p)).u))}`;
+    const to = `within/${into}/${inside(p, mine.includes(p) && !said.includes(readName(nameOf(p)).u))}`;
     await store.move(p, to);
     moved.push(to);
   }

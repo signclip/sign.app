@@ -85,4 +85,9 @@ export const joins = {
   /** Another person's hello on this device (16.11.: she is taken off, her request goes back). */
   getFor: (label, id) => run('readonly', (s) => s.get(globalThis.signPersons?.keyOf?.(`hello:${label}`, id) ?? `hello:${label}`)),
   setFor: (label, id, value) => run('readwrite', (s) => s.put(value, globalThis.signPersons?.keyOf?.(`hello:${label}`, id) ?? `hello:${label}`)),
+  /** What this device sent to a tide before its moon asked for new takes (25.12.): [{ helloPath, takes, us }] – asked back with a hello taken back (share-group.js withdrawAt). */
+  tries: (label) => run('readonly', (s) => s.get(personal(`tries:${label}`))),
+  setTries: (label, value) => run('readwrite', (s) => s.put(value, personal(`tries:${label}`))),
+  triesFor: (label, id) => run('readonly', (s) => s.get(globalThis.signPersons?.keyOf?.(`tries:${label}`, id) ?? `tries:${label}`)),
+  setTriesFor: (label, id, value) => run('readwrite', (s) => s.put(value, globalThis.signPersons?.keyOf?.(`tries:${label}`, id) ?? `tries:${label}`)),
 };

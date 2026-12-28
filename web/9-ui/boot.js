@@ -21,8 +21,9 @@ try {
   // 19.12. (user: „Neue webapp die in Safari fragt ob bisheriges behalten wie neues onboarding neues konto“): the persons of this
   // device first, then the question – on as one of them, or + = a new person from the first step (start-ask.js)
   await import('./persons-boot.js');
-  const { askAtStart } = await import('./start-ask.js');
+  const { askAtStart, keepsHere, sayAtStart } = await import('./start-ask.js');
   const L = (navigator.language ?? '').toLowerCase().startsWith('de') ? de : en;
+  if (!native && !(await keepsHere())) { sayAtStart(L['start.private']); await new Promise(() => {}); } // 28.12.: a private tab: said, nothing is begun that would be gone
   const answer = await askAtStart({ native, words: { keep: L['start.keep'], add: L['start.add'] } });
   if (answer === 'reload') await new Promise(() => {}); // the page opens anew as the person chosen, or as the new one
   const { start } = await import('./app.js');

@@ -10,6 +10,8 @@
 //              gesture     the preset password gesture is now; Similar shows the matching sign in the double view, to
 //                          learn it if it is new · button pulses, then ←
 //              own         the row pulses: type one's own word, then take it, then ←
+//            With the last gesture it is over: the row is mine at once, also where no moon is (22.12., user: „Local“). The
+//            hello goes by itself to the sharing point the app came with. While that one waits for something:
 //              share       a pale point swipes ↑ on the button: the sharing menu opens, the hello bubble pulses
 //              hello       tap the hello bubble (it carries name sign and password gestures to the tide)
 //            The row (30.11., user: „(Name (Passwortgebärde 1 2 frei))“, pastel yellow; colours by now · next · some
@@ -20,7 +22,7 @@
 //            (onboardingNow: the name once), d is a field of the nest that a tap writes at any step (typingSlot). The
 //            series is taken whole: a take of it stays in the row when pushed down, Backspace takes letters only
 //            (gestures-take.js). It begins by itself at the first start, and again when a tide's hello is tapped while
-//            a take for it is missing (app.js startRegistration).
+//            a take for it is missing, or its moon asked for new ones (22.12.; app.js startRegistration).
 // Depends:   8-join/flow.js (PASSWORD_PARTS), chips.js (seriesRow)
 // Test:      tests/ui.test.mjs
 // Limits:    3 password gestures (flow.js); two of them are preset words drawn for this hello (offers); brackets typed
@@ -29,16 +31,16 @@
 import { PASSWORD_PARTS } from '../8-join/flow.js';
 import { seriesRow } from './chips.js';
 
-export const STEPS = ['drop-name', 'type-name', 'name-sign', 'next', 'gesture', 'own', 'share', 'hello', 'done'];
+export const STEPS = ['drop-name', 'type-name', 'name-sign', 'next', 'gesture', 'own', 'share', 'hello'];
 
 /**
  * What pulses now. s: { dropped (the preset name chip pulled away), name (typed), nameSign (taken), gestures (password
- * takes kept, 0–3), takeNow (a take waits to be kept with ←), ownTyped, shareOpen, join (sharing-view joinLook) }
+ * takes kept, 0–3), takeNow (a take waits to be kept with ←), ownTyped, shareOpen }
+ * Only what is taken says it (22.12.): being in at one sharing point no longer ends what a second one still needs.
  * → { step, role, gesture: 'tap' | 'drag-down' | 'swipe-left' | 'swipe-up' | null, similar: boolean }
  */
 export function hintOf(s = {}) {
   const g = s.gestures ?? 0;
-  if (s.join === 'sent' || s.join === 'accepted' || s.join === 'loading' || s.join === 'joined') return { step: 'done', role: null, gesture: null };
   if (g >= PASSWORD_PARTS.length) return s.shareOpen ? { step: 'hello', role: 'hello', gesture: 'tap' } : { step: 'share', role: 'button', gesture: 'swipe-up' };
   if (s.takeNow) return { step: 'next', role: 'button', gesture: 'swipe-left' };
   if (!s.nameSign) {

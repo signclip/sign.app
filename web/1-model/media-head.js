@@ -95,6 +95,23 @@ export function readHead(ext, bytes) {
   return { head: '', content: bytes };
 }
 
+/**
+ * What was recorded, without anything written around it (22.12., 8-join/known.js handedOn): the picture data alone – all mdat of
+ * an MP4, all IDAT of a PNG, one after the other. Saved by another device (another head), renamed or wrapped anew it stays the
+ * same; cut or computed anew it is another recording. Other formats: the content without its head.
+ */
+export function recorded(ext, bytes) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), parts = [];
+  if (ext === 'mp4') for (let o = 0; o + 8 <= bytes.length;) {
+    const small = v.getUint32(o), wide = small === 1 && o + 16 <= bytes.length, size = wide ? Number(v.getBigUint64(o + 8)) : small || bytes.length - o;
+    if (size < 8) break;
+    if (dec.decode(bytes.subarray(o + 4, o + 8)) === 'mdat') parts.push(bytes.subarray(o + (wide ? 16 : 8), Math.min(bytes.length, o + size)));
+    o += size;
+  }
+  if (ext === 'png') for (let o = 8; o + 12 <= bytes.length;) { const len = v.getUint32(o); if (dec.decode(bytes.subarray(o + 4, o + 8)) === 'IDAT') parts.push(bytes.subarray(o + 8, o + 8 + len)); o += 12 + len; }
+  return parts.length ? join(...parts) : readHead(ext, bytes).content;
+}
+
 /** Amber a head and put it in: the content is what was recorded. → the wavelet with its head. */
 export async function headed(ext, bytes, head, markKnot) {
   return withHead(ext, bytes, await waveletmarkHead(markKnot, head, bytes));

@@ -24,7 +24,7 @@
 //            address …/remote.php/dav/files/<user>/…: any other server (NAS, Storage Box, a public link) and one
 //            that has no such uploads folder gets the wavelet whole, up to WHOLE = 256 MiB.
 //            Every read and write is counted for this device (flow-count.js, 05.12.): bytes and how many.
-//            Not tried against a real Nextcloud yet (27.11.): built by its manual, tested against the fake server.
+//            Tried against a real Nextcloud 34.0.6 (28.12.): 19 MB in 3 pieces from a browser, MKCOL · PUT · MOVE 201 each.
 // Security:  credentials are passed in, never stored here (they live in the mark knotchain).
 // EXTEND(W2, storage): OC-Total-Length on every piece (the server then says "full" at the first piece, not at the
 //            MOVE) once the web app's CORS list is known to allow it · other WebDAV servers: one streamed PUT.
@@ -43,6 +43,7 @@ export function uploadsOf(base) {
 }
 
 const LIST_AT_ONCE = 6; // questions to a server at once while a sharing point is listed: as many lines as a browser keeps to one server
+const LOCKED_TRIES = 4, LOCKED_MS = 250; // a folder another request is just making: asked again after 250, 500, 750, 1000 ms
 const SIZE_ONLY = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/></d:prop></d:propfind>';
 
 export class WebDavStore {
@@ -57,6 +58,7 @@ export class WebDavStore {
     // (apps/dav/appinfo/v2/publicremote.php, X-Requested-With) – said on every request, harmless where it is on (19.12.)
     this.ajax = /\/public\.php\//.test(this.base) ? { 'X-Requested-With': 'XMLHttpRequest' } : {};
     this.known = new Set(); // folders known to be there (asked once before a wavelet goes in pieces)
+    this.making = new Map(); // folders being made right now: folder → the one request for it (makeFolder)
     if (this.uploads) this.writeFrom = (path, pieces, how) => this.writeInPieces(path, pieces, how); // a store without it gets a wavelet whole (pieces.js)
   }
 
@@ -230,7 +232,7 @@ export class WebDavStore {
   async write(path, bytes) {
     const body = typeof bytes === 'string' ? new TextEncoder().encode(bytes) : bytes;
     let res = await this.request('PUT', path, { body, headers: { 'If-None-Match': '*' } });
-    if (res.status === 409) { // parent folder missing: create it, then try once more
+    if (res.status === 409 || (res.status === 404 && path.includes('/'))) { // parent folder missing: create it, then try once more. 28.12.: a Nextcloud says 409 only on its links and on remote.php/webdav; on remote.php/dav/files/, where every account lies, it says 404 – no first take of a month ever got there
       await this.makeFolders(path);
       res = await this.request('PUT', path, { body, headers: { 'If-None-Match': '*' } });
     }
@@ -241,10 +243,25 @@ export class WebDavStore {
 
   async makeFolders(path) {
     const parts = path.split('/').slice(0, -1);
-    for (let i = 1; i <= parts.length; i++) {
-      const res = await this.request('MKCOL', parts.slice(0, i).join('/') + '/');
-      if (![201, 405].includes(res.status)) throw new Error(`MKCOL: ${res.status}`); // 405 = exists
-    }
+    for (let i = 1; i <= parts.length; i++) await this.makeFolder(parts.slice(0, i).join('/') + '/');
+  }
+
+  /** One folder, asked once for all who need it at the same moment (28.12.: after a first take four parts of the index
+   *  want the new index/ at once – a Nextcloud answers 423, locked, to every one but the first): the others wait for
+   *  the same answer, and a 423 from another device's request is asked again after a moment, LOCKED_TRIES times. */
+  makeFolder(folder) {
+    const going = this.making.get(folder);
+    if (going) return going;
+    const go = (async () => {
+      for (let n = 1; ; n++) {
+        const { status } = await this.request('MKCOL', folder);
+        if (status === 201 || status === 405) return; // 405 = exists
+        if (status !== 423 || n > LOCKED_TRIES) throw new Error(`MKCOL: ${status}`);
+        await new Promise((done) => setTimeout(done, LOCKED_MS * n));
+      }
+    })().finally(() => this.making.delete(folder));
+    this.making.set(folder, go);
+    return go;
   }
 
   async move(from, to) {

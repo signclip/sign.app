@@ -30,9 +30,8 @@ export const GROUP = 'Sign'; // the Nextcloud group of every Sign account (14.11
 /** OCS answers HTTP 200 also when it refused (16.11.): v1 says yes only with 100, v2 with 200; 101–107 = no (102 = exists, 104 = no such group). */
 export const okCode = (c) => c == null || c === 100 || c === 200;
 
-export async function createAccount(moon, person, { groups = [GROUP], quota = QUOTA, fetch = globalThis.fetch } = {}) {
+export async function createAccount(moon, person, { groups = [GROUP], quota = QUOTA, password = newPassword() + newPassword(), fetch = globalThis.fetch } = {}) { // password: made on her device (own-password.js, 28.12.), else here: 52 chars, never shown, never stored
   const user = person.id.toLowerCase();
-  const password = newPassword() + newPassword(); // 52 chars, never shown, never stored
   const body = new URLSearchParams({ userid: user, password, displayName: person.label });
   for (const g of groups) body.append('groups[]', g);
   const res = await fetch(`${moon.server.replace(/\/$/, '')}/ocs/v1.php/cloud/users?format=json`, {
@@ -71,6 +70,12 @@ export async function appPasswordFor({ server, user, password }, { fetch = globa
   const { apppassword } = await ask('core/getapppassword', password), whose = (await ask('cloud/user', apppassword))?.id;
   if (String(whose ?? '').toLowerCase() !== String(user).toLowerCase()) throw new Error(`app password: made for ${whose ?? 'nobody'}, kept back`);
   return apppassword;
+}
+
+/** Does this login open the account as its own? One request. → true · false; throws when the server does not answer (28.12.: a welcome that broke off goes on in the account it had made) */
+export async function opens({ server, user, password }, { fetch = globalThis.fetch } = {}) {
+  const res = await fetch(`${base(server)}/ocs/v2.php/cloud/user?format=json`, { headers: ocsHeaders(basic(user, password)) });
+  return res.ok && String((await res.json().catch(() => null))?.ocs?.data?.id ?? '').toLowerCase() === String(user).toLowerCase();
 }
 
 const base = (server) => server.replace(/\/$/, '');

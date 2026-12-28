@@ -4,14 +4,16 @@
 //               21.11.) also her own sharing point in the object storage: <gateway>/s3/<user>/Sign/ and a grant for
 //               the line knot of the asking device (grant.js), both inside the ambered answer
 //   device      arrive(): after join → secret and grants into the keychain, entries for the person's list, stores
-// Depends:   provision.js, join.js, grant.js, 2-storage (connect, nextcloud)
-// Test:      tests/connect.test.mjs, tests/gateway.test.mjs
+//   28.12.: her device makes the password of the account itself, nothing that opens it lies in join/ (own-password.js)
+// Depends:   provision.js, own-password.js, join.js, grant.js, 2-storage (connect, nextcloud)
+// Test:      tests/connect.test.mjs, tests/gateway.test.mjs, tests/own-password.test.mjs
 // Limits:    the secret travels only ambered (join.js); keychain = { set(q_, secret) } given by the app ·
 //            a grant needs a hello that names a line knot (devices since 21.11.).
 
 import { keyText } from '../1-model/amber.js';
 import { keyId } from '../2-storage/amber-store.js';
-import { createAccount, appPasswordFor, makeFolder, shareFolder, setPassword, setEnabled } from './provision.js';
+import { createAccount, appPasswordFor, makeFolder, shareFolder, setPassword, setEnabled, setQuota, opens, QUOTA } from './provision.js';
+import { openPassword, layAccess, takeAccess } from './own-password.js';
 import { newPassword } from '../1-model/crypto.js';
 /** Each person's own folder in her account. */
 export const FOLDER = 'Sign';
@@ -38,24 +40,40 @@ async function inGateway({ ask, gateway, user, signer, whole = null, now }) {
  * also: more sharing points for this person [{ path, id, person }] · atlas: user that reads every Sign/ (or null) ·
  * → path of the answer in join/.
  */
-export async function welcome({ tide, helloPath, moon, signer, also = [], quota, atlas = null, group, gateway = null, fetch = globalThis.fetch, now = Date.now(), onStep = null }) { // onStep(k, of): each step done – the moon sees it go (17.12.)
-  const ask = readHello(dec.decode(await tide.read(helloPath)));
-  const account = await createAccount(moon, ask.person, { quota, fetch, ...(group ? { groups: [group] } : {}) });
+export async function welcome({ tide, helloPath, moon, signer, viewKnotPrivate = null, also = [], quota = QUOTA, atlas = null, group, gateway = null, fetch = globalThis.fetch, now = Date.now(), onStep = null, onMiss = null }) { // onStep(k, of): each step done – the moon sees it go (17.12.) · onMiss(what, error): it goes on without · viewKnotPrivate: the moon's, for the password her device made (28.12.)
+  const ask = readHello(dec.decode(await tide.read(helloPath))), hers = await openPassword(ask, viewKnotPrivate);
+  const account = await createAccount(moon, ask.person, { quota, fetch, ...(hers ? { password: hers } : {}), ...(group ? { groups: [group] } : {}) }).catch(async (err) => {
+    // an account under her n_ that opens with the password of this very hello was made for it: the welcome broke off midway and goes on
+    const made = { user: ask.person.id.toLowerCase(), password: hers };
+    if (!hers || !/exist/i.test(err.message) || !(await opens({ server: moon.server, ...made }, { fetch }).catch(() => false))) throw err;
+    if (quota) await setQuota(moon, made.user, quota, { fetch }).catch(() => {});
+    return made;
+  });
   onStep?.(1, 6);
   const login = { server: moon.server, ...account };
   await makeFolder(login, FOLDER, { fetch }); // the own Nextcloud of the person is Sign/, not the account's root (14.11.)
   onStep?.(2, 6);
-  if (atlas) await shareFolder(login, FOLDER, atlas, { fetch }); // read only to atlas: the index over all (SCHEMA B6); what atlas counts stays with atlas (28.11.)
+  if (atlas) await shareFolder(login, FOLDER, atlas, { fetch }).catch((err) => onMiss?.('atlas', err)); // read only to atlas: the index over all (SCHEMA B6); what atlas counts stays with atlas (28.11.) · no atlas there (28.12.): said, and she comes in all the same – before, her account stood there and no answer came
   onStep?.(3, 6);
-  const appPassword = await appPasswordFor(login, { fetch });
+  const access = await accessOf(login, ask, hers, { fetch });
   onStep?.(4, 6);
   const own = { label: ask.person.label, path: webdavUrl(moon.server, account.user, FOLDER), id: newSource() };
   const g = await inGateway({ ask, gateway, user: account.user, signer, now });
   onStep?.(5, 6);
-  const secret = JSON.stringify({ server: moon.server, user: account.user, appPassword, id: own.id, grants: g.grants });
+  const secret = JSON.stringify({ server: moon.server, user: account.user, ...access, id: own.id, grants: g.grants });
   const answer = await helloBack({ store: tide, helloPath, secret, sharingPoints: [own, ...g.also, ...also], signer, now });
   onStep?.(6, 6);
   return answer;
+}
+
+/**
+ * What the answer says of the way in (28.12.): her device made the password itself → its app password lies in her account and the
+ * answer names only where ({ laid }); a hello without one (a tide whose moon showed no view knot, an app before 28.12.) → the app
+ * password comes along ambered, as before ({ appPassword }).
+ */
+async function accessOf(login, ask, hers, { fetch }) {
+  const appPassword = await appPasswordFor(login, { fetch });
+  return hers ? { laid: await layAccess(login, { viewKnot: ask.viewKnot, appPassword }, { fetch }) } : { appPassword };
 }
 
 /**
@@ -86,17 +104,17 @@ export async function deviceAccess(login, id, { fetch = globalThis.fetch } = {})
  * Signer app, a known person on a new device (15.11.): no new account; the account gets a new login password, the
  * device its own app password for the same Sign/. user: the account (n_ small) the moon compared the takes with.
  */
-export async function welcomeDevice({ tide, helloPath, moon, signer, user, also = [], gateway = null, key = null, fetch = globalThis.fetch, now = Date.now(), onStep = null }) {
-  const ask = readHello(dec.decode(await tide.read(helloPath)));
-  const login = { server: moon.server, user, password: newPassword() + newPassword() };
+export async function welcomeDevice({ tide, helloPath, moon, signer, user, viewKnotPrivate = null, also = [], gateway = null, key = null, fetch = globalThis.fetch, now = Date.now(), onStep = null }) {
+  const ask = readHello(dec.decode(await tide.read(helloPath))), hers = await openPassword(ask, viewKnotPrivate);
+  const login = { server: moon.server, user, password: hers ?? newPassword() + newPassword() };
   await setPassword(moon, user, login.password, { fetch });
   onStep?.(1, 4);
-  const appPassword = await appPasswordFor(login, { fetch });
+  const access = await accessOf(login, ask, hers, { fetch });
   onStep?.(2, 4);
   const own = { label: ask.person.label, path: webdavUrl(moon.server, user, FOLDER), id: newSource() };
   const g = await inGateway({ ask, gateway, user, signer, now });
   onStep?.(3, 4);
-  const secret = JSON.stringify({ server: moon.server, user, appPassword, id: own.id, grants: g.grants, ...keysFor(key, [own, ...g.also]) });
+  const secret = JSON.stringify({ server: moon.server, user, ...access, id: own.id, grants: g.grants, ...keysFor(key, [own, ...g.also]) });
   const answer = await helloBack({ store: tide, helloPath, secret, sharingPoints: [own, ...g.also, ...also], signer, now });
   onStep?.(4, 4);
   return answer;
@@ -137,8 +155,11 @@ export async function welcomeThere({ tide, helloPath, signer, gateway, user = nu
 /**
  * The app password came through the read folder (ambered for this device). Swap it for a new one right away
  * (Nextcloud: POST /ocs/v2.php/core/apppassword/rotate): whoever reads the folder and one day opens the waveletmark finds
- * a dead password. If the server does not allow it (browser block), the travelled one stays (native app: it does).
+ * a dead password. The native app only (28.12.): a Nextcloud answers a page of another address on its WebDAV alone, OCS says 405 –
+ * and where a server took the request and the browser held its answer back, the new password would be lost and the old one dead.
+ * A browser's device makes the password itself instead (own-password.js).
  */
+const inBrowser = () => typeof document !== 'undefined' && !globalThis.Capacitor?.isNativePlatform?.();
 export async function rotate({ server, user, appPassword }, fetch = globalThis.fetch) {
   try {
     const res = await fetch(`${server.replace(/\/$/, '')}/ocs/v2.php/core/apppassword/rotate?format=json`, {
@@ -148,10 +169,13 @@ export async function rotate({ server, user, appPassword }, fetch = globalThis.f
   } catch { return appPassword; }
 }
 
-export async function arrive({ secret, sharingPoints, keychain, fetch = globalThis.fetch }) {
+export async function arrive({ secret, sharingPoints, keychain, own = null, fetch = globalThis.fetch }) { // own: { password, viewKnotPrivate } – what this device made for the account it asked for (own-password.js)
   const s = secret ? JSON.parse(secret) : {}; // a group of links only brings no account
-  if (s.appPassword) s.appPassword = await rotate(s, fetch); // the one that travelled is dead from now on
+  const taken = s.laid ? await takeAccess(s, own ?? {}, { fetch }) : null; // in with its own password: the app password lay in the account, never in join/ (28.12.)
+  if (taken) s.appPassword = taken.appPassword;
+  if (s.appPassword && !inBrowser()) s.appPassword = await rotate(s, fetch); // the one that travelled is dead from now on
   if (s.appPassword) await keychain.set(s.id, s.appPassword);
+  await taken?.done().catch(() => {}); // kept: the wavelet in the account goes (offline now: it opens nothing for anyone else)
   const entries = [], stores = new Map();
   // an ambered group: its key came in the same ambered answer and is kept beside the access, never in the list (sharing-points.js opens with it)
   for (const sp of sharingPoints) { const key = s.keys?.[sp.id ?? sp.path]; if (key && sp.id) await keychain.set(keyId(sp.id), key); }
