@@ -22,6 +22,7 @@
 // Limits:    54 dots, one SVG of ≈ 130 shapes · the ring 302 px across on a 390 px phone, never under 190; the sketch's short
 //            side ≥ 84 px · the first 30 px round where I hold choose nothing.
 
+import { has } from '../1-model/has.js';
 import { THINGS, ORIGINAL, toneNow, tonesOf, pastel, deeper, applyTones, MOST } from './colours.js';
 import { takeLayout, whoRailBox } from './layout.js';
 import { outline, curve } from './form.js';
@@ -88,6 +89,7 @@ export function under(R, x, y, thing = 'ground') {
 // ---------- the sketch: this screen as it is laid out, Similar open, small ----------
 const BUBBLES = [[0.17, 0.44, 0.25], [0.45, 0.27, 0.17], [0.47, 0.76, 0.19], [0.75, 0.56, 0.24], [0.92, 0.2, 0.09], [0.2, 0.9, 0.08], [0.94, 0.9, 0.07]]; // the lagoon's bubbles, no two alike: x, y, radius as shares
 const TALL = 0.5; // the rail at the button in the sketch: so much higher than in the app
+const SIGNS = has('map') ? [0, 1, 2] : [0, 2]; // the metadata's signs that are there (1-model/has.js)
 const signAt = (b, i, k) => [b.x + [26 * k, b.w / 2, b.w - 26 * k][i], b.y + 22 * k]; // A · ◎ · ▮ over it
 /** The parts of the sketch in the screen's own px: takeLayout with Similar open → the boxes a finger means. size { w, h }, form: the window's. */
 export function partsOf({ w, h }, form) {
@@ -105,7 +107,7 @@ const inBox = (b, x, y) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + 
 function thingAt(R, x, y) {
   const p = R.parts;
   if (!p) return 'ground';
-  if ([0, 1, 2].some((i) => { const [sx, sy] = signAt(p.lagoon, i, p.L.k); return Math.hypot(x - sx, y - sy) < 24 * p.L.k; })) return 'context'; // the metadata's signs wear the context's sand
+  if (SIGNS.some((i) => { const [sx, sy] = signAt(p.lagoon, i, p.L.k); return Math.hypot(x - sx, y - sy) < 24 * p.L.k; })) return 'context'; // the metadata's signs wear the context's sand
   if (Math.hypot(x - p.L.button.x, y - p.L.button.y) < p.L.button.r * 1.2) return 'take'; // the button itself, close under the rail
   return inBox(p.sharing, x, y) ? 'sharing' : inBox(p.swarm, x, y) ? 'swarm' : inBox(p.lagoon, x, y) ? 'similar' : inBox(p.take, x, y) ? 'take' : inBox(p.row, x, y) ? 'context' : 'ground';
 }
@@ -141,7 +143,7 @@ export function sketchSvg(p, { w, h }) {
   const { x: cx, y: cy, w: bw, h: bh } = p.nest;
   t('context', `<rect class="sk-nest" stroke-width="${f1(5 * k)}" x="${f1(cx - bw / 2)}" y="${f1(cy - bh / 2)}" width="${f1(bw)}" height="${f1(bh)}" rx="${f1(bh / 2)}"/>`
     + [['next', -55], ['later', 55]].map(([c, x]) => `<rect class="sk-chip ${c}" x="${f1(cx + (x - 48) * k)}" y="${f1(cy - 16 * k)}" width="${f1(96 * k)}" height="${f1(32 * k)}" rx="${f1(16 * k)}"/>`).join('')
-    + [0, 1, 2].map((i) => signAt(p.lagoon, i, k)).map(([x, y]) => `<circle class="sk-sense" stroke-width="${f1(4 * k)}" cx="${f1(x)}" cy="${f1(y)}" r="${f1(15 * k)}"/>`).join(''));
+    + SIGNS.map((i) => signAt(p.lagoon, i, k)).map(([x, y]) => `<circle class="sk-sense" stroke-width="${f1(4 * k)}" cx="${f1(x)}" cy="${f1(y)}" r="${f1(15 * k)}"/>`).join(''));
   return o.join('');
 }
 

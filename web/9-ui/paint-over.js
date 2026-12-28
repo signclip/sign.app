@@ -19,7 +19,7 @@
 
 import { mapView, NO_DUNE, countedIn } from './dune-map.js';
 import { baseSvg } from './basemap.js';
-import { railValues, periodLabel, inSpan, railsOpen, periodRange, LADDERS } from './similar-zoom.js';
+import { railValues, periodLabel, inSpan, railsOpen, periodRange, LADDERS, RAILED } from './similar-zoom.js';
 import { parentCell } from './similar-range.js';
 import { ring } from './connections.js';
 import { passes, RAIL_W } from './similar-view.js';
@@ -52,7 +52,7 @@ export function quickHtml(f, box, { open = null, opened = null, here = null } = 
   // railHtml); the map the same – its sign ⌖ is the own position (ringed while on, held = on/off), the arrow under it
   const one = (z) => ((z === 'initial' || z === 'date') && rails.includes(z) ? '<span class="q gone"></span>'
     : sign(z)); // the map: its sign alone (06.12., user: „die Pfeile in den Leisten bedeuten die Reihenfolge … der Pfeil in der Karte … möglichst weit weg … lassen wir den Pfeil erstmal weg“) – the map reaches up to the top, under the row
-  return `<div class="quick" data-key="quick" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${one('initial')}<span class="q-mid">${one('dune')}</span>${one('date')}</div>`;
+  return `<div class="quick" data-key="quick" style="left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)}">${one('initial')}<span class="q-mid">${RAILED.includes('dune') ? one('dune') : ''}</span>${one('date')}</div>`;
 }
 
 /** The box a sense fills over everything: the screen less 10 px round (k = 1). */

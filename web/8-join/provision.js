@@ -288,8 +288,27 @@ export async function unshare({ server, user, password }, id, { fetch = globalTh
   if (!res.ok) throw new Error(`unshare: ${res.status}`);
 }
 
+/** Does this app run as a page of another address? There a Nextcloud answers on its WebDAV alone, each of its OCS addresses says 405 (28.12.). */
+export const inBrowser = () => typeof document !== 'undefined' && !globalThis.Capacitor?.isNativePlatform?.();
+/**
+ * The same as sharedWithMe, read off the folder itself (28.12., user: „In similar mir diese angezeigt werden die in meiner
+ * nextCloud Konto Zugriff habe“): what lies at the top of my wavelets with S (shared) in its rights and another owner. One request.
+ */
+export async function sharedAtTop({ server, user, password }, { fetch = globalThis.fetch } = {}) {
+  const res = await fetch(`${base(server)}/remote.php/dav/files/${encodeURIComponent(user)}/`, { method: 'PROPFIND', headers: { Authorization: basic(user, password), Depth: '1', 'Content-Type': 'application/xml' },
+    body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:resourcetype/><oc:permissions/><oc:owner-id/><oc:owner-display-name/></d:prop></d:propfind>' });
+  if (res.status !== 207) throw new Error(`shares: ${res.status}`);
+  const plain = (s) => String(s ?? '').replace(/&(lt|gt|quot|apos|amp);/g, (_, n) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }[n]));
+  const said = (block, name) => plain(new RegExp(`<oc:${name}>([^<]*)<`, 'i').exec(block)?.[1]);
+  return (await res.text()).split(/<d:response>/i).slice(1).flatMap((block) => {
+    const folder = decodeURIComponent(plain(/<d:href>([^<]*)</i.exec(block)?.[1])).split('/files/')[1]?.split('/').slice(1).join('/').replace(/\/$/, ''), owner = said(block, 'owner-id');
+    return folder && /<d:collection\s*\/>/i.test(block) && said(block, 'permissions').includes('S') && owner && owner.toLowerCase() !== user.toLowerCase() ? [{ owner, label: said(block, 'owner-display-name') || owner, folder }] : [];
+  });
+}
+
 /** What others shared with me: [{ owner, label, folder (where it sits in my wavelets) }]. */
 export async function sharedWithMe({ server, user, password }, { fetch = globalThis.fetch } = {}) {
+  if (inBrowser()) return sharedAtTop({ server, user, password }, { fetch });
   const res = await fetch(`${base(server)}/ocs/v2.php/apps/files_sharing/api/v1/shares?shared_with_me=true&format=json`, { headers: ocsHeaders(basic(user, password)) });
   if (!res.ok) throw new Error(`shares: ${res.status}`);
   return ((await res.json()).ocs?.data ?? []).filter((x) => x.item_type === 'folder').map((x) => ({ owner: x.uid_owner, label: x.displayname_owner || x.uid_owner, folder: String(x.file_target ?? x.path).replace(/^\//, '') }));

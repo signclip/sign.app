@@ -38,7 +38,7 @@ async function inTurn(list, fn) {
   return out;
 }
 import { copyRoute } from '../2-storage/routes.js';
-import { WebDavStore } from '../2-storage/webdav.js';
+import { WebDavStore, inOneLook } from '../2-storage/webdav.js';
 import { webdavUrl } from '../2-storage/nextcloud.js';
 
 const dec = new TextDecoder();
@@ -69,8 +69,9 @@ export function tidePart(ctx, { panel, onLookAll }) {
    * What came without a valid waveletmark is counted on the hello pile and named in sign-debug.txt.
    */
   let lookedAt = 0, under = null; // when the tide was last asked for · the look under way
+  const asOneLook = (fn) => inOneLook(moonStore() ? tidesHere() : [], fn); // a folder, a hello: asked once, however many of its steps want it (28.12.)
   async function refreshTide() {
-    const mine = lookAtTide();
+    const mine = asOneLook(lookAtTide);
     under = mine;
     try { return await mine; } finally { if (under === mine) under = null; }
   }
@@ -138,7 +139,8 @@ export function tidePart(ctx, { panel, onLookAll }) {
    * folders for her – her account found above (16.11.: „oben das vorhandene Konto“). In the single view ↑ = on to the next pile, ↓ = back:
    * hello ↑ join (welcome) ↓ aside, and ↑ back again · join ↑ within ↓ hello anew · within ↓ quiet · quiet ↑ within. ← → = the next take.
    */
-  async function lookPile(name) {
+  const lookPile = (name) => asOneLook(() => lookPileNow(name));
+  async function lookPileNow(name) {
     if (name === 'index') return ctx.showIndex?.();
     if (!pileList(name).length) await (under ?? (Date.now() - lookedAt > 1000 ? refreshTide() : null))?.catch(() => {}); // nothing known in it (22.12.): the look under way ends first, or the tide is looked at anew, before it says 0 – whoever said hello in the last 20 s is there
     const store = name === 'hello' ? null : moonStore(), again = () => refreshTide(), listed = new Map();
@@ -176,7 +178,7 @@ export function tidePart(ctx, { panel, onLookAll }) {
             await deleteAccount(ctx.moon, userOfFolder(x.folder), only(from)).catch(() => {});
             return deleteFolder(from, x.folder);
           } };
-      const wrap = (f) => f && ((...a) => f(...a).then((r) => (r === 'wait' ? r : r?.aside != null ? (again().catch(() => {}), r) : again().then(() => r)))); // aside: one move, her card goes at once, the tide is looked at behind it
+      const wrap = (f) => f && ((...a) => (from.forget?.(), f(...a)).then((r) => (r === 'wait' ? r : r?.aside != null ? (again().catch(() => {}), r) : again().then(() => r)))); // aside: one move, her card goes at once, the tide is looked at behind it
       const seen = x.helloPath ? await helloTakes(still(from), x).catch(() => ({ takes: [], folder: null })) : null; // known: by her person ID first, else by name
       const takes = seen ? seen.takes : [...(await firstPieces(still(from), x.folder, name).catch(() => new Map())).values()].map((path) => ({ path })); // in its own folder (22.12.: quiet was looked for in within/, so its pile never opened)
       const stands = x.helloPath && (name === 'hello' || name === 'join') ? () => signersHere(ctx, from).then((signers) => againOf(from, x.helloPath, signers)) : null; // how her hello stands to what a moon asked (25.12.): read when she is looked at (similar-flow.js)

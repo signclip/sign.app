@@ -12,7 +12,7 @@
 
 import { keyText } from '../1-model/amber.js';
 import { keyId } from '../2-storage/amber-store.js';
-import { createAccount, appPasswordFor, makeFolder, shareFolder, setPassword, setEnabled, setQuota, opens, QUOTA } from './provision.js';
+import { createAccount, appPasswordFor, makeFolder, shareFolder, setPassword, setEnabled, setQuota, opens, QUOTA, inBrowser } from './provision.js';
 import { openPassword, layAccess, takeAccess } from './own-password.js';
 import { newPassword } from '../1-model/crypto.js';
 /** Each person's own folder in her account. */
@@ -159,7 +159,6 @@ export async function welcomeThere({ tide, helloPath, signer, gateway, user = nu
  * and where a server took the request and the browser held its answer back, the new password would be lost and the old one dead.
  * A browser's device makes the password itself instead (own-password.js).
  */
-const inBrowser = () => typeof document !== 'undefined' && !globalThis.Capacitor?.isNativePlatform?.();
 export async function rotate({ server, user, appPassword }, fetch = globalThis.fetch) {
   try {
     const res = await fetch(`${server.replace(/\/$/, '')}/ocs/v2.php/core/apppassword/rotate?format=json`, {

@@ -20,7 +20,7 @@
 //                        a graph brings the next sense to the front; similar-arrange.js turned)
 // In / out:  similarAct(phrase, lang) → act or null · applyAct(st, act, { now }) → { level?, filters? } (pure)
 // Depends:   similar-zoom.js, similar-view.js
-// Test:      tests/ui.test.mjs ("voice in Similar")
+// Test:      tests/ui.test.mjs ("voice in Similar"), tests/lite.test.mjs
 // Limits:    German and English words · a letter only with „Buchstabe“ before it (a lone „be“ is too often a word) ·
 //            months in local time, as the calendar shows them (similar-zoom.js periodRange) · who has no rail: „wer“
 //            arranges by who, choosing who stays with the button.
@@ -28,6 +28,7 @@
 import { zoomZone, openRail, closeZone, railsOpen, periodRange } from './similar-zoom.js';
 import { setFilter } from './similar-view.js';
 import { turned } from './similar-arrange.js';
+import { has } from '../1-model/has.js'; // no map in this app: „Karte groß“ opens Similar
 
 const plain = (w) => String(w ?? '').toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -119,7 +120,7 @@ export function applyAct(st, act, { now = Date.now() } = {}) {
     case 'level': return { level: act.level };
     case 'rail': return railsOpen(f).includes(act.zone) ? open : { ...open, filters: openRail(f, act.zone) };
     case 'close': return { filters: closeZone(f, act.zone) };
-    case 'full': { const g = railsOpen(f).includes(act.zone) ? f : openRail(f, act.zone); return { ...open, filters: { ...g, open: act.zone, opened: [...railsOpen(g).filter((x) => x !== act.zone), act.zone], full: act.zone } }; }
+    case 'full': { if (act.zone === 'dune' && !has('map')) return open; const g = railsOpen(f).includes(act.zone) ? f : openRail(f, act.zone); return { ...open, filters: { ...g, open: act.zone, opened: [...railsOpen(g).filter((x) => x !== act.zone), act.zone], full: act.zone } }; }
     case 'arrange': return { ...open, filters: act.zones.reduce((g, z) => zoomZone(g, z, 0.8), f) }; // squeezed in its zone, as a finger arranges: bundled at its coarsest step
     case 'step': return { ...open, filters: zoomZone(f, act.zone, act.scale) };
     case 'letter': { const now2 = f.value.initial ?? [], next = now2.includes(act.key) ? now2.filter((x) => x !== act.key) : [...now2, act.key]; const g = setFilter(f, 'initial', next); return { ...open, filters: { ...g, on: { ...f.on, initial: next.length > 0 } } }; }

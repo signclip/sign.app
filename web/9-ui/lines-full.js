@@ -29,6 +29,7 @@
 //            or a line of takes with words; a take with none lies by time · by dune and by who (17.12.): each run of one dune or one
 //            someone a step, as soon as there are two · their rows (30 px each) show when a take knows its dune or its someone
 
+import { has } from '../1-model/has.js';
 import { timeline, arcsOf, strandPieces } from './layout.js';
 import { outline, pathOf } from './form.js';
 import { timelineSvg } from './paint.js';
@@ -115,7 +116,7 @@ function sensesSvg(take, G, M, k, data = {}) {
 }
 
 /** The senses in the row at the top, where each stands (paint-over.js quickHtml: letters far left · dune and who in the middle · date far right). */
-export const SENSES = Object.freeze(['context', 'dune', 'who', 'time']);
+export const SENSES = Object.freeze(['context', ...(has('map') ? ['dune'] : []), 'who', 'time']); // the dunes where the map came along (1-model/has.js)
 const SIGN = { context: 'A', dune: '◎', who: '◯', time: '▮' }; // as in Similar (paint-over.js SIGN)
 
 /**

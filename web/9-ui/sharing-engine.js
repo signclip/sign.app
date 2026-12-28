@@ -27,6 +27,7 @@ import { tidePart } from './share-tide.js';
 import { accountPart } from './share-accounts.js';
 import { swarmPart } from './share-swarm.js';
 import { pilesOf, roleOf, accountsOf, HELLO_TAKES, bringsWords } from '../8-join/flow.js';
+import { FOLDER } from '../8-join/welcome.js';
 import { findList, changeList, rulesOf } from '../2-storage/list.js';
 import { readList } from '../2-storage/sharing-point.js';
 import { openAll, isRefused, afterTakeTargets, afterTakeWants, sources, sourceIds, runRules, reconnect } from '../2-storage/sharing-points.js';
@@ -123,6 +124,7 @@ export const heldTargets = (pile) => ({ up: HELD_UP[pile] ?? null, down: HELD_DO
 /** Hours a device's question still waits (48 h from its hello, share-amber.js ASK_MS), at least 1. */
 const hoursLeft = (x) => Math.max(1, Math.ceil(((x.until ?? Date.now()) - Date.now()) / 3600e3));
 const HOME = 'sign.home'; // an account that plays a role at a further sharing point (22.12.): that point, read instead of the app's own project.json
+const GIVEN = 'sign.given'; // folders shared with my account that came in by themselves, each once (28.12.)
 const POINTS = 'sign.points'; // the sharing points with a moon brought in at + (22.12.), kept per person (persons.js)
 const PATIENCE_MS = 1200; // how long a load waits for every sharing point; who has not answered by then comes in later and holds nobody (22.12.)
 const DRIVES_MS = 2000; // how often a folder card is looked at while the menu is open (≈ 1 question to the phone per folder card)
@@ -393,7 +395,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     waitingShares(ctx).then(async (list) => { // asks in the background
       const expected = expectedOf(ctx, list); // from accounts I brought in: taken in without a tap
       for (const item of expected) await acceptWaiting(ctx, item).catch(() => {});
-      s.incoming = [...list.filter((x) => !expected.includes(x)), ...await groupFolders().catch(() => [])]; // and group folders others added me to (16.11.)
+      s.incoming = [...list.filter((x) => !expected.includes(x)), ...await groupFolders().then(takeGiven).catch(() => [])]; // and folders others gave me (16.11.): in by themselves, once (28.12.)
       if (!panel.hidden) draw();
     });
     findMoon().then(refreshTide); // moon? then the signer: who said hello, and the tide's piles
@@ -1501,12 +1503,13 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     s.flash = null; navigator.vibrate?.(given === names.length ? 20 : [40, 40, 40]);
     return say(`${sp.entry.label} → ${given}/${names.length}`);
   }
-  /** Group folders others gave to my own account and not yet in my list → waiting cards [{ groupFolder, n, folder, owner }]. */
+  /** Folders others gave to my own account and not yet in my list → [{ groupFolder, n, folder, owner }]. */
   async function groupFolders() {
-    const out = [];
+    const out = [], asked = new Set();
     for (const [n, sp] of s.open) {
-      const spec = sp.spec;
-      if (spec?.kind !== 'nextcloud' || spec.folder || sp.store?.readOnly || roleOf(spec.user, project ?? {})) continue; // my own account's login, not a role
+      const spec = sp.spec, home = !spec?.folder || spec.folder.replace(/\/$/, '') === FOLDER, whose = `${spec?.server} ${spec?.user}`; // the account itself, or Sign/ in it: an account the moon made was passed over until 28.12.
+      if (spec?.kind !== 'nextcloud' || !home || asked.has(whose) || sp.store?.readOnly || roleOf(spec.user, project ?? {})) continue; // my own account's login, not a role
+      asked.add(whose);
       const secret = await keychain.get(sp.entry.id);
       for (const x of await sharedWithMe({ server: spec.server, user: spec.user, password: secret }).catch(() => [])) {
         const path = webdavUrl(spec.server, spec.user, x.folder);
@@ -1515,15 +1518,35 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     }
     return out;
   }
+  /** Does a folder given to me hold takes? One look at its top. */
+  async function holdsTakes(x) {
+    const sp = s.open.get(x.n), secret = sp?.entry && await keychain.get(sp.entry.id);
+    if (!secret) return false;
+    return new WebDavStore({ base: x.path, user: sp.spec.user, password: secret }).propfind('').then((list) => list.some((f) => f.folder && /^(take|chain)\/$/.test(f.path)), () => false);
+  }
+  /**
+   * What others share with my account comes in by itself and shows in Similar (28.12., user: „In similar mir diese angezeigt
+   * werden die in meiner nextCloud Konto Zugriff habe“); before, each waited for a tap. Once each: taken away again, it waits as
+   * a card. Only what holds takes; my own go there when I say so. list: groupFolders() → those that wait for a tap
+   */
+  async function takeGiven(list) {
+    const wait = [];
+    for (const x of list) {
+      if (pocket.json(GIVEN, []).includes(x.path) || !(await holdsTakes(x))) { wait.push(x); continue; }
+      pocket.set(GIVEN, [...pocket.json(GIVEN, []), x.path]);
+      await takeGroupFolder(x, { marks: ['show'], quiet: true });
+    }
+    return wait;
+  }
   /** One tap on a waiting group folder: it comes into my menu, reached with my own login (like join). */
-  async function takeGroupFolder(x) {
+  async function takeGroupFolder(x, { marks = ['show', 'write'], quiet = false } = {}) {
     const login = s.open.get(x.n)?.entry, id = newSource();
     const secret = login && await keychain.get(login.id);
     if (!secret) return say(t('notReachable'));
     await keychain.set(id, secret);
     s.incoming = s.incoming.filter((y) => y !== x);
-    await edit({ add: { label: x.folder.split('/').pop(), path: x.path, id }, marks: ['show', 'write'] });
-    return say(`${t('share')} ← ${x.owner}`);
+    await edit({ add: { label: x.folder.split('/').pop(), path: x.path, id }, marks });
+    return quiet ? null : say(`${t('share')} ← ${x.owner}`);
   }
   /** A login waiting for this account (setRole moved it here): into my list once. */
   async function takePendingLogin() {
