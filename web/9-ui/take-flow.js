@@ -203,7 +203,7 @@ export function takeFlow(A) {
       const mine = t.recorder; // kept or dropped within 150 ms: the picture is not this take's any more – the button stays free
       setTimeout(() => stillOf(live).then((b) => { if (t.recorder !== mine) return; t.wake = b; A.data.buttonPic = URL.createObjectURL(new Blob([b], { type: 'image/jpeg' })); A.paint(); }, () => {}), 150);
     }
-    here.refresh?.();
+    here.refresh();
     navigator.vibrate?.(12);
     A.dispatch({ type: 'rec', to: 'recording' });
   }
@@ -295,6 +295,7 @@ export function takeFlow(A) {
     if (!A.st.strands.v) { const began = Date.now(); return save({ lengthMs: 0, began, wake: null, fixed: fix(step, began, 0) }); }
     await openCamera();
     if (!t.camera) return A.shake('button');
+    here.refresh(); // a picture has its dune like a take (29.12.)
     const picture = await snapshot(live);
     navigator.vibrate?.(8);
     const small = await stillOf(live).catch(() => null), began = Date.now();
@@ -320,7 +321,7 @@ export function takeFlow(A) {
     // strands taken over from a result (21.11.): each kept by reference, per strand; the text only while it was not changed
     const from = fixed.from;
     const keep = from ? from.kinds.filter((k) => k !== 'x' || fixed.typed === from.text) : [], kept = (k) => keep.includes(k);
-    const cell = here.now?.() ?? null; // where it was taken: in the chain (o_) and on the line (17.12., the sense rows)
+    const cell = await here.soon(); // where it was taken: in the chain (o_) and on the line (17.12., the sense rows); waits while the phone still looks (29.12., where.js)
     let saved;
     try {
       saved = await saveTake({ onStep: fixed.pending ? (done, all) => A.work?.step(fixed.pending, 'write', done, all) : null, device: A.device, person: A.person, store: A.store, cell, now: began, lengthMs, context: kept('x') ? '' : context,
@@ -496,7 +497,8 @@ export function takeFlow(A) {
    */
   async function filmIntoLine({ blob, ms, name, context = '' }) {
     const { importTake } = await import('../4-save/import-take.js');
-    const cell = here.now?.() ?? null, now = Date.now();
+    here.refresh();
+    const cell = await here.soon(), now = Date.now();
     let r;
     try {
       r = await importTake({ device: A.device, person: A.person, store: A.store, markKnot: await amberKey(), now, files: [{ data: new Uint8Array(await blob.arrayBuffer()), name, type: blob.type || 'video/mp4' }], context, lengthMs: ms, cell });
@@ -600,7 +602,7 @@ export function takeFlow(A) {
       if (!line) return null;
       let own;
       try {
-        own = await saveTake({ device: A.device, person: A.person, store: A.store, cell: here.now?.() ?? null, now: Date.now(), lengthMs, video: add.kind === 'v' ? video : null, audio: add.kind === 'a' ? audio : null,
+        own = await saveTake({ device: A.device, person: A.person, store: A.store, cell: await here.soon(), now: Date.now(), lengthMs, video: add.kind === 'v' ? video : null, audio: add.kind === 'a' ? audio : null,
           wake: add.kind === 'v' && video ? wake : null, markKnot: await amberKey() });
       } catch (err) { console.warn('strand beside the line', err); return A.shake('button'); }
       const part = own.chain.path, clip = lineTake(A.st.lines[add.n] ?? line);
@@ -624,7 +626,7 @@ export function takeFlow(A) {
       A.player.stop();
       let own;
       try {
-        own = await saveTake({ device: A.device, person: A.person, store: A.store, cell: here.now?.() ?? null, now: Date.now(), lengthMs, video: add.kind === 'v' ? video : null, audio: add.kind === 'a' ? audio : null,
+        own = await saveTake({ device: A.device, person: A.person, store: A.store, cell: await here.soon(), now: Date.now(), lengthMs, video: add.kind === 'v' ? video : null, audio: add.kind === 'a' ? audio : null,
           wake: add.kind === 'v' && video ? wake : null, markKnot: await amberKey() });
       } catch (err) { console.warn('strand beside', err); return A.shake('button'); }
       const part = own.chain.path, now = A.st.lines[add.n]?.takes[add.i] ?? take;

@@ -10,7 +10,9 @@
 //              ambered                 everything else: takes, chains, echo, index
 //              readable beside        content written before end to end was on, or by a device that has no key
 //                                     yet: listed with `readable: true`, read as it lies; amberEarlier() ambers it
-//                                     in steps and removes the readable wavelet
+//                                     in steps and removes the readable wavelet, past the server's trash (29.12.,
+//                                     user: „Was vorher lesbar ist kann nachträglich verschlüsselt werden“ – a copy
+//                                     in the trash would stay readable there for 30 days or longer)
 //            The store keeps what the surface asks of a store: readOnly, dropOnly, inner, revoke.
 // Depends:   amber-store.js, layout.js, 1-model/symbols.js
 // Test:      tests/amber.test.mjs
@@ -103,7 +105,7 @@ export class AmberedBeside extends AmberedStore {
     for (const f of todo) {
       if (ambered >= wavelets || sum >= bytes) break;
       try { await super.writeFrom(f.path, await piecesIn(this.store, f.path, { size: f.size })); } catch (err) { if (!(err instanceof ExistsError)) throw err; } // piece by piece (30.11.): a long video ambered later never lies whole in memory
-      try { await this.store.remove(f.path); } catch { kept++; }
+      try { await this.store.remove(f.path, { trash: false }); } catch { kept++; } // its ambered wavelet and the tideline that names it lie there already
       ambered++; sum += f.size ?? 0;
     }
     return { ambered, left: todo.length - ambered, kept };
@@ -124,6 +126,11 @@ export function keysOfText(text) {
     return Array.isArray(list) && list.length && list.every((k) => /^[0-9A-Z]{52}$/.test(k?.key) && Number.isFinite(k.at)) ? list : null;
   } catch { return null; }
 }
+/**
+ * Is it ambered and this app has nothing to open it with? (28.12.) The whole app has it: never. The Lite copy's stand-in looks
+ * (lite/stubs): a sharing point that Sign ambered stays shut there – nothing readable goes in beside the ambered wavelets.
+ */
+export const shutHere = async () => false;
 /** Are these views (she reads only what is named for her)? */
 export const isView = (text) => { try { return JSON.parse(text)?.view === true; } catch { return false; } };
 /** [{ key (52 chars), at }] → the text the keychain keeps; view: keys given to this device to read a view. */

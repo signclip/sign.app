@@ -32,6 +32,7 @@ import { readWavelet } from '../1-model/wavelet.js';
 import { allowed } from './ahead.js';
 import { step as logStep } from './debug.js';
 import { apart } from '../5-take/voice.js';
+import { has } from '../1-model/has.js';
 
 export const FLOW = 'a>x';
 const RATE = 16000, PIECE_MS = 8000, STEP_MS = 7000, LIVE_SHOWN = 4;
@@ -56,7 +57,7 @@ export const isJipp = (words) => { const t = (words ?? []).map((w) => String(w.t
 
 export function heardOf(A, { load = (o) => loadSpeech(o, { onNative: (why) => logStep('whisper', 'native not taken', why) }) } = {}) {
   const s = { status: 'off', progress: 0, bytes: 0, engine: null, label: '', loading: null, queue: Promise.resolve() };
-  const on = () => (A.settings.flows ?? []).includes(FLOW);
+  const on = () => has('models') && (A.settings.flows ?? []).includes(FLOW); // an app that came without models (28.12.): off, and the choice made in Sign stays as it is
 
   /** The model, loaded once. → engine or null (could not load: offline, saving data, no worker) */
   function ensure() {
@@ -76,6 +77,7 @@ export function heardOf(A, { load = (o) => loadSpeech(o, { onNative: (why) => lo
 
   /** The flow switched (the audio arc dragged onto the context arc, or its wave tapped). */
   function toggle() {
+    if (!has('models')) { A.say?.(A.t?.('part.later', { what: 'Whisper' }) ?? ''); return false; }
     const flows = new Set(A.settings.flows ?? []);
     if (flows.has(FLOW)) flows.delete(FLOW); else flows.add(FLOW);
     A.settings.flows = [...flows];

@@ -25,7 +25,7 @@ import { shown } from '../1-model/time.js';
 import { openKeys } from '../2-storage/amber-keys.js';
 import { AmberedStore } from '../2-storage/amber-store.js';
 import { signerKeys } from '../2-storage/sharing-point.js';
-import { descriptionNow } from './share-swarm.js';
+import { descriptionNow } from '../2-storage/sharing-point.js';
 import { deviceKeys } from './device-keys.js';
 import { readHello } from '../8-join/join.js';
 import { ReadOnlyStore } from '../2-storage/connect.js';

@@ -51,7 +51,7 @@ export function under(store, prefix) {
   return {
     name: `${store.name}/${p}`,
     list: async (x = '') => (await store.list(p + x)).map((f) => ({ ...f, path: f.path.slice(p.length) })),
-    read: (x) => store.read(p + x), write: (x, b) => store.write(p + x, b), remove: (x) => store.remove(p + x), move: (a, b) => store.move(p + a, p + b),
+    read: (x) => store.read(p + x), write: (x, b) => store.write(p + x, b), remove: (x, how) => store.remove(p + x, how), move: (a, b) => store.move(p + a, p + b),
     readPiece: store.readPiece ? (x, a, b) => store.readPiece(p + x, a, b) : undefined,
     writeFrom: store.writeFrom ? (x, pieces, o) => store.writeFrom(p + x, pieces, o) : undefined,
   };
@@ -116,8 +116,8 @@ export function tieredStore({ slow, fast, first = limit('stream.first'), name = 
         await keep(path, head instanceof Uint8Array || typeof head === 'string' ? head : new Uint8Array(await head.arrayBuffer()));
       },
     } : {}),
-    async remove(path) {
-      await slow.remove(path);
+    async remove(path, how) {
+      await slow.remove(path, how);
       known.delete(path);
       try { await fast.remove(at(path)); } catch { /* not there */ }
     },

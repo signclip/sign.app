@@ -21,6 +21,8 @@
 import { contextTree, nextOfSeries, afterTake, withSticky, chipTexts, stepOn } from '../1-model/context.js';
 
 export const chipWidth = (text, k = 1) => Math.round((text ? 22 + String(text).length * 8 : 48) * k);
+/** A name in a bubble of radius r: as many letters as fit (28.12. from swarm-view.js: a direct connection writes its bubbles too). */
+export const short = (label, r) => { const s = String(label ?? '').trim(), n = r >= 20 ? 6 : r >= 17 ? 4 : r >= 14 ? 3 : 1; return s.length > n ? (n > 4 ? `${s.slice(0, n - 1)}…` : s.slice(0, n)) : s; };
 /**
  * The edges of the main nestings (27.11., user: each main nesting its own colour, the brackets inside it variations of
  * it): coral · ochre · green · grey, then they repeat – the app's colours, no violet, not Similar's blue. A bracket one

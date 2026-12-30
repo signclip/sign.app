@@ -26,6 +26,7 @@
 
 import { LIKENESS } from '../6-compute/likeness.js';
 import { cleanThoughts } from '../8-join/signers.js';
+import { has } from '../1-model/has.js';
 
 export const KINDS = Object.freeze(['device', 'gestures', 'thoughts']);
 const CHOICE = 'open.ask', ROUNDS = 200_000, enc = new TextEncoder();
@@ -59,6 +60,7 @@ export function openAsk({ keychain, device, say = (k) => k, note = null, askText
       const t = await askText({ ask: say('open.thoughts') });
       ok = t != null && (await value('thoughts', cleanThoughts(t))) === (await keychain.get('open.thoughts'));
     }
+    if (kind === 'gestures' && !has('models')) { tell('open.noFaceHere'); return true; } // 28.12.: this app knows no face: said, skipped like the device above – gestures are on only beside device or thoughts, and those are asked
     if (kind === 'gestures') {
       const kept = JSON.parse((await keychain.get('open.face')) ?? 'null'), seen = await faceNow();
       if (!seen) { tell('open.noFace'); return false; }
@@ -78,6 +80,7 @@ export function openAsk({ keychain, device, say = (k) => k, note = null, askText
   }
   async function turning(kind) {
     const c = await choice();
+    if (kind === 'gestures' && !has('models')) { tell('open.noFaceHere'); return c.gestures; } // 28.12.: neither on nor off by an app that knows no face – off would need no face at all
     if (c[kind]) {
       if (!(await askOne(kind))) return true;
       c[kind] = false;

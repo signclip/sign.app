@@ -477,7 +477,7 @@ video::-webkit-media-controls { display: none !important; }
 #cove .cv-top { pointer-events: none; }
 #cove text[data-role] { cursor: pointer; }
 .cv-pending { font: 600 11px Inter, system-ui, sans-serif; padding: 3px 9px; border-radius: 999px; background: var(--hold); color: #fff; white-space: nowrap; }
-.menu-note { left: 0; right: 0; bottom: 92px; color: var(--mut); font-size: 13px; text-align: center; }
+.menu-note { left: 0; right: 0; bottom: calc(20px + 72px * var(--k, 1)); color: var(--mut); font-size: 13px; text-align: center; }
 
 /* onboarding: the next thing pulses, a pale point shows the gesture */
 .hint-ring { fill: none; stroke: var(--rc-stroke); stroke-width: 1.5; opacity: .35; animation: hint-breathe 4s ease-in-out infinite; } /* 13.12. (user: „Der blinkende onboarding Punkt geht mir auf Keks dezenter“): a thin ring breathing slowly, the point shows its gesture three times, then the ring alone */

@@ -24,12 +24,11 @@
 //            my dune is the cell of the last fix (≤ 6 h old, where.js); a rule that names a cell and no fix = no touch.
 
 import { makeTouch, checkTouch, swarmOf, countOf, mayTouch, inRule, needOf, touchesIn, publishTouches, dropTouch, windowLeft, FOLDER, windowOf } from '../8-join/swarm.js';
-import { waveletmarkedHello } from '../8-join/group.js';
+import { hellosIn } from '../8-join/group.js';
 import { readHello } from '../8-join/join.js';
 import { createWhere } from '../5-take/where.js';
-import { readDescription, trusted, signerKeys } from '../2-storage/sharing-point.js';
+import { readDescription, descriptionNow } from '../2-storage/sharing-point.js';
 import { newVersion } from '../2-storage/signer.js';
-import { SELF } from '../2-storage/layout.js';
 import { rangeOf } from '../1-model/time.js';
 import { timeLabel } from '../1-model/wavelet-name.js';
 import { deviceKeys } from './device-keys.js';
@@ -38,31 +37,6 @@ import { note as debugNote } from './debug.js';
 const dec = new TextDecoder(), enc = new TextEncoder();
 const LOOK_MS = 20_000, WINDOW_MS = 12 * 3_600_000;
 export const COUNT_GROUPS = 6, COUNT_MS = 5 * 60_000; // the number on a group's card: ≤ 6 groups per opening, each at most every 5 min
-
-/** A group's description as it stands now: taken when waveletmarked by a signer of the version this device knew (else that one stays). */
-export async function descriptionNow(store, known = null) {
-  try {
-    const text = dec.decode(await store.read(SELF));
-    if (known && !(await trusted(text, signerKeys(known)))) return known;
-    return Object.assign(readDescription(text), { trusted: true });
-  } catch { return known; }
-}
-
-/** The devices that said hello in a store, as cards → [{ label, id, key, path, viewKnot, lineKnot, person }]; a store that does not list hello/ = []. */
-export async function hellosIn(store) {
-  const wavelets = (await store.list('hello/').catch(() => [])).filter((f) => f.path.endsWith('.chain.sign') && /\(hello /.test(f.path))
-    .sort((a, b) => (a.path < b.path ? 1 : -1)); // every hello (29.11., no count)
-  const out = [];
-  for (const f of wavelets) {
-    try {
-      const text = dec.decode(await store.read(f.path));
-      if (!(await waveletmarkedHello(text))) continue;
-      const h = readHello(text);
-      out.push({ label: h.person.label, id: h.device.id, key: h.device.key, path: f.path, viewKnot: h.viewKnot, lineKnot: h.lineKnot, person: h.person }); // viewKnot, lineKnot: what sharing to her alone needs (share-give.js)
-    } catch { /* not a hello */ }
-  }
-  return out;
-}
 
 /** The Startpoints a group's description names: its signers and the device in its head. */
 export const startpointsOf = (description) => [...(description?.signers ?? []), ...(description?.id && description.key ? [{ label: description.label ?? '', id: description.id, key: description.key }] : [])]

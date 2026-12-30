@@ -27,6 +27,7 @@ import { tidePart } from './share-tide.js';
 import { accountPart } from './share-accounts.js';
 import { swarmPart } from './share-swarm.js';
 import { pilesOf, roleOf, accountsOf, HELLO_TAKES, bringsWords } from '../8-join/flow.js';
+import { has } from '../1-model/has.js';
 import { FOLDER } from '../8-join/welcome.js';
 import { findList, changeList, rulesOf } from '../2-storage/list.js';
 import { readList } from '../2-storage/sharing-point.js';
@@ -248,7 +249,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       const n = s.entries.findIndex((e) => e.id === id) + 1, rule = n ? alwaysTo(n) : null;
       if (!rule) return s.loaded ? undefined : null; // gone from the list, or no longer sent there by itself (said only once the list is read)
       const sp = s.open.get(n);
-      return sp?.store && !sp.refused ? { store: sp.store, accepts: (path) => afterTakeWants(rule, sp, path) } : null; // refused (22.12.): what I owe it waits until it lets me in again
+      return sp?.store && !sp.refused && !sp.shut ? { store: sp.store, accepts: (path) => afterTakeWants(rule, sp, path) } : null; // refused (22.12.): what I owe it waits until it lets me in again · shut (28.12.): until an app opens it that has amber – the list is the same in both
     },
     load: () => { const list = kept('sign.sending'); return Array.isArray(list) ? list : []; },
     save: (list) => keep('sign.sending', list),
@@ -829,6 +830,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   async function shareTo(n, kinds = null) {
     const sp = s.open.get(n);
     const chainPath = await lastChain();
+    if (sp?.shut) return say(t('amber.shut', { label: sp.entry.label }));
     if (!sp?.store || !chainPath) return say(t('notReachable'));
     s.focus = n;
     const card = ctx.cardOf(n);
@@ -1022,6 +1024,8 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
 
   async function apply(result, { asked = false } = {}) {
     if (!result) return null;
+    const closes = [result.edit, ...(result.edits ?? [])].find((c) => c?.on && c.rule?.mark === 'backup'); // a backup always lies ambered: an app that came without amber says where it is (28.12.)
+    if (closes && !has('amber')) return say(t('amber.later', { label: s.entries[closes.rule.to - 1]?.label ?? '' }));
     const first = !asked && firstTime(result);
     if (first) return askFirst(first, result);
     if (result.once) { // a copy: the connection, and everything so far once, now

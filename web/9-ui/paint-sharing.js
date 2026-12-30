@@ -122,7 +122,7 @@ export function sharingView(snap, size, { drag = null, rise = false, quick = nul
     : `<span class="native" data-role="${n.role}" style="left:${f1(n.x)}px;top:${f1(n.y)}px;width:${f1(n.s)}px;height:${f1(n.s)}px">${GLYPH[n.id] ?? esc(String(n.label ?? '').charAt(0))}</span>`);
   if (snap.apps?.length) html.push(appRow(snap.apps, L.k)); // the native app: every app that takes a share, side by side, sliding (as until 16.11.)
   if (snap.confirm) html.push(confirmHtml(snap.confirm, size, L.k));
-  if (snap.note) html.push(`<div class="menu-note" data-role="note">${esc(snap.note)}</div>`);
+  if (snap.note) html.push(`<div class="menu-note" data-role="note" style="--k:${L.k.toFixed(3)}">${esc(snap.note)}</div>`); // as far up as the row below it is high (28.12.: on an iPad it lay across the download)
   if (drag && !drag.rise) svg.push(`<path class="carry ${drag.all ? 'all' : 'new'}" d="M${f1(drag.x0)} ${f1(drag.y0)}L${f1(drag.x)} ${f1(drag.y)}"/>`);
   return { html: html.join(''), svg: svg.join(''), layout: L, tide };
 }

@@ -193,6 +193,22 @@ export function arrivingHellos(paths, now = Date.now()) {
 
 /** A hello counts only when it is waveletmarked (y_) by the mark knot it carries (it can only come from that device). */
 export async function waveletmarkedHello(text) { return Boolean(await saidBy(text)); }
+
+/** The devices that said hello in a store (28.12. from share-swarm.js: amber asks for them too, with or without a swarm), as cards → [{ label, id, key, path, viewKnot, lineKnot, person }]; a store that does not list hello/ = []. */
+export async function hellosIn(store) {
+  const wavelets = (await store.list('hello/').catch(() => [])).filter((f) => f.path.endsWith('.chain.sign') && /\(hello /.test(f.path))
+    .sort((a, b) => (a.path < b.path ? 1 : -1)); // every hello (29.11., no count)
+  const out = [];
+  for (const f of wavelets) {
+    try {
+      const text = dec.decode(await store.read(f.path));
+      if (!(await waveletmarkedHello(text))) continue;
+      const h = readHello(text);
+      out.push({ label: h.person.label, id: h.device.id, key: h.device.key, path: f.path, viewKnot: h.viewKnot, lineKnot: h.lineKnot, person: h.person }); // viewKnot, lineKnot: what sharing to her alone needs (share-give.js)
+    } catch { /* not a hello */ }
+  }
+  return out;
+}
 /** Which device said a hello for whom: "z_ n_" of a hello that counts – by the key, so nobody else can say one that stands before hers –, else false. */
 async function saidBy(text) {
   try { const h = readHello(text); return (await checkWitness(h.device.key, text)) && `${h.device.key} ${h.person.id}`; } catch { return false; }

@@ -693,7 +693,7 @@ export function gesturesOf(A) {
   /** The hand turns the graph the whole time the visual strand is on (10.12., user: „die Handsteuerung dauerhaft, solange der
    *  visuelle strand an ist“ – before: switched with ✋): started when the graph shows, it ends by itself when either goes. */
   function handFollow() {
-    if (A.data.handLoop || !graphNow() || !A.st.strands.v) return;
+    if (!has('models') || A.data.handLoop || !graphNow() || !A.st.strands.v) return;
     if (A.data.handFailedAt && Date.now() - A.data.handFailedAt < 60_000) return; // the engine would not load: tried again after 1 min, not at every paint (10.12., review)
     A.data.handLoop = watchHand({ video: document.querySelector('#live'), load: () => loadHolistic(), onTurn: (t) => { A.st.turn3 = t; A.paint(); }, now: () => A.st.turn3 ?? TURN,
       view: () => A.st.view3 ?? { zoom: 1, x: 0, y: 0 }, onView: (v) => { A.st.view3 = v; }, size: () => A.L?.similarBox ?? { w: innerWidth, h: innerHeight }, // both hands: zoom, turn, move (10.12.)
