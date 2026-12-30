@@ -24,6 +24,7 @@
 //            brought in (the engine is not loaded at the start of the app).
 
 import { idTime } from '../1-model/ids.js';
+import { has } from '../1-model/has.js';
 
 // 6-compute is loaded with the first take that needs it, never at the start: the app starts without it (a copy of the
 // app without 6-compute, an older sign.app sync.sh, only loses this).
@@ -36,7 +37,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function computedOf(A, { load = loadHolistic, frames = framesOf, pause = 300 } = {}) {
   const s = { status: 'off', engine: null, done: 0, failed: new Set(), budget: CATCH_UP, running: null };
-  const on = () => !(A.settings.flowsOff ?? []).includes(FLOW);
+  const on = () => has('models') && !(A.settings.flowsOff ?? []).includes(FLOW); // without models (28.12.): Sign on this device computes later what is missing (loop)
   const calm = () => A.st.rec === 'idle' && (globalThis.document?.visibilityState ?? 'visible') === 'visible';
   const rest = async () => { while (!calm()) await sleep(pause); };
   /** The pictures of a visual, but never while a take records. */

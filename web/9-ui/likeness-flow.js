@@ -23,6 +23,7 @@
 //            face: 10⁴ faces ≈ 2 ms · names only from this device's data – nothing asked outside.
 
 import { idKey, idTime } from '../1-model/ids.js';
+import { has } from '../1-model/has.js';
 import { LIKENESS, clusterFaces, namesOf, namesIn, votesOf, readLikeness, dist } from '../6-compute/likeness.js';
 
 export const FLOW = 'v>k', CATCH_UP = 20, READ = 400;
@@ -33,7 +34,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function likenessOf(A, { load = loadFace, stills = stillsOf, pause = 300 } = {}) {
   const s = { status: 'off', engine: null, done: 0, failed: new Set(), budget: CATCH_UP, running: null, faces: [], read: false, groups: [], names: new Map(), words: new Map() };
-  const on = () => !(A.settings?.flowsOff ?? []).includes(FLOW);
+  const on = () => has('models') && !(A.settings?.flowsOff ?? []).includes(FLOW);
   const calm = () => A.st.rec === 'idle' && (globalThis.document?.visibilityState ?? 'visible') === 'visible';
   const rest = async () => { while (!calm()) await sleep(pause); };
 

@@ -56,7 +56,7 @@
 //            The signers a device accepts key notes from are those of the description it saw first, kept on the
 //            device ('sign.signers'): a description changed later brings no key.
 // Depends:   2-storage (amber-store, amber-beside, amber-keys, sharing-point, upkeep PAPER_ID), 1-model/amber.js,
-//            8-join/join.js (answerFor), share-swarm.js (hellosIn)
+//            8-join/join.js (answerFor), 8-join/group.js (hellosIn)
 // Test:      tests/gateway.test.mjs ("end to end at the surface …")
 // Limits:    on = 1 key note (324 B per device, ≤ 200 devices looked up from the hellos) + 1 listing of amber/knot/ ·
 //            my dolphin: on = 1 note more (324 B per device of mine, ≈ 235 B for the paper), its line for a view all
@@ -81,7 +81,7 @@ import { PAPER_ID } from '../2-storage/upkeep.js';
 import { newKey, keyText, keyBytes, keyName } from '../1-model/amber.js';
 import { giveToMoons, takeBackAll, MOONS } from '../8-join/key-for.js';
 import { answerFor, sayHello, helloBack } from '../8-join/join.js';
-import { hellosIn } from './share-swarm.js';
+import { hellosIn } from '../8-join/group.js';
 import { markKnot, PAPER_LABEL } from '../8-join/signers.js';
 import { dolphinKnots, dolphinId, holderOf, signerOf } from '../1-model/dolphin.js';
 

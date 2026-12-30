@@ -18,7 +18,7 @@
 import { readWavelet, headLine, defLine, waveletText } from '../1-model/wavelet.js';
 import { write } from '../1-model/notation.js';
 import { writeId } from '../1-model/ids.js';
-import { partsOf } from './layout.js';
+import { partsOf, SELF } from './layout.js';
 import { ExistsError } from './memory.js';
 import { writeSharingLine, readSharingLine } from './sharing-line.js';
 import { artOf } from '../1-model/symbols.js';
@@ -81,6 +81,15 @@ export async function trusted(text, signerKeys) {
 
 /** Signers of a description as { q_…: key }, to check the next version. */
 export const signerKeys = (description) => Object.fromEntries(description.signers.map((sg) => [sg.id, sg.key]));
+
+/** A group's description as it stands now: taken when waveletmarked by a signer of the version this device knew (else that one stays). */
+export async function descriptionNow(store, known = null) {
+  try {
+    const text = new TextDecoder().decode(await store.read(SELF));
+    if (known && !(await trusted(text, signerKeys(known)))) return known;
+    return Object.assign(readDescription(text), { trusted: true });
+  } catch { return known; }
+}
 
 /** May this wavelet go to this sharing point? Decided from the kind in its name. Chains go along. */
 export function allows(description, path) {

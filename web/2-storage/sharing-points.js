@@ -25,7 +25,7 @@
 //            a run lists source and target once; a failed sharing point is reported, the rest go on.
 
 import { keyId, AmberedStore } from './amber-store.js';
-import { AmberedBeside, keysOfText, isView } from './amber-beside.js';
+import { AmberedBeside, keysOfText, isView, shutHere } from './amber-beside.js';
 import { connect, ReadOnlyStore } from './connect.js';
 import { wants } from './list.js';
 import { copyRoute } from './routes.js';
@@ -78,7 +78,8 @@ async function asKnown({ entry, spec, store }, keychain) {
   } catch (err) { refused = isRefused(err) && await store.list('').then(() => false, isRefused); } // not described yet – or it lets me in no more
   const kept = await Promise.resolve(keychain?.get?.(keyId(entry.id))).catch(() => null) ?? null, keys = keysOfText(kept); // anything else under that id is no key
   const known = keys ? await new AmberedBeside({ store, keys, name: store.name, view: isView(kept) }).load() : store; // view: what its owner shows this device (28.11.)
-  return { entry, spec, store: known, description, ...(refused ? { refused } : {}) };
+  const shut = !keys && await shutHere(store, kept); // 28.12.: ambered, and this app came without amber: read as far as it lies readable, written never – takes wait on this device
+  return { entry, spec, store: shut ? new ReadOnlyStore(store) : known, description, ...(refused ? { refused } : {}), ...(shut ? { shut } : {}) };
 }
 /**
  * Is this the sharing point's no to me – my account rests (quiet), my password or grant was taken back –, and not a wavelet it will not
@@ -270,7 +271,7 @@ export async function runRules(rules, open, { own, skip = () => false, give = nu
     const from = storeOf(rule.from), to = storeOf(rule.to), kinds = kindsFor(rule, open.get(rule.to));
     try {
       if (to?.dropOnly) continue; // a drop link cannot say what is missing: only new takes go there (afterTake)
-      const waiting = (!from || !to) && [rule.from, rule.to].some((n) => open.get(n)?.waiting || open.get(n)?.opening);
+      const waiting = [rule.from, rule.to].some((n) => open.get(n)?.shut) || ((!from || !to) && [rule.from, rule.to].some((n) => open.get(n)?.waiting || open.get(n)?.opening));
       if (waiting) report.push({ rule, waiting: true }); // disk not plugged in, or not answered yet: no error, it runs when it is there
       else if (rule.mark === 'always') report.push({ rule, result: await copyRoute(from, to, { kinds, skip, since: rule.all ? null : rule.time }) }); // all: everything (a full copy keeps itself whole) · else new since the connection
       else if (rule.mark === 'backup') {

@@ -2,17 +2,20 @@
 //
 // Purpose:   refresh() asks the phone where it is (coarse, no GPS needed: enableHighAccuracy false, a position up to
 //            30 min old is fine) and keeps the cell; now() gives it to the next take (or null: no permission, no fix,
-//            older than 6 h). Called when a take starts, so the take never waits for it.
+//            older than 6 h). Called when a take starts, so the take never waits for it – writing it does (29.12., user:
+//            „Dune schreibt den Standort mit“): soon() gives the cell once the phone has answered. A head is never written
+//            anew, and the first take of a visit is often over before the question for the position is answered.
 //            centre(o_) → { lat, lon } for the earth on the emergency sheet.
 //            Only the cell leaves the phone, never the position: 250 km² ≈ a circle of 9 km radius. The position
 //            itself stays in memory (point()), for the dot on this device's own map, and is gone with the page.
-// Depends:   h3-js 4.5.0 (IMPORTS.md), loaded on first use from jsDelivr and kept by the browser cache, not in the repo
+// Depends:   h3-js 4.5.0 (IMPORTS.md), loaded on first use from lib/ beside the app, put there at build, not in the repo
 // Test:      tests/model.test.mjs (with a fake position and a fake h3)
 // Limits:    h3-js ≈ 550 kB once · a fix takes 0.1–8 s (timeout 8 s) · the browser asks once for permission; denied →
-//            o_ stays empty, nothing else changes.
+//            o_ stays empty, nothing else changes · a take is written ≤ 8 s later for it, once per look: a question left
+//            open holds up one take, not the next ones.
 
 export const H3_LIBRARY = new URL('../lib/h3/h3-js.es.js', import.meta.url).href; // beside the app (27.11., IMPORTS.md)
-const RES = 5, FRESH = 6 * 3_600_000;
+const RES = 5, FRESH = 6 * 3_600_000, WAIT = 8000;
 
 let lib = null;
 const h3 = async (load) => (lib ??= await (load ?? ((url) => import(/* @vite-ignore */ url)))(H3_LIBRARY));
@@ -36,7 +39,15 @@ export function createWhere({ geo = globalThis.navigator?.geolocation, load = nu
     })();
     return busy;
   }
-  return { refresh, now: () => (cell && clock() - at < FRESH ? cell : null), point: () => (point && clock() - at < FRESH ? point : null) };
+  const now = () => (cell && clock() - at < FRESH ? cell : null);
+  let waited = null; // the look a take has waited for already
+  async function soon(ms = WAIT) {
+    if (now() || !busy || waited === busy) return now();
+    waited = busy;
+    await new Promise((done) => { const t = setTimeout(done, ms); busy.finally(() => { clearTimeout(t); done(); }); });
+    return now();
+  }
+  return { refresh, now, soon, point: () => (point && clock() - at < FRESH ? point : null) };
 }
 
 /** The area a written dune lies in (29.11., 1-model/dune-text.js): lat, lon → 'o_…' at a resolution (5 = the cell of a take, ≈ 250 km²; 4 = its surroundings, ≈ 1,770 km²; 3 = the region). */

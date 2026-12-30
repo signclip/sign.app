@@ -66,7 +66,8 @@ export const seenOn = (plane, box, pan) => plane.points.filter((p) => p.x + pan.
 export const LEVELS = ['closed', 'many', 'single', 'full'];
 export const MANY = 40;
 import { inArea, NO_DUNE } from './dune-map.js';
-import { parentCell } from './similar-range.js';
+import { parentCell, wideOpen } from './similar-range.js';
+import { has } from '../1-model/has.js';
 import { fitsInitial } from './similar-zoom.js'; // 13.12.: the letters' runs, the leading word, the context
 import { RAIL_W, RAIL_H, RAIL_SIDE, railSides } from './layout.js';
 
@@ -147,6 +148,19 @@ export const setFilter = (f, name, value) => ({ ...f, value: { ...f.value, [name
 
 /** The initial of a word as the filter sees it (digits = '#'). */
 export const initialOf = (word) => { const c = String(word ?? '').trim().charAt(0).toLocaleUpperCase('de'); return /\d/.test(c) ? '#' : c; };
+
+/**
+ * What a saved similar chooses (4-save/save-similar.js readSimilar), laid into the filters f: letters, dune, who and where, how
+ * far. A dune only where the map came along (28.12., 1-model/has.js): a choice nobody could see or lift is none here – it stays in
+ * the wavelet, and everything else in it is asked.
+ */
+export function chosenIn(r, f) {
+  const value = { ...f.value }, on = { ...f.on };
+  const put = (k, list) => { if (list?.length) { value[k] = list; on[k] = true; } };
+  put('initial', r.letters); if (has('map')) put('dune', r.dune ? [r.dune] : []);
+  put('sharing', [...(r.persons ?? []), ...(r.sharingPoints ?? []).map((x) => x.label)]); // who and sharing point are one (27.11.)
+  return { ...f, value, on, range: Object.keys(r.weite ?? {}).length ? { ...wideOpen(), ...r.weite } : f.range };
+}
 
 /**
  * Does an entry pass the metadata filters? entry: { words: [], t, person, device, sharing: [], dune }.

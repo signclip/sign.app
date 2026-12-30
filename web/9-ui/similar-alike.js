@@ -40,6 +40,7 @@ import { parentCell } from './similar-range.js';
 import { MAP_RES } from './dune-map.js';
 import { step as logStep } from './debug.js';
 import { railsOpen, levelOf } from './similar-zoom.js';
+import { has } from '../1-model/has.js';
 
 export const ANCHOR = '·take', TONES = Object.freeze(['var(--mint)', 'var(--nest)', 'var(--heap-blue)', 'var(--heap-sand)']), KEEP = 6;
 
@@ -172,6 +173,7 @@ export function alikeOf(A, { run = inWorker, heaps = heapsInWorker } = {}) {
   function keep(id, it) { s.kept.delete(id); s.kept.set(id, it); while (s.kept.size > KEEP) s.kept.delete(s.kept.keys().next().value); }
 
   function ask(entries) {
+    if (!has('models')) return null; // the map's library did not come along (28.12.): the lagoon lies by its rails
     const open = new Set(railsOpen(A.st?.filters));
     const f = A.st?.filters, levels = { initial: levelOf(f, 'initial'), date: levelOf(f, 'date'), dune: levelOf(f, 'dune') };
     const got = senseRows(entries, sources(), A.motion?.focusKey?.() ?? null, { words: open.has('initial'), date: open.has('date'), dune: open.has('dune'), levels }, { wordsOf: A.seen?.wordsOf ?? null }); // the open rails count in the map (04.12.), each as wide as it is zoomed (06.12.)

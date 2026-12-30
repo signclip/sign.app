@@ -52,7 +52,7 @@ import { waveletsOut, Receiver, inviteLink, fromInvite, offersTo } from '../1-mo
 import { directNote, sendNote, notesFor, EXPIRE_MS } from '../8-join/direct.js';
 import { chainWavelets } from '../4-save/chain-wavelets.js';
 import { canSend, canTake, takes, mediaOut, mediaIn, HIGH } from './near-media.js';
-import { short } from './swarm-view.js';
+import { short } from './chips.js';
 import { limit } from '../1-model/limits.js';
 
 export const DEFAULT_ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];

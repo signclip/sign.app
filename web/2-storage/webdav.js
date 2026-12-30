@@ -64,6 +64,7 @@ export class WebDavStore {
     // a public link (/public.php/dav): Nextcloud lets anything but GET through only from "AJAX" when federation is off
     // (apps/dav/appinfo/v2/publicremote.php, X-Requested-With) – said on every request, harmless where it is on (19.12.)
     this.ajax = /\/public\.php\//.test(this.base) ? { 'X-Requested-With': 'XMLHttpRequest' } : {};
+    this.past = /\/(remote|public)\.php\//.test(this.base) ? { 'X-NC-Skip-Trashbin': 'true' } : {}; // a Nextcloud's word for a removal past its trash (29.12., seen in 34; one that does not know it keeps the wavelet there, as before)
     this.known = new Set(); // folders known to be there (asked once before a wavelet goes in pieces)
     this.making = new Map(); // folders being made right now: folder → the one request for it (makeFolder)
     if (this.uploads) this.writeFrom = (path, pieces, how) => this.writeInPieces(path, pieces, how); // a store without it gets a wavelet whole (pieces.js)
@@ -317,8 +318,9 @@ export class WebDavStore {
     retouch(this.where, from, to);
   }
 
-  async remove(path) {
-    const res = await this.request('DELETE', path);
+  /** trash: false = past the server's trash, where a Nextcloud keeps what was removed for 30 days or longer, readable (29.12.) – for what lies ambered by now (amber-beside.js). */
+  async remove(path, { trash = true } = {}) {
+    const res = await this.request('DELETE', path, trash ? {} : { headers: this.past });
     if (!res.ok && res.status !== 404) throw new Error(`DELETE ${path}: ${res.status}`);
     untouch(this.where, path);
   }

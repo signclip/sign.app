@@ -14,9 +14,10 @@
 // Limits:    every take found (29.11.: no longer the first 40); ≤ 40 in the box at once – bundles by date or
 //            a plane that moves; pictures only for what is in sight (≈ 30–40 cards, ≤ 4 per bundle × 40 = 160), one after another (≈ 10 ms each).
 
+import { has } from '../1-model/has.js';
 import { idKey } from '../1-model/ids.js';
 import { similar } from '../7-similar/filter.js';
-import { passes, ordered, byPerson, pileOrder, apartOf, asideRow, EARLIER_MAX, MANY, lagoonPoints, planePoints, panWithin, seenOn, duneNear, changedSince } from './similar-view.js';
+import { chosenIn, passes, ordered, byPerson, pileOrder, apartOf, asideRow, EARLIER_MAX, MANY, lagoonPoints, planePoints, panWithin, seenOn, duneNear, changedSince } from './similar-view.js';
 import { lagoonPlane } from './similar-lagoon.js';
 import { middleNow } from '../5-take/where.js';
 import { layoutOf } from './similar-arrange.js';
@@ -95,10 +96,7 @@ export function similarFlow(A) {
     A.data.search = s.search; A.data.kindLagoon = null;
     navigator.vibrate?.(8);
     if (r) {
-      const f = A.st.filters, value = { ...f.value }, on = { ...f.on };
-      const put = (k, list) => { if (list?.length) { value[k] = list; on[k] = true; } };
-      put('initial', r.letters); put('dune', r.dune ? [r.dune] : []); put('sharing', [...(r.persons ?? []), ...r.sharingPoints.map((x) => x.label)]); // who and sharing point are one (27.11.)
-      A.dispatch({ type: 'filters', filters: { ...f, value, on, range: Object.keys(r.weite).length ? { ...wideOpen(), ...r.weite } : f.range } });
+      A.dispatch({ type: 'filters', filters: chosenIn(r, A.st.filters) });
       const v = r.view, chainNamed = (name) => { const d = e.chain?.defs.get(name); return d?.id ? A.index.chain(writeIdOf(d.id)) : null; };
       const focus = v.focus ? chainNamed(v.focus) : null;
       if (focus) { const refs = kindOf(focus) === 'series' ? [...new Set((focus.lines?.[0]?.text ?? '').match(/:chain\.\d+/g) ?? [])].map((n) => focus.defs.get(n.slice(1))?.id).filter(Boolean).map((id) => A.index.chain(writeIdOf(id))).filter(Boolean) : [focus]; guestLine(refs, false); }
@@ -200,8 +198,8 @@ export function similarFlow(A) {
     // by date, chosen by the rails): one's own takes with that strand, newest first – only what is being typed narrows them
     const back = f.earlier ?? null;
     const wrote = back ? String(A.data.typing ?? '').split(/\s+/).filter(Boolean) : s.search ? s.search.words : A.st.strands.x ? words() : []; // the take's context strand on = its words count (21.11., user); a search chain opened: its words
-    let at = dunesIn(wrote); // a dune written as text (29.11., user: coordinates, a map link, geo:, ///): no word to look for – it chooses where, as a tap on the map does
-    if (!at.dunes.length && !back && !s.search && A.st.strands.x) { // bare words are takes of their own: "50.94, 6.96" written with a blank lies in the first two to four of the series
+    let at = has('map') ? dunesIn(wrote) : { rest: wrote, dunes: [] }; // a dune written as text (29.11., user: coordinates, a map link, geo:, ///): no word to look for – it chooses where, as a tap on the map does. No map in this app (1-model/has.js): a word like any other, a choice nobody could see or lift is none (29.12.)
+    if (has('map') && !at.dunes.length && !back && !s.search && A.st.strands.x) { // bare words are takes of their own: "50.94, 6.96" written with a blank lies in the first two to four of the series
       const lead = String(A.st.context ?? '').trim().split(/\s+/);
       for (const n of [4, 3, 2]) { const p = lead.length >= n ? duneOf(lead.slice(0, n).join(' ')) : null; if (p) { at = { rest: wrote.filter((w) => !lead.slice(0, n).includes(w)), dunes: [p] }; break; } }
     }
@@ -397,6 +395,7 @@ export function similarFlow(A) {
    *  wavelet) and the cards round here (≤ 16 tiles; 22.12.: before, every tile of the world, and the wakes waited behind them)
    *  are loaded in idle time a few seconds after the start – opening the map then only draws. */
   function warmMap() {
+    if (!has('map')) return;
     if (!towns) townsOf().then((t) => { towns = t; }, () => {});
     import('../5-take/where.js').then((w) => w.warm?.(), () => {});
     const p = A.take?.herePoint?.() ?? middleGuess(), [lat, lon] = Array.isArray(p) ? p : [p.lat, p.lon];
