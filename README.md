@@ -1,13 +1,13 @@
 # sign.app
 
 Veröffentlicht die Sign-App: **Web-App** über GitHub Pages, **Android-App** (APK) und **iOS-App** (iPhone, iPad) über Capacitor.
-Der Code entsteht in [signclip/sign](https://github.com/signclip/sign) im Ordner `app/`; hier liegt nur eine Kopie in `web/` (Stand in `web/VERSION`).
+Der Code entsteht in [signclip/sign](https://github.com/signclip/sign) in dessen App-Ordner; hier liegt nur eine Kopie in `web/` (Stand in `web/VERSION`), vollständig. Einen Teil davon, allein als Webseite, veröffentlicht [sign.lite](https://github.com/signclip/sign.lite).
 
 | Was | Wie |
 | --- | --- |
-| Kopie aktualisieren | `./sync.sh ../signclip/app`, dann committen |
+| Kopie aktualisieren | `sh sync.sh ../sign`, dann committen |
 | Web-App | jeder Push auf `main` → GitHub Pages, Adresse `https://signclip.github.io/sign.app/` (einmalig: Settings → Pages → Source: GitHub Actions) |
-| Android-APK | jeder Push auf `main` → Actions → Lauf → Artifacts → `sign-debug-apk` |
+| Android-APK | jeder Push auf `main` → Actions → der neueste Lauf `android` → Review deployments → release → approve → nach ≈ 3 min Release „apk“ → `sign.apk` |
 | iOS | jeder Push auf `main` → Lauf `ios` auf macOS, **unsigniert** (kein Apple-Konto): Release `ios` mit `sign-ios.ipa` (für AltStore/SideStore mit eigener Apple-ID, 7 Tage) und `sign-ios-simulator.zip`; Anpassungen in `native/ios/setup.sh`. TestFlight braucht das Apple Developer Program (signclip/sign `md/INFRASTRUCTURE.md` „Ausrollen“) |
 | Bau-Art und Schlüssel | Standard: Debug-Bau mit Secret `DEBUG_KEYSTORE`. Variable `APK_BUILD` = `release` → Release-Bau (nicht debugbar). Secrets `RELEASE_KEYSTORE` (Base64), `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_PASSWORD` → eigener Schlüssel; neuer Schlüssel = neue App, installiert sich nicht über die alte |
 | Bibliotheken | Whisper, SQLite, h3 und MediaPipe holt jeder Bau aus der npm-Registry, prüft sie gegen ihre SHA-512 und legt sie nach `web/lib/` (`native/libs.sh`, ≈ 39 MB, nicht im Repo). Kein Gerät lädt Code von einem anderen Server. Für den Server, der für atlas rechnet: `sh native/libs.sh /opt/sign/app/lib server` legt zusätzlich LiteRT-LM dazu (≈ 117 MB, nie in Web-App oder APK) |
