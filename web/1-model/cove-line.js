@@ -204,7 +204,7 @@ export function wholeOf(items, entries, { keyOf = coveKey, end = Infinity, from 
   // and written, in the span – each wavelet once · null = a member without it (unknown)
   const out = [...clusters.values()].map(({ before, known, copyIn, copyOut, view, sums, told, ...c }) => {
     const copy = Math.min(c.out, copyOut), views = Math.min(c.out - copy, Math.max(0, view - copy)), double = Math.min(c.in, copyIn);
-    return { ...c, given: c.given || null, piece: c.n ? c.given / c.n : 0, stays: known && c.n ? Math.min(c.in, Math.max(0, c.used - before)) : null,
+    return { ...c, given: c.me ? null : c.given || null, piece: c.n ? c.given / c.n : 0, stays: known && c.n ? Math.min(c.in, Math.max(0, c.used - before)) : null,
       kinds: { out: { view: views, copy, other: c.out - copy - views }, in: { double, new: c.in - double } },
       touched: told >= c.n && c.n ? sums : null, before: known && c.n ? before : null }; // before: the fjord used when the span began
   });

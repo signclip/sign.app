@@ -36,7 +36,8 @@ import { askGateway } from '../2-storage/gateway-ask.js';
 import { sayHello, answerFor, answered, join, advance, joinMarkers, readHello, quieted, takeWavelets as wavelets } from '../8-join/join.js';
 import { honorRemove } from '../8-join/remove-request.js';
 import { welcome as welcomeWithAccount, welcomeDevice, welcomeThere, arrive, nextcloudPlace, deviceAccess } from '../8-join/welcome.js';
-import { ownId, ownPassword } from '../8-join/own-password.js';
+import { ownId, ownPassword, loginId, keepAccess } from '../8-join/own-password.js';
+import { keepNumber, sayNumber, numberNow, tellDevices, knotsOf } from '../8-join/number-note.js';
 import { welcomeBack, listAccounts, setEnabled } from '../8-join/accounts.js';
 import { wholeGrant, tideGrant } from '../8-join/fjord.js';
 import { knownFolder, userOf, handedOn, besideOf, handedKey } from '../8-join/known.js';
@@ -453,8 +454,17 @@ export const madeFor = {
   drop(helloPath) { pocket.set('sign.made', this.read().filter((u) => u !== uOfHello(helloPath))); },
 };
 
-/** Signer: tap on a hello circle = welcome: both links ambered for that device. into (moon, 16.11.): the account confirmed in the single view, null = new. */
-export async function welcome(ctx, { n, helloPath, store = null }, { into } = {}) {
+/** Moon: the number of an account where every moon of this tide reads it (01.01., number-note.js): in her folder in within/, or in hello/ until she has one. */
+export async function noteNumber(ctx, store, { user, password, folder = null }) {
+  return keepNumber({ store, signer: await signerOf(ctx), signers: await signersHere(ctx, store), mine: (await deviceKeys()).viewKnot.public, user, password, folder });
+}
+
+/**
+ * Signer: tap on a hello circle = welcome: both links ambered for that device. into (moon, 16.11.): the account confirmed in the single view,
+ * null = new. sure (01.01., user: „dass ich als Moon einem Gerät den Zugang zu einem bestehenden nextcloudkonto gebe“): the moon chose that account
+ * itself, for the device it knows by its code – it comes in at once, nothing is asked first.
+ */
+export async function welcome(ctx, { n, helloPath, store = null }, { into, sure = false } = {}) {
   const sp = { ...ctx.s.open.get(n), ...(store ? { store } : {}) }; // the tide's folder when the moon welcomes (15.11.)
   const g = groupOf(ctx, sp.entry.label);
   const sharingPoints = g ? [g.read, g.drop].map((x) => ({ label: x.label, path: ctx.s.entries[x.n - 1].path, id: null })) : [];
@@ -484,7 +494,7 @@ export async function welcome(ctx, { n, helloPath, store = null }, { into } = {}
       ctx.say(ctx.t('hello.asked', { words: asked.words.join(' · ') }));
       return { aside: true, group: asked.hello, asked: asked.words };
     };
-    if (way.way === 'ask') return askFirst();
+    if (way.way === 'ask' && !(sure && way.known)) return askFirst();
     // and what it brings was made on it (22.12., known.js handedOn): a recording that lies in her account already, or one a
     // chain gives to another device, opens nothing of hers – and a hello that cannot be read whole keeps her account shut (25.12.).
     // Someone new as well: what the moon saw of her hello is what it names by its bytes (besideOf) – these takes are what her
@@ -506,17 +516,28 @@ export async function welcome(ctx, { n, helloPath, store = null }, { into } = {}
     // a hello through the Nextcloud tide makes a Nextcloud account – and nothing in a bucket (28.11., user: one person, one location;
     // to a bucket later only by a move, project.json "accounts", 8-join/move.js)
     let asked = null;
-    const viewKnotPrivate = (await deviceKeys()).viewKnot.privateKey; // opens the password her device made (28.12.)
-    if (known) await welcomeDevice({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), viewKnotPrivate, also: sharingPoints, user: userOf(known), key: await herKey(ctx, userOf(known)), onStep: inner });
-    else await welcomeWithAccount({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), viewKnotPrivate, also: sharingPoints, quota: ctx.quota ?? QUOTA, atlas: ctx.atlasUser, group: ctx.group, onStep: inner,
-      onMiss: (what, err) => debugNote({ method: 'join', where: what, error: String(err?.message ?? err).slice(0, 200), ms: 0 }) })
+    const viewKnotPrivate = (await deviceKeys()).viewKnot.privateKey; // opens the number her device drew (28.12.)
+    const missed = (what, err) => debugNote({ method: 'join', where: what, error: String(err?.message ?? err).slice(0, 200), ms: 0 });
+    /** The account stands (01.01.): the moon's own way in, and the number that counts kept where it is read. said: her hello says it already */
+    const kept = (folder, { anew = false } = {}) => async (login, said) => {
+      await keepAccess(ctx, login, { anew }).catch((err) => missed('moon', err));
+      if (!said) await noteNumber(ctx, sp.store, { ...login, folder }).catch((err) => missed('number', err));
+    };
+    /** A device into an account that exists: the account stays as it is, number and all – only where nobody knows the number it takes a new one, and her devices are told. */
+    const intoAccount = async (account, folder) => {
+      const password = await numberNow(sp.store, { server: ctx.moon.server, folder, user: account }, viewKnotPrivate), keep = kept(folder);
+      return welcomeDevice({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), viewKnotPrivate, also: sharingPoints, user: account, password, key: await herKey(ctx, account), onStep: inner,
+        onLogin: async (login, said) => { await keep(login, said); if (!password) await tellDevices(login, await knotsOf(sp.store, account)).catch((err) => missed('devices', err)); } });
+    };
+    if (known) await intoAccount(userOf(known), known);
+    else await welcomeWithAccount({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), viewKnotPrivate, also: sharingPoints, quota: ctx.quota ?? QUOTA, atlas: ctx.atlasUser, group: ctx.group, onStep: inner, onLogin: kept(null, { anew: true }), onMiss: missed })
       .then(() => { if (way.way === 'new') madeFor.add(helloPath); }, async (e) => {
         if (!/exist/i.test(e.message)) throw e;
         // the Nextcloud has an account under her n_ already: one at rest in quiet/, one being made for her first device, one whose
         // welcome broke off midway, one that outlived its folders in the tide. An account that exists – in with asked takes only
         // (25.12.; before, any hello under her n_ got an app password for it here)
         if (way.way !== 'in' && !(await answersAgain(sp.store, helloPath, signers))) { asked = await askFirst(); return null; }
-        return welcomeDevice({ tide: sp.store, helloPath, moon: ctx.moon, signer: await signerOf(ctx), viewKnotPrivate, also: sharingPoints, user: asker.id.toLowerCase(), onStep: inner });
+        return intoAccount(asker.id.toLowerCase(), null);
       });
     if (asked) return asked;
   } else if (sharingPoints.length) {
@@ -797,6 +818,7 @@ async function followOne(ctx, states, { t, mine, read, drop }) {
     if (!mine.tide) await follow(ctx, groupOf(ctx, t.label)?.read ?? t, (r.sharingPoints ?? []).filter((sp) => sp.label === t.label)); // a group's renewed links; the tide stays as it is
     const state = own ? 'join-own' : 'join';
     await joins.set(t.label, { ...mine, answer, state, account: own || undefined });
+    if (mine.tide) await ctx.keychain.remove?.(ownId(ctx.person, t.label)).catch(() => {}); // in, and said so: the word this device drew has done its work (01.01.: taken away before, a closed app stood there with an answer it could not open)
     await joins.setTries(t.label, null).catch(() => {}); // in: what I said before lies in my account there, the moon decides about it
     states.set(t.label, state);
   } catch (e) { // not there yet, or not waveletmarked by a signer: wait – and say why on the next tap (21.11.)
@@ -815,9 +837,9 @@ async function takeOwn(ctx, r, tide = null) {
   let s = null;
   try { s = r.secret ? JSON.parse(r.secret) : null; } catch { return false; }
   if (!s?.server && !Object.keys(s?.grants ?? {}).length) return false;
-  const mineId = tide ? ownId(ctx.person, tide) : null, own = s.laid && mineId ? { password: await ctx.keychain.get(mineId), viewKnotPrivate: (await deviceKeys()).viewKnot.privateKey } : null; // the account opens with the password this device made (28.12.)
-  const { entries } = await arrive({ secret: r.secret, sharingPoints: r.sharingPoints ?? [], keychain: ctx.keychain, own });
-  if (mineId) await ctx.keychain.remove(mineId).catch(() => {}); // in: its app password opens from now on, the password itself is kept nowhere
+  const own = tide ? await ctx.keychain.get(ownId(ctx.person, tide)) : null; // the way in opens with the word this device drew (own-password.js)
+  const { entries, password } = await arrive({ secret: r.secret, sharingPoints: r.sharingPoints ?? [], keychain: ctx.keychain, own });
+  if (password) await ctx.keychain.set(loginId(s.server, s.user), password).catch(() => {}); // the number of my account stays here (01.01.): it is shown, and with it I set one of my own
   const mine = entries.find((e) => e.kind === 'gateway' && s.user && gatewayParts(e.path)?.prefix.startsWith(`${s.user}/`)); // her own folder in a bucket, new here or there already (22.12.: only a new one counted, so an answer read twice left her without an account)
   let added = false;
   for (const e of entries.filter((x) => ['nextcloud', 'gateway'].includes(x.kind))) { // gateway: own sharing point in the object storage, with its grant (21.11.)
@@ -828,6 +850,17 @@ async function takeOwn(ctx, r, tide = null) {
     added = true;
   }
   return s.server || mine || added ? { server: s.server ?? null, user: s.user ?? null, ...(mine ? { path: mine.path } : {}) } : false; // kept with the join: a quiet note later logs exactly this account out; path: her folder in the bucket (22.12.)
+}
+
+/**
+ * Device: a number of my account to the moons of the tide it came through (01.01., number-note.js). set = it counts already, this app set it; else the
+ * moon is asked to – a page cannot, and a device that does not know the number that counts cannot either. → true once it is out; false = no moon to tell
+ */
+export async function sayNumberTo(ctx, label, { user, password, set }) {
+  const tide = (ctx.every ?? ctx.all)().find((x) => x.label === label && x.drop), drop = tide ? await dropStoreOf(ctx, tide.drop) : null; // joined, the tide is no card any more: found among all (followJoins)
+  if (!drop) throw new Error(`no drop link of ${label}`);
+  const moons = await moonsOfTide(ctx, { label, again: true }), { markKnot } = await deviceKeys();
+  return Boolean(await sayNumber({ store: tideLinks(ctx.s.open.get(tide.n)?.store, drop), by: ctx.person, device: ctx.device, markKnot, user, password, set, moons }));
 }
 
 /** A path without its last slash, to compare two ways of writing the same folder. */
@@ -881,6 +914,7 @@ export async function movesDue(ctx, project, { now = Date.now(), every = 5 * 60_
       if (await allMoved(first, user, path).catch(() => true)) continue; // every device has its note: no new login password
       const placed = await nextcloudPlace({ moon: ctx.moon, person: { id: user, label: f.name }, quota: ctx.quota ?? QUOTA, atlas: ctx.atlasUser, group: ctx.group }).catch(() => null);
       if (!placed) continue;
+      await noteNumber(ctx, first, { ...placed.login, folder: f.folder }).catch(() => {}); // drawn here: kept where the moon reads it (01.01.)
       n += await movesFor({ tide: first, user, label: f.name, from, into: { path: placed.path, secret: (ask, id) => deviceAccess(placed.login, id) }, mark, signer, now }).catch(() => 0);
       continue;
     }

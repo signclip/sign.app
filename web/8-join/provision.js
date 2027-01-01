@@ -1,17 +1,18 @@
-// provision.js — the signer app creates what a new person needs on the Nextcloud, without anyone
-// seeing a password: account (with a random password nobody knows) → an app password for this one
-// device → ambered into hello back (join.js). Only in the signer app (native), never in the browser.
+// provision.js — the signer app creates what a new person needs on the Nextcloud: account (its password is the number her device
+// drew, own-password.js) → an app password for this one device → ambered into hello back (join.js). Only in the signer app
+// (native), never in the browser.
 //
-// Depends:   fetch (CapacitorHttp in the native app), 1-model/crypto (newPassword)
+// Depends:   fetch (CapacitorHttp in the native app), 1-model/crypto (newNumber)
 // Test:      tests/connect.test.mjs (fake server)
 // Limits:    Nextcloud user ids: letters, digits, _ . @ - (we use n_ in lower case, 18 chars) ·
 //            quota as Nextcloud text ("100 GB", "none" = no limit) · one app password per device (revocable) ·
 //            accounts listed per group (Sign, without Moon and Atlas), ≤ 500 per look; Nextcloud tells space, not the number of files.
 
-import { newPassword } from '../1-model/crypto.js';
+import { newNumber } from '../1-model/crypto.js';
 
 const ocsHeaders = (auth) => ({ Authorization: auth, 'OCS-APIRequest': 'true', Accept: 'application/json' });
-const basic = (user, password) => 'Basic ' + btoa(`${user}:${password}`);
+/** The login of a request. In UTF-8 (01.01.): a password someone chose herself may hold any letter; btoa alone breaks on it. */
+export const basic = (user, password) => `Basic ${btoa(String.fromCharCode(...new TextEncoder().encode(`${user}:${password}`)))}`;
 
 /**
  * Create an account. moon: { server, user, password } (from the signer device's keychain) ·
@@ -29,8 +30,13 @@ export const GROUP = 'Sign'; // the Nextcloud group of every Sign account (14.11
 
 /** OCS answers HTTP 200 also when it refused (16.11.): v1 says yes only with 100, v2 with 200; 101–107 = no (102 = exists, 104 = no such group). */
 export const okCode = (c) => c == null || c === 100 || c === 200;
+/** A no of the Nextcloud as an error. refused (01.01.): its words, when it is the matter itself it says no to (OCS 101–199: a password it does not take, a name that is there) – any other no (a login, a server turned busy) is none of that. */
+const noOf = (what, res, d) => {
+  const meta = d.ocs?.meta ?? {}, c = Number(meta.statuscode), says = meta.message || `statuscode ${meta.statuscode ?? res.status}`;
+  return Object.assign(new Error(`${what}: ${says}`), { code: c || res.status, refused: c > 100 && c < 200 ? says : null });
+};
 
-export async function createAccount(moon, person, { groups = [GROUP], quota = QUOTA, password = newPassword() + newPassword(), fetch = globalThis.fetch } = {}) { // password: made on her device (own-password.js, 28.12.), else here: 52 chars, never shown, never stored
+export async function createAccount(moon, person, { groups = [GROUP], quota = QUOTA, password = newNumber(), fetch = globalThis.fetch } = {}) { // password: the number her device drew (own-password.js, 28.12., 01.01.), else one drawn here
   const user = person.id.toLowerCase();
   const body = new URLSearchParams({ userid: user, password, displayName: person.label });
   for (const g of groups) body.append('groups[]', g);
@@ -38,7 +44,7 @@ export async function createAccount(moon, person, { groups = [GROUP], quota = QU
     method: 'POST', headers: { ...ocsHeaders(basic(moon.user, moon.password)), 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString(),
   });
   const d = await res.json().catch(() => ({}));
-  if (!res.ok || !okCode(d.ocs?.meta?.statuscode)) throw new Error(`account: ${d.ocs?.meta?.message || `statuscode ${d.ocs?.meta?.statuscode ?? res.status}`}`);
+  if (!res.ok || !okCode(d.ocs?.meta?.statuscode)) throw noOf('account', res, d);
   if (quota) {
     await fetch(`${moon.server.replace(/\/$/, '')}/ocs/v1.php/cloud/users/${encodeURIComponent(user)}?format=json`, {
       method: 'PUT', headers: { ...ocsHeaders(basic(moon.user, moon.password)), 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ key: 'quota', value: quota }).toString(),
@@ -60,10 +66,12 @@ export async function userExists(moon, user, { fetch = globalThis.fetch } = {}) 
  * An app password for one device, asked as the new user. → app password (into the ambered answer). It is tried before it
  * is handed on (22.12.): the server must know it as this user's own, else nothing leaves – a session of Moon's still
  * open in the APK once had one of Moon's app passwords made instead (2-storage/one-login.js keeps the logins apart).
+ * as (01.01.): whose it is, as her Nextcloud lists it under devices and sessions – before, every one of them stood there as the
+ * moon's phone, which asks for it.
  */
-export async function appPasswordFor({ server, user, password }, { fetch = globalThis.fetch } = {}) {
+export async function appPasswordFor({ server, user, password }, { fetch = globalThis.fetch, as = null } = {}) {
   const ask = async (path, word) => {
-    const res = await fetch(`${server.replace(/\/$/, '')}/ocs/v2.php/${path}?format=json`, { headers: ocsHeaders(basic(user, word)) });
+    const res = await fetch(`${server.replace(/\/$/, '')}/ocs/v2.php/${path}?format=json`, { headers: { ...ocsHeaders(basic(user, word)), ...(as ? { 'User-Agent': plainName(as) } : {}) } });
     if (!res.ok) throw new Error(`app password: ${res.status}`);
     return (await res.json()).ocs.data;
   };
@@ -78,13 +86,15 @@ export async function opens({ server, user, password }, { fetch = globalThis.fet
   return res.ok && String((await res.json().catch(() => null))?.ocs?.data?.id ?? '').toLowerCase() === String(user).toLowerCase();
 }
 
+/** A name a request header carries: plain letters, ≤ 60. */
+const plainName = (s) => String(s).normalize('NFKD').replace(/[^\x20-\x7e]/g, '').trim().slice(0, 60) || 'Sign';
 const base = (server) => server.replace(/\/$/, '');
 const ocs = async (moon, path, { method = 'GET', body = null, fetch = globalThis.fetch } = {}) => {
   const res = await fetch(`${base(moon.server)}/ocs/v1.php/cloud/${path}${path.includes('?') ? '&' : '?'}format=json`, {
     method, headers: { ...ocsHeaders(basic(moon.user, moon.password)), ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) }, body,
   });
   const d = await res.json().catch(() => ({}));
-  if (!res.ok || !okCode(d.ocs?.meta?.statuscode)) throw new Error(`${path}: ${d.ocs?.meta?.message || `statuscode ${d.ocs?.meta?.statuscode ?? res.status}`}`);
+  if (!res.ok || !okCode(d.ocs?.meta?.statuscode)) throw noOf(path, res, d);
   return d.ocs.data;
 };
 
@@ -102,18 +112,18 @@ export async function isMoon(login, { group = GROUP, fetch = globalThis.fetch } 
 
 /**
  * The accounts of a group with their space: [{ user, label, used, quota (bytes, -3 = no limit), lastLogin }],
- * the fullest first. Limits: one request per account; ≤ 500.
+ * the fullest first. Limits: one request per account, 8 side by side; ≤ 500.
  */
 export async function listAccounts(moon, { group = GROUP, skip = [], max = 500, fetch = globalThis.fetch } = {}) {
   const not = new Set(skip.filter(Boolean).map((u) => u.toLowerCase())); // Moon and Atlas may sit in the group too: they are no person's account
   const users = ((await ocs(moon, `groups/${encodeURIComponent(group)}`, { fetch })).users ?? []).filter((u) => !not.has(u.toLowerCase())).slice(0, max);
-  const out = [];
-  for (const user of users) {
+  const out = [], one = async (user) => {
     try {
       const d = await ocs(moon, `users/${encodeURIComponent(user)}`, { fetch });
-      out.push({ user, label: d.displayname || user, used: d.quota?.used ?? 0, quota: d.quota?.quota ?? -3, lastLogin: d.lastLogin ?? 0, enabled: d.enabled !== false, groups: (d.groups ?? []).filter((g) => g !== NEXTCLOUD_ADMINISTRATORS) });
-    } catch { out.push({ user, label: user, used: 0, quota: -3, lastLogin: 0, groups: [] }); }
-  }
+      return { user, label: d.displayname || user, used: d.quota?.used ?? 0, quota: d.quota?.quota ?? -3, lastLogin: d.lastLogin ?? 0, enabled: d.enabled !== false, groups: (d.groups ?? []).filter((g) => g !== NEXTCLOUD_ADMINISTRATORS) };
+    } catch { return { user, label: user, used: 0, quota: -3, lastLogin: 0, groups: [] }; }
+  };
+  for (let i = 0; i < users.length; i += 8) out.push(...await Promise.all(users.slice(i, i + 8).map(one))); // 8 side by side (01.01.), as in the bucket
   return out.sort((a, b) => b.used - a.used);
 }
 
@@ -140,7 +150,7 @@ export async function setDisplayName(moon, user, label, { fetch = globalThis.fet
 }
 
 /** A new login password for an existing account (15.11.: a new device of a known person gets its own app password;
- * the app passwords of her other devices keep working). Never shown, never stored. */
+ * the app passwords of her other devices keep working). Her own as well (01.01., own-password.js setNumber): moon is then her login. */
 export async function setPassword(moon, user, password, { fetch = globalThis.fetch } = {}) {
   await ocs(moon, `users/${encodeURIComponent(user)}`, { method: 'PUT', body: new URLSearchParams({ key: 'password', value: password }).toString(), fetch });
 }

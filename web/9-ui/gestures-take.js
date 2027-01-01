@@ -1,5 +1,5 @@
 // gestures-take.js — what a gesture means where it starts (16.11.): button, arcs, line, context row, Similar, picture,
-// and in the sharing menu the engine's roles (squeezed below 75 % = it closes, 01.12.). One finger = start dune + direction; two fingers = spread or squeeze.
+// and in the sharing menu the engine's roles (two fingers together below 75 % = cove, 01.01.). One finger = start dune + direction; two fingers = spread or squeeze.
 //
 //   button   tap: start · pause · go on (on an earlier take: play / pause) · ready (nothing runs): ← = one picture, kept ·
 //            ↑ = one picture, straight to sharing (21.11., instead of the photo dot) · ← keep / the next · → the one
@@ -115,7 +115,7 @@ export function gesturesOf(A) {
   let peeking = false;
   const unpeek = () => { peeking = false; peekEnd(document.querySelector('#fly'), false); };
   let shutByPinch = false;
-  const SHUT = 0.75; // a squeeze below this in one go closes the sharing menu
+  const SHUT = 0.75; // a squeeze below this in one go: the sharing points give way to cove (sharing below) · a list of choices closes
   const MAP_SHUT = 0.4; // the map: only a squeeze this far in one go closes it, less zooms (02.12., user: „die Spanne größer … erst wenn ich ganz weit zusammenzoome“)
   function onEvent(ev, e) {
     if (holding) return heldOn(ev); // the button is held, its strands run (22.12.)
@@ -175,7 +175,7 @@ export function gesturesOf(A) {
     if (ev.type === 'hold' && ['screen', ''].includes(ev.role ?? '')) return groundHeld(ev); // my colours · held on: the app closes (22.12.)
     if (ev.type === 'pinch' && panning(ev)) return panBy(ev, 'pinch');
     if (ev.type === 'pinch') return pinch(ev);
-    const r = /^n(link|embed):/.test(ev.role ?? '') && ev.type !== 'tap' && ev.type !== 'double' ? 'single' : ev.role ?? ''; // inside a note (05.12.): only a tap means the link or the embedded take – a swipe begun on it means the note, as anywhere on it
+    const r = /^(n(link|embed):|person-chip$)/.test(ev.role ?? '') && ev.type !== 'tap' && ev.type !== 'double' ? 'single' : ev.role ?? ''; // inside a note (05.12.): only a tap means the link or the embedded take – a swipe begun on it means the note, as anywhere on it
     if (panning(ev)) return panBy(ev, 'drag');
     if (onLine(r) && (ev.type === 'drag' || ev.type === 'swipe' || ev.type === 'drag-end')) return pull(ev); // the line follows the finger (17.11.)
     const endsTyping = A.st.typing && ev.type === 'tap' && !inRow(r);
@@ -185,6 +185,7 @@ export function gesturesOf(A) {
     if (ev.type === 'hold' && (r === 'strand:v' || r === 'strand:a' || r.startsWith('behind:')) && takeIn()) return grab(r); // a strand's arc held: grabbed (15.12.)
     if (ev.type === 'double' && r === 'single' && A.notePage?.shown()) return A.notePage.turn(); // a note shown single, tapped twice: its outline ↔ as written (05.12.)
     if (ev.type === 'tap') {
+      if (r === 'person-chip') return A.similar.openChip(); // the moon at someone: within = her login, hello = whose device it is (01.01.)
       if (r.startsWith('nlink:') || r.startsWith('nembed:')) return A.notePage?.tap(r); // inside a note (note-view.js, 05.12.): a page or tag = its words into the take · a link opens · an embedded take plays
       if (r === 'flow:a>x') return A.heard?.toggle(); // its wave tapped: off (26.11.)
       if (r.startsWith('from:')) return fromRail(r.slice(5)); // a name on who's rail over the button (18.12.)
@@ -318,7 +319,7 @@ export function gesturesOf(A) {
     if (A.data.stackDrag) glide(); // the stacked lines glide back onto their row
     panFrom = null; panTrack = []; spaceFrom = null; edgePinch = null; shutByPinch = false;
     lasso = null; lassoTo = null; cardStroke = null; markTo = null; duneStroke = null; lettersGrab = null; pushed = null; spanMoved = false;
-    rowAt = null; flowAt = null; heldSelf = false;
+    rowAt = null; flowAt = null; heldSelf = false; gather();
     Object.assign(A.data, { carry: null, strandCarry: null, drag: null, lasso: null, growing: 0, cut: 0, cutRow: 0, trimSide: null, spanDraft: null, goneRow: null });
     A.cove?.cancel?.();
     A.engine?.handlers?.cancel?.();
@@ -2484,13 +2485,14 @@ export function gesturesOf(A) {
   }
   /** My own circle and the start check (09.12., user: „keine Einstellungen … smooth über Gesten“, open-ask.js): ↓ = Sign
    *  closes now, the veil falls over the window – when nothing is asked yet, the chips come instead; ← or → = the chips
-   *  above my circle: device · gestures · thoughts, lit when on, a tap turns one · „zu“. */
+   *  above my circle: device · gestures · thoughts, lit when on, a tap turns one · „zu“ · the password of my account, once
+   *  one came with a join (01.01., share-login.js). */
   async function openOwn(dir) {
     if (!A.open) return null;
     if (dir === 'down' && (await A.open.lock())) { navigator.vibrate?.(10); return A.engine?.show(false); } // a tap on the veil asks (WebAuthn wants a touch first)
     const c = document.querySelector('[data-role="sp:0"]')?.getBoundingClientRect();
-    const { openChips } = await import('./open-ask.js');
-    return openChips(A.open, { at: c ? { x: c.left + c.width / 2, y: c.top } : { x: innerWidth / 2, y: innerHeight / 2 }, say: A.t });
+    const { openChips } = await import('./open-ask.js'), login = await A.engine?.login?.().catch(() => null);
+    return openChips(A.open, { at: c ? { x: c.left + c.width / 2, y: c.top } : { x: innerWidth / 2, y: innerHeight / 2 }, say: A.t, more: login ? [{ label: A.t('login.password'), go: login }] : [] });
   }
   /** A touch on the letters' or the date's rail while the sharing menu lies open (13.12.): the rails stay beside it, left and right (app.js shareRails). */
   function onShareRail(ev) {
@@ -2584,11 +2586,34 @@ export function gesturesOf(A) {
     if (ev.type === 'release' && r) { heldSelf = false; on(deviceRole(r)); return H.dragEnd(e && document.elementFromPoint(e.clientX, e.clientY), false); }
     if (ev.type === 'hold' && r === 'sp:0') heldSelf = true; // my circle held: what is carried from it now takes all stored too (05.12., one circle instead of two bubbles)
     if (ev.type === 'hold' && r) { on(deviceRole(r)); return H.holdLong?.(); }
-    // squeezed shut (01.12., user: „das Sharing point Menü soll sich auch durch Zusammenzoomen wieder schließen lassen“): two fingers
-    // together below 75 % close it – not in an open swarm (there it gives the cards back), not on an account card (it shrinks)
-    if (ev.type === 'pinch' && ev.phase !== 'end' && ev.scale < SHUT && !A.data.snap?.swarm && !/^(browse|person):/.test(r ?? '')) { shutByPinch = true; navigator.vibrate?.(6); return A.engine.show(false); }
+    // zoomed together (05.12.; 01.01., user: „[cove] soll erscheinen wenn ich in sharing point die sharing points zusammenzoome“): two fingers together
+    // below 75 %, wherever they lie = cove, how much lies where; the cards glide together under them, let go before = back. Until then that closed the
+    // menu (01.12., user: „auch durch Zusammenzoomen wieder schließen“), as it still does over a question or a list of choices; a tap beside closes it
+    // always. Not in an open swarm (there it gives the cards back), not on an account card (it shrinks)
+    if (ev.type === 'pinch' && !A.data.snap?.swarm && !/^(browse|person):/.test(r ?? '')) {
+      const points = !A.data.snap?.confirm && !A.data.snap?.browse;
+      if (ev.scale < SHUT) {
+        shutByPinch = ev.phase !== 'end'; gather(); H.cancel?.(); // a card the spread began on counts no more
+        if (points) return A.engine.cove(between(ev));
+        navigator.vibrate?.(6); return A.engine.show(false);
+      }
+      if (points) gather(ev.phase === 'end' ? 1 : ev.scale, ev.centre);
+    }
     if (ev.type === 'pinch' && r) { on(r); return ev.phase === 'end' ? H.pinchEnd?.() : H.pinch?.(ev.scale); }
     return null;
+  }
+  /** The sharing points under two fingers that come together: they glide together about the point between them (look.css .gathers) · no scale = as they stand. */
+  function gather(scale = 1, at = null) {
+    const el = document.querySelector('#sharing'); if (!el) return;
+    if (at) { el.style.setProperty('--gx', `${at.x}px`); el.style.setProperty('--gy', `${at.y}px`); }
+    el.style.setProperty('--gather', String(Math.min(1, scale)));
+    el.classList.toggle('gathers', scale < 1);
+  }
+  /** What lies between two fingers where they came down: the card they both touch, else the one in their middle – a card is hardly wider than two fingertips (84 px). → its role, or null */
+  function between({ roles, at, centre }) {
+    if (roles?.[0]?.startsWith('sp:') && roles[0] === roles[1]) return roles[0];
+    const p = at?.[1] ? { x: (at[0].x + at[1].x) / 2, y: (at[0].y + at[1].y) / 2 } : centre;
+    return (p && document.elementFromPoint(p.x, p.y)?.closest?.('[data-role]')?.dataset.role) || null;
   }
   async function saveLast() {
     if (A.data.snap?.swarm?.contacts) return A.engine.tapped('out:system'); // my contacts open (29.11.): the open group as .vcf

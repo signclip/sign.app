@@ -360,6 +360,9 @@ video::-webkit-media-controls { display: none !important; }
 /* the sharing menu */
 #sharing { inset: 0; z-index: 6; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(6px); animation: sheet-up .22s ease-out; } /* above everything of Similar (29.11., user: its row of signs lay on the person and the + of this view; .quick has z-index 2, #over 4, .ahead and #carry 5) */
 #hint { z-index: 7; }
+#sharing > * { transform-origin: var(--gx, 50%) var(--gy, 50%); transition: transform .18s ease-out; } /* two fingers together (01.01.): the sharing points glide together about the point between them, until cove opens; let go before = they spring back */
+#sharing.gathers > * { transform: scale(var(--gather, 1)); transition: none; }
+@media (prefers-reduced-motion: reduce) { #sharing.gathers > * { transform: none; } }
 #sharing-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 #sharing-svg [data-role], #sharing-svg .hit { pointer-events: all; cursor: pointer; }
 #sharing-html { position: absolute; inset: 0; pointer-events: none; }
@@ -387,6 +390,7 @@ video::-webkit-media-controls { display: none !important; }
 #sharing-html .card.ambered { box-shadow: inset 0 0 0 3px var(--video); }
 #sharing-html .card.locked { outline: 3px dashed var(--video); outline-offset: -4px; } /* ambered, and no key for this device (yet): hello again brings its line (28.11.) */
 .way-bubble { border-radius: 50%; font: 600 12px Inter, system-ui, sans-serif; background: var(--paper); border: 2px dashed var(--sw-stroke); color: var(--sw-ink); }
+.way-bubble { flex-direction: column; } .way-bubble small { font: 600 .84em/1.2 ui-monospace, Menlo, monospace; letter-spacing: .06em; opacity: .8; } /* the code of this device while its hello waits (01.01.) */
 .way-bubble.offer { border-style: solid; animation: breathe 1.4s ease-in-out infinite; }
 .way-bubble.sent { border-style: dashed; } .way-bubble.hello.accepted, .way-bubble.hello.loading { border: 4px solid var(--sw-stroke); }
 .way-bubble.join.accepted { animation: breathe 1.4s ease-in-out infinite; border-style: solid; } .way-bubble.join.loading { border-style: dashed; }
@@ -414,7 +418,8 @@ video::-webkit-media-controls { display: none !important; }
 .sw-time { fill: none; stroke: var(--nest-b); stroke-width: 3; stroke-linecap: round; opacity: .55; }
 .sw-net { fill: var(--nest); stroke: var(--nest-b); stroke-width: 1.5; stroke-dasharray: 5 5; }
 /* cove (05.12., cove-view.js): one line where similar lies – the overview, cards as wide as their room given, streams, ways */
-#cove { position: absolute; inset: 0; pointer-events: none; }
+#cove { --cv-held: var(--sc); position: absolute; inset: 0; pointer-events: none; }
+@media (prefers-color-scheme: dark) { #cove { --cv-held: color-mix(in srgb, var(--sc-stroke) 42%, var(--card)); } } /* in the dark the names and numbers are light: what a card holds stands darker under them (01.01.) */
 .wave-map { position: fixed; pointer-events: none; z-index: 29; overflow: hidden; } /* the rings of nearness over a map (06.12., map-wave.js) */
 .wave-ring { fill: none; stroke: var(--sc-stroke); stroke-width: 2px; vector-effect: non-scaling-stroke; opacity: 0; animation-timing-function: cubic-bezier(.2,.6,.3,1); animation-fill-mode: both; }
 .wave-ring.out { animation-name: wave-out; } .wave-ring.in { animation-name: wave-in; }
@@ -427,16 +432,17 @@ video::-webkit-media-controls { display: none !important; }
 #cove .cv-html > * { position: absolute; }
 #cove [data-role] { pointer-events: auto; touch-action: none; }
 .cv-over-given { fill: var(--card); stroke: none; }
-.cv-over-used { fill: var(--sc); }
+.cv-over-used { fill: var(--cv-held); }
 .cv-window { fill: none; stroke: var(--sc-stroke); stroke-width: 2; }
 .cv-words { font: 500 11px Inter, system-ui, sans-serif; color: var(--mut); white-space: nowrap; }
 .cv-card { box-sizing: border-box; border: 2px solid var(--sc-stroke); border-radius: 9px; background: var(--card); overflow: hidden; }
 .cv-card.me { border-color: var(--rc-stroke); }
 .cv-card.rests { opacity: .45; }
-.cv-fill { position: absolute; left: 2px; right: 2px; top: 2px; border-radius: 6px; background: var(--sc); }
+.cv-fill { position: absolute; left: 2px; right: 2px; top: 2px; border-radius: 6px; background: var(--cv-held); }
 .cv-name { position: absolute; left: 5px; right: 4px; top: 3px; font: 600 10.5px Inter, system-ui, sans-serif; color: var(--fg); white-space: nowrap; overflow: hidden; }
+.cv-held { position: absolute; left: 5px; right: 4px; font: 600 10px Inter, system-ui, sans-serif; color: var(--fg); white-space: nowrap; overflow: hidden; } .cv-held.room { top: auto; bottom: 4px; text-align: right; color: var(--mut); } /* what a card holds, and its fjord given (01.01.) */
 .cv-sliver { fill: var(--card); stroke: var(--sc-stroke); stroke-width: .5; }
-.cv-sliver-used { fill: var(--sc); }
+.cv-sliver-used { fill: var(--cv-held); }
 .cv-way { fill: none; stroke: var(--rc-stroke); stroke-linecap: round; opacity: .8; }
 .cv-way-end { fill: var(--rc-stroke); }
 .cv-end { fill: none; stroke-linecap: round; }
@@ -445,16 +451,16 @@ video::-webkit-media-controls { display: none !important; }
 .cv-end-name { font: 600 10px Inter, system-ui, sans-serif; padding: 2px 7px; border-radius: 999px; background: var(--card); border: 1.5px solid var(--rc-stroke); white-space: nowrap; }
 .cv-end-name.in { border-color: var(--mint-b); }
 .cv-pieces { position: absolute; left: 0; top: 0; pointer-events: none; } .cv-pieces [data-num] { pointer-events: auto; } /* hovered: its title (12.12.) */
-.cv-fill-step { fill: var(--sc); } .cv-more { fill: var(--fg); fill-opacity: .7; }
+.cv-fill-step { fill: var(--cv-held); } .cv-more { fill: var(--fg); fill-opacity: .7; }
 .cv-avg { stroke: var(--sc-stroke); stroke-width: 3; stroke-linecap: round; }
 .cv-num.avg { fill: color-mix(in srgb, var(--sc-stroke) 35%, var(--fg)); } /* the average: dark blue, readable on the fill (06.12.) */
 .cv-avg-side { stroke: var(--sc-stroke); stroke-width: .5; opacity: .7; }
-.cv-num.in-fill { stroke: var(--sc); }
+.cv-num.in-fill { stroke: var(--cv-held); }
 .cv-dot-account { fill: var(--fg); }
 .cv-band { fill: var(--rc-stroke); opacity: .55; stroke: none; }
 .cv-band.in { fill: var(--mint-b); } .cv-band.copy { fill: var(--mut); opacity: .45; }
 .cv-band.copy.went { opacity: .22; } /* a copy that moved on: at one end only – paler (12.12.) */
-.cv-arc { fill: var(--card); stroke: var(--sc-stroke); stroke-width: 2; } .cv-arc.rests { opacity: .45; } .cv-arc-fill { fill: var(--sc); pointer-events: none; } /* the chord circle: a card bent, its top outwards (12.12.) */
+.cv-arc { fill: var(--card); stroke: var(--sc-stroke); stroke-width: 2; } .cv-arc.rests { opacity: .45; } .cv-arc-fill { fill: var(--cv-held); pointer-events: none; } /* the chord circle: a card bent, its top outwards (12.12.) */
 .cv-end-name.below { transform: translateX(-50%); }
 .cv-scrub { position: absolute; z-index: 5; max-width: 180px; padding: 4px 8px; border-radius: 8px; background: var(--fg); color: var(--card); font: 600 12px Inter, system-ui, sans-serif; pointer-events: none; white-space: normal; } /* the number under the finger (07.12.) */ /* what of the in lies there: unknown without atlas's days (07.12.) */
 /* the regions and colours (07.12., user: „es gibt die drei Farben in, out, bereits drin · nominal Strich, wie viel einzelne Dateien · wie viel Bewegung als Kreise“) */
@@ -535,6 +541,7 @@ video::-webkit-media-controls { display: none !important; }
 .single .who { position: absolute; left: 8px; right: 8px; top: 8px; display: flex; align-items: center; gap: 6px; font: 600 13px Inter, system-ui, sans-serif; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6); pointer-events: none; z-index: 2; }
 .single .who:has(em) { flex-wrap: wrap; } .single .who em { flex-basis: 100%; font: 500 12px/1.3 Inter, system-ui, sans-serif; color: var(--ink); background: var(--c-later); border-radius: 10px; padding: 5px 9px; text-shadow: none; } /* these takes were not recorded on the device that says hello (22.12.) */
 .single .who em.asked { background: var(--c-next); } /* what the moon asked this device for, or that ↑ asks first (25.12.) */
+.single .who .chip.person { margin-left: auto; pointer-events: auto; text-shadow: none; background: var(--nest); border: 1.5px solid var(--nest-b); color: var(--ink); } /* someone looked at by the moon: within = her login, hello = the code of her device (01.01.) */
 .single .who small { font-weight: 400; opacity: .8; } .single .who i { margin-left: auto; font-style: normal; letter-spacing: 3px; font-size: 10px; }
 /* the timeline in the spread button (17.11.) */
 .button.wide { fill: var(--rest); } .button.wide-edge { fill: none; stroke: var(--rc-stroke); stroke-width: 3; }
@@ -620,8 +627,8 @@ canvas.lagoon-dots { position: absolute; pointer-events: none; }
 .open-veil.melt { animation: veil-melt .3s ease-in forwards; }
 @keyframes veil-in { from { opacity: 0; } }
 @keyframes veil-melt { to { opacity: 0; backdrop-filter: blur(0); -webkit-backdrop-filter: blur(0); } }
-.open-chips { position: fixed; z-index: 9980; transform: translate(-50%, calc(-100% - 14px)); display: flex; gap: 4px; animation: veil-in .18s ease-out; }
-.open-chips .chip { background: var(--card); border: 1px solid var(--line); }
+.open-chips { position: fixed; z-index: 9980; transform: translate(-50%, calc(-100% - 14px)); display: flex; flex-wrap: wrap; justify-content: center; width: max-content; max-width: calc(100vw - 16px); gap: 4px 0; animation: veil-in .18s ease-out; }
+.open-chips .chip { background: var(--card); border: 1px solid var(--line); color: var(--fg); }
 .open-chips .chip.on { background: var(--nest); border-color: var(--nest-b); font-weight: 600; }
 .open-veil[data-say]::after { content: attr(data-say); position: absolute; left: 0; right: 0; bottom: 22%; text-align: center; color: var(--ink); font-size: 15px; }
 /* my thoughts (09.12., thoughts-ask.js) in the look of a nesting (10.12., user: „UI von Wissen wie bei Schachtelung“): the field a pastel-yellow
@@ -631,6 +638,16 @@ canvas.lagoon-dots { position: absolute; pointer-events: none; }
 .thoughts-ask .k-say { height: auto; min-height: 26px; padding: 3px 12px; border-radius: 13px; background: var(--paper); color: var(--ink); border: 1.5px solid var(--nest-b); font: 600 14px Inter, system-ui, sans-serif; text-align: center; white-space: normal; }
 .thoughts-ask .k-in { width: 100%; box-sizing: border-box; height: 40px; padding: 0 16px; border-radius: 20px; border: 1.5px solid color-mix(in srgb, var(--nest-b) 70%, var(--nest)); background: color-mix(in srgb, var(--nest) 72%, var(--nest-in)); color: var(--ink); font: 600 16px Inter, system-ui, sans-serif; text-align: center; outline: none; }
 .thoughts-ask .k-in:focus { border-color: var(--nest-b); }
+/* a login (01.01., login-nest.js): the same nest, its rows tapped = copied, its chips what can be done with it */
+.thoughts-ask .k-nest.login { touch-action: auto; align-items: stretch; max-height: calc(100% - 24px); overflow: auto; } .thoughts-ask .login .k-say { align-self: center; flex: none; }
+.thoughts-ask.typing { align-items: flex-start; padding-top: calc(16px + env(safe-area-inset-top, 0px)); } /* up, away from the keyboard */
+.thoughts-ask .k-row { display: block; width: 100%; box-sizing: border-box; padding: 7px 16px 9px; border-radius: 18px; border: 1.5px solid color-mix(in srgb, var(--nest-b) 45%, var(--nest-paper)); background: var(--paper); color: var(--ink); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.thoughts-ask .k-row small { display: block; font: 500 12px/1.4 Inter, system-ui, sans-serif; opacity: .75; } .thoughts-ask .k-row span { display: block; font: 600 15px/1.45 ui-monospace, Menlo, monospace; word-break: break-word; }
+.thoughts-ask .k-row span.who { font: 600 16px/1.5 Inter, system-ui, sans-serif; } /* a person to choose (whose device) */
+.thoughts-ask .k-field { display: flex; gap: 8px; align-items: center; } .thoughts-ask .k-field .k-in { flex: 1; min-width: 0; font: 600 17px ui-monospace, Menlo, monospace; } .thoughts-ask .k-field .k-go { height: 40px; flex: none; padding: 0 16px; border-radius: 20px; background: var(--c-next); border: 1.5px solid var(--b-next); color: var(--ink); font: 600 14px/37px Inter, system-ui, sans-serif; } .thoughts-ask .k-go:disabled { opacity: .45; }
+.thoughts-ask .k-note, .thoughts-ask .k-ask { margin: 2px 8px 0; font: 500 14px/1.4 Inter, system-ui, sans-serif; color: var(--ink); text-align: center; }
+.thoughts-ask .k-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; } .thoughts-ask .k-chips .chip { height: auto; min-height: 36px; padding: 0 16px; border-radius: 18px; background: var(--c-next); border: 1.5px solid var(--b-next); color: var(--ink); font: 600 14px/33px Inter, system-ui, sans-serif; text-decoration: none; cursor: pointer; }
+@media (prefers-color-scheme: dark) { .thoughts-ask .login :is(.k-note, .k-ask) { color: var(--fg); } } /* on the darker nest */
 .rail-step { position: absolute; z-index: 4; height: 20px; padding: 0 8px; border-radius: 10px; display: flex; align-items: center; background: var(--meta-on); border: 1.5px solid var(--meta-b); color: var(--meta-ink); font: 600 11px Inter, system-ui, sans-serif; white-space: nowrap; pointer-events: none; animation: veil-in .18s ease-out; transform: translateY(-50%); } .rail-step.date { transform: translate(-100%, -50%); } /* the step the lagoon is bundled by, beside the rail's sign, towards the middle (10.12.) */
 .tide-fly { position: fixed; z-index: 7; pointer-events: none; border-radius: 10px; background: var(--rc) center / cover no-repeat; border: 2px solid var(--rc-stroke); box-shadow: 0 2px 8px rgba(0,0,0,.18); display: flex; align-items: center; justify-content: center; font: 600 15px Inter, system-ui, sans-serif; color: var(--ink); } /* her card on its way between the moon's piles (10.12., tide-motion.js) */
 .tide-light { position: fixed; z-index: 7; pointer-events: none; border-radius: 16px; background: color-mix(in srgb, var(--mint) 70%, transparent); border: 2.5px solid var(--mint-b); opacity: 0; } /* the pile she came to lights up */

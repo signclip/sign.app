@@ -24,6 +24,8 @@ import { work } from './bloom-work.js';
 import { connect } from '../2-storage/connect.js';
 import { note as debugNote } from './debug.js';
 import { tidePart } from './share-tide.js';
+import { showMine } from './share-login.js';
+import { loginId } from '../8-join/own-password.js';
 import { accountPart } from './share-accounts.js';
 import { swarmPart } from './share-swarm.js';
 import { pilesOf, roleOf, accountsOf, HELLO_TAKES, bringsWords } from '../8-join/flow.js';
@@ -46,6 +48,7 @@ const SIGNER_PAPER_ID = 'paper-signer'; // the signer code on the sheet and the 
 import { partsOf } from '../2-storage/layout.js';
 import { quietIds } from '../4-save/remove.js';
 import { deviceKeys, joins, lineKnot } from './device-keys.js';
+import { codeOf } from '../1-model/crypto.js';
 import { readPaste, gatewayParts } from '../2-storage/spec.js';
 import { copyRoute } from '../2-storage/routes.js';
 import { send, filesOf, targets, sendTo, defaults, printFile, saveFiles, copy } from './system-share.js';
@@ -56,7 +59,7 @@ import { cards, gestureOn, targetFor, KINDS } from './share-menu.js';
 import { writeMove, readMove } from '../2-storage/move-note.js';
 import { addNew, bringIn, peek, pickFolder, loginAt, resumeLogin, giveOut, giveToAccount, cloudIdOf, browseChips, waitingShares, acceptWaiting, openPage, askAccount, expectedOf, makeSharingPoint, clipboard } from './share-add.js';
 import { readHello, devicesOf, quietDevice, takeWavelets } from '../8-join/join.js';
-import { helloTakes, accountTakes, firstPieces, knownFolder } from '../8-join/known.js';
+import { helloTakes, accountTakes, firstPieces, knownFolder, userOf } from '../8-join/known.js';
 import { tideView, tideKey, toWithin, backToHello, moveAccount, deleteFolder } from '../8-join/tide.js';
 import { heldLeft } from '../2-storage/refused.js';
 import { moonsOfTide, makeOrRenew, hellosToWelcome, welcome, followJoins, joinProject, bringTide, bucketOfMine, pointThere, helloToTide, checkKey, withdrawHello, ensureGroupsHere, ensureMoonHere, signerHere, wholeHere, tideThereOf, tidesThereLinks, groupOf, takeMove, tidesThereOf, locateIn, pinsDue, answerPin, silenceOf, answersLater } from './share-group.js';
@@ -201,7 +204,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
 
 
 
-  let amberWith = null; deviceKeys().then((k) => { amberWith = k.markKnot; }, () => {}); // the list is ambered like every .sign
+  let amberWith = null; deviceKeys().then(async (k) => { amberWith = k.markKnot; s.code = await codeOf(k.viewKnot.public); }, () => {}); // the list is ambered like every .sign · code: my device by 4 characters, in its waiting hello and beside it at my moon (01.01.)
   const hers = () => { const P = globalThis.signPersons; return P?.hers && P.persons().length > 1 ? P.hers : null; }; // several persons on this device (01.01.): a list is hers by the n_ in its head, whatever her name
   const meta = () => ({ device, person, now: Date.now(), time: timeLabel(Date.now()), markKnot: amberWith, hers: hers() });
   // The list is changed by one writer at a time (17.11.): two changes side by side both read the same version and one was lost.
@@ -461,7 +464,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     const secret = e?.id ? await keychain.get(e.id) : null;
     if (!secret) return;
     const others = await Promise.all(s.entries.map(async (x, i) => i + 1 !== n && x.id && (await keychain.get(x.id)) === secret));
-    if (spec?.kind === 'nextcloud' && !others.some(Boolean)) await revokeAppPassword({ server: spec.server, user: spec.user, password: secret });
+    if (spec?.kind === 'nextcloud' && !others.some(Boolean)) { await revokeAppPassword({ server: spec.server, user: spec.user, password: secret }); await keychain.remove?.(loginId(spec.server, spec.user)); } // its login password goes with its last card (01.01.)
     await keychain.remove?.(e.id);
   }
   /** A card taken away ≤ 10 min after everything was copied from it to another: the move note in it (before its key goes). */
@@ -824,9 +827,15 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   const devAt = (a) => pinAt(a) - pinsWaiting().length; // after the pins
   const givenAt = (a) => Number(a) - s.incoming.length - (s.signersWaiting?.length ?? 0); // cards that wait: shares, new signers, then what lies at the tides
   const { coveOf, keyOfAccount, atlasCount, newGroup, showIndex, indexCards, showAccounts, accountCards, showGroups, groupCards, addToGroup, givenCount, given: givenN } = accountPart(ctx, { words, onLookAll, project });
-  // cove (05.12., cove-app.js): a card zoomed together = cove where similar lies – every sharing point I reach; the moon on its tide's card = every account of its coves
-  const openCoveAll = async () => { show(false); navigator.vibrate?.(8); return onCove({ kind: 'all', title: project?.label || 'Sign', ...await coveOf() }); };
-  const openCoveAt = async (n) => (ctx.moon && n === s.moonN ? openCoveAll() : (show(false), navigator.vibrate?.(8), onCove(await mineSource(s.open, person.label, own))));
+  // cove (05.12., cove-app.js): the sharing points zoomed together = cove where similar lies, there at once, its sizes follow (01.01.) – every sharing point
+  // I reach; the moon: every account of its coves, the ones within by name first, and over its own circle or a card of its own what it reaches itself
+  const coveFrom = (src) => { show(false); navigator.vibrate?.(8); return onCove(src); };
+  const openCoveAll = () => coveFrom({ kind: 'all', title: project?.label || 'Sign', items: (s.tide?.within ?? []).map((x) => ({ id: userOf(x.folder), label: x.name, given: null, used: 0 })), frame: {}, waits: true, load: async () => [], later: (say) => coveOf().then((all) => say({ ...all, waits: false })) });
+  /** over: the role that lay between the two fingers, or null (the ground) */
+  const openCove = (over = null) => (ctx.moon && (circleOf(over) == null || circleOf(over) === s.moonN) ? openCoveAll() : coveFrom(mineSource(lying(), person.label, own)));
+  /** What lies in the menu, each once with every way into it (a group: its two links), and a role's own logins (Moon, Atlas, Groups) */
+  const lying = () => [...all().filter((x) => !x.under), ...[s.moonN, s.atlasN, s.groupsN].filter(Boolean).map((n) => ({ n, label: s.entries[n - 1]?.label }))]
+    .map((x) => ({ label: x.label, stores: [x.n, x.drop].map((n) => s.open.get(n)?.store).filter(Boolean) })).filter((x) => x.stores.length);
   ctx.withPaper = async (word, thoughts = null) => { const r = await amber.withPaper(word, thoughts); if (r.opened.length) { showSources(); navigator.vibrate?.(8); } return r; }; // ← paste of the paper password (share-add.js)
   ctx.keyOfAccount = (user) => keyOfAccount(ctx.atlas, user); // the moon's welcome of a known person's next device (share-group.js): her view all, if she gave it
   ctx.showIndex = showIndex;
@@ -1221,6 +1230,16 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     return (mine.find(({ e }) => /\/Sign\/?$/.test(e.path ?? '')) ?? mine[0])?.n ?? 0; // Sign/ first: a group's folder of the same login is another card
   }
   /**
+   * The login of my account (01.01., the chip „Passwort“ above my own circle): the project's first – one whose number this
+   * device keeps before one it does not know. → what shows it (share-login.js), or null: no Nextcloud account came to this device
+   */
+  async function myLogin() {
+    const all = (await Promise.all(points().map(async (p) => ({ ...(await joins.get(p.label).catch(() => null))?.account, label: p.label })))).filter((a) => a.server && a.user); // label: the tide it came through – a number of mine goes to its moon
+    const kept = await Promise.all(all.map((a) => keychain.get(loginId(a.server, a.user)).catch(() => null)));
+    const account = all.find((_, i) => kept[i]) ?? all[0];
+    return account ? () => showMine(ctx, account) : null;
+  }
+  /**
    * My own Sign came with the join (17.11.): the tide is gone, my Sign stands beside me and asks at once, in the first
    * circle, what goes there from now on (strands on/off, the middle = yes; pushed away = nothing goes, a tap on the card
    * asks again). That yes is the consent: only what the person sends lies on the project's Nextcloud.
@@ -1231,6 +1250,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     (s.tideLabels ??= new Set()).add(label);
     const n = ownCardOf(mine?.account);
     navigator.vibrate?.(20);
+    if (mine?.account?.server && (await keychain.get(loginId(mine.account.server, mine.account.user)).catch(() => null))) s.note = t('login.arrived'); // where its name and password stand, and my own is set (01.01.)
     if (!n) return draw();
     s.fresh.add(`sp:${n}`); s.focus = n;
     const card = ctx.cardOf(n);
@@ -1609,7 +1629,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     const hellos = s.piles;
     /** The tide's four piles by key (10.12., tide-motion.js; tide.js tideKey): a hello by its u_, an account by its folder – what moved since the last look flies. */
     function tideKeys() { return Object.fromEntries(['hello', 'join', 'within', 'quiet'].map((p) => [p, pileList(p).map((x) => { const key = tideKey(x); return { key, name: x.name ?? '', wake: wakeOf(s.tideWakePath?.[key] ?? null) }; })])); }
-    onDraw({ tide: tideLabel, cards: all().map((t) => ({ ...(t.group ? { ...t, count: swarm.count(t.label) } : t), workKey: s.entries[t.n - 1]?.id ? `sp:${s.entries[t.n - 1].id}` : null /* what goes there or is read there fills its edge (bloom-work.js, 17.12.) */ })), found: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : byItself.list(), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, moon: s.moonN ?? null, pulse: s.pulse ?? null, targets: s.held ? heldTargets(s.held.pile) : null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, clipHint: Boolean(s.clipHint), tideKeys: ctx.moon ? tideKeys() : null, tideExtra: { unchecked: ctx.moon ? s.helloJunk ?? 0 : 0, arriving: ctx.moon ? s.helloArriving ?? [] : [], aside: s.hellos.filter((x) => x.aside && found(x)).length }, ownDue: Boolean(ctx.moon && [t('tide.made'), t('tide.notSigner')].includes(s.note)) /* the text for project.json is due: my circle breathes (17.12.) */, apps: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view() ?? mine.view() ?? here.view(), contacts: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? null : mine.count(), near: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' || !here.shown() ? null : here.count(), meaning: s.meaning, chosen: s.meaning === 'choose' ? [...chosen()] : [] });
+    onDraw({ tide: tideLabel, code: s.code ?? null, cards: all().map((t) => ({ ...(t.group ? { ...t, count: swarm.count(t.label) } : t), workKey: s.entries[t.n - 1]?.id ? `sp:${s.entries[t.n - 1].id}` : null /* what goes there or is read there fills its edge (bloom-work.js, 17.12.) */ })), found: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : byItself.list(), confirm: s.confirm ?? null, own: person.label, sent: s.sent ?? 0, moon: s.moonN ?? null, pulse: s.pulse ?? null, targets: s.held ? heldTargets(s.held.pile) : null, flash: s.flash ?? null, appear: s.appear, fresh: new Set(s.fresh), focus: s.focus, waitSecret: Boolean(s.waitSecret), clip: s.clip ?? 'ghost', shake: s.shake ?? null, clipHint: Boolean(s.clipHint), tideKeys: ctx.moon ? tideKeys() : null, tideExtra: { unchecked: ctx.moon ? s.helloJunk ?? 0 : 0, arriving: ctx.moon ? s.helloArriving ?? [] : [], aside: s.hellos.filter((x) => x.aside && found(x)).length }, ownDue: Boolean(ctx.moon && [t('tide.made'), t('tide.notSigner')].includes(s.note)) /* the text for project.json is due: my circle breathes (17.12.) */, apps: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? [] : rowApps(), outOnly: Boolean(s.pending), persons: others().map(withState).filter(Boolean), self: (() => { const P = globalThis.signPersons, me = P?.persons().find((x) => x.id === P.current()); return me ? withState({ ...me, label: me.label || person.label }) : null; })(), accounts: logins(), choosing: Boolean(s.choosing), browse, incoming, acceptThere: s.acceptThere, hellos, joinStates: new Map(s.joinStates), leaving: new Set(s.leaving ?? []), sending: s.sending ?? null, note: s.note, role: ctx.role ?? null, swarm: swarm.view() ?? mine.view() ?? here.view(), contacts: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' ? null : mine.count(), near: s.index || s.accounts || s.groupList || s.browse || s.meaning === 'choose' || !here.shown() ? null : here.count(), meaning: s.meaning, chosen: s.meaning === 'choose' ? [...chosen()] : [] });
 
     s.appear = false; // only the first drawing after opening builds up
     s.fresh.clear();
@@ -1746,7 +1766,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     cancel: () => { pinchFrom = 1; spreadOn = null; if (s.zoom) { s.zoom = null; draw(); } },
     pinchEnd: () => { // the card settles back to its size (250 ms)
       pinchFrom = 1;
-      if (spreadOn) { const { n, scale } = spreadOn; spreadOn = null; if (scale >= 1.25) return inside(n); if (scale <= 0.8) return openCoveAt(n); } // zoomed together = cove (05.12.) // Similar opens with this sharing point as who (a group: its swarm, in pinch above)
+      if (spreadOn) { const { n, scale } = spreadOn; spreadOn = null; if (scale >= 1.25) return inside(n); } // Similar opens with this sharing point as who (a group: its swarm, in pinch above) · zoomed together = cove, wherever the fingers are (gestures-take.js, 01.01.)
       if (!s.zoom) return;
       const from = s.zoom.scale, start = performance.now();
       const step = (now) => {
@@ -1882,7 +1902,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   }
 
   return {
-    handlers, debugFile, draw, tapped, carry, connectionAt, connect: reach, addConnection, duneOnto, duneOff, importContacts,
+    handlers, debugFile, draw, tapped, carry, connectionAt, connect: reach, addConnection, duneOnto, duneOff, importContacts, cove: openCove,
     /** Where and when the groups took someone in, as last read (29.11., for the map: dune-map.js swarmMarks). */
     whereAll: () => [...swarm.wheres(), ...viaApi.wheres()],
     /** A wavelet of another system (29.11., via-api.js): its rows as arrivals at a project's sharing points. → { came, placed, skipped } */
@@ -1915,6 +1935,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     openSwarm(label) { const card = all().find((x) => x.group && x.label === label); if (!card) return false; show(true, { meaning: 'choose' }); return swarm.open(card.n); }, roleState: () => ({ moonN: s.moonN ?? null, atlasN: s.atlasN ?? null, groupsN: s.groupsN ?? null, piles: s.piles ?? [] }),
     show,
     back,
+    login: myLogin,
     /** A sharing point's link opened in the browser (22.12.): brought in as if it lay on the clipboard. */
     bringLink: async (text) => { const p = pointOf(text); if (!p) return null; await firstLoad; return bringPoint(p); },
     /**

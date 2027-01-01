@@ -8,8 +8,8 @@
 //                         line shows marked (tap or drag there = go there)
 //              words      what the cove is · used / given · total · the span of the date rail (nothing chosen = all)
 //              ways       arcs between two cards: a stream that ran between two sharing points, thick by bytes
-//              the line   every card as wide as its fjord given, filled from below as high as it was used at the end
-//                         of the span · zoomed out, cards narrower than 14 px are thin slivers pushed together
+//              the line   every card as wide as its fjord given, filled from the top as high as it was used at the end
+//                         of the span, both as numbers from 46 px on (01.01.) · zoomed out, cards narrower than 14 px are thin slivers pushed together
 //              ends       the part of a stream that lies on a card (05.12.): from its top a short arc leaves to where
 //                         it went (coral) or comes from where it came (mint), the other end named · tap = follow it
 //              changing   one finger holds a card, the other pulls: a pill says the fjord given it will have
@@ -291,19 +291,22 @@ function pieces(card, w, h, k, fh, kappa, i = 0, steps = 0, caps = {}) {
   // their level, now under the blue line, clear of the bands · under that how many accounts × the average given
   const outW = laidOut.wide, overW = laidOver.wide, inW = laidIn.wide;
   if (roomy) {
-    const level = (x, yy, bytes, a, role) => { const inside = yy - top0 >= 30 * k; texts.push(t(x, inside ? yy - 5 * k : Math.max(yy + 11 * k, a === 'start' ? 27 * k : 0), bytesShown(bytes / n1), a, inside ? 'cv-num in-fill' : 'cv-num', role)); }; // under a low level: clear of the card's name
+    const q = Math.max(1, k); // the numbers keep their 10 px where everything else is drawn smaller (01.01.): so does the room between them
+    const level = (x, yy, bytes, a, role) => { const inside = yy - top0 >= 30 * q; texts.push(t(x, inside ? yy - 5 * q : Math.max(yy + 11 * q, a === 'start' ? 27 * q : 0), bytesShown(bytes / n1), a, inside ? 'cv-num in-fill' : 'cv-num', role)); }; // under a low level: clear of the card's name
     if (cells) { level(4 * k, beforeY, before, 'start', ''); level(iw - 4 * k, border, stillOld, 'end', ''); }
-    const low = lineY + 26 * k > floor - 18 * k, said5 = n1 > 1 ? `${n1} × ${bytesShown(card.piece ?? 0)}` : bytesShown(card.piece ?? 0); // a card nearly full: over the line
-    texts.push(t(D.mid, low ? lineY - 17 * k : lineY + 12 * k, bytesShown((card.used ?? 0) / n1), 'middle', low ? 'cv-num in-fill' : 'cv-num', 'used'));
-    texts.push(t(D.mid, low ? lineY - 5 * k : lineY + 24 * k, said5, 'middle', 'cv-num avg'));
+    const low = lineY + 27 * q > floor - 18 * q, said5 = n1 > 1 ? `${n1} × ${bytesShown(card.piece ?? 0)}` : bytesShown(card.piece ?? 0); // a card nearly full: over the line
+    const limit = card.given > 0, gT = limit ? bytesShown(card.given) : '', iT = (card.in ?? 0) > 0 ? bytesShown(card.in) : '', oT = (card.out ?? 0) > 0 ? bytesShown(card.out) : ''; // told by nobody (this device, a bucket): what is used stands alone (01.01.)
+    const over1 = low && oT ? 15 * q : 0; // a card full to its floor: the two stand over the out (01.01.: one on the other)
+    texts.push(t(D.mid, low ? lineY - (limit ? 18 : 5) * q - over1 : lineY + 12 * q, bytesShown((card.used ?? 0) / n1), 'middle', low ? 'cv-num in-fill' : 'cv-num', 'used'));
+    if (limit) texts.push(t(D.mid, low ? lineY - 5 * q - over1 : lineY + 25 * q, said5, 'middle', 'cv-num avg'));
     // along the bottom: out over its bar, in where its bands begin, the fjord given at the right end – each gives way to the one right of
     // it; out without room for it stands a row higher
-    const wide = (text) => text.length * 6 * k, y0 = floor - 4 * k, gT = bytesShown(card.given ?? 0), iT = (card.in ?? 0) > 0 ? bytesShown(card.in) : '', oT = (card.out ?? 0) > 0 ? bytesShown(card.out) : '';
+    const wide = (text) => text.length * 6 * q, y0 = floor - 4 * k;
     const gx = iw - 4 * k - wide(gT), ix = Math.max(2 * k, Math.min(xIn + 3 * k, gx - 4 * k - wide(iT)));
     const ox = Math.min(J - Math.max(outW, 2) / 2, (iT ? ix : gx) - 4 * k - wide(oT) / 2), high = ox - wide(oT) / 2 < 2 * k;
-    if (oT) texts.push(t(high ? Math.max(wide(oT) / 2 + 2 * k, Math.min(J - Math.max(outW, 2) / 2, iw - wide(oT) / 2 - 2 * k)) : ox, high ? y0 - 12 * k : y0, oT, 'middle', 'cv-num on-out', 'out'));
+    if (oT) texts.push(t(high ? Math.max(wide(oT) / 2 + 2 * k, Math.min(J - Math.max(outW, 2) / 2, iw - wide(oT) / 2 - 2 * k)) : ox, high ? y0 - 13 * q : y0, oT, 'middle', 'cv-num on-out', 'out'));
     if (iT) texts.push(t(ix, y0, iT, 'start', 'cv-num on-in', 'in'));
-    texts.push(t(iw - 4 * k, y0, gT, 'end', 'cv-num', 'given')); // at the card's bottom right, where the space given ends
+    if (limit) texts.push(t(iw - 4 * k, y0, gT, 'end', 'cv-num', 'given')); // at the card's bottom right, where the space given ends
     const twice = lift.up.there + lift.up.in;
     if (twice > 0) toOut(`<text class="cv-num" x="${f1(stepL - W0 - 3 * k)}" y="${f1(-4 * k)}" text-anchor="end">${esc(bytesShown(twice))}</text>`); // over the card: how much of what is here lies elsewhere too
   }
@@ -383,7 +386,7 @@ export function coveView(model, box, k = 1) {
   html.push(`<span class="cv-over" data-role="cove:over" style="left:${f1(box.x)}px;top:${f1(R.over.y - 6 * k)}px;width:${f1(box.w)}px;height:${f1(R.over.h + 12 * k)}px"></span>`);
   const fr = model.frame ?? {}, span = model.span ? `${dayShown(model.span[0])} – ${dayShown(model.span[1])}` : 'all';
   if (model.whole) { /* the numbers stand at their measures inside the cards (pieces) */
-  } else html.push(`<span class="cv-words" style="left:${f1(box.x)}px;top:${f1(R.words.y)}px">${esc(model.title ?? '')} · ${bytesShown(fr.used)} / ${bytesShown(fr.given)}${fr.total != null ? ` · ${bytesShown(fr.total)}` : ''} · ${esc(span)}</span>`);
+  } else html.push(`<span class="cv-words" style="left:${f1(box.x)}px;top:${f1(R.words.y)}px">${esc(model.title ?? '')} · ${model.waits && !fr.used && !fr.given ? '…' : `${bytesShown(fr.used)} / ${bytesShown(fr.given)}${model.waits ? ' …' : ''}`}${fr.total != null ? ` · ${bytesShown(fr.total)}` : ''} · ${esc(span)}</span>`); // … = a server has yet to say (01.01.)
   // the line: what the window shows
   html.push(`<div class="cv-line" data-role="cove" style="left:${f1(box.x)}px;top:${f1(Math.min(R.ways.y, R.line.y) - (R.down ? 0 : 0))}px;width:${f1(box.w)}px;height:${f1(R.down ? R.ways.y + R.ways.h - R.line.y : R.line.y + R.line.h - R.ways.y)}px"></div>`);
   const at = new Map();
@@ -428,8 +431,11 @@ export function coveView(model, box, k = 1) {
           at.get(item.id)[name] = { x0: left + 4 + s[0], end: left + 4 + s[1], y, kappa: kI, off: 0 };
         }
       } // the whole: from below the flow diagram – a band as wide as its bytes, in the same scale
+      // a card of the line that is too narrow for its pieces, or nothing flowed (01.01., user: „wieviel wo gespeichert“): what it holds on the fill's line, its fjord given below right
+      const holds = usedAt(item, end), plain = !P && cw >= 46 * k && (holds > 0 || item.given > 0), said6 = `${item.label ?? ''} · ${bytesShown(holds)}${item.given > 0 ? ` of ${bytesShown(item.given)}` : ''}`;
+      const held = plain ? `<em class="cv-held" data-num="${esc(said6)}" style="top:${f1(Math.min(Math.max(fh + 4 * k, 18 * k), R.line.h - 32 * k))}px">${esc(bytesShown(holds))}</em>${item.given > 0 && cw >= 62 * k ? `<em class="cv-held room">${esc(bytesShown(item.given))}</em>` : ''}` : '';
       html.push(`<div class="cv-card${item.me ? ' me' : ''}${item.rests ? ' rests' : ''}" data-role="cove:card:${i}" style="left:${f1(left)}px;top:${f1(R.line.y)}px;width:${f1(cw)}px;height:${f1(R.line.h)}px">`
-        + `${P ? P.under : ''}<i class="cv-fill" style="height:${f1(P?.steps ? 0 : fh)}px"></i>${P ? P.over : ''}${cw > 28 * k && name ? `<b class="cv-name">${esc(cut(name, Math.floor(cw / (7 * k))))}</b>` : ''}</div>`);
+        + `${P ? P.under : ''}<i class="cv-fill" style="height:${f1(P?.steps ? 0 : fh)}px"></i>${P ? P.over : ''}${cw > 28 * k && name ? `<b class="cv-name">${esc(cut(name, Math.floor(cw / (7 * k))))}</b>` : ''}${held}</div>`);
     }
   }
   if (slivers) svg.push(`<path class="cv-sliver" d="${slivers}"/><path class="cv-sliver-used" d="${sliverFill}"/>`);

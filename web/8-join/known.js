@@ -108,14 +108,14 @@ export async function firstPieces(store, folder, base = 'within', how = {}) {
 
 /**
  * A hello's takes for the moon's eye: name sign first, then its password gestures; if an account of that ID or name is
- * known, each one carries the original of the same piece (pair) → { takes: [{ path, pair }], folder, candidates }.
+ * known, each one carries the original of the same piece (pair) → { takes: [{ path, pair }], folder, candidates, viewKnot }.
  */
 export async function helloTakes(store, hello) {
-  const id = await store.read(hello.helloPath).then((b) => readHello(dec.decode(b)).person.id).catch(() => null);
-  const all = await candidates(store, hello.name, id), folder = all[0] ?? null; // the Doppel starts with the first; ← → the others
+  const ask = await store.read(hello.helloPath).then((b) => readHello(dec.decode(b))).catch(() => null);
+  const all = await candidates(store, hello.name, ask?.person.id ?? null), folder = all[0] ?? null; // the Doppel starts with the first; ← → the others
   const first = folder ? await firstPieces(store, folder) : new Map();
   const takes = (await withHello(store, hello.helloPath)).filter(visual).map((path) => ({ path, pair: first.get(pieceOf(path)) ?? null }));
-  return { takes, folder, candidates: all };
+  return { takes, folder, candidates: all, viewKnot: ask?.viewKnot ?? null };
 }
 
 /**

@@ -43,7 +43,7 @@ export { STATES, withState, accountFolder, stateOf, isAside } from './state.js';
 const enc = new TextEncoder(), dec = new TextDecoder();
 
 /** A chain file: head, definitions, one line, optionally on top of another file. */
-async function chainWavelet({ by, device, markKnot, now, defs = [], line, raw = null, below = null, words }) {
+export async function chainWavelet({ by, device, markKnot, now, defs = [], line, raw = null, below = null, words }) {
   const id = newId({ q: device, n: by.id, now });
   const at = timeLabel(now);
   const top = below ? [defLine('chain.1', { id: writeId(below.id, below.hash) })] : [];
@@ -369,7 +369,7 @@ export async function advance({ store, person, folder = accountFolder(person), w
 }
 
 /**
- * Signer, an account looked at (14.11.): its devices, from the hellos in within/ → [{ device: { label, id, key }, helloPath }].
+ * Signer, an account looked at (14.11.): its devices, from the hellos in within/ → [{ device: { label, id, key }, viewKnot, helloPath }].
  * user: the account (n_…, any case). Limits: one listing of within/ + one read per hello.
  */
 export async function devicesOf(store, user) {
@@ -377,7 +377,7 @@ export async function devicesOf(store, user) {
   const paths = (await store.list('within/')).map((f) => f.path).filter((p) => p.toLowerCase().includes(mark) && p.endsWith('.chain.sign') && !isAside(p)); // an earlier try of the same device names no second one (22.12.)
   const out = [];
   for (const helloPath of paths) {
-    try { out.push({ device: readHello(dec.decode(await store.read(helloPath))).device, helloPath }); } catch { /* the join marker, a consent: no device */ }
+    try { const h = readHello(dec.decode(await store.read(helloPath))); out.push({ device: h.device, viewKnot: h.viewKnot, helloPath }); } catch { /* the join marker, a consent, a note of her number: no device */ }
   }
   return out;
 }
