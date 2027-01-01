@@ -556,11 +556,26 @@ export async function bringInvitation(ctx, text, secret = null) {
 export async function joinProject(ctx, project, { reachable = tideAnswers(), memory = joins, report = () => {} } = {}) {
   const tides = tidesOf(project);
   if (!tides.length) return false; // no tide configured: group texts as before
-  const label = project.label || 'Sign';
+  const label = project.label || 'Sign', gone = goneTide(ctx, label, tides);
+  if (gone.length) { // 01.01.: my list holds the links of an earlier tide, and it is gone: today's come instead. A hello that waited there went with it and goes anew; whoever is within stays within
+    if ((await memory.get(label))?.state === 'hello') await memory.set(label, null);
+    return tideIn(ctx, { label, tides, reachable, report, instead: gone });
+  }
   if (await memory.get(label)) return false; // the hello went out already
   if (!(await ctx.nameSign?.())) { report('join: no name sign yet'); return false; } // the hello carries the name sign: it comes first
   if (ctx.s.entries.some((e) => e.label === label)) return false; // the tide is there: it waits as a hello bubble (helloToTide)
   return tideIn(ctx, { label, tides, reachable, report });
+}
+
+/**
+ * The links of an earlier tide in my list (01.01.): its moon laid a new one, project.json names that one's links, and what my list
+ * names is gone at its server – asked and told so (sharing-points.js gone), never by comparing alone: sign.app and sign.lite
+ * share one list, and the one published later may name other links than the one before. → their numbers, the last first
+ */
+function goneTide(ctx, label, tides) {
+  const now = new Set(tides.flatMap((d) => [d.read, d.drop]).map((x) => readPaste(x)?.path));
+  const mine = ctx.s.entries.map((e, i) => ({ path: e.path ?? '', n: i + 1, e })).filter((x) => x.e.label === label && (readPaste(x.path)?.kind === 'link' || /#(read|add)$/.test(x.path)));
+  return mine.some((x) => ctx.s.open?.get(x.n)?.gone && !now.has(x.path)) ? mine.map((x) => x.n).reverse() : [];
 }
 
 /**
@@ -589,27 +604,29 @@ async function bringOnce(ctx, point, { reachable = tideAnswers(), report = () =>
 /** Several changes of the list that belong together: written one after another, the sharing points opened once (22.12.: two links of a tide opened every sharing point twice). */
 const editAll = async (ctx, changes) => { if (ctx.editAll) return ctx.editAll(changes); for (const c of changes) await ctx.edit(c); return null; };
 
-/** The first of a point's tides that answers, as its two links in the list. → true when it came in */
-async function tideIn(ctx, { label, tides, reachable, report }) {
-  let tide = null, locked = false;
+/** The first of a point's tides that answers, as its two links in the list. instead: the numbers that leave it with this. → true when it came in */
+async function tideIn(ctx, { label, tides, reachable, report, instead = [] }) {
+  let tide = null, locked = false, later = null; // later: the first that says nothing now and may answer soon
   for (const d of tides) {
     const answer = await reachable(d); // true · 'password' · false (a tide may be gone: revoked, moved)
     if (answer) { tide = d; locked = answer === 'password'; break; }
+    if (answersLater(reachable.why)) later ??= { tide: d, why: reachable.why };
   }
   let silent = null;
   if (!tide) { // 16.11.: said, no longer silent · 18.12. (user: „Es steht Tide does Not answer“): said in the app's language, with why
-    const why = reachable.why ?? 'error';
+    const why = later?.why ?? reachable.why ?? 'error';
     const code = why === 'error' && reachable.code ? ` (${reachable.code})` : ''; // 19.12. (user: „Warum nicht gefunden“): what the server answered, in the note itself
     report((ctx.t?.(why === 'error' ? 'menu.noTide' : `menu.tide.${why}`) ?? `join: tide does not answer (${tides.length})`) + code);
     // 19.12. (user: „bubble wird gar nicht angezeigt“): blocked in the browser or no network = the tide still comes in as
-    // the hello bubble, the hello goes once it answers (sharing-engine asks again); a link gone (404) stays out
-    if (why !== 'browser' && why !== 'offline') return false;
-    tide = tides[0]; silent = why;
+    // the hello bubble, the hello goes once it answers (sharing-engine asks again); a link gone (404) stays out. 01.01.: so
+    // does one whose server turns my address away for now (user 31.12.: „tide nicht gefunden (500)“)
+    if (!later) return false;
+    tide = later.tide; silent = why;
   }
   const path = (url) => readPaste(url)?.path ?? url; // /s/<token> → its WebDAV path
   const readId = newSource(), dropId = newSource();
   for (const [id, url] of [[readId, tide.read], [dropId, tide.drop]]) { const grant = readPaste(url)?.grant; if (grant) await ctx.keychain.set(id, grant); } // a tide in the object storage: its two grants (read join/, add to hello/)
-  await editAll(ctx, [{ add: { label, path: path(tide.read), id: readId }, marks: ['show'] }, { add: { label, path: path(tide.drop), id: dropId } }]);
+  await editAll(ctx, [...instead.map((n) => ({ remove: n })), { add: { label, path: path(tide.read), id: readId }, marks: ['show'] }, { add: { label, path: path(tide.drop), id: dropId } }]);
   if (silent) { (ctx.s.silent ??= new Map()).set(label, silent); return true; } // drawn as a hello bubble that waits; no hello into a tide that is silent
   ctx.s.silent?.delete(label);
   if (locked) { // a password given privately: paste it on +, then the hello goes out (share-add.js waitSecret)
@@ -627,9 +644,11 @@ export async function helloToTide(ctx, label) {
   return joins.get(label);
 }
 
+/** Why a tide that says nothing now is worth waiting for: its bubble stays, the hello goes by itself once it answers. */
+export const answersLater = (why) => ['browser', 'offline', 'held'].includes(why);
 /**
  * Does a tide answer? → true · 'password' (it asks for one: 401) · false. Why not stands in .why (18.12.):
- * 'gone' (404, 410: the link revoked or moved) · 'offline' (the device has no network, or nothing came for LOOK_MS) · 'browser' (the web
+ * 'gone' (404, 410: the link revoked or moved) · 'held' (429: its server turns my address away for now, 2-storage/refused.js, 01.01.) · 'offline' (the device has no network, or nothing came for LOOK_MS) · 'browser' (the web
  * app: the browser stopped the request before any answer – a Nextcloud without CORS for this page; the APK asks directly) · 'error'.
  * One asker per question (22.12.): several tides asked side by side each keep their own why.
  */
@@ -652,10 +671,11 @@ function tideAnswers() {
   };
   return ask;
 }
-/** Why a request came back without an answer (18.12.): 'gone' · 'offline' · 'browser' · 'error'. */
+/** Why a request came back without an answer (18.12.): 'gone' · 'held' (01.01.) · 'offline' · 'browser' · 'error'. */
 export function silenceOf(err, { online = globalThis.navigator?.onLine, native = Boolean(globalThis.Capacitor?.isNativePlatform?.()) } = {}) {
   const text = String(err?.message ?? err ?? '');
   if (/: (404|410)\b/.test(text)) return 'gone';
+  if (/: 429\b/.test(text)) return 'held';
   if (online === false || /^not reached in /.test(text)) return 'offline';
   if (err?.name === 'TypeError' || /Failed to fetch|Load failed|NetworkError|network error/i.test(text)) return native ? 'offline' : 'browser'; // no answer at all: in a browser that is CORS (the page may not ask that server), in the app the network
   return 'error';

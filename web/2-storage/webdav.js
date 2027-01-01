@@ -9,7 +9,7 @@
 //            After a break the next try goes on where it stopped: the folder's name comes from the wavelet's address
 //            and size, so the same wavelet finds its folder again and asks which pieces lie there – nothing is kept
 //            on the device for it.
-// Depends:   memory.js (errors), pieces.js (piece size, WHOLE), 1-model/hash.js (the folder's name), a fetch function
+// Depends:   memory.js (errors), pieces.js (piece size, WHOLE), refused.js (a no stands, 01.01.), 1-model/hash.js (the folder's name), a fetch function
 //            (browser, Node, or CapacitorHttp in the app).
 // Test:      tests/storage.test.mjs (against a small fake server)
 // Limits:    the browser needs CORS on the server (Nextcloud: WebAppPassword app); the native
@@ -35,6 +35,7 @@ import { limit } from '../1-model/limits.js';
 import { hashBytes } from '../1-model/hash.js';
 import { countFlow, untouch, retouch } from './flow-count.js';
 import { atOnce } from './at-once.js';
+import { wayOf, standing, heard } from './refused.js';
 
 /** Where a Nextcloud takes the pieces of a file: …/remote.php/dav/files/<user>/… → …/remote.php/dav/uploads/<user>/ · any other address: null. */
 export function uploadsOf(base) {
@@ -65,6 +66,7 @@ export class WebDavStore {
     // (apps/dav/appinfo/v2/publicremote.php, X-Requested-With) – said on every request, harmless where it is on (19.12.)
     this.ajax = /\/public\.php\//.test(this.base) ? { 'X-Requested-With': 'XMLHttpRequest' } : {};
     this.past = /\/(remote|public)\.php\//.test(this.base) ? { 'X-NC-Skip-Trashbin': 'true' } : {}; // a Nextcloud's word for a removal past its trash (29.12., seen in 34; one that does not know it keeps the wavelet there, as before)
+    this.way = wayOf({ base: this.base, user, password }); // whose no stands, and for how long (refused.js)
     this.known = new Set(); // folders known to be there (asked once before a wavelet goes in pieces)
     this.making = new Map(); // folders being made right now: folder → the one request for it (makeFolder)
     if (this.uploads) this.writeFrom = (path, pieces, how) => this.writeInPieces(path, pieces, how); // a store without it gets a wavelet whole (pieces.js)
@@ -75,9 +77,10 @@ export class WebDavStore {
   }
 
   async request(method, path, { body, headers = {} } = {}) {
-    const changes = !/^(GET|HEAD|PROPFIND)$/.test(method);
+    const no = standing(this.way), changes = !/^(GET|HEAD|PROPFIND)$/.test(method), began = Date.now();
+    if (no) return new Response(null, { status: no }); // said here, nothing goes out (01.01.)
     if (changes) this.forget();
-    try { return await this.fetch(this.url(path), { method, body, headers: { Authorization: this.auth, ...this.ajax, ...headers } }); } finally { if (changes) this.forget(); }
+    try { return await heard(this.way, { method, path, began }, await this.fetch(this.url(path), { method, body, headers: { Authorization: this.auth, ...this.ajax, ...headers } })); } finally { if (changes) this.forget(); }
   }
 
   /**

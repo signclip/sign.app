@@ -69,24 +69,25 @@ function fastStore(entry, at, { secret, own, fetch, lineKnot }) {
 async function asKnown({ entry, spec, store }, keychain) {
   // end to end (27.11.): view alls in the keychain = this sharing point is ambered. Its description stays in the open
   // (28.11.): a device needs the signers before it holds any key; the join's folders too (amber-beside.js).
-  let description = null, refused = false;
+  let description = null, refused = false, gone = false;
   try {
     const text = dec.decode(await store.read(SELF));
     description = readDescription(text);
     // verified = waveletmarked (y_) by one of its signers; null = no signer named (a plain folder someone described)
     description.trusted = description.signers.length ? await trusted(text, signerKeys(description)) : null;
-  } catch (err) { refused = isRefused(err) && await store.list('').then(() => false, isRefused); } // not described yet – or it lets me in no more
+  } catch (err) { refused = isRefused(err) && await store.list('').then(() => false, isRefused); gone = refused && /: 410$/.test(String(err?.message)); } // not described yet – or it lets me in no more
   const kept = await Promise.resolve(keychain?.get?.(keyId(entry.id))).catch(() => null) ?? null, keys = keysOfText(kept); // anything else under that id is no key
   const known = keys ? await new AmberedBeside({ store, keys, name: store.name, view: isView(kept) }).load() : store; // view: what its owner shows this device (28.11.)
   const shut = !keys && await shutHere(store, kept); // 28.12.: ambered, and this app came without amber: read as far as it lies readable, written never – takes wait on this device
-  return { entry, spec, store: shut ? new ReadOnlyStore(store) : known, description, ...(refused ? { refused } : {}), ...(shut ? { shut } : {}) };
+  return { entry, spec, store: shut ? new ReadOnlyStore(store) : known, description, ...(refused ? { refused } : {}), ...(gone ? { gone } : {}), ...(shut ? { shut } : {}) };
 }
 /**
  * Is this the sharing point's no to me – my account rests (quiet), my password or grant was taken back –, and not a wavelet it will not
  * take or a line that is down? (22.12.: with several sharing points I see at the card which one it is; before, it said ok and every
- * take went nowhere.) What refuses is asked again like what does not answer (upkeep.js reopen).
+ * take went nowhere.) What refuses is asked again like what does not answer (upkeep.js reopen); how often a question leaves this device
+ * is refused.js's to say (01.01.). 410 = a link that is gone · 429 = the server turns my address away for now.
  */
-export const isRefused = (err) => /gateway: not allowed|: 40[13]$/.test(String(err?.message ?? err));
+export const isRefused = (err) => /gateway: not allowed|: (40[13]|410|429)$/.test(String(err?.message ?? err));
 
 /** Open one sharing point of the list. → { entry, spec, store, description } · { entry, spec, waiting } · throws */
 async function openOne(entry, spec, { keychain, own, folders, fetch, lineKnot, wake }) {

@@ -72,7 +72,7 @@ export function orderOf(jobs) {
 /** Is this failure about the wavelet (the sharing point answered and will not take it), not about reaching the sharing point? */
 export function aboutWavelet(err) {
   const text = String(err?.message ?? err), code = Number(/: (\d{3})$/.exec(text)?.[1] ?? 0);
-  return err instanceof TooLargeError || /too large|only whole/.test(text) || (code >= 400 && code < 500 && ![401, 403, 407, 408, 423, 429].includes(code));
+  return err instanceof TooLargeError || /too large|only whole/.test(text) || (code >= 400 && code < 500 && ![401, 403, 407, 408, 410, 423, 429].includes(code));
 }
 
 /**
