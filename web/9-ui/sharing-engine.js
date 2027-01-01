@@ -58,7 +58,8 @@ import { addNew, bringIn, peek, pickFolder, loginAt, resumeLogin, giveOut, giveT
 import { readHello, devicesOf, quietDevice, takeWavelets } from '../8-join/join.js';
 import { helloTakes, accountTakes, firstPieces, knownFolder } from '../8-join/known.js';
 import { tideView, tideKey, toWithin, backToHello, moveAccount, deleteFolder } from '../8-join/tide.js';
-import { moonsOfTide, makeOrRenew, hellosToWelcome, welcome, followJoins, joinProject, bringTide, bucketOfMine, pointThere, helloToTide, checkKey, withdrawHello, ensureGroupsHere, ensureMoonHere, signerHere, wholeHere, tideThereOf, tidesThereLinks, groupOf, takeMove, tidesThereOf, locateIn, pinsDue, answerPin, silenceOf } from './share-group.js';
+import { heldLeft } from '../2-storage/refused.js';
+import { moonsOfTide, makeOrRenew, hellosToWelcome, welcome, followJoins, joinProject, bringTide, bucketOfMine, pointThere, helloToTide, checkKey, withdrawHello, ensureGroupsHere, ensureMoonHere, signerHere, wholeHere, tideThereOf, tidesThereLinks, groupOf, takeMove, tidesThereOf, locateIn, pinsDue, answerPin, silenceOf, answersLater } from './share-group.js';
 import { TIDE_THERE, tidesOf, gatewayOf, gatewaysOf, tideText } from '../8-join/group.js';
 import { withPoint, signedBy, serverOf, pointOf, linkOf as tideLinkOf } from '../8-join/tides.js';
 import { askRemove } from '../8-join/remove-request.js';
@@ -146,7 +147,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     hellos: [], // signer: hellos waiting in my group folders
     signersWaiting: [], // signer (22.11.): new signers of the tide within their 48 h, as waiting cards (tap = agree, ↓ = object)
     joinStates: new Map(), // member: label → 'hello' | 'join'
-    silent: new Map(), // tide's label → why it does not answer now ('browser' | 'offline'): its bubble waits, it is asked again
+    silent: new Map(), // tide's label → why it does not answer now ('browser' | 'offline' | 'held'): its bubble waits, it is asked again
     note: '', // one short line under the circles
     runs: new Map(), // n → how its last run went (upkeep.summary)
     last: kept('sign.upkeep'), // ruleKey → ms of its last run (this device only)
@@ -201,7 +202,8 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
 
 
   let amberWith = null; deviceKeys().then((k) => { amberWith = k.markKnot; }, () => {}); // the list is ambered like every .sign
-  const meta = () => ({ device, person, now: Date.now(), time: timeLabel(Date.now()), markKnot: amberWith });
+  const hers = () => { const P = globalThis.signPersons; return P?.hers && P.persons().length > 1 ? P.hers : null; }; // several persons on this device (01.01.): a list is hers by the n_ in its head, whatever her name
+  const meta = () => ({ device, person, now: Date.now(), time: timeLabel(Date.now()), markKnot: amberWith, hers: hers() });
   // The list is changed by one writer at a time (17.11.): two changes side by side both read the same version and one was lost.
   let writing = Promise.resolve();
   const write = (edit) => { const run = writing.then(() => changeList(own, edit, meta())); writing = run.catch(() => {}); return run; };
@@ -314,7 +316,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
    * Tapping or dragging onto the hello bubble stays a second way (a tide with a password waits for it first).
    */
   let again = null; // a tide that is silent (19.12.): asked again every 30 s while its bubble waits, one timer at a time
-  const askAgain = () => { again ??= setTimeout(() => { again = null; joinTide().catch((err) => joinNote(`join: ${err?.message ?? err}`)); }, 30_000); };
+  const askAgain = () => { again ??= setTimeout(() => { again = null; joinTide().catch((err) => joinNote(`join: ${err?.message ?? err}`)); }, [...s.silent.values()].every((why) => why === 'held') ? Math.max(30_000, heldLeft()) : 30_000); }; // held (01.01.): its server counts each question, so the next one waits until it may be over
   /**
    * A moon's hello carries the same everywhere (22.12., user: „Das mit Passwortgesten vielen Sharingpoints und moons
    * vereinheitlichen“; flow.js HELLO_TAKES): ready = the name sign and the three password gestures are taken – and, where her
@@ -348,20 +350,23 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
     await Promise.all(points().filter((p) => p.label === tideLabel || p.wanted).map((p) => sayTo(p.label).catch((err) => joinNote(`hello: ${err?.message ?? err}`))));
     return draw();
   }
+  /** A tide that was silent answered: why it was goes out of the menu with it (01.01.). */
+  const spoke = (label) => { const why = s.silent.get(label); s.silent.delete(label); if (why && s.note === t(`menu.tide.${why}`)) s.note = ''; };
   /** My hello to one tide, when nothing of it is missing. */
   async function sayTo(label) {
     if (await joins.get(label).catch(() => null)) return wanted(label, false);
     if (!s.entries.some((e) => e.label === label) || s.waitSecret) return null; // not in the list, or waiting for its password
     if (!(await helloReady(label))) return null; // what it carries is taken first; until then the bubble waits
+    if (s.silent.get(label) === 'held' && heldLeft()) return null; // its server turns my address away for now (01.01.): the timer above comes back to it
     const m = await helloToTide(ctx, label).catch((err) => { // the tide silent (19.12., user: „Upload zu hello … Tide nicht erreichbar“): said with why, asked again
       const why = silenceOf(err);
-      if (why !== 'browser' && why !== 'offline') { joinNote(`hello: ${err?.message ?? err}`); return null; }
+      if (!answersLater(why)) { joinNote(`hello: ${err?.message ?? err}`); return null; }
       s.silent.set(label, why); askAgain();
       debugNote({ method: 'hello', where: label, error: String(err?.message ?? err).slice(0, 300), ms: 0 });
       s.note = t(`menu.tide.${why}`); if (!panel.hidden) draw(); return null;
     });
     if (!m) return s.silent.has(label) ? null : joinNote('hello: nothing went out');
-    s.silent.delete(label); wanted(label, false); answeredAnew(label);
+    spoke(label); wanted(label, false); answeredAnew(label);
     (s.joinStates ??= new Map()).set(label, m.state); s.fresh.add(label); onHello(); tellWay();
     return m;
   }
@@ -371,7 +376,7 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
   let firstLoad = Promise.resolve(); // the load at the start (below); what needs the list waits for it, the take never does
   const load = ({ anew = false } = {}) => (loading = loading.then(() => loadOnce(anew), () => loadOnce(anew))); // anew: every sharing point is asked again (→ on a card), else those that are open stay open (22.12.)
   async function loadOnce(anew = false) {
-    const at = await findList(own, person.label); // my list: several persons may share this device
+    const at = await findList(own, person.label, hers()); // my list: several persons may share this device
     const text = at ? dec.decode(await own.read(at)) : '';
     s.entries = text ? readList(text) : [];
     s.rules = text ? rulesOf(text) : [];
@@ -1130,9 +1135,9 @@ export async function mountSharing({ panel, chosen = () => [], onChoose = () => 
       // startRegistration: the series stands in the context), and the hello goes by itself after the last one (joinTide)
       if (!(await helloReady(label))) { navigator.vibrate?.(10); return register(label); }
       s.sending = role; s.sent = 0; navigator.vibrate?.(10); draw(); // on its way: the line runs, a dot per wavelet (name sign, gestures)
-      return helloToTide(ctx, label).catch((err) => { const why = silenceOf(err); if (why === 'browser' || why === 'offline') { s.silent.set(label, why); wanted(label, true); s.note = t(`menu.tide.${why}`); askAgain(); } return null; }).then((m) => { // silent: it shakes and says why (19.12.); it goes by itself once the tide answers
+      return helloToTide(ctx, label).catch((err) => { const why = silenceOf(err); if (answersLater(why)) { s.silent.set(label, why); wanted(label, true); s.note = t(`menu.tide.${why}`); askAgain(); } return null; }).then((m) => { // silent: it shakes and says why (19.12.); it goes by itself once the tide answers
         s.sending = null;
-        if (m) { s.silent.delete(label); wanted(label, false); answeredAnew(label); s.joinStates.set(label, m.state); s.fresh.add(label); onHello(); navigator.vibrate?.(20); } else { s.shake = role; navigator.vibrate?.([40, 40, 40]); } // sent: the dotted line builds up · nothing went out: it shakes
+        if (m) { spoke(label); wanted(label, false); answeredAnew(label); s.joinStates.set(label, m.state); s.fresh.add(label); onHello(); navigator.vibrate?.(20); } else { s.shake = role; navigator.vibrate?.([40, 40, 40]); } // sent: the dotted line builds up · nothing went out: it shakes
         draw(); setTimeout(() => { s.shake = null; draw(); }, 400);
       });
     }

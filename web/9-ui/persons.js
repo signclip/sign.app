@@ -7,8 +7,11 @@
 //            sharing points is found by the person's name (list.js findList), passwords by their sharing point (q_).
 //            start: 'direct' (straight to the take, as it was left: always ready, Similar … restored) · 'choose' (the
 //            persons as cards at start, tap = in). Checking a name sign or password gestures needs recognition (S5/S6).
+//            01.01. (user: „wann kann ich onboarding neu aufnehmen“): a name is kept once, under her own sign.name. The registry's
+//            copy stayed empty after the onboarding, so the web app never asked who goes on (start-ask.js). And two persons
+//            here may have one name: whose a list is says the n_ in its head (hers), what waits to be sent is hers too.
 // Depends:   the browser's key store (pocket.js browserStore); 1-model/ids (newPerson)
-// Test:      tests/ui.test.mjs (with a fake storage)
+// Test:      tests/persons.test.mjs (with a key store in memory)
 // Limits:    ≤ 12 persons per device · switching reloads the app (≈ 1 s) · a removed person's wavelets stay where they
 //            are (device, sharing points); only its keys on this device go.
 
@@ -18,6 +21,7 @@ import { browserStore } from '../2-storage/pocket.js';
 export const PERSONAL = new Set(['sign.person', 'sign.name', 'sign.settings', 'sign.onboard', 'sign.sticky', 'sign.nameSign', 'sign.removeLater',
   'sign.upkeep', 'sign.confirmed', 'sign.atlasAt', 'sign.apps', 'sign.photo', 'sign.passwords',
   'sign.lines', 'sign.series', 'sign.words', // 16.11.: the line, the series and the drawn password words of the new surface
+  'sign.sending', // 01.01.: what her takes still owe her sharing points – opened as another person it waits for her, before it left the list
   'sign.wakes', 'sign.points', 'sign.home', 'sign.anew', 'sign.given']); // 22.12.: where the small pictures of her lines lie on this device · the sharing points with a moon she brought in · where a role account is at home (8-join/tides.js) · whose moon asked for new recordings
 const REG = 'sign.persons', CUR = 'sign.current', BASE = 'sign.base', MAX = 12;
 
@@ -27,9 +31,14 @@ export function personStorage(raw) {
   const cur = () => raw.getItem(CUR);
   const first = () => raw.getItem(BASE) || reg()[0]?.id || null; // the person who keeps the old keys (16.11.: fixed, so she can leave too)
   const key = (k) => (PERSONAL.has(k) && cur() && cur() !== first() ? `${k}@${cur()}` : k);
+  const keyOf = (k, id) => (id === first() ? k : `${k}@${id}`);
   return {
     getItem: (k) => raw.getItem(key(k)), setItem: (k, v) => raw.setItem(key(k), v), removeItem: (k) => raw.removeItem(key(k)),
-    persons: reg, current: cur,
+    current: cur,
+    /** Everyone on this device, each with her name as she wrote it; a role (Moon …) is named after it. → [{ id, label, start, role? }] */
+    persons: () => reg().map((p) => ({ ...p, label: (p.role ? p.label : raw.getItem(keyOf('sign.name', p.id))) || p.label || '' })),
+    /** Is a list of sharing points hers, by the n_ in its head? One nobody here wrote (from before, or none said) goes to the first person. → true · false */
+    hers: (n) => n === cur() || (cur() === first() && !reg().some((p) => p.id === n)),
     /** The first start with this version: the person already here becomes the first of the registry. */
     init() {
       if (reg().length) return;
@@ -72,9 +81,7 @@ export function personStorage(raw) {
       return true;
     },
     /** A key of this person's as kept (16.11.): to read what another person on the device has (her hello). */
-    keyOf(k, id) { return id === first() ? k : `${k}@${id}`; },
-    /** The current person's name went into the take field: the registry shows it. */
-    named(label) { raw.setItem(REG, JSON.stringify(reg().map((p) => (p.id === cur() ? { ...p, label } : p)))); },
+    keyOf,
     /** This person's role (15.11.): 'moon' · 'atlas' · 'groups' · null; she is named after it (8-join/flow.js roleOf). */
     setRole(id, role, label = null) { raw.setItem(REG, JSON.stringify(reg().map((p) => (p.id === id ? { ...p, role, ...(label ? { label } : {}) } : p)))); },
     /** Start: 'direct' ↔ 'choose'. */

@@ -9,7 +9,7 @@
 //              chain/JJJJ.MM/(sharing-points)@(Lena)'t(…)!(u_…).chain.sign       newest = in force
 //            consentAt: what a sharing point may also use, read where the list lies (atlas, 6-compute).
 // Depends:   1-model (wavelet, ids, hash, wavelet-name), sharing-line.js, sharing-point.js, layout.js
-// Test:      tests/list.test.mjs
+// Test:      tests/list.test.mjs · tests/persons.test.mjs (several persons on one device)
 // Limits:    one list ≈ 100 B per sharing point + 60 B per rule; 10³ versions ≈ 0.5 MB in chain/;
 //            numbers n are positions, so a removed sharing point renumbers the rest in the new version.
 
@@ -113,15 +113,21 @@ export function listPath({ id, person, time }) {
 
 /**
  * The list in force: the newest list wavelet in chain/ (by time in its name), or null. person: only that person's (14.11.:
- * several on a device). Two versions of the same second (17.11.: the tide's two links are added one right after the
- * other): the one in force is the one no other version of that second builds on (its `:chain.1` names the one below).
- * Limits: the tie costs one read per version of that second (≤ 5 in practice); otherwise only the listing.
+ * several on a device); nobody named = anyone's. hers (01.01.), where several persons share the device: (n_) → is a list hers,
+ * asked of its head, as two may have one name – and whoever has no name yet gets one without a name alone: before, a new
+ * account opened with the sharing points of the person before her. Two versions of the same second (17.11.: the tide's two
+ * links are added one right after the other): the one in force is the one no other version of that second builds on (its
+ * `:chain.1` names the one below).
+ * Limits: the tie costs one read per version of that second (≤ 5 in practice), hers one, and one for each newer list of
+ *         somebody else with her name; otherwise only the listing.
  */
-export async function findList(store, person = null) {
+export async function findList(store, person = null, hers = null) {
   const lists = (await store.list('chain/')).map((f) => f.path)
     .map((path) => ({ path, name: readName(path.slice(path.lastIndexOf('/') + 1)) }))
-    .filter((f) => f.path.endsWith('.sign') && f.name?.words.includes(WORD) && (!person || f.name.person === person))
+    .filter((f) => f.path.endsWith('.sign') && f.name?.words.includes(WORD) && (person ? f.name.person === person : !hers || !f.name.person))
     .sort((a, b) => String(a.name.time).localeCompare(String(b.name.time)));
+  const writer = async (path) => { try { return readWavelet(new TextDecoder().decode(await store.read(path))).head.id?.n ?? null; } catch { return null; } };
+  while (hers && lists.length && !hers(await writer(lists.at(-1).path))) lists.pop();
   const last = lists.at(-1);
   if (!last) return null;
   const tie = lists.filter((f) => f.name.time === last.name.time);
@@ -133,9 +139,9 @@ export async function findList(store, person = null) {
   return (tie.filter((f) => !below.has(f.name.u)).at(-1) ?? last).path;
 }
 
-/** Read, change, write: the list in force → the next version in chain/. → { path, text, entries, rules } */
+/** Read, change, write: the list in force → the next version in chain/. meta.hers: as findList asks it. → { path, text, entries, rules } */
 export async function changeList(store, edit, meta) {
-  const at = await findList(store, meta.person.label);
+  const at = await findList(store, meta.person.label, meta.hers);
   const oldText = at
     ? new TextDecoder().decode(await store.read(at))
     : waveletText(headLine('chain', { '@': meta.person.label })); // the very first list

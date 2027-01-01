@@ -64,6 +64,7 @@
   "menu.noTide": "tide nicht gefunden: sign-debug.txt",
   "menu.tide.browser": "tide im Browser gesperrt (CORS) – in der App geht es",
   "menu.tide.gone": "tide-Link weg (404) – neuer Link in project.json",
+  "menu.tide.held": "tide: zu viele Versuche aus diesem Netz – fragt bald wieder",
   "menu.tide.offline": "tide: keine Verbindung – später noch einmal",
   "hello.anew": "{label} fragt nach neuen Takes – hello antippen",
   "hello.handed": "diese Takes kommen von einem anderen Gerät",

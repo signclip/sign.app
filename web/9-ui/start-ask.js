@@ -9,7 +9,7 @@
 //            A private tab keeps nothing: Safari refuses its storage there, the start broke off and the page stayed empty –
 //            now one line says so (28.12., keepsHere, sayAtStart).
 // Depends:   persons.js (signPersons: persons · current · switchTo · add), the browser's sessionStorage
-// Test:      tests/ui.test.mjs
+// Test:      tests/ui.test.mjs · tests/persons.test.mjs (whom it asks for)
 // Limits:    ≤ 12 persons per device (persons.js MAX): with 12, the + shakes and the app goes on as before.
 
 const ASKED = 'sign.startAsked';
