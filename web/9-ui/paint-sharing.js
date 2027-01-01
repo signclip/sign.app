@@ -83,7 +83,7 @@ export function sharingView(snap, size, { drag = null, rise = false, quick = nul
   const way = (n, look, h, j, at = '') => {
     svg.push(`<path class="way ${look}" d="${bridge(d.front, h, 0.1)}"/>`);
     if (look === 'sending') for (let i = 0; i < Math.max(1, snap.sent ?? 0); i++) svg.push(`<circle class="dot-run" r="3"><animateMotion dur="1.1s" begin="${(i * 0.25).toFixed(2)}s" repeatCount="indefinite" path="${bridge(d.front, h, 0.1)}"/></circle>`);
-    const bubble = (word, b) => `<span class="way-bubble ${word} ${look}${at}" data-role="sp:${n}" style="left:${f1(b.x - b.r)}px;top:${f1(b.y - b.r)}px;width:${f1(2 * b.r)}px;height:${f1(2 * b.r)}px;font-size:${f1(Math.min(at ? 10.5 : 12, b.r * 0.66))}px">${word}</span>`; // the word stays inside its circle, also on a phone held across (22.12.)
+    const bubble = (word, b) => `<span class="way-bubble ${word} ${look}${at}" data-role="sp:${n}" style="left:${f1(b.x - b.r)}px;top:${f1(b.y - b.r)}px;width:${f1(2 * b.r)}px;height:${f1(2 * b.r)}px;font-size:${f1(Math.min(at ? 10.5 : 12, b.r * 0.66))}px">${word}${word === 'hello' && look === 'sent' && snap.code ? `<small>${esc(snap.code)}</small>` : ''}</span>`; // the word stays inside its circle, also on a phone held across (22.12.) · waiting: the code of this device, as my moon sees it beside my hello (01.01.)
     html.push(bubble('hello', h));
     if (['accepted', 'loading'].includes(look)) { svg.push(`<path class="way join-way ${look}" d="${at ? `M${f1(j.x)} ${f1(j.y - j.r)}L${f1(h.x)} ${f1(h.y + h.r)}` : bridge(j, d.front, -0.08)}"/>`); html.push(bubble('join', j)); }
   };

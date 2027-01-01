@@ -79,6 +79,7 @@ import { newVersion } from '../2-storage/signer.js';
 import { timeLabel, msOf } from '../1-model/time.js';
 import { PAPER_ID } from '../2-storage/upkeep.js';
 import { newKey, keyText, keyBytes, keyName } from '../1-model/amber.js';
+import { codeOf } from '../1-model/crypto.js';
 import { giveToMoons, takeBackAll, MOONS } from '../8-join/key-for.js';
 import { answerFor, sayHello, helloBack } from '../8-join/join.js';
 import { hellosIn } from '../8-join/group.js';
@@ -482,12 +483,6 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
   /** When a hello was written, from its name ('t(2026.12.06 11.38.22)) → ms, or null. */
   const helloAt = (path) => { const m = /'t\(([0-9. ]{19})/.exec(path); return m ? msOf(m[1]) : null; };
   const fresh = (path) => { const at = helloAt(path); return at == null || now() - at < ASK_MS; };
-  /** The check code of a device's view knot: 4 characters, the same on both devices (Crockford Base32 of SHA-256, 20 bits). */
-  async function codeOf(viewKnot) {
-    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(viewKnot))));
-    const A = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', bits = (h[0] << 12) | (h[1] << 4) | (h[2] >> 4);
-    return [15, 10, 5, 0].map((sh) => A[(bits >> sh) & 31]).join('');
-  }
   /** New device: a hello into every sharing point that keeps notes but none for me. → [{ n, code }] */
   async function askKeys() {
     const out = [], { markKnot: device, viewKnot } = await keys(), code = await codeOf(viewKnot.public);
@@ -586,5 +581,5 @@ export function amberPart(ctx, { keys, kept, keep, reopen, twins = () => [], des
     return { ambered: amberedAt(sp), view: Boolean(amberedAt(sp) && sp.store.view), closed: amberedAt(sp) ? sp.store.closed : 0, locked: locked.has(id), readable: readable.get(id) ?? null };
   };
 
-  return { on, look, lookAll, step, renew, paperAll, keyOf, marks, forMoons, given, withPaper, knows, markThere, askKeys, asked, giveDevice, quietDevice, objectPaper, agreePaper, codeOf, signs: (n) => signs(s.open.get(n)), dolphinHolder };
+  return { on, look, lookAll, step, renew, paperAll, keyOf, marks, forMoons, given, withPaper, knows, markThere, askKeys, asked, giveDevice, quietDevice, objectPaper, agreePaper, signs: (n) => signs(s.open.get(n)), dolphinHolder };
 }

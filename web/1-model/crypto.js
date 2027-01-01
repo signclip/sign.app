@@ -8,7 +8,8 @@
 //            viewKnot (ECIES): the moon APK ambers a device app password so only the asking device
 //            can open it: ECDH P-256 → HKDF-SHA-256 → AES-256-GCM · viewKnotFromSeed (11.12.): the same pair from
 //            given bytes, on every device that holds them (a dolphin's view knot, dolphin.js) ·
-//            secure randomness for codes and random draws (never Math.random).
+//            amberWith (01.01.): text ambered with a word of 260 bits only two devices hold – it stays shut even when a view knot opens one day ·
+//            secure randomness for codes, numbers and random draws (never Math.random) · codeOf: a device by 4 characters, to compare by eye.
 // Depends:   Web Crypto (every current browser, Node 20+). No library.
 // Test:      tests/model.test.mjs
 // Limits:    keyFromSeed ≈ 35 ms on a server, est. 100–200 ms on a phone, once (BigInt point math, not constant time: only on the device where the code
@@ -145,6 +146,31 @@ export async function unamber(privateKey, ambered) {
   return new TextDecoder().decode(plain);
 }
 
+/**
+ * Amber with a word two devices hold and nobody else (01.01.): one drew it (52 characters, 260 bits) and brought it to the other ambered for its
+ * view knot. HKDF-SHA-256 with a fresh salt → AES-256-GCM. → 'salt iv data' in Base32. What lies in the open in this form asks for the word itself:
+ * the view knot of the device alone opens nothing.
+ */
+async function wordKey(word, salt, use) {
+  if (String(word).length < 52) throw new Error('a word of 52 characters'); // nothing short, nothing typed: it is not stretched
+  const base = await subtle().importKey('raw', enc.encode(word), 'HKDF', false, ['deriveKey']);
+  return subtle().deriveKey({ name: 'HKDF', hash: 'SHA-256', salt, info: enc.encode('sign word 1') }, base, { name: 'AES-GCM', length: 256 }, false, [use]);
+}
+export async function amberWith(word, text) {
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16)), iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  return [b32(salt), b32(iv), b32(await subtle().encrypt({ name: 'AES-GCM', iv }, await wordKey(word, salt, 'encrypt'), enc.encode(text)))].join(' ');
+}
+export async function unamberWith(word, ambered) {
+  const [salt, iv, data] = String(ambered).split(' ');
+  return new TextDecoder().decode(await subtle().decrypt({ name: 'AES-GCM', iv: bytesOf(iv, 12) }, await wordKey(word, bytesOf(salt, 16), 'decrypt'), bytesOf(data, Math.floor((data.length * 5) / 8))));
+}
+
+/** A device by 4 characters, the same on both devices (Crockford Base32 of SHA-256 of its view knot, 20 bits): who stands beside it compares them by eye. */
+export async function codeOf(viewKnot) {
+  const h = new Uint8Array(await subtle().digest('SHA-256', enc.encode(String(viewKnot)))), bits = (h[0] << 12) | (h[1] << 4) | (h[2] >> 4);
+  return [15, 10, 5, 0].map((sh) => '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[(bits >> sh) & 31]).join('');
+}
+
 const W = / y_[0-9A-Z]+(?=[ )])/;
 
 /** The wavelet without its witness: what is signed and checked. */
@@ -187,6 +213,12 @@ export function randomInt(max) {
   do globalThis.crypto.getRandomValues(buf); while (buf[0] >= limit);
   return buf[0] % max;
 }
+
+/**
+ * A password of digits alone (01.01., user: „dass die next Cloud nur mit Zahlen genutzt wird“): 12 of them = 10¹² numbers, for a server that counts who
+ * tries – a Nextcloud turns an address away for 30 min after 10 tries. Nothing is ambered with it: whoever could try offline would find it.
+ */
+export const newNumber = (n = 12) => Array.from({ length: n }, () => randomInt(10)).join('');
 
 /** Draw n different items at random (password gestures, ~(random 3)). */
 export function draw(list, n) {

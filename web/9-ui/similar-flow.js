@@ -669,7 +669,22 @@ export function similarFlow(A) {
   /** What the view shows about the comparison: the account's name, which of how many; whether her takes came from another device; what was asked. */
   function tell() {
     const c = s.cmp;
-    A.data.similarLists = { ...(A.data.similarLists ?? {}), compare: c ? { label: /^@\(([^)]*)\)/.exec(c.folders[c.i])?.[1] ?? '', id: /!\(([^()]*)\)$/.exec(c.folders[c.i])?.[1]?.slice(2, 6) ?? '', i: c.i, n: c.folders.length } : null, handed: s.handed ? A.t?.(handedKey(s.handed)) ?? '' : null, asked: againText() };
+    A.data.similarLists = { ...(A.data.similarLists ?? {}), compare: c ? { label: /^@\(([^)]*)\)/.exec(c.folders[c.i])?.[1] ?? '', id: /!\(([^()]*)\)$/.exec(c.folders[c.i])?.[1]?.slice(2, 6) ?? '', i: c.i, n: c.folders.length } : null, handed: s.handed ? A.t?.(handedKey(s.handed)) ?? '' : null, asked: c?.sure ? A.t?.('hello.gives', { name: /^@\(([^)]*)\)/.exec(c.folders[c.i])?.[1] ?? '' }) ?? '' : againText(), chip: chipOf()?.label ?? null };
+  }
+  /** The moon's chip at the person looked at (01.01., share-tide.js): within = her login, hello = whose device it is → { label, open }, or null. A hello set aside has none: ↑ brings it back first. */
+  const chipOf = () => { const e = A.data.picked, p = e?.pieces?.[0]; return p?.chip && !(p.pile === 'hello' && e.aside) ? p.chip : null; };
+  /**
+   * The moon says itself whose device it is (01.01., user: „dass ich als Moon einem Gerät den Zugang zu einem bestehenden nextcloudkonto gebe“): that
+   * account stands above, as if it had been found, and ↑ gives it to the device at once (share-group.js welcome, sure).
+   */
+  function giveTo(folder) {
+    const e = A.data.picked, from = e?.pieces?.[0]?.from;
+    if (!from) return null;
+    s.cmp = { key: e.key, folders: [folder], i: 0, from, mine: queueOf(e), sure: true };
+    navigator.vibrate?.(8);
+    recordedThere(e, folder); tell(); A.paint(); // said at once: her takes come a moment later
+    playBelow(s.cmp.mine);
+    return showCandidate();
   }
   const below = () => document.querySelector('#replay');
   /** The new takes in the take window, one after another, round and round (muted: two videos at once). */
@@ -869,7 +884,7 @@ export function similarFlow(A) {
     if (!at) return false;
     const pile = at.pile;
     // whose account (16.11.): the one above confirmed by ↑ · the single view squeezed away = a new one · nobody known = by her ID
-    const into = s.cmp?.key === e.key ? (A.st.similar === 'single' ? { into: s.cmp.folders[s.cmp.i] } : { into: null }) : foundInto(e);
+    const into = s.cmp?.key === e.key ? (A.st.similar === 'single' ? { into: s.cmp.folders[s.cmp.i], ...(s.cmp.sure ? { sure: true } : {}) } : { into: null }) : foundInto(e);
     // ↑ on a hello: the sharing menu opens, join breathes; the account is made when join is tapped there. Only then is
     // she decided (17.11.: the line carried into the window stayed after the account was made).
     const decided = async (run) => {
@@ -950,5 +965,5 @@ export function similarFlow(A) {
   }
 
   const close = () => { if (s.carried) return; unasked(); recordedThere(null); s.look = null; s.pileLook = null; A.data.compose = null; s.playing = null; s.cmp = null; A.data.picked = null; A.notePage?.close(); stopBelow(); tell(); }; // someone lies in the window: her pile stays until she is decided
-  return { fromTap, woher, wakeOf: (path) => (path ? got.get(path)?.thumb ?? null : null), warmMap, toLineMany, chooseWritten, landFor, refresh, plane, seen, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareLagoon, shareElement, saveSearch: (...a) => shareLagoon(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, /** how many of the entries stand apart, the last ones (22.12.) */ get apart() { return apartOf(s.entries ?? [], A.data.compose); }, /** the tide pile of the person the moon decides about now (17.12., bloom.js) – 'aside' = a hello set aside –, or null */ deciding() { const e = s.carried ?? s.entries.find((x) => x.key === A.st.pick), pile = e?.pieces?.[0]?.pile ?? null; return pile === 'hello' && e.aside ? 'aside' : pile; }, get comparing() { return Boolean(s.cmp); } };
+  return { fromTap, woher, wakeOf: (path) => (path ? got.get(path)?.thumb ?? null : null), warmMap, toLineMany, chooseWritten, landFor, refresh, plane, seen, lookAt, pick, decide, close, step, toLine, dropGuest, sound, openSearch, closeSearch, openKind, closeKind, seriesToLine, takeOver, bundleBy, shareLagoon, shareElement, openChip: () => { navigator.vibrate?.(8); return chipOf()?.open(giveTo) ?? null; }, saveSearch: (...a) => shareLagoon(...a), playOn, get carried() { return Boolean(s.carried); }, get looking() { return Boolean(s.look); }, /** how many of the entries stand apart, the last ones (22.12.) */ get apart() { return apartOf(s.entries ?? [], A.data.compose); }, /** the tide pile of the person the moon decides about now (17.12., bloom.js) – 'aside' = a hello set aside –, or null */ deciding() { const e = s.carried ?? s.entries.find((x) => x.key === A.st.pick), pile = e?.pieces?.[0]?.pile ?? null; return pile === 'hello' && e.aside ? 'aside' : pile; }, get comparing() { return Boolean(s.cmp); } };
 }

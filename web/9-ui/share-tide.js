@@ -10,6 +10,8 @@
 //            · hello ↑ beside an account that exists (25.12., user: „Entwickler so wie es sein soll“) = the moon asks first: her
 //            hello stands aside, her device takes name sign and gestures anew with the two words this moon drew; ↑ on the
 //            hello that brings them = in (share-group.js welcome, 8-join/tide.js wayIn). The single view says which it is.
+//            · a chip at the single view (01.01.): hello = the code of her device, tapped the moon says itself whose device it is (share-login.js
+//            whoseDevice), ↑ gives it that account at once · within = her login, name and number.
 // Depends:   8-join (tide, join, known, rename, provision), share-group.js (welcome, hellosToWelcome)
 // Test:      tests/flow.test.mjs (the way through, without screen), tests/aside.test.mjs, tests/ui.test.mjs
 // Limits:    a pile read AT_ONCE = 6 persons at a time (each ≈ 6 requests), however many; those set aside come after the
@@ -24,6 +26,10 @@ import { setDisplayName, setEnabled, deleteAccount } from '../8-join/accounts.js
 import { hellosToWelcome, welcome, choices, madeFor, showMoon, trustedHere, signerOfText, signerOf, signersHere, movesDue, mirrorDue, quietDue, projectTides } from './share-group.js';
 import { certificatesIn, pendingSigners, verdict } from '../8-join/signers.js';
 import { deviceKeys } from './device-keys.js';
+import { codeOf } from '../1-model/crypto.js';
+import { dropAccess } from '../8-join/own-password.js';
+import { showWithin, whoseDevice } from './share-login.js';
+import { fileNumbers } from './share-number.js';
 import { work } from './bloom-work.js';
 import { note as debugNote } from './debug.js';
 
@@ -83,6 +89,7 @@ export function tidePart(ctx, { panel, onLookAll }) {
     const got = await hellosToWelcome(ctx, { onStep: moon ? (n, of) => { checked = [n, of]; if (shown) work.step('pile:hello', 'read', n, of); } : null }).catch(() => null);
     if (got) { s.hellos = got; s.helloJunk = got.junk?.length ?? 0; s.helloArriving = got.arriving ?? []; }
     const tide = moon ? moonStore() : null;
+    if (tide) await fileNumbers(ctx, tide).catch(() => 0); // the numbers her devices sent, into her folder (01.01.) – after hellosToWelcome moved who joined
     let reached = Boolean(tide);
     s.tide = tide ? await viewAll().catch(() => { reached = false; return s.tide; }) : null;
     if (moon) {
@@ -176,13 +183,17 @@ export function tidePart(ctx, { panel, onLookAll }) {
             if (!(await tideView(from)).quiet.some((y) => y.folder === x.folder)) return null; // within again since (another moon device): her account stays
             await keepCopy(userOfFolder(x.folder), x.folder, choices); // first the copies asked for; if one fails, nothing is deleted
             await deleteAccount(ctx.moon, userOfFolder(x.folder), only(from)).catch(() => {});
+            await dropAccess(ctx, userOfFolder(x.folder));
             return deleteFolder(from, x.folder);
           } };
       const wrap = (f) => f && ((...a) => (from.forget?.(), f(...a)).then((r) => (r === 'wait' ? r : r?.aside != null ? (again().catch(() => {}), r) : again().then(() => r)))); // aside: one move, her card goes at once, the tide is looked at behind it
       const seen = x.helloPath ? await helloTakes(still(from), x).catch(() => ({ takes: [], folder: null })) : null; // known: by her person ID first, else by name
       const takes = seen ? seen.takes : [...(await firstPieces(still(from), x.folder, name).catch(() => new Map())).values()].map((path) => ({ path })); // in its own folder (22.12.: quiet was looked for in within/, so its pile never opened)
       const stands = x.helloPath && (name === 'hello' || name === 'join') ? () => signersHere(ctx, from).then((signers) => againOf(from, x.helloPath, signers)) : null; // how her hello stands to what a moon asked (25.12.): read when she is looked at (similar-flow.js)
-      return takes.map((t) => ({ ...t, from, group, tideKey: tideKey(x), pile: name, name: x.name ?? null, aside: Boolean(x.aside), known: seen?.folder ?? null, candidates: seen?.candidates ?? [], stands, up: wrap(steps.up), down: wrap(steps.down) })); // known: the account folder in within/ to compare with; candidates: ← → in the single view
+      const code = name === 'hello' && ctx.moon && seen?.viewKnot ? await codeOf(seen.viewKnot) : null; // as her device shows it in its hello
+      const chip = name === 'within' && ctx.moon?.server && !only(from).thereOnly ? { label: t('login.password'), open: () => showWithin(ctx, { store: from, folder: x.folder, user: userOfFolder(x.folder), name: x.name ?? '', anew: async () => { await under?.catch(() => null); await refreshTide(); } }) } // within: her login, as the moon may see it (01.01., share-login.js)
+        : code ? { label: t('hello.device', { code }), open: (choose) => whoseDevice(ctx, { code, name: x.name ?? '', accounts: (s.tide?.within ?? []).filter((a) => (a.store ?? from) === from), choose }) } : null; // hello: whose device it is, said by the moon
+      return takes.map((t) => ({ ...t, chip, from, group, tideKey: tideKey(x), pile: name, name: x.name ?? null, aside: Boolean(x.aside), known: seen?.folder ?? null, candidates: seen?.candidates ?? [], stands, up: wrap(steps.up), down: wrap(steps.down) })); // known: the account folder in within/ to compare with; candidates: ← → in the single view
     };
     const look = async (list) => {
       const items = (await inTurn(list, cards)).flat();
@@ -207,7 +218,7 @@ export function tidePart(ctx, { panel, onLookAll }) {
   async function takeBack(store, x) {
     if (!(await trustedHere(ctx, store).catch(() => true))) throw new Error(t('tide.notSigner')); // her device follows a signer's question only (25.12.): said before anything moves
     const { person } = readHello(dec.decode(await store.read(x.helloPath)));
-    if (ctx.moon && madeFor.has(x.helloPath)) { await deleteAccount(ctx.moon, person.id.toLowerCase(), only(store)).catch(() => {}); madeFor.drop(x.helloPath); } // gone already = fine
+    if (ctx.moon && madeFor.has(x.helloPath)) { await deleteAccount(ctx.moon, person.id.toLowerCase(), only(store)).catch(() => {}); await dropAccess(ctx, person.id.toLowerCase()); madeFor.drop(x.helloPath); } // gone already = fine
     return backToHello(store, x.helloPath, { signer: await signerOf(ctx) }); // 8-join/tide.js askAgain
   }
   /**

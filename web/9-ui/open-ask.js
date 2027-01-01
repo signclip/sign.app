@@ -155,17 +155,25 @@ export function openAsk({ keychain, device, say = (k) => k, note = null, askText
 /**
  * The chips by my own circle (09.12.): held and let go there, they appear above it – device · gestures · thoughts, lit
  * when on, a tap turns one; „zu“ closes Sign now. Tapping beside them lets them go. at: { x, y } of my circle.
+ * more (01.01.): what else is mine alone, before them: [{ label, go }] – a tap closes the chips and opens it.
  */
-export function openChips(ask, { at, say = (k) => k, doc = globalThis.document }) {
+export function openChips(ask, { at, say = (k) => k, more = [], doc = globalThis.document }) {
   if (!doc?.body) return null;
   const bar = doc.createElement('div');
   bar.className = 'open-chips';
-  bar.style.left = `${Math.round(at.x)}px`; bar.style.top = `${Math.round(at.y)}px`;
+  bar.style.top = `${Math.round(at.y)}px`;
   const close = () => { bar.remove(); doc.removeEventListener('pointerdown', beside, true); };
   const beside = (e) => { if (!bar.contains(e.target)) close(); };
+  /** Whole in the window (01.01.): my circle stands at its left edge – the first chip lay outside it. */
+  const inside = () => { const half = (bar.offsetWidth ?? 0) / 2 + 8, wide = globalThis.innerWidth ?? 2 * half; bar.style.left = `${Math.round(Math.max(half, Math.min(wide - half, at.x)))}px`; };
   const paint = async () => {
     const c = await ask.kinds();
-    bar.replaceChildren(...[...KINDS, 'close'].map((k) => {
+    bar.replaceChildren(...more.map((m) => {
+      const b = doc.createElement('button');
+      b.type = 'button'; b.className = 'chip'; b.textContent = m.label;
+      b.addEventListener('click', () => { close(); return m.go(); });
+      return b;
+    }), ...[...KINDS, 'close'].map((k) => {
       const b = doc.createElement('button');
       b.type = 'button'; b.className = `chip${c[k] ? ' on' : ''}`; b.textContent = say(`open.${k}Chip`);
       b.addEventListener('click', async () => {
@@ -174,6 +182,7 @@ export function openChips(ask, { at, say = (k) => k, doc = globalThis.document }
       });
       return b;
     }));
+    inside();
   };
   paint();
   doc.body.append(bar);

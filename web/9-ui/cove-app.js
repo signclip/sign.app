@@ -1,5 +1,7 @@
-// cove-app.js — cove on the screen: a card zoomed together in the sharing menu opens it where similar lies, with
-// similar's rails (05.12., user: „Verallgemeinere das abstrakt strukturell“; „SomeOnes own buckets“).
+// cove-app.js — cove on the screen: the sharing points zoomed together in the sharing menu open it where similar lies, with
+// similar's rails (05.12., user: „Verallgemeinere das abstrakt strukturell“; „SomeOnes own buckets“ · 01.01.: „[cove] soll erscheinen
+// wenn ich in sharing point die sharing points zusammenzoome“): it stands there at once with the names, the sizes follow as
+// each server tells its own.
 //
 // Purpose:   the principle: cove is similar over sharing points and streams. The rails of similar choose:
 //              date     the span on the date rail = the streams of that span, the fjord used at its end; pushed or
@@ -7,9 +9,9 @@
 //              start    the first letters narrow the cards · who: sharing points, groups, persons
 //              nothing chosen = every card, every stream (the last 31 days are read first)
 //            Two ways in:
-//              mine     every sharing point I reach – mine, a group's, a someone's own bucket – and this device, with
-//                       the fjord its server tells (WebDAV quota) and what this device moved (2-storage/flow-count.js)
-//              all      the moon on its tide's card: every account of its coves (8-join/cove-all.js)
+//              mine     every sharing point I reach – mine, a group's, a someone's own bucket – and this device (what Sign holds on
+//                       it, as the browser tells), with the fjord its server tells (WebDAV quota) and what this device moved (2-storage/flow-count.js)
+//              all      the moon: every account of its coves (8-join/cove-all.js)
 //            Touch on the line (DESIGN grammar of touch: a measure by itself = view · one finger holds, the other
 //            pulls = the thing changes): drag across = scroll · two fingers apart · together across = zoom, the line
 //            stays under the fingers · together past the whole line = the whole: every cove one card, its sums
@@ -23,9 +25,10 @@
 //            The whole clusters by what is chosen where it lives: letters (left rail) · dunes (the map) · a group at who
 //            (the sharing menu) = its swarm · takes in the take window · a person at who · else the cove (clusterNow).
 // Depends:   cove-view.js, cove-chord.js, 1-model/cove-line.js, 2-storage/flow-count.js
-// Test:      tests/cove.test.mjs (mineItems, the gestures' arithmetic)
+// Test:      tests/cove.test.mjs (mineSource, open, the gestures' arithmetic)
 // Limits:    a span longer than read before is read once more (the moon: 31 days per ask and gateway) · one read at
-//            a time; the rail moves on while it runs.
+//            a time; the rail moves on while it runs · one small request per sharing point, all side by side; one that stays silent
+//            shows what it told last while the app is open, else its name alone.
 
 import { coveView, fitOf } from './cove-view.js';
 import { chordView, chordLayout, turnOf, levelAfter } from './cove-chord.js';
@@ -33,25 +36,42 @@ import { lineOf, chosenOf, stubsOf, wholeOf, coveKey, streamsIn, usedAt, shownIn
 import { flowsIn, whereOf, ME, touchedHere } from '../2-storage/flow-count.js';
 import { layoutOf } from './similar-arrange.js';
 
-/** My sharing points as cards (mine): open: Map(n → { store, entry }) → [{ id (its address), label, given, used }] */
-export async function mineItems(open) {
-  const out = [];
-  for (const [, sp] of open) {
-    const where = whereOf(sp?.store);
-    if (!where) continue;
-    let s = sp.store;
-    for (let i = 0; s && i < 6 && !s.where; i++) s = s.store ?? s.inner ?? null;
-    const r = s?.fjord ? await s.fjord().catch(() => null) : null;
-    out.push({ id: where, label: sp.entry?.label ?? where, given: r && r.free != null ? r.used + r.free : null, used: r?.used ?? 0 });
+const told = new Map(); // a card's id → { used, free } as it was told last, while the app is open: cove opens with it, the newer one follows
+const sized = ({ ask, ...card }) => { const r = told.get(card.id); return { ...card, given: r?.free != null ? r.used + r.free : null, used: r?.used ?? 0 }; };
+/** What Sign holds on this device (the browser's own count, O(1)) → { used, free: null }, or null: it does not say */
+const heldHere = async () => { const used = (await globalThis.navigator?.storage?.estimate?.())?.usage; return Number.isFinite(used) ? { used, free: null } : null; };
+/** The store that tells a fjord, inside what wraps it. */
+const teller = (store) => { let s = store; for (let i = 0; s && i < 6 && !s.where; i++) s = s.store ?? s.inner ?? null; return s; };
+const TOGETHER_MS = 700; // the sizes that come this soon change the line once, a later one by itself
+/**
+ * The source for mine: me first, then every sharing point I reach. points: [{ label, stores: every way into it – a group has two links }] ·
+ * own: this device's LocalStorage, where the days gone by stand as chains (17.12.). It stands at once, each card { id (its address), label,
+ * given, used } with what was told last · later(say): every size asked side by side, say({ items, frame, waits }) as they come.
+ */
+export function mineSource(points, label, own = null, { together = TOGETHER_MS } = {}) {
+  const cards = [{ id: ME, label, me: true, ask: heldHere }], same = new Map(); // same: the address of a further way in → its card
+  for (const p of points) {
+    const ways = p.stores.map((store) => ({ where: whereOf(store), store: teller(store) })).filter((w) => w.where), [first] = ways;
+    if (!first || cards.some((c) => c.id === first.where)) continue;
+    for (const w of ways.slice(1)) same.set(w.where, first.where);
+    cards.push({ id: first.where, label: p.label ?? first.where, ask: async () => {
+      const rs = (await Promise.all(ways.map(async (w) => w.store?.fjord?.()).map((r) => r.catch(() => null)))).filter(Boolean);
+      return rs.length ? { used: rs.reduce((n, r) => n + r.used, 0), free: rs[0].free } : null;
+    } });
   }
-  return out;
+  let left = cards.length;
+  const now = () => { const items = cards.map(sized); return { items, frame: { total: null, used: items.reduce((n, x) => n + x.used, 0), given: items.reduce((n, x) => n + (x.given ?? x.used), 0) }, waits: left > 0 }; };
+  const at = (e) => (same.has(e.from) || same.has(e.to) ? { ...e, from: same.get(e.from) ?? e.from, to: same.get(e.to) ?? e.to } : e);
+  return { kind: 'mine', title: label, ...now(),
+    later: async (say) => {
+      let soon = setTimeout(() => { soon = null; say(now()); }, together);
+      await Promise.all(cards.map(async (c) => { const r = await Promise.resolve().then(c.ask).catch(() => null); if (r) told.set(c.id, r); left -= 1; if (!soon && left) say(now()); }));
+      clearTimeout(soon); say(now());
+    },
+    load: async (from, to) => [...(await flowsIn(own, from, to)), ...(await touchedHere(from, to))].map(at) }; // each wavelet once, over the span (07.12. · 11.12.); the days before pocket from their chains (17.12.)
 }
-/** The source for mine: me first, then every sharing point I reach. own: this device's LocalStorage, where the days gone by stand as chains (17.12.). */
-export async function mineSource(open, label, own = null) {
-  const items = [{ id: ME, label, given: null, used: 0, me: true }, ...await mineItems(open)];
-  const used = items.reduce((s, x) => s + x.used, 0), given = items.reduce((s, x) => s + (x.given ?? x.used), 0);
-  return { kind: 'mine', title: label, items, frame: { total: null, given, used }, load: async (from, to) => [...(await flowsIn(own, from, to)), ...(await touchedHere(from, to))] }; // each wavelet once, over the span (07.12. · 11.12.); the days before pocket from their chains (17.12.)
-}
+/** How cove comes: what was zoomed together goes on into the line – a little larger, then as it stands; with less motion it only fades in. */
+const comes = (el) => el.animate?.(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'scale(1.18)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2, .7, .2, 1)' });
 
 /** Zoom across: the new scale and scroll so that the point under the fingers stays. → { scale, x } */
 export function zoomAt({ scale, x }, factor, at, box, line) {
@@ -179,17 +199,25 @@ export function coveOf(A) {
     const days = `${Math.floor(span[0] / 864e5)} ${Math.floor(Math.min(span[1], Date.now()) / 864e5)}`; // the wavelets, each once, belong to their span: other days = read anew (11.12.)
     if (c.loaded && c.days === days && c.loaded[0] <= span[0] && c.loaded[1] >= Math.min(span[1], Date.now() - 60e3)) return;
     c.busy = true;
-    try { c.entries = await c.load(span[0], Math.min(span[1], Date.now())); c.loaded = [span[0], Date.now()]; c.days = days; } catch { c.entries = c.entries ?? []; c.loaded = span; }
+    const { load } = c; let got = null;
+    try { got = await load(span[0], Math.min(span[1], Date.now())); } catch { /* not reachable now */ }
     c.busy = false;
+    if (c.load === load) { c.entries = got ?? c.entries ?? []; c.loaded = got ? [span[0], Date.now()] : span; c.days = days; } // else its accounts came meanwhile: read with theirs
     A.paint();
   }
   let box = null, k = 1, drag = null, pinch = null;
   return {
-    /** src: { kind, title, items, frame, load(from, to) → entries } */
+    /** src: { kind, title, items, frame, load(from, to) → entries, later(say)?: what is still asked – say({ items, frame, … }) as it comes, waits: more is to come } */
     open(src) {
-      A.data.cove = { ...src, entries: [], loaded: null, busy: false, scale: null, x: 0 };
+      const c = A.data.cove = { ...src, entries: [], loaded: null, busy: false, scale: null, x: 0, fresh: true };
       if (A.st.similar === 'closed' || A.st.similar === 'single') { location.hash = 'many'; A.dispatch({ type: 'similar', level: 'many' }); }
       ensure(); A.paint();
+      return src.later?.((more) => { // as each size comes, or the moon's accounts with their own streams
+        if (D() !== c) return; // cove closed meanwhile, or another one open: nothing
+        if (more.load && more.load !== c.load) c.loaded = null;
+        Object.assign(c, more); ensure(); A.paint();
+      })
+        .catch((err) => { if (D() !== c) return; c.waits = false; A.say?.(A.t?.('notReachable') ?? String(err?.message ?? err)); A.paint(); });
     },
     close() { A.data.cove = null; A.paint(); },
     opened: () => Boolean(D()),
@@ -200,11 +228,13 @@ export function coveOf(A) {
       if (!el) { el = document.createElement('div'); el.id = 'cove'; el.innerHTML = '<svg class="cv-svg" xmlns="http://www.w3.org/2000/svg"></svg><div class="cv-html"></div><svg class="cv-svg cv-top" xmlns="http://www.w3.org/2000/svg"></svg>'; lagoon.after(el); }
       el.hidden = false; lagoon?.classList.add('coved'); // the cards go, the row and the open rails stay (06.12., user: „sowohl bei sharingpoints als auch bei der Karte … die Leisten für Datum und Anfangsbuchstaben“)
       k = L.k ?? 1; box = layoutOf(L.similarBox, A.st.filters, k, A.data.duneMap ?? null, L.bottom).parts.inner; // between the rails, under the row and the map
+      k = Math.max(0.6, Math.min(k, box.h / 236)); // a low box – an iPad upright, the map open – draws every row smaller: the cards end inside it, clear of the button (01.01.)
       ensure();
       const shown = shownNow(c);
       const model = { ...c, range: c.whole ? null : c.range,  ...shown, span: spanOf(), me: c.kind === 'mine' ? c.title : 'me', names: new Map(c.items.map((x) => [x.id, x.label])), scale: c.whole ? null : c.scale, x: c.whole ? 0 : c.x };
       const v = c.whole && c.chord ? chordView(model, box, k) : coveView(model, box, k); // together past the whole: its cards bent into a circle (12.12.)
       el.querySelector('.cv-svg').innerHTML = v.svg; el.querySelector('.cv-html').innerHTML = v.html; el.querySelector('.cv-top').innerHTML = v.top;
+      if (c.fresh) { c.fresh = false; comes(el); }
     },
     owns: (ev) => Boolean(D()) && [ev.role, ...(ev.roles ?? [])].some((r) => /^cove/.test(r ?? '')),
     /** A touch lost (touch.js 'cancel', 17.12.): what a finger began here lets go – a range stays as drawn, a number shown under the finger goes. */
